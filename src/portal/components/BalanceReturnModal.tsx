@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
+import { matchesPlant } from '../utils/portalAuth';
 import { 
   JobCard, 
   BalanceReturnCondition, 
@@ -84,7 +85,7 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
 
   // Filter job cards for this plant
   const eligibleJobCards = useMemo(() => {
-    return jobCards.filter(jc => !activePlant || !jc.plant || jc.plant.toLowerCase() === activePlant.toLowerCase());
+    return jobCards.filter(jc => matchesPlant(jc.plant, activePlant));
   }, [jobCards, activePlant]);
 
   // Selected Job Card object

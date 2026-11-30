@@ -26,6 +26,7 @@ const getInitialPage = (): string => {
     const urlParams = new URLSearchParams(window.location.search);
     const pageParam = urlParams.get('page');
     if (pageParam) return pageParam;
+    if (urlParams.get('kiosk') === '1' || urlParams.get('autostart') === '1') return 'portal';
 
     const hash = window.location.hash.replace(/^#\/?/, '');
     if (hash) return hash;

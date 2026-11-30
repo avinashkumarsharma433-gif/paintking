@@ -645,7 +645,7 @@ export const JobCardsView: React.FC = () => {
   };
 
   const handleDirectVerifyAccept = (jc: JobCard) => {
-    verifyAndAcceptJob(jc.jobCardNo, currentUser.name, 'Approved & Verified on Shop Floor by Production Manager');
+    verifyAndAcceptJob(jc.jobCardNo, jc.goodQty || jc.targetQty || 0, jc.rejectQty || 0, `Approved & Verified on Shop Floor by ${currentUser.name}`);
     setShowVerificationModal(false);
     setSelectedJcForVerification(null);
     setToastMessage(`✓ Job Card ${jc.jobCardNo} verified & accepted! Painter slot freed.`);
@@ -653,7 +653,7 @@ export const JobCardsView: React.FC = () => {
   };
 
   const handleDirectRequestRework = (jc: JobCard) => {
-    rejectAndRequestRework(jc.jobCardNo, reworkRemarksInput || 'Rework required after PM inspection');
+    rejectAndRequestRework(jc.jobCardNo, reworkRemarksInput || 'Rework required after PM inspection', 'Coating Defect');
     setShowVerificationModal(false);
     setSelectedJcForVerification(null);
     setToastMessage(`⚠️ Job Card ${jc.jobCardNo} routed back for floor rework.`);
@@ -1600,7 +1600,12 @@ export const JobCardsView: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
             {jobCards
               .filter(j => matchesPlant(j.plant, activePlant))
-              .filter(j => j.painterJobStatus === 'Pending Verification' || j.status === 'Pending Verification')
+              .filter(
+                j =>
+                  j.painterJobStatus === 'Painter Finished (Pending Review)' ||
+                  j.painterJobStatus === 'Pending Verification' ||
+                  j.status === 'Pending Verification'
+              )
               .map(jc => (
               <div
                 key={jc.jobCardNo}

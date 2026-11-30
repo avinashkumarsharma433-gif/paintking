@@ -73,6 +73,7 @@ import {
   resolveJobCardInwardParts,
   computeAssignmentBalance,
   expireStalePainterAssignments,
+  getLocalIsoDate,
   isLegacyDemoJobCard,
   extractJobCardSeq,
   getNextJobCardNo
@@ -537,13 +538,13 @@ interface PortalContextType {
   ) => void;
 
   // Quality FPA Golden Gate
-  createFPARecord: (fpa: Omit<FPARecord, 'reportNo' | 'overallResult'>) => void;
-  addFPATest: (fpa: Omit<FPARecord, 'reportNo' | 'overallResult'>) => void;
+  createFPARecord: (fpa: Omit<FPARecord, 'reportNo' | 'overallResult'>) => FPARecord;
+  addFPATest: (fpa: Omit<FPARecord, 'reportNo' | 'overallResult'>) => FPARecord;
 
   // Problem 1: Smart Billing Engine Actions
   toggleInvoiceExcessApproval: (invoiceNo: string, lineItemId: string) => void;
   toggleClientConcession: (invoiceNo: string, lineItemId: string) => void;
-  generateNewInvoiceFromPDI: (woNo: string) => void;
+  generateNewInvoiceFromPDI: (woNo: string, overrideReleaseId?: string) => string | undefined;
   createCustomTaxInvoice: (invoice: BillingInvoice) => void;
   recordInvoicePayment: (invoiceNo: string, paymentRef: string) => void;
   markInvoiceDispatched: (invoiceNo: string, gatePassNo: string) => void;
@@ -1436,56 +1437,55 @@ export const PortalProvider: React.FC<{
     receivedByStoreOrDecision?: string,
     supervisorDecision?: string
   ) => {
-    setBalanceReturnSlips(prev => prev.map(slip => {
-      if (slip.rtnNo !== rtnNo) return slip;
+    const targetSlip = balanceReturnSlips.find(s => s.rtnNo === rtnNo);
+    if (!targetSlip) return;
 
-      let updatedLines = slip.lines;
-      let receiver = currentUser?.name || 'Manoj Tiwari (Stores)';
-      let decision = supervisorDecision;
+    let updatedLines = targetSlip.lines;
+    let receiver = currentUser?.name || 'Manoj Tiwari (Stores)';
+    let decision = supervisorDecision;
 
-      if (Array.isArray(verifiedLinesOrReceivedBy)) {
-        updatedLines = slip.lines.map(line => {
-          const v = verifiedLinesOrReceivedBy.find(vl => vl.lineId === line.id);
-          if (!v) return line;
-          const counted = Number(v.storeCountedQty);
-          return {
-            ...line,
-            storeCountedQty: counted,
-            condition: v.condition,
-            variance: line.returnedQtyClaimed - counted,
-            remarks: v.remarks || line.remarks
-          };
-        });
-        if (typeof receivedByStoreOrDecision === 'string') {
-          receiver = receivedByStoreOrDecision;
-        }
-      } else if (typeof verifiedLinesOrReceivedBy === 'string') {
-        receiver = verifiedLinesOrReceivedBy;
-        if (typeof receivedByStoreOrDecision === 'string') {
-          decision = receivedByStoreOrDecision;
-        }
-        updatedLines = slip.lines.map(line => ({
+    if (Array.isArray(verifiedLinesOrReceivedBy)) {
+      updatedLines = targetSlip.lines.map(line => {
+        const v = verifiedLinesOrReceivedBy.find(vl => vl.lineId === line.id);
+        if (!v) return line;
+        const counted = Number(v.storeCountedQty);
+        return {
           ...line,
-          storeCountedQty: line.storeCountedQty > 0 ? line.storeCountedQty : line.returnedQtyClaimed,
-          variance: 0
-        }));
+          storeCountedQty: counted,
+          condition: v.condition,
+          variance: line.returnedQtyClaimed - counted,
+          remarks: v.remarks || line.remarks
+        };
+      });
+      if (typeof receivedByStoreOrDecision === 'string') {
+        receiver = receivedByStoreOrDecision;
       }
+    } else if (typeof verifiedLinesOrReceivedBy === 'string') {
+      receiver = verifiedLinesOrReceivedBy;
+      if (typeof receivedByStoreOrDecision === 'string') {
+        decision = receivedByStoreOrDecision;
+      }
+      updatedLines = targetSlip.lines.map(line => ({
+        ...line,
+        storeCountedQty: line.storeCountedQty > 0 ? line.storeCountedQty : line.returnedQtyClaimed,
+        variance: 0
+      }));
+    }
 
-      const updatedSlip: BalanceReturnSlip = {
-        ...slip,
-        lines: updatedLines,
-        receivedByStore: receiver,
-        status: 'Accepted',
-        supervisorSignOff: decision ? {
-          signedBy: currentUser?.name || receiver,
-          timestamp: `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
-          decision: decision
-        } : slip.supervisorSignOff
-      };
+    const updatedSlip: BalanceReturnSlip = {
+      ...targetSlip,
+      lines: updatedLines,
+      receivedByStore: receiver,
+      status: 'Accepted',
+      supervisorSignOff: decision ? {
+        signedBy: currentUser?.name || receiver,
+        timestamp: `${getLocalIsoDate()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        decision: decision
+      } : targetSlip.supervisorSignOff
+    };
 
-      setStockBatches(currBatches => applyReturn(updatedSlip, currBatches));
-      return updatedSlip;
-    }));
+    setBalanceReturnSlips(prev => prev.map(slip => (slip.rtnNo === rtnNo ? updatedSlip : slip)));
+    setStockBatches(currBatches => applyReturn(updatedSlip, currBatches));
   };
 
   const flagBalanceReturnDiscrepancy = (
@@ -2587,7 +2587,7 @@ export const PortalProvider: React.FC<{
 
   const addMaterialInwardRecord = (record: MaterialInwardRecord) => {
     const fallbackPlant: PlantLocation = activePlant === 'ALL' ? 'Haridwar' : activePlant;
-    const resolvedPlant = record.plant || fallbackPlant;
+    const resolvedPlant: PlantLocation = record.plant && String(record.plant) !== 'ALL' ? record.plant : fallbackPlant;
     const monthKey = record.monthlyLotMonth || extractYearMonthKey(record.receivingDate || record.challanDate || record.date);
     const normalizedParty = (record.partyName || '').trim().toLowerCase();
 
@@ -2615,14 +2615,19 @@ export const PortalProvider: React.FC<{
 
   const addMaterialOutwardRecord = (record: MaterialOutwardRecord) => {
     const fallbackPlant: PlantLocation = activePlant === 'ALL' ? 'Haridwar' : activePlant;
+    const resolvedPlant: PlantLocation = record.plant && String(record.plant) !== 'ALL' ? record.plant : fallbackPlant;
     const recordWithDefaults: MaterialOutwardRecord = {
       ...record,
-      plant: record.plant || fallbackPlant,
+      plant: resolvedPlant,
     };
     setMaterialOutwardLogs(prev => [recordWithDefaults, ...prev]);
 
-    // Update Gate Pass status to Security Out
-    const matchingGp = gatePasses.find(gp => gp.gatePassNo === record.gatePassNo || gp.vehicleNo === record.vehicleNo);
+    // Update Gate Pass status to Security Out (plant-scoped)
+    const matchingGp = gatePasses.find(
+      gp =>
+        matchesPlant(gp.plant, resolvedPlant) &&
+        (gp.gatePassNo === record.gatePassNo || (record.vehicleNo && gp.vehicleNo === record.vehicleNo && gp.status === 'Open'))
+    );
     if (matchingGp) {
       setGatePasses(prev => prev.map(gp => gp.gatePassNo === matchingGp.gatePassNo ? { ...gp, status: 'Closed' } : gp));
     }
@@ -2631,6 +2636,10 @@ export const PortalProvider: React.FC<{
     if (record.packingSlipNos && record.packingSlipNos.length > 0) {
       const slipSet = new Set(record.packingSlipNos);
       const clearedStamp = `${record.date} ${record.outTime}`.trim();
+      const matchedWoRefs = new Set<string>(record.woNo ? [record.woNo] : []);
+      packingSlips.forEach(slip => {
+        if (slipSet.has(slip.slipNo) && slip.woNo) matchedWoRefs.add(slip.woNo);
+      });
       setPackingSlips(prev =>
         prev.map(slip =>
           slipSet.has(slip.slipNo)
@@ -2643,10 +2652,10 @@ export const PortalProvider: React.FC<{
             : slip
         )
       );
-      if (record.woNo) {
+      if (matchedWoRefs.size > 0) {
         setUniversalJobs(prev =>
           prev.map(job =>
-            job.jobNumber === record.woNo
+            matchedWoRefs.has(job.jobId)
               ? { ...job, currentStage: '7. Outward Dispatched' }
               : job
           )
@@ -3204,6 +3213,7 @@ export const PortalProvider: React.FC<{
     const matchedInward = materialInwardLogs.find(inw =>
       (grn.sourceIqcReportNo && inw.iqcReportNo === grn.sourceIqcReportNo) ||
       (grn.invoiceChallanNo && inw.challanNo === grn.invoiceChallanNo &&
+        matchesPlant(inw.plant, grn.plant) &&
         (inw.partyName || '').trim().toLowerCase() === normalizedCustomer)
     );
 
@@ -3313,8 +3323,7 @@ export const PortalProvider: React.FC<{
     // Update matching Material Inward Log so it is marked as GRN Created
     setMaterialInwardLogs(prev => prev.map(inw => {
       const isMatch = (grn.sourceIqcReportNo && inw.iqcReportNo === grn.sourceIqcReportNo) ||
-                      (grn.invoiceChallanNo && inw.challanNo === grn.invoiceChallanNo) ||
-                      (grn.supplierCustomer && inw.partyName === grn.supplierCustomer && inw.challanNo === grn.invoiceChallanNo);
+                      (grn.invoiceChallanNo && inw.challanNo === grn.invoiceChallanNo && matchesPlant(inw.plant, grn.plant));
       if (isMatch) {
         return {
           ...inw,
@@ -3328,7 +3337,7 @@ export const PortalProvider: React.FC<{
     // Also update matching IQC record if present
     setIqcRecords(prev => prev.map(rec => {
       const isMatch = (grn.sourceIqcReportNo && rec.reportNo === grn.sourceIqcReportNo) ||
-                      (grn.invoiceChallanNo && rec.invoiceChallanNo === grn.invoiceChallanNo);
+                      (grn.invoiceChallanNo && rec.invoiceChallanNo === grn.invoiceChallanNo && matchesPlant(rec.plant, grn.plant));
       if (isMatch) {
         return {
           ...rec,
@@ -4001,6 +4010,10 @@ export const PortalProvider: React.FC<{
             totalRework + totalScrap > 0
               ? Math.max(0, (jc.goodQty || 0) - totalRework - totalScrap)
               : (jc.goodQty || 0);
+          const nextJcStatus =
+            totalRework + totalScrap > 0 && jc.status === 'Completed' && adjustedGood < (jc.targetQty || 0)
+              ? 'In Process'
+              : jc.status;
           const logEntry: JobCardProductionProgressLog = {
             id: `LOG-PKG-${Date.now()}`,
             timestamp: now.toISOString(),
@@ -4022,6 +4035,7 @@ export const PortalProvider: React.FC<{
           };
           return {
             ...jc,
+            status: nextJcStatus,
             goodQty: adjustedGood,
             reworkQty: (jc.reworkQty || 0) + totalRework,
             rejectQty: (jc.rejectQty || 0) + totalScrap,
@@ -4256,8 +4270,13 @@ export const PortalProvider: React.FC<{
           );
           if (!matchedItem || (matchedItem.reworkQty === 0 && matchedItem.scrapQty === 0)) return asg;
           const nextGood = Math.max(0, (asg.actualCompletedQty || 0) - matchedItem.reworkQty - matchedItem.scrapQty);
+          const reopenedStatus: AssignmentStatus =
+            matchedItem.reworkQty > 0 && asg.status === 'Closed - Target Met' && nextGood < (asg.dailyTargetQty || 0)
+              ? 'Active'
+              : asg.status;
           return {
             ...asg,
+            status: reopenedStatus,
             actualCompletedQty: nextGood,
             rejectReworkQty: (asg.rejectReworkQty || 0) + matchedItem.reworkQty,
             scrapQty: (asg.scrapQty || 0) + matchedItem.scrapQty
@@ -4275,6 +4294,10 @@ export const PortalProvider: React.FC<{
             totalRework + totalScrap > 0
               ? Math.max(0, (jc.goodQty || 0) - totalRework - totalScrap)
               : (jc.goodQty || 0);
+          const nextJcStatus =
+            totalRework + totalScrap > 0 && jc.status === 'Completed' && adjustedGood < (jc.targetQty || 0)
+              ? 'In Process'
+              : jc.status;
           const logEntry: JobCardProductionProgressLog = {
             id: `LOG-OQC-${Date.now()}`,
             timestamp: now.toISOString(),
@@ -4296,6 +4319,7 @@ export const PortalProvider: React.FC<{
           };
           return {
             ...jc,
+            status: nextJcStatus,
             goodQty: adjustedGood,
             reworkQty: (jc.reworkQty || 0) + totalRework,
             rejectQty: (jc.rejectQty || 0) + totalScrap,
@@ -5192,7 +5216,7 @@ export const PortalProvider: React.FC<{
     const leftoverOnOld = Math.max(0, remainingQty - qtyToTransfer);
 
     const now = new Date();
-    const todayIso = now.toISOString().split('T')[0];
+    const todayIso = getLocalIsoDate(now);
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const operator = params.transferredBy || currentUser?.name || 'Production Supervisor';
 
@@ -5236,7 +5260,7 @@ export const PortalProvider: React.FC<{
       colorShade: targetAsg.colorShade,
       dailyTargetQty: qtyToTransfer,
       plannedMaterials: leftoverOnOld === 0 ? targetAsg.plannedMaterials : undefined,
-      storeDemandMrnNo: leftoverOnOld === 0 ? targetAsg.storeDemandMrnNo : undefined,
+      storeDemandMrnNo: targetAsg.storeDemandMrnNo,
       storeTransferStatus: leftoverOnOld === 0 ? targetAsg.storeTransferStatus : undefined,
       storeMinNo: leftoverOnOld === 0 ? targetAsg.storeMinNo : undefined,
       status: 'Active',
@@ -5261,28 +5285,57 @@ export const PortalProvider: React.FC<{
     latestAssignmentsRef.current = nextAssignments;
     setPainterAssignments(nextAssignments);
 
-    // Sync pending MRN demand if still unissued at Store
-    if (leftoverOnOld === 0 && targetAsg.storeDemandMrnNo) {
-      setMaterialRequisitions(prev =>
-        prev.map(req => {
-          if (req.mrnNo !== targetAsg.storeDemandMrnNo || req.status !== 'Pending Store Issue') return req;
-          return {
-            ...req,
-            painterDemands: (req.painterDemands || []).map(pd =>
-              pd.assignmentId === targetAsg.id
-                ? {
-                    ...pd,
-                    assignmentId: newAsgId,
-                    painterId: params.newPainterId,
-                    painterName: params.newPainterName,
-                    boothNumber: params.newBoothNumber,
-                    assignmentDate: todayIso
-                  }
-                : pd
-            )
+    // Sync pending MRN demand if still unissued at Store (handles both full & partial transfer)
+    if (targetAsg.storeDemandMrnNo) {
+      const nextReqs = latestReqsRef.current.map(req => {
+        if (req.mrnNo !== targetAsg.storeDemandMrnNo || req.status !== 'Pending Store Issue') return req;
+        const existingDemands = req.painterDemands || [];
+        let updatedDemands: PainterFloorDemandEntry[];
+        if (leftoverOnOld === 0) {
+          updatedDemands = existingDemands.map(pd =>
+            pd.assignmentId === targetAsg.id
+              ? {
+                  ...pd,
+                  assignmentId: newAsgId,
+                  painterId: params.newPainterId,
+                  painterName: params.newPainterName,
+                  boothNumber: params.newBoothNumber,
+                  assignmentDate: todayIso,
+                  partyTargetQty: qtyToTransfer
+                }
+              : pd
+          );
+        } else {
+          const origEntry = existingDemands.find(pd => pd.assignmentId === targetAsg.id);
+          const adjustedOld = existingDemands.map(pd =>
+            pd.assignmentId === targetAsg.id
+              ? { ...pd, partyTargetQty: updatedOldAsg.dailyTargetQty }
+              : pd
+          );
+          const transferredEntry: PainterFloorDemandEntry = {
+            assignmentId: newAsgId,
+            painterId: params.newPainterId,
+            painterName: params.newPainterName,
+            boothNumber: params.newBoothNumber,
+            assignmentDate: todayIso,
+            partCode: origEntry?.partCode || targetAsg.partCode,
+            partDescription: origEntry?.partDescription || targetAsg.partDescription,
+            colorShade: origEntry?.colorShade || targetAsg.colorShade,
+            partyTargetQty: qtyToTransfer,
+            uom: 'Pcs',
+            companyMaterials: origEntry?.companyMaterials || []
           };
-        })
-      );
+          updatedDemands = [transferredEntry, ...adjustedOld];
+        }
+        const totalDemandPcs = updatedDemands.reduce((s, d) => s + Number(d.partyTargetQty || 0), 0);
+        return {
+          ...req,
+          requestedQty: totalDemandPcs || req.requestedQty,
+          painterDemands: updatedDemands
+        };
+      });
+      latestReqsRef.current = nextReqs;
+      setMaterialRequisitions(nextReqs);
     }
 
     // Record Audit Entry on Master Job Card progressLogs
@@ -5417,7 +5470,7 @@ export const PortalProvider: React.FC<{
     }
 
     // Update assignment record
-    setPainterAssignments(prev => prev.map(a => {
+    const closedAsgs = latestAssignmentsRef.current.map(a => {
       if (a.id !== assignmentId) return a;
       return {
         ...a,
@@ -5435,18 +5488,18 @@ export const PortalProvider: React.FC<{
         efficiency,
         remarks: completionData.remarks || a.remarks
       };
-    }));
+    });
+    latestAssignmentsRef.current = closedAsgs;
+    setPainterAssignments(closedAsgs);
 
     // Recalculate Master Job Card Totals
     setJobCards(prev => prev.map(jc => {
       if (jc.jobCardNo !== targetAssignment.masterJobCardNo) return jc;
 
-      // Sum all closed assignments including this one
-      const otherAssignments = painterAssignments.filter(
-        a => a.masterJobCardNo === jc.jobCardNo && a.id !== assignmentId
-      );
-      const totalOkFromAssignments = otherAssignments.reduce((sum, a) => sum + (a.stageOkQty || a.actualCompletedQty || 0), 0) + completionData.stageOkQty;
-      const totalRejectFromAssignments = otherAssignments.reduce((sum, a) => sum + (a.stageReworkQty || a.rejectReworkQty || 0), 0) + completionData.stageReworkQty;
+      // Sum all assignments for this job card including this newly closed one
+      const jobAsgs = closedAsgs.filter(a => a.masterJobCardNo === jc.jobCardNo);
+      const totalOkFromAssignments = jobAsgs.reduce((sum, a) => sum + Number(a.actualCompletedQty ?? a.stageOkQty ?? 0), 0);
+      const totalRejectFromAssignments = jobAsgs.reduce((sum, a) => sum + Number(a.rejectReworkQty ?? a.stageReworkQty ?? 0), 0);
 
       const newBalance = Math.max(0, jc.targetQty - totalOkFromAssignments);
       const isOrderComplete = newBalance <= 0;
@@ -5542,16 +5595,37 @@ export const PortalProvider: React.FC<{
 
   // Painter Workload & Max-2 Active Jobs Guardrail Helpers
   const getPainterActiveJobCount = (painterNameOrId: string): number => {
-    if (!painterNameOrId) return 0;
+    if (!painterNameOrId || !painterNameOrId.trim()) return 0;
     const cleanTarget = painterNameOrId.trim().toLowerCase();
-    return jobCards
+    const plantActiveMasterNos = new Set(
+      jobCards
+        .filter(jc => matchesPlant(jc.plant, activePlant))
+        .filter(jc => jc.status !== 'Completed' && jc.status !== 'Closed' && jc.painterJobStatus !== 'Verified & Accepted')
+        .map(jc => jc.jobCardNo)
+    );
+    const activeFromJobCards = jobCards
       .filter(jc => matchesPlant(jc.plant, activePlant))
       .filter(jc => {
         const assigned = (jc.assignedPainterName || jc.painterName || '').trim().toLowerCase();
+        if (!assigned) return false;
         const isMatchingPainter = assigned.includes(cleanTarget) || cleanTarget.includes(assigned);
         const isJobActive = jc.status !== 'Completed' && jc.status !== 'Closed' && jc.painterJobStatus !== 'Verified & Accepted';
         return isMatchingPainter && isJobActive;
-      }).length;
+      })
+      .map(jc => jc.jobCardNo);
+    const activeFromDailyAsgs = painterAssignments
+      .filter(asg => asg.status === 'Active' && plantActiveMasterNos.has(asg.masterJobCardNo))
+      .filter(asg => {
+        const assigned = (asg.painterName || '').trim().toLowerCase();
+        const assignedId = (asg.painterId || '').trim().toLowerCase();
+        if (!assigned && !assignedId) return false;
+        return (
+          (assigned && (assigned.includes(cleanTarget) || cleanTarget.includes(assigned))) ||
+          assignedId === cleanTarget
+        );
+      })
+      .map(asg => asg.masterJobCardNo);
+    return new Set([...activeFromJobCards, ...activeFromDailyAsgs]).size;
   };
 
   const canAssignPainter = (painterNameOrId: string): boolean => {
@@ -5653,7 +5727,10 @@ export const PortalProvider: React.FC<{
     const assignedJobs = jobCards.filter(jc => {
       const assignedName = (jc.assignedPainterName || jc.painterName || '').trim().toLowerCase();
       const assignedId = (jc.assignedPainterId || '').trim().toLowerCase();
-      return assignedName.includes(cleanTarget) || cleanTarget.includes(assignedName) || assignedId === cleanTarget;
+      return (
+        (Boolean(assignedName) && (assignedName.includes(cleanTarget) || cleanTarget.includes(assignedName))) ||
+        (Boolean(assignedId) && assignedId === cleanTarget)
+      );
     });
 
     const active = assignedJobs.filter(j => j.status !== 'Completed' && j.status !== 'Closed' && j.painterJobStatus !== 'Verified & Accepted');
@@ -5777,15 +5854,28 @@ export const PortalProvider: React.FC<{
   };
 
   // Quality FPA Golden Gate
-  const createFPARecord = (fpaData: Omit<FPARecord, 'reportNo' | 'overallResult'>) => {
-    // STRICT RULE: Delta-E <= deltaToleranceLimit (default 0.70) AND Adhesion == 100% AND crossCutTest == Pass
+  const createFPARecord = (fpaData: Omit<FPARecord, 'reportNo' | 'overallResult'>): FPARecord => {
+    // STRICT RULE: Delta-E (all samples if present) <= limit AND Adhesion == 100% AND crossCutTest/tapeTest == Pass AND Visual Checks Pass
     const limit = fpaData.deltaToleranceLimit !== undefined ? fpaData.deltaToleranceLimit : 0.70;
-    const isApproved = fpaData.deltaE <= limit && fpaData.adhesionPercent === 100 && fpaData.crossCutTest === 'Pass';
+    const allSamplesOk = fpaData.deltaSamples?.deltaE?.length
+      ? fpaData.deltaSamples.deltaE.every(d => Number(d) <= limit)
+      : Number(fpaData.deltaE) <= limit;
+    const visualOk = fpaData.visualChecks
+      ? Object.values(fpaData.visualChecks).every((row: unknown) => Array.isArray(row) && row.every(v => v === 'Pass'))
+      : true;
+    const isApproved =
+      allSamplesOk &&
+      fpaData.adhesionPercent === 100 &&
+      fpaData.crossCutTest === 'Pass' &&
+      fpaData.tapeTest !== 'Fail' &&
+      visualOk;
     const overallResult: FPARecord['overallResult'] = isApproved ? 'Approved' : 'Hold';
 
     const currentYear = new Date().getFullYear();
+    const resolvedPlant: PlantLocation = fpaData.plant && String(fpaData.plant) !== 'ALL' ? fpaData.plant : (activePlant === 'ALL' ? 'Haridwar' : activePlant);
     const newFpa: FPARecord = {
       ...fpaData,
+      plant: resolvedPlant,
       reportNo: `PK-FPA-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
       overallResult
     };
@@ -5812,6 +5902,7 @@ export const PortalProvider: React.FC<{
       }
       return jc;
     }));
+    return newFpa;
   };
 
   const addFPATest = createFPARecord;
@@ -5864,17 +5955,21 @@ export const PortalProvider: React.FC<{
 
   const toggleClientConcession = toggleInvoiceExcessApproval;
 
-  const generateNewInvoiceFromPDI = (woNo: string) => {
-    // Generate invoice from cleared PDI / OQC releases
-    const releases = qualityReleases.filter(r => r.woNo === woNo);
-    if (!releases.length) return;
+  const generateNewInvoiceFromPDI = (woNo: string, overrideReleaseId?: string): string | undefined => {
+    // Generate invoice from cleared/non-invoiced PDI / OQC releases
+    const releases = qualityReleases.filter(r =>
+      overrideReleaseId
+        ? r.releaseId === overrideReleaseId
+        : r.woNo === woNo && !r.invoiceNumber
+    );
+    if (!releases.length) return undefined;
 
     const newLines = releases.map((r, i) => {
-      const isRed = r.color.includes('Red');
-      const poOrdered = isRed ? 250 : 750;
-      const unitRate = isRed ? 25 : 20;
-      const billable = Math.min(r.passedQty, poOrdered);
-      const excess = Math.max(0, r.passedQty - poOrdered);
+      const linkedJc = jobCards.find(j => j.jobCardNo === r.jobCardNo || (r.woNo && j.woNo === r.woNo));
+      const poOrdered = Number(linkedJc?.targetQty || r.passedQty || 0);
+      const unitRate = Number((r as { unitRate?: number }).unitRate || 20);
+      const billable = Math.min(r.passedQty, poOrdered || r.passedQty);
+      const excess = Math.max(0, r.passedQty - billable);
       return {
         id: `li_${i}_${Date.now()}`,
         colorName: r.color,
@@ -5894,13 +5989,20 @@ export const PortalProvider: React.FC<{
     const sgstAmount = Math.round(subTotal * 0.09 * 100) / 100;
     const gstAmount = Math.round((cgstAmount + sgstAmount) * 100) / 100;
     const currentYear = new Date().getFullYear();
+    const resolvedPlant: PlantLocation =
+      releases[0]?.plant && String(releases[0].plant) !== 'ALL'
+        ? releases[0].plant
+        : activePlant === 'ALL'
+        ? 'Haridwar'
+        : activePlant;
 
+    const generatedInvNo = `PK-TAX-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`;
     const newInvoice: BillingInvoice = {
-      invoiceNo: `PK-TAX-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
-      invoiceDate: new Date().toISOString().split('T')[0],
+      invoiceNo: generatedInvNo,
+      invoiceDate: getLocalIsoDate(),
       woNo,
       customer: releases[0].customer,
-      plant: activePlant,
+      plant: resolvedPlant,
       lineItems: newLines,
       subTotal,
       gstPercent: 18,
@@ -5917,11 +6019,12 @@ export const PortalProvider: React.FC<{
     setBillingInvoices(prev => [newInvoice, ...prev]);
     if (woNo) {
       setUniversalJobs(prev => prev.map(job => 
-        job.jobNumber === woNo 
+        job.jobId === woNo 
           ? { ...job, currentStage: '6. Billing Invoice' }
           : job
       ));
     }
+    return generatedInvNo;
   };
 
   const createCustomTaxInvoice = (invoice: BillingInvoice) => {
@@ -5972,7 +6075,7 @@ export const PortalProvider: React.FC<{
     const invoice = billingInvoices.find(inv => inv.invoiceNo === invoiceNo);
     if (invoice?.woNo) {
       setUniversalJobs(prev => prev.map(job => 
-        job.jobNumber === invoice.woNo 
+        job.jobId === invoice.woNo 
           ? { ...job, currentStage: '7. Outward Dispatched' }
           : job
       ));
@@ -5999,7 +6102,7 @@ export const PortalProvider: React.FC<{
     // Link and update Material Inward Log status
     setMaterialInwardLogs(prev => prev.map(inw => {
       const isMatch = (report.inwardSrNo && inw.srNo === report.inwardSrNo) ||
-                      (report.invoiceChallanNo && inw.challanNo === report.invoiceChallanNo) ||
+                      (report.invoiceChallanNo && inw.challanNo === report.invoiceChallanNo && matchesPlant(inw.plant, report.plant)) ||
                       (inw.iqcReportNo && inw.iqcReportNo === report.reportNo);
       if (isMatch) {
         return {
@@ -6114,24 +6217,23 @@ export const PortalProvider: React.FC<{
   };
 
   const submitPdiClearance = (releaseId: string, pdiData: Partial<FinalQualityRelease>) => {
+    const targetRel = qualityReleases.find(r => r.releaseId === releaseId) || qualityReleases.find(r => r.woNo === releaseId);
+    const nextStatus = pdiData.pdiStatus || 'Cleared for Invoicing';
+    let generatedInvNo = targetRel?.invoiceNumber;
+    if (targetRel && nextStatus === 'Cleared for Invoicing' && !generatedInvNo) {
+      generatedInvNo = generateNewInvoiceFromPDI(targetRel.woNo, targetRel.releaseId);
+    }
+
     setQualityReleases(prev => prev.map(rel => {
-      if (rel.releaseId === releaseId || rel.woNo === releaseId) {
-        const updated: FinalQualityRelease = {
+      if (targetRel ? rel.releaseId === targetRel.releaseId : (rel.releaseId === releaseId || rel.woNo === releaseId)) {
+        return {
           ...rel,
           ...pdiData,
-          pdiStatus: pdiData.pdiStatus || 'Cleared for Invoicing',
-          pdiDate: pdiData.pdiDate || new Date().toISOString().split('T')[0],
-          pdiInspector: pdiData.pdiInspector || currentUser.name
+          pdiStatus: nextStatus,
+          pdiDate: pdiData.pdiDate || getLocalIsoDate(),
+          pdiInspector: pdiData.pdiInspector || currentUser.name,
+          invoiceNumber: generatedInvNo || rel.invoiceNumber
         };
-
-        if (updated.pdiStatus === 'Cleared for Invoicing') {
-          // Re-link generated invoice directly into the quality release record
-          generateNewInvoiceFromPDI(updated.woNo);
-          const currentYear = new Date().getFullYear();
-          updated.invoiceNumber = updated.invoiceNumber || `PK-TAX-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`;
-        }
-
-        return updated;
       }
       return rel;
     }));

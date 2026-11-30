@@ -23,6 +23,7 @@ import {
   AttendanceStatus 
 } from '../../types/hrAttendanceTypes';
 import { exportPlantMusterRollCSV } from '../../services/musterRollExportService';
+import { getLocalIsoDate } from '../../types/portalTypes';
 
 interface HRAttendanceRegisterProps {
   records: AttendanceRecord[];
@@ -37,7 +38,8 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
   onManualOverride,
   onAddManualRecord,
 }) => {
-  const [selectedDate, setSelectedDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const todayIso = getLocalIsoDate();
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalIsoDate());
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -65,8 +67,16 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
   });
 
   // Calculate summary metrics for the day
+  const isMissingOutHalfDay = (r: AttendanceRecord) =>
+    Boolean(r && r.inTime && !r.outTime && r.date < todayIso && r.status !== 'ON_LEAVE');
+  const getEffectiveStatus = (r: AttendanceRecord) =>
+    isMissingOutHalfDay(r) ? 'HALF_DAY' : r.status;
   const totalEmployees = (employees || []).filter((e) => Boolean(e && e.id)).length;
-  const presentCount = (records || []).filter((r) => Boolean(r && r.date === selectedDate && (r.status === 'PRESENT' || r.status === 'LATE'))).length;
+  const presentCount = (records || []).filter((r) => {
+    if (!r || r.date !== selectedDate) return false;
+    const eff = getEffectiveStatus(r);
+    return eff === 'PRESENT' || eff === 'LATE' || eff === 'HALF_DAY';
+  }).length;
   const lateCount = (records || []).filter((r) => Boolean(r && r.date === selectedDate && r.status === 'LATE')).length;
   const onLeaveCount = (records || []).filter((r) => Boolean(r && r.date === selectedDate && r.status === 'ON_LEAVE')).length;
   const absentCount = Math.max(0, totalEmployees - presentCount - onLeaveCount);
@@ -285,7 +295,7 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                       OUT:{' '}
                       {rec.outTime ? (
                         <strong>{rec.outTime}</strong>
-                      ) : rec.date < new Date().toISOString().split('T')[0] ? (
+                      ) : rec.date < todayIso ? (
                         <span className="text-rose-600 font-semibold">Missing OUT (Half Day)</span>
                       ) : (
                         <span className="text-emerald-600 font-semibold">On-Duty / Working</span>
@@ -324,7 +334,7 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                 <td className="py-3 px-4">
                   <div className="space-y-1">
                     {(() => {
-                      const isMissingOutPast = Boolean(rec.inTime && !rec.outTime && rec.date < new Date().toISOString().split('T')[0]);
+                      const isMissingOutPast = Boolean(rec.inTime && !rec.outTime && rec.date < todayIso);
                       const displayStatus = isMissingOutPast && rec.status !== 'ON_LEAVE' ? 'HALF_DAY' : rec.status;
                       return (
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
@@ -403,13 +413,20 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                 <span className="text-xs font-semibold text-[#17191c] block">{rec.employeeName}</span>
                 <span className="text-[10px] text-[#777b86]">{rec.employeeId} • {rec.department}</span>
               </div>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                rec.status === 'PRESENT'
-                  ? 'bg-emerald-50 text-emerald-800'
-                  : 'bg-amber-50 text-amber-800'
-              }`}>
-                {rec.status}
-              </span>
+              {(() => {
+                const effStatus = getEffectiveStatus(rec);
+                return (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    effStatus === 'PRESENT'
+                      ? 'bg-emerald-50 text-emerald-800'
+                      : effStatus === 'HALF_DAY'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-amber-50 text-amber-800'
+                  }`}>
+                    {isMissingOutHalfDay(rec) ? 'HALF_DAY (No OUT)' : effStatus}
+                  </span>
+                );
+              })()}
             </div>
 
             <div className="pt-2 border-t border-[#ececec] flex flex-col gap-1 text-xs text-[#777b86]">
@@ -419,7 +436,7 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                   OUT:{' '}
                   {rec.outTime
                     ? rec.outTime
-                    : rec.date < new Date().toISOString().split('T')[0]
+                    : rec.date < todayIso
                     ? 'Missing OUT (Half Day)'
                     : 'On-Duty'}
                 </span>

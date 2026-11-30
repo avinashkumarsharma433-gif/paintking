@@ -26,6 +26,7 @@ import {
   TerminalConfig,
   UnknownAttemptLog
 } from '../../types/hrAttendanceTypes';
+import { getLocalIsoDate } from '../../types/portalTypes';
 import { 
   PAINTKING_LOCATIONS, 
   getVerifiedDeviceLocation 
@@ -221,15 +222,13 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
   useEffect(() => {
     const handleFsChange = () => {
-      if (document.fullscreenElement) {
-        setIsFullscreen(true);
-      }
+      setIsFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, []);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalIsoDate();
 
   // 1. Verify GPS location
   const refreshGPS = async () => {
@@ -670,6 +669,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     locationStamp, 
     todayStr, 
     requireLiveness,
+    voiceGreetingEnabled,
+    voiceLanguage,
     onRecordPunch
   ]);
 

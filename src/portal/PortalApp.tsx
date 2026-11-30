@@ -116,7 +116,11 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
   const [activeTab, setActiveTab] = useState<PortalTab>(() => {
     try {
-      const urlTab = new URLSearchParams(window.location.search).get('tab');
+      const sp = new URLSearchParams(window.location.search);
+      if ((sp.get('kiosk') === '1' || sp.get('autostart') === '1') && canAccessPortalTab(currentUser, 'hr_leave')) {
+        return 'hr_leave';
+      }
+      const urlTab = sp.get('tab');
       if (urlTab && urlTab in TAB_LABELS && canAccessPortalTab(currentUser, urlTab)) {
         return urlTab as PortalTab;
       }

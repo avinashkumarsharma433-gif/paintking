@@ -29,6 +29,7 @@ import {
 } from '../types/hrAttendanceTypes';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
 import { fetchRemoteState, persistRemoteState } from '../lib/supabaseClient';
+import { getLocalIsoDate } from '../types/portalTypes';
 
 // Zero Hardcoded Mock Employees - All managed via LocalStorage / User Input
 const INITIAL_EMPLOYEES: Employee[] = [];
@@ -90,19 +91,35 @@ const DEFAULT_HOLIDAYS: PlantHoliday[] = [
 ];
 
 export const HRSuiteView: React.FC = () => {
-  const { activeSubTab, setActiveSubTab } = usePortalStore();
+  const { activeSubTab, setActiveSubTab, currentUser } = usePortalStore();
+  const canManageHrAdmin = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
+  const canViewRegister = canManageHrAdmin || [
+    'DEPT_INCHARGE',
+    'PRODUCTION',
+    'STORES',
+    'QA_QC',
+    'MANAGER_QA',
+    'IQC_INSPECTOR',
+    'FPA_IPQC_INSPECTOR',
+    'OQC_PDI_INSPECTOR',
+    'BILLING'
+  ].includes(currentUser.role);
+  const isHrTabAllowed = (tab: string) => {
+    if (tab === 'TERMINAL' || tab === 'LEAVE' || tab === 'LEAVE_APP') return true;
+    if (tab === 'REGISTER' || tab === 'ROSTER') return canViewRegister;
+    return canManageHrAdmin;
+  };
   const [activeTab, setActiveTab] = useState<'TERMINAL' | 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'LAB' | 'PAYROLL' | 'SHIFTS'>(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get('kiosk') === '1' || sp.get('autostart') === '1') return 'TERMINAL';
     } catch {}
-    if (activeSubTab === 'TERMINAL') return 'TERMINAL';
-    if (activeSubTab === 'REGISTER') return 'REGISTER';
-    if (activeSubTab === 'DIRECTORY') return 'DIRECTORY';
+    if (activeSubTab === 'REGISTER' && canViewRegister) return 'REGISTER';
+    if (activeSubTab === 'DIRECTORY' && canManageHrAdmin) return 'DIRECTORY';
     if (activeSubTab === 'LEAVE' || activeSubTab === 'LEAVE_APP') return 'LEAVE';
-    if (activeSubTab === 'LAB') return 'LAB';
-    if (activeSubTab === 'PAYROLL') return 'PAYROLL';
-    if (activeSubTab === 'SHIFTS') return 'SHIFTS';
+    if (activeSubTab === 'LAB' && canManageHrAdmin) return 'LAB';
+    if (activeSubTab === 'PAYROLL' && canManageHrAdmin) return 'PAYROLL';
+    if (activeSubTab === 'SHIFTS' && canManageHrAdmin) return 'SHIFTS';
     return 'TERMINAL';
   });
 
@@ -125,8 +142,13 @@ export const HRSuiteView: React.FC = () => {
     }
   });
 
-  // Sync subTab from Sidebar navigation
+  // Sync subTab from Sidebar navigation (enforcing role tab permissions)
   useEffect(() => {
+    if (!activeSubTab) return;
+    if (!isHrTabAllowed(activeSubTab)) {
+      setActiveTab('TERMINAL');
+      return;
+    }
     if (activeSubTab === 'TERMINAL') {
       setActiveTab('TERMINAL');
     } else if (activeSubTab === 'REGISTER' || activeSubTab === 'ROSTER') {
@@ -142,9 +164,10 @@ export const HRSuiteView: React.FC = () => {
     } else if (activeSubTab === 'SHIFTS') {
       setActiveTab('SHIFTS');
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, canViewRegister, canManageHrAdmin]);
 
   const handleTabSwitch = (tab: 'TERMINAL' | 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'LAB' | 'PAYROLL' | 'SHIFTS') => {
+    if (!isHrTabAllowed(tab)) return;
     setActiveTab(tab);
     setActiveSubTab(tab);
   };
@@ -350,7 +373,10 @@ export const HRSuiteView: React.FC = () => {
   ) => {
     if (!employee || !employee.id) return;
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalIsoDate();
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayIso = getLocalIsoDate(yesterdayDate);
     const timeStr = new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
       minute: '2-digit',
@@ -360,13 +386,21 @@ export const HRSuiteView: React.FC = () => {
 
     setAttendanceRecords((prev) => {
       const safePrev = Array.isArray(prev) ? prev.filter((r): r is AttendanceRecord => Boolean(r && r.id)) : [];
-      const existing = safePrev.find((r) => Boolean(r && r.employeeId === employee.id && r.date === today));
+      const existingToday = safePrev.find((r) => Boolean(r && r.employeeId === employee.id && r.date === today));
+      // For overnight shifts punching OUT post-midnight, match yesterday's record if still open or already closed today
+      const openNightPrev =
+        type === 'OUT' && !existingToday
+          ? safePrev.find((r) => Boolean(r && r.employeeId === employee.id && r.date === yesterdayIso && r.inTime))
+          : undefined;
+      const existing = existingToday || openNightPrev;
 
       if (type === 'OUT' && existing && existing.inTime) {
         // Rolling Update: Har baar jab camera ke aage aayega, outTime extend/update ho jayega
         const [inH, inM] = (existing.inTime || '09:00').split(':').map(Number);
         const [outH, outM] = timeStr.split(':').map(Number);
-        const totalMinutes = Math.max(0, (outH * 60 + outM) - (inH * 60 + inM));
+        let diffMins = (outH * 60 + outM) - (inH * 60 + inM);
+        if (diffMins < 0) diffMins += 1440; // Overnight shift crossing midnight
+        const totalMinutes = Math.max(0, diffMins);
 
         return safePrev.map((r) =>
           r && r.id === existing.id
@@ -376,7 +410,7 @@ export const HRSuiteView: React.FC = () => {
                 outLocation: locationStamp,
                 outEvidence: evidence,
                 totalWorkMinutes: totalMinutes,
-                status: totalMinutes < 240 ? 'HALF_DAY' : r.status,
+                status: totalMinutes < 240 ? 'HALF_DAY' : r.status === 'HALF_DAY' ? 'PRESENT' : r.status,
               }
             : r
         );
@@ -397,7 +431,6 @@ export const HRSuiteView: React.FC = () => {
         };
         return [newRecord, ...safePrev];
       } else {
-        // Fallback: If somehow type was 'IN' but record exists, update or return
         return safePrev;
       }
     });
@@ -421,17 +454,22 @@ export const HRSuiteView: React.FC = () => {
       );
     }
 
+    const todayLocal = getLocalIsoDate();
     setAttendanceRecords((prev) =>
       prev.map((r) => {
         if (r.id !== recordId) return r;
-        let nextTotalMinutes = r.totalWorkMinutes || 0;
+        let nextTotalMinutes = 0;
         let nextStatus: AttendanceRecord['status'] = r.status;
         if (inTime && outTime) {
           const [inH, inM] = inTime.split(':').map(Number);
           const [outH, outM] = outTime.split(':').map(Number);
-          const diff = (outH * 60 + outM) - (inH * 60 + inM);
+          let diff = (outH * 60 + outM) - (inH * 60 + inM);
+          if (diff < 0) diff += 1440;
           nextTotalMinutes = Math.max(0, diff);
           nextStatus = nextTotalMinutes < 240 ? 'HALF_DAY' : inTime > '09:15:00' ? 'LATE' : 'PRESENT';
+        } else if (inTime && !outTime) {
+          nextTotalMinutes = 0;
+          nextStatus = r.date < todayLocal ? 'HALF_DAY' : (inTime > '09:15:00' ? 'LATE' : 'PRESENT');
         }
         return {
           ...r,
@@ -471,29 +509,33 @@ export const HRSuiteView: React.FC = () => {
           <span>Live Face Terminal</span>
         </button>
 
-        <button
-          onClick={() => handleTabSwitch('REGISTER')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'REGISTER'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <CalendarCheck size={15} className={activeTab === 'REGISTER' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Attendance Register</span>
-        </button>
+        {canViewRegister && (
+          <button
+            onClick={() => handleTabSwitch('REGISTER')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+              activeTab === 'REGISTER'
+                ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                : 'text-[#777b86] hover:text-[#17191c]'
+            }`}
+          >
+            <CalendarCheck size={15} className={activeTab === 'REGISTER' ? 'text-[#c09748]' : 'text-[#979799]'} />
+            <span>Attendance Register</span>
+          </button>
+        )}
 
-        <button
-          onClick={() => handleTabSwitch('DIRECTORY')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'DIRECTORY'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <Users size={15} className={activeTab === 'DIRECTORY' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Employee Master & Biometrics</span>
-        </button>
+        {canManageHrAdmin && (
+          <button
+            onClick={() => handleTabSwitch('DIRECTORY')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+              activeTab === 'DIRECTORY'
+                ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                : 'text-[#777b86] hover:text-[#17191c]'
+            }`}
+          >
+            <Users size={15} className={activeTab === 'DIRECTORY' ? 'text-[#c09748]' : 'text-[#979799]'} />
+            <span>Employee Master & Biometrics</span>
+          </button>
+        )}
 
         <button
           onClick={() => handleTabSwitch('LEAVE')}
@@ -507,41 +549,45 @@ export const HRSuiteView: React.FC = () => {
           <span>Leave Sanctions (PK-HR-LV-01)</span>
         </button>
 
-        <button
-          onClick={() => handleTabSwitch('LAB')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'LAB'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <Activity size={15} className={activeTab === 'LAB' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Recognition Lab (Admin)</span>
-        </button>
+        {canManageHrAdmin && (
+          <>
+            <button
+              onClick={() => handleTabSwitch('LAB')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'LAB'
+                  ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                  : 'text-[#777b86] hover:text-[#17191c]'
+              }`}
+            >
+              <Activity size={15} className={activeTab === 'LAB' ? 'text-[#c09748]' : 'text-[#979799]'} />
+              <span>Recognition Lab (Admin)</span>
+            </button>
 
-        <button
-          onClick={() => handleTabSwitch('PAYROLL')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'PAYROLL'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <DollarSign size={15} className={activeTab === 'PAYROLL' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Payroll & OT Wages</span>
-        </button>
+            <button
+              onClick={() => handleTabSwitch('PAYROLL')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'PAYROLL'
+                  ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                  : 'text-[#777b86] hover:text-[#17191c]'
+              }`}
+            >
+              <DollarSign size={15} className={activeTab === 'PAYROLL' ? 'text-[#c09748]' : 'text-[#979799]'} />
+              <span>Payroll & OT Wages</span>
+            </button>
 
-        <button
-          onClick={() => handleTabSwitch('SHIFTS')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'SHIFTS'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <Clock size={15} className={activeTab === 'SHIFTS' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Shift Rules & Holidays</span>
-        </button>
+            <button
+              onClick={() => handleTabSwitch('SHIFTS')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                activeTab === 'SHIFTS'
+                  ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                  : 'text-[#777b86] hover:text-[#17191c]'
+              }`}
+            >
+              <Clock size={15} className={activeTab === 'SHIFTS' ? 'text-[#c09748]' : 'text-[#979799]'} />
+              <span>Shift Rules & Holidays</span>
+            </button>
+          </>
+        )}
       </div>
 
       {/* Active Tab View */}

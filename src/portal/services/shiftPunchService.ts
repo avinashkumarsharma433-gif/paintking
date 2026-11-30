@@ -5,6 +5,7 @@
  */
 
 import { AttendanceRecord, Employee, LocationStamp, PunchEvidenceMetadata, TerminalConfig } from '../types/hrAttendanceTypes';
+import { getLocalIsoDate } from '../types/portalTypes';
 
 export interface ShiftResolutionResult {
   allowed: boolean;
@@ -35,7 +36,14 @@ export function getOperationalShiftDate(now: Date, shiftName: string): string {
     dateCopy.setDate(dateCopy.getDate() - 1);
   }
 
-  return dateCopy.toISOString().split('T')[0];
+  return getLocalIsoDate(dateCopy);
+}
+
+/** Parses YYYY-MM-DD + HH:MM(:SS) as local calendar time (never UTC midnight). */
+function parseLocalPunchDate(isoDate: string, timeStr: string): Date {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const [inH, inM, inS] = timeStr.split(':').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, inH || 0, inM || 0, inS || 0, 0);
 }
 
 /**
@@ -66,9 +74,7 @@ export function resolveShiftPunch(
   if (!currentRecord) {
     currentRecord = safeRecords.find((r) => {
       if (!r.inTime || r.outTime) return false;
-      const [inH, inM, inS] = r.inTime.split(':').map(Number);
-      const inDate = new Date(r.date);
-      inDate.setHours(inH || 0, inM || 0, inS || 0, 0);
+      const inDate = parseLocalPunchDate(r.date, r.inTime);
       const elapsedHours = (nowMs - inDate.getTime()) / (1000 * 60 * 60);
       return elapsedHours <= maxShiftHours;
     });
@@ -131,9 +137,7 @@ export function resolveShiftPunch(
 
   // Record has IN, now updating/extending OUT punch
   if (currentRecord.inTime) {
-    const [inH, inM, inS] = currentRecord.inTime.split(':').map(Number);
-    const inDate = new Date(currentRecord.date);
-    inDate.setHours(inH || 0, inM || 0, inS || 0, 0);
+    const inDate = parseLocalPunchDate(currentRecord.date, currentRecord.inTime);
     const elapsedMinutes = (nowMs - inDate.getTime()) / (1000 * 60);
 
     // Minimum gap to avoid immediate double trigger (e.g. standing in front of camera)

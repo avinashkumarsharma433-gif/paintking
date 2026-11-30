@@ -1776,6 +1776,7 @@ export interface HRLeaveRecord {
 // 17. Machine & Measuring Equipment Calibration Register (PK-MTN-CAL-001)
 export interface CalibrationRecord {
   id: string; // e.g. "CAL-2026-001"
+  plant?: PlantLocation;
   equipmentName: string; // e.g. "X-Rite Spectrophotometer", "Elcometer 456 DFT Gauge", "Ford Cup No. 4"
   equipmentCode: string; // e.g. "PK-EQ-SPC-01"
   makeModel: string; // e.g. "X-Rite Ci62"
@@ -1955,12 +1956,22 @@ function normalizeComparableIsoDate(dateStr?: string): string {
 }
 
 /**
+ * Returns local calendar date in YYYY-MM-DD format (avoids UTC drift between 00:00–05:29 IST).
+ */
+export function getLocalIsoDate(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
  * Auto-expires past-date Active PainterAssignments that logged 0 output (actualCompletedQty === 0),
  * automatically freeing their allocated dailyTargetQty back into computeAssignmentBalance.
  */
 export function expireStalePainterAssignments(
   assignments: PainterAssignment[],
-  todayIso: string = new Date().toISOString().split('T')[0]
+  todayIso: string = getLocalIsoDate()
 ): { assignments: PainterAssignment[]; expiredCount: number } {
   let expiredCount = 0;
   const next = assignments.map(asg => {

@@ -198,7 +198,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       icon: ShieldCheck,
       badge: 'QA Gates',
       badgeColor: 'bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]',
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'QA_QC', 'MANAGER_QA'],
+      roles: ['DIRECTOR', 'PLANT_HEAD', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR'],
       subItems: [
         { label: 'Gate 0: Inward Quality (IQC)', subTab: 'IQC' },
         { label: 'Gate 1: Pre-Production (PIR)', subTab: 'PIR' },
@@ -215,7 +215,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       docCode: 'PK-STR-PKG-001',
       icon: PackageCheck,
       badge: null,
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'STORES', 'PRODUCTION', 'QA_QC', 'MANAGER_QA'],
+      roles: ['DIRECTOR', 'PLANT_HEAD', 'STORES', 'PRODUCTION', 'QA_QC', 'MANAGER_QA', 'OQC_PDI_INSPECTOR'],
       subItems: [
         { label: 'Box Packing Slips & QR Codes', subTab: 'PACKING_SLIPS' },
         { label: 'Barcode Traceability Scan', subTab: 'TRACEABILITY' },
@@ -244,12 +244,12 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       docCode: 'PK-HR-LV-01',
       icon: UserCheck,
       badge: null,
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'OPERATOR', 'SECURITY', 'BILLING'],
+      roles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'OPERATOR', 'SECURITY', 'BILLING'],
       subItems: [
         { label: 'Live Face Terminal', subTab: 'TERMINAL' },
-        { label: 'Attendance Register', subTab: 'REGISTER', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'BILLING'] },
+        { label: 'Attendance Register', subTab: 'REGISTER', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING'] },
         { label: 'Employee Master & Biometrics', subTab: 'DIRECTORY', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Leave Sanctions (PK-HR-LV-01)', subTab: 'LEAVE', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'BILLING', 'SECURITY'] },
+        { label: 'Leave Sanctions (PK-HR-LV-01)', subTab: 'LEAVE', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING', 'SECURITY', 'OPERATOR'] },
         { label: 'Recognition Lab (Admin)', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
         { label: 'Payroll & OT Wages', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
         { label: 'Shift Rules & Holidays', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
@@ -468,17 +468,13 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
                           currentUser.role === 'SUPER_ADMIN' ||
                           currentUser.role === 'DIRECTOR' ||
                           currentUser.role === 'PLANT_HEAD' ||
-                          sub.allowedRoles.includes(currentUser.role) ||
-                          Boolean(
-                            currentUser.allowedModules?.includes(item.id) &&
-                              !['DIRECTORY', 'LAB', 'PAYROLL', 'SHIFTS'].includes(sub.subTab)
-                          )
+                          sub.allowedRoles.includes(currentUser.role)
                         )
                         .map((sub, sIdx) => {
                         const isSubActive = isActive && (
                           activeSubTab === sub.subTab || 
                           (!activeSubTab && sIdx === 0) ||
-                          (item.id === 'qa' && (activeSubTab === 'IQC' || !activeSubTab) && sub.subTab === 'PENDING')
+                          (item.id === 'qa' && !activeSubTab && sub.subTab === 'IQC')
                         );
                         return (
                           <button

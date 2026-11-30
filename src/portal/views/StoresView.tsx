@@ -294,7 +294,7 @@ export const StoresView: React.FC = () => {
       });
 
     return [...acceptedIqcJobs, ...inwardPassedJobs];
-  }, [iqcRecords, materialInwardLogs, grnList]);
+  }, [iqcRecords, materialInwardLogs, grnList, activePlant]);
 
   // Shelf-Life & Aging Master Rules for ALL Industrial Materials (Chemicals, Paints & Substrates)
   const getShelfLifeConfig = (partCode: string, partDesc: string) => {
@@ -404,7 +404,7 @@ export const StoresView: React.FC = () => {
         shelfHealth
       };
     });
-  }, [grnList, jobCards, customIssuedRecords]);
+  }, [grnList, jobCards, customIssuedRecords, activePlant]);
 
   // FIFO 1st Priority Lot Calculation: For each part code, the oldest inward lot with available balance > 0
   const fifoPriorityGrnSet = useMemo(() => {
@@ -431,7 +431,7 @@ export const StoresView: React.FC = () => {
 
   // Batch-wise Shelf-Life Calculation (Using REAL batch expiryDate from stockBatches)
   const batchShelfLifeList = useMemo(() => {
-    const batches = stockBatches.filter(b => !activePlant || b.plant.toLowerCase() === activePlant.toLowerCase());
+    const batches = stockBatches.filter(b => matchesPlant(b.plant, activePlant));
     return batches.map(b => {
       const life = calculateBatchShelfLife(b);
       return {
@@ -763,7 +763,7 @@ export const StoresView: React.FC = () => {
             {totalIssuedPieces.toLocaleString('en-IN')} pcs
           </div>
           <div className="text-[10px] sm:text-[11px] text-[#777b86] truncate">
-            {customIssuedRecords.length} Issue Slips generated
+            {allIssuedSlips.length} Issue Slips generated
           </div>
         </div>
 
@@ -886,7 +886,7 @@ export const StoresView: React.FC = () => {
             <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
               activeTab === 'ISSUED_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
             }`}>
-              {customIssuedRecords.length}
+              {allIssuedSlips.length}
             </span>
           </button>
 
@@ -1847,9 +1847,10 @@ export const StoresView: React.FC = () => {
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
+                                disabled={!isStoreIncharge}
                                 onClick={() => handleOpenGrnForPending(job)}
-                                className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95 shrink-0"
-                                title="Accept Lot into Store & Generate Official GRN (DOC NO: 00)"
+                                className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95 shrink-0"
+                                title={isStoreIncharge ? "Accept Lot into Store & Generate Official GRN (DOC NO: 00)" : "Stores Incharge / Plant Head role required"}
                               >
                                 <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
                                 <span>Accept & Create GRN</span>
@@ -1910,8 +1911,9 @@ export const StoresView: React.FC = () => {
                       <div className="pt-2 border-t border-[#ececec] grid grid-cols-2 gap-2">
                         <button
                           type="button"
+                          disabled={!isStoreIncharge}
                           onClick={() => handleOpenGrnForPending(job)}
-                          className="h-8.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs active:scale-95"
+                          className="h-8.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs active:scale-95"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
                           <span>Accept & GRN</span>

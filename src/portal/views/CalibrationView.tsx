@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { CalibrationRecord } from '../types/portalTypes';
+import { matchesPlant } from '../utils/portalAuth';
 import { 
   Wrench, 
   CheckCircle2, 
@@ -27,11 +28,12 @@ export const CalibrationView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VALID' | 'DUE_SOON' | 'OVERDUE'>('ALL');
   const [editingRecord, setEditingRecord] = useState<CalibrationRecord | null>(null);
 
-  const validCount = calibrationList.filter(c => c.status === 'Calibrated (Valid)').length;
-  const dueSoonCount = calibrationList.filter(c => c.status === 'Due Soon').length;
-  const overdueCount = calibrationList.filter(c => c.status === 'Overdue (Locked)').length;
+  const plantCalibrations = calibrationList.filter(c => matchesPlant(c.plant || 'Haridwar', activePlant));
+  const validCount = plantCalibrations.filter(c => c.status === 'Calibrated (Valid)').length;
+  const dueSoonCount = plantCalibrations.filter(c => c.status === 'Due Soon').length;
+  const overdueCount = plantCalibrations.filter(c => c.status === 'Overdue (Locked)').length;
 
-  const filtered = calibrationList.filter(c => {
+  const filtered = plantCalibrations.filter(c => {
     const matchesSearch = 
       c.equipmentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.equipmentCode.toLowerCase().includes(searchQuery.toLowerCase()) ||

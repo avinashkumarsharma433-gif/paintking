@@ -87,7 +87,11 @@ export const QAView: React.FC = () => {
     setActiveSubTab: setGlobalSubTab
   } = usePortalStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'PIR' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>('IQC');
+  const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'PIR' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
+    if (currentUser.role === 'FPA_IPQC_INSPECTOR') return 'FPA';
+    if (currentUser.role === 'OQC_PDI_INSPECTOR') return 'OQC';
+    return 'IQC';
+  });
   const [iqcViewTab, setIqcViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
 
   useEffect(() => {
@@ -172,10 +176,11 @@ export const QAView: React.FC = () => {
   });
 
   useEffect(() => {
-    if (currentUser.role === 'MANAGER_QA' || currentUser.role === 'QA_QC') {
-      // Manager QA has complete unified clearance and oversight across all 5 Quality Gates
+    if (!globalSubTab) {
+      if (currentUser.role === 'FPA_IPQC_INSPECTOR') setActiveSubTab('FPA');
+      else if (currentUser.role === 'OQC_PDI_INSPECTOR') setActiveSubTab('OQC');
     }
-  }, [currentUser.role]);
+  }, [currentUser.role, globalSubTab]);
 
   // Modal Visibility States
   const [showUniversalIqcModal, setShowUniversalIqcModal] = useState<boolean>(false);
@@ -585,7 +590,7 @@ export const QAView: React.FC = () => {
     });
 
     return Array.from(map.values());
-  }, [ipqcRecords]);
+  }, [ipqcRecords, activePlant]);
 
   const filteredGroupedIpqcJobCards = groupedIpqcJobCards.filter(item => {
     if (!ipqcSearchQuery.trim()) return true;
@@ -1211,7 +1216,7 @@ export const QAView: React.FC = () => {
       inspectionTime: generatedTime,
       generatedAt: now.toISOString(),
       generatedTimestamp: generatedTimestamp,
-      plant: activePlant,
+      plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
       vendorCustomer: masterIqcForm.vendorCustomer,
       supplierCustomer: masterIqcForm.vendorCustomer,
       partComponent: masterIqcForm.partComponent,
@@ -1243,6 +1248,7 @@ export const QAView: React.FC = () => {
       correctiveAction: masterIqcForm.correctiveAction,
       preventiveAction: masterIqcForm.preventiveAction,
       remarks: masterIqcForm.remarks,
+      deltaEValue: masterIqcForm.deltaEValue,
       status: masterIqcForm.status,
       preparedBy: masterIqcForm.preparedBy,
       verifiedBy: masterIqcForm.verifiedBy,
@@ -2700,11 +2706,16 @@ export const QAView: React.FC = () => {
                         <span className="text-[#777b86] font-mono text-[11px] whitespace-nowrap">({pir.partCode} &bull; {pir.jobCardNo})</span>
                       </div>
                       <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] sm:text-[11px] font-semibold whitespace-nowrap ${
-                          pir.overallStatus === 'Passed' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-red-50 border border-red-200 text-red-800'
-                        }`}>
-                          Result: {pir.overallStatus} (8/8 Checks)
-                        </span>
+                        {(() => {
+                          const pirResult = pir.overallResult || pir.overallStatus || 'Passed';
+                          return (
+                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] sm:text-[11px] font-semibold whitespace-nowrap ${
+                              pirResult === 'Passed' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-red-50 border border-red-200 text-red-800'
+                            }`}>
+                              Result: {pirResult} (8/8 Checks)
+                            </span>
+                          );
+                        })()}
                         <span className="text-[#777b86] font-mono text-[11px] whitespace-nowrap">{pir.date}</span>
                         <button
                           type="button"

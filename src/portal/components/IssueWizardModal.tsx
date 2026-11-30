@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
+import { matchesPlant } from '../utils/portalAuth';
 import { 
   MaterialRequisitionNote, 
   RequisitionLineItem, 
@@ -103,7 +104,7 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
 
   // Available batches matching plant
   const plantBatches = useMemo(() => {
-    return stockBatches.filter(b => !activePlant || b.plant.toLowerCase() === activePlant.toLowerCase());
+    return stockBatches.filter(b => matchesPlant(b.plant, activePlant));
   }, [stockBatches, activePlant]);
 
   // Initialize lines from MRN

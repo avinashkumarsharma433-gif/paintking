@@ -424,13 +424,24 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       dustSpot: (currentActiveSlot?.dustSpot === 'OK' || currentActiveSlot?.dustSpot === 'Pass') ? 'Pass' : 'Fail',
       overPaint: (currentActiveSlot?.overPaint === 'OK' || currentActiveSlot?.overPaint === 'Pass') ? 'Pass' : 'Fail',
       paintMissing: (currentActiveSlot?.paintMissing === 'OK' || currentActiveSlot?.paintMissing === 'Pass') ? 'Pass' : 'Fail',
-      L: Number(currentActiveSlot?.L) || 42.15,
-      a: Number(currentActiveSlot?.a) || 54.30,
-      b: Number(currentActiveSlot?.b) || 28.10,
-      deltaE: Number(currentActiveSlot?.deltaE) || 0.38,
-      overallFinishing: 'Pass',
+      L: Number(currentActiveSlot?.L || 0),
+      a: Number(currentActiveSlot?.a || 0),
+      b: Number(currentActiveSlot?.b || 0),
+      deltaE: currentActiveSlot?.deltaE !== undefined && currentActiveSlot?.deltaE !== '' ? Number(currentActiveSlot.deltaE) : 0,
+      overallFinishing:
+        ['bubble', 'dustSpot', 'overPaint', 'paintMissing', 'overallFinishing'].every(
+          k => (currentActiveSlot as Record<string, string>)?.[k] === 'OK' || (currentActiveSlot as Record<string, string>)?.[k] === 'Pass'
+        )
+          ? 'Pass'
+          : 'Fail',
       adhesionTest: 'Pass',
-      result: 'Pass',
+      result:
+        (currentActiveSlot?.deltaE === undefined || currentActiveSlot?.deltaE === '' || Number(currentActiveSlot.deltaE) <= 0.70) &&
+        ['bubble', 'dustSpot', 'overPaint', 'paintMissing', 'overallFinishing'].every(
+          k => (currentActiveSlot as Record<string, string>)?.[k] === 'OK' || (currentActiveSlot as Record<string, string>)?.[k] === 'Pass'
+        )
+          ? 'Pass'
+          : 'Fail',
       inspector: inspectedByShiftA,
       generatedTimestamp,
       createdAt: now.toISOString()

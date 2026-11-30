@@ -4,6 +4,7 @@ import {
   EmployeeMonthlyPayrollSummary, 
   DailyAttendanceSummary 
 } from '../types/hrAttendanceTypes';
+import { getLocalIsoDate } from '../types/portalTypes';
 
 export const STANDARD_WORK_HOURS_PER_DAY = 8.0;
 export const DEFAULT_DAILY_RATE = 750; // INR per day default
@@ -41,7 +42,7 @@ export function calculateEmployeeMonthlyPayroll(
 
   const dailyBreakdown: DailyAttendanceSummary[] = [];
 
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = getLocalIsoDate();
 
   for (let day = 1; day <= totalDaysInMonth; day++) {
     const dayStr = day < 10 ? `0${day}` : `${day}`;
@@ -68,7 +69,8 @@ export function calculateEmployeeMonthlyPayroll(
     if (!workMinutes && inTime && outTime) {
       const [inH, inM] = inTime.split(':').map(Number);
       const [outH, outM] = outTime.split(':').map(Number);
-      const diff = (outH * 60 + outM) - (inH * 60 + inM);
+      let diff = (outH * 60 + outM) - (inH * 60 + inM);
+      if (diff < 0) diff += 1440;
       if (diff > 0) workMinutes = diff;
     }
 

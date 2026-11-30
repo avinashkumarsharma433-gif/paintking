@@ -800,30 +800,36 @@ export const downloadStandardGateOutwardPdf = (item: MaterialOutwardRecord): voi
   doc.text('QUANTITY', 150, tableStartY + 4.5, { align: 'center' });
   doc.text('UNIT', 180, tableStartY + 4.5, { align: 'center' });
 
+  doc.setTextColor(23, 25, 28);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.0);
+  const descLines = doc.splitTextToSize(item.descriptionOfMaterial || 'Finished Painted Components', 98);
+  const dynamicRowHeight = Math.max(ROW_HEIGHT, descLines.length * 4.2 + 4.5);
+
   // Row 1
   const rowY = tableStartY + HEADER_HEIGHT;
   doc.setFillColor(255, 255, 255);
-  doc.rect(14, rowY, 182, ROW_HEIGHT, 'F');
+  doc.rect(14, rowY, 182, dynamicRowHeight, 'F');
 
   doc.setDrawColor(180, 185, 195);
   doc.setLineWidth(0.45);
-  doc.rect(14, tableStartY, 182, HEADER_HEIGHT + ROW_HEIGHT); // Outer border
-  doc.line(26, tableStartY, 26, rowY + ROW_HEIGHT);
-  doc.line(136, tableStartY, 136, rowY + ROW_HEIGHT);
-  doc.line(166, tableStartY, 166, rowY + ROW_HEIGHT);
+  doc.rect(14, tableStartY, 182, HEADER_HEIGHT + dynamicRowHeight); // Outer border
+  doc.line(26, tableStartY, 26, rowY + dynamicRowHeight);
+  doc.line(136, tableStartY, 136, rowY + dynamicRowHeight);
+  doc.line(166, tableStartY, 166, rowY + dynamicRowHeight);
 
   doc.setTextColor(23, 25, 28);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.0);
   doc.text('1', 20, rowY + 5.5, { align: 'center' });
-  doc.text(item.descriptionOfMaterial || 'Finished Painted Components', 32, rowY + 5.5);
+  doc.text(descLines, 30, rowY + 5.2);
   doc.setFont('helvetica', 'bold');
   doc.text(String(item.quantity || 1), 150, rowY + 5.5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.text(item.unit || 'Pcs', 180, rowY + 5.5, { align: 'center' });
 
   // Summary / Footer row
-  const sumY = rowY + ROW_HEIGHT;
+  const sumY = rowY + dynamicRowHeight;
   doc.setFillColor(242, 242, 243);
   doc.rect(14, sumY, 182, 7.0, 'FD');
   doc.line(136, sumY, 136, sumY + 7.0);
@@ -838,34 +844,44 @@ export const downloadStandardGateOutwardPdf = (item: MaterialOutwardRecord): voi
   doc.text(item.unit || 'Pcs', 180, sumY + 4.8, { align: 'center' });
 
   // Section 3: Verification & Security Remarks
-  const sigBoxY = sumY + 14;
+  const sigBoxY = sumY + 12;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  const remarkLines = doc.splitTextToSize(
+    item.remarks || 'Outward verified at factory gate barrier. Material cleared for physical transit.',
+    170
+  );
+  const remarkTextHeight = Math.max(8, remarkLines.length * 4.0);
+  const sigBoxHeight = 28 + remarkTextHeight;
+
   doc.setDrawColor(220, 222, 228);
   doc.setFillColor(250, 250, 251);
-  doc.roundedRect(14, sigBoxY, 182, 38, 3, 3, 'FD');
+  doc.roundedRect(14, sigBoxY, 182, sigBoxHeight, 3, 3, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.0);
   doc.setTextColor(23, 25, 28);
   doc.text('PHYSICAL VERIFICATION & SECURITY REMARKS', 20, sigBoxY + 5.5);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.0);
+  doc.setFontSize(7.8);
   doc.setTextColor(100, 105, 115);
-  doc.text(item.remarks || 'Outward verified at factory gate barrier. Material cleared for physical transit.', 20, sigBoxY + 11.0);
+  doc.text(remarkLines, 20, sigBoxY + 10.5);
 
+  const dividerY = sigBoxY + 11.5 + remarkTextHeight;
   doc.setDrawColor(230, 230, 230);
-  doc.line(20, sigBoxY + 17, 190, sigBoxY + 17);
+  doc.line(20, dividerY, 190, dividerY);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.0);
   doc.setTextColor(23, 25, 28);
-  doc.text('SECURITY OFFICER SIGN-OFF', 20, sigBoxY + 23);
-  doc.text('DISPATCH / LOGISTICS INCHARGE', 120, sigBoxY + 23);
+  doc.text('SECURITY OFFICER SIGN-OFF', 20, dividerY + 6);
+  doc.text('DISPATCH / LOGISTICS INCHARGE', 120, dividerY + 6);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.0);
   doc.setTextColor(100, 105, 115);
-  doc.text(item.securitySignature || 'Ram Singh (Gate Security)', 20, sigBoxY + 29);
-  doc.text('Authorized Dispatch Desk', 120, sigBoxY + 29);
+  doc.text(item.securitySignature || 'Ram Singh (Gate Security)', 20, dividerY + 12);
+  doc.text('Authorized Dispatch Desk', 120, dividerY + 12);
 
   // Footer Stamp
   const liveTimestamp = new Date().toLocaleString('en-IN', {

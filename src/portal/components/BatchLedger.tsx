@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { StockBatch, StockCategory, StockMaterialType } from '../types/portalTypes';
+import { matchesPlant } from '../utils/portalAuth';
 import { 
   calculateBatchShelfLife, 
   getEligibleSortedBatches,
@@ -263,7 +264,7 @@ export const BatchLedger: React.FC = () => {
 
   // Filter batches by plant
   const plantBatches = useMemo(() => {
-    return stockBatches.filter(b => !activePlant || b.plant.toLowerCase() === activePlant.toLowerCase());
+    return stockBatches.filter(b => matchesPlant(b.plant, activePlant));
   }, [stockBatches, activePlant]);
 
   // Unique Party options for Party-wise dropdown filter

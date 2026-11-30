@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { HRLeaveRecord } from '../types/portalTypes';
+import { HRLeaveRecord, getLocalIsoDate } from '../types/portalTypes';
 import { 
   UserCheck, 
   Plus, 
@@ -31,6 +31,9 @@ export const HRLeaveView: React.FC = () => {
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
 
   const selectedLeave = safeLeaves.find(l => l && l.id === selectedLeaveId) || safeLeaves[0] || null;
+  const canDeptApprove = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'DEPT_INCHARGE', 'PRODUCTION', 'HR', 'MANAGER_QA'].includes(currentUser.role);
+  const canHrVerify = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
+  const canMdSanction = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD'].includes(currentUser.role);
 
   return (
     <div className="space-y-8 pb-16">
@@ -214,7 +217,7 @@ export const HRLeaveView: React.FC = () => {
                 </div>
                 <div className="font-serif text-base font-medium text-slate-900">{selectedLeave.deptInchargeName || 'Pending'}</div>
                 <p className="text-[11px] text-slate-500">{selectedLeave.deptInchargeRemarks || 'Shift arrangement'}</p>
-                {selectedLeave.deptInchargeStatus === 'Pending' && (
+                {selectedLeave.deptInchargeStatus === 'Pending' && canDeptApprove && (
                   <div className="pt-2 flex gap-2">
                     <button
                       onClick={() => approveHRLeave(selectedLeave.id, 'Dept Incharge', 'Approved', 'Recommended. Shift covered.', currentUser.name)}
@@ -244,7 +247,7 @@ export const HRLeaveView: React.FC = () => {
                 </div>
                 <div className="font-serif text-base font-medium text-slate-900">{selectedLeave.hrName || 'Pending'}</div>
                 <p className="text-[11px] text-slate-500">{selectedLeave.hrRemarks || 'Leave balance verification'}</p>
-                {selectedLeave.hrStatus === 'Pending' && (
+                {selectedLeave.hrStatus === 'Pending' && canHrVerify && (
                   <div className="pt-2 flex gap-2">
                     <button
                       onClick={() => approveHRLeave(selectedLeave.id, 'HR', 'Approved', 'Leave balance verified: 8 days available.', currentUser.name)}
@@ -268,7 +271,7 @@ export const HRLeaveView: React.FC = () => {
                 </div>
                 <div className="font-serif text-base font-medium text-[#17191c]">{selectedLeave.mdName || 'Pending'}</div>
                 <p className="text-[11px] text-[#8a6521]">{selectedLeave.mdSignDate || 'Executive Director / Plant Head sign'}</p>
-                {selectedLeave.mdStatus === 'Pending' && (
+                {selectedLeave.mdStatus === 'Pending' && canMdSanction && (
                   <div className="pt-2 flex gap-2">
                     <button
                       onClick={() => approveHRLeave(selectedLeave.id, 'MD', 'Approved', 'Sanctioned.', currentUser.name)}
@@ -322,7 +325,7 @@ export const HRLeaveView: React.FC = () => {
                     leaveFromDate: (form.elements.namedItem('fromDate') as HTMLInputElement).value,
                     leaveToDate: (form.elements.namedItem('toDate') as HTMLInputElement).value,
                     totalDays: Number((form.elements.namedItem('totalDays') as HTMLInputElement).value),
-                    employeeSignatureDate: new Date().toISOString().split('T')[0],
+                    employeeSignatureDate: getLocalIsoDate(),
 
                     deptInchargeStatus: 'Pending',
                     hrStatus: 'Pending',

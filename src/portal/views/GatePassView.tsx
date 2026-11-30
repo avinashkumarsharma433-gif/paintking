@@ -9,7 +9,9 @@ import {
   MATERIAL_TYPE_OPTIONS,
   StockMaterialType,
   FinalisedVendor,
-  FinalisedVendorMaterial
+  FinalisedVendorMaterial,
+  PlantLocation,
+  getLocalIsoDate
 } from '../types/portalTypes';
 import { 
   ArrowDownLeft, 
@@ -200,8 +202,10 @@ export const GatePassView: React.FC = () => {
   const [paymentRefInput, setPaymentRefInput] = useState<string>('');
   const [paymentModeInput, setPaymentModeInput] = useState<string>('NEFT / RTGS Online Transfer');
 
-  // Pending Invoices waiting for Outward Dispatch
-  const pendingDispatchInvoices = billingInvoices.filter(inv => inv.status !== 'Dispatched');
+  // Pending Invoices waiting for Outward Dispatch (strictly plant-filtered)
+  const pendingDispatchInvoices = billingInvoices.filter(
+    inv => matchesPlant(inv.plant, activePlant) && inv.status !== 'Dispatched'
+  );
 
   // Stores-Dispatched FG Lots awaiting Security Outward Gate Pass (No Billing Dependency — Works directly with Tally workflow)
   const pendingStoreDispatchedFgGroups = React.useMemo(() => {
@@ -644,7 +648,7 @@ export const GatePassView: React.FC = () => {
       receivedBy: inwardHeader.receivedBy,
       securitySignature: inwardHeader.securitySignature,
       remarks: inwardHeader.remarks || 'Gate entry logged by Security. Awaiting Store receipt.',
-      plant: activePlant,
+      plant: (activePlant === 'ALL' ? 'Haridwar' : activePlant) as PlantLocation,
       status: 'Received at Gate'
     };
 
@@ -659,9 +663,22 @@ export const GatePassView: React.FC = () => {
     if (!outwardForm.partyName || !outwardForm.descriptionOfMaterial) return;
 
     const currentYear = new Date().getFullYear();
+    const todayLocal = getLocalIsoDate();
+    const matchedSlipPlant = outwardForm.packingSlipNos.length > 0
+      ? packingSlips.find(s => outwardForm.packingSlipNos.includes(s.slipNo))?.plant
+      : undefined;
+    const matchedInvPlant = outwardForm.invoiceRef
+      ? billingInvoices.find(i => i.invoiceNo === outwardForm.invoiceRef)?.plant
+      : undefined;
+    const resolvedOutPlant: PlantLocation = (
+      (matchedSlipPlant && matchedSlipPlant !== 'ALL' ? matchedSlipPlant : undefined) ||
+      (matchedInvPlant && matchedInvPlant !== 'ALL' ? matchedInvPlant : undefined) ||
+      (activePlant === 'ALL' ? 'Haridwar' : activePlant)
+    ) as PlantLocation;
+
     const newOutward: MaterialOutwardRecord = {
       srNo: `OUT-${currentYear}-${Math.floor(100 + Math.random() * 900)}`,
-      date: new Date().toISOString().split('T')[0],
+      date: todayLocal,
       vehicleNo: outwardForm.vehicleNo || 'DL-01-EE-7741',
       gatePassNo: outwardForm.gatePassNo,
       outTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
@@ -672,7 +689,7 @@ export const GatePassView: React.FC = () => {
       transporter: outwardForm.transporter,
       securitySignature: currentUser?.name ? `${currentUser.name} (Gate Security)` : 'Ram Singh (Gate Security)',
       remarks: outwardForm.remarks || 'Outward verified at Gate. Dispatched to Customer.',
-      plant: activePlant,
+      plant: resolvedOutPlant,
       invoiceRef: outwardForm.invoiceRef || undefined,
       woNo: outwardForm.woNo || undefined,
       boxCount: outwardForm.totalBoxes || undefined,
@@ -686,9 +703,9 @@ export const GatePassView: React.FC = () => {
     // Also register in central vehicle GatePass registry for physical exit tracking
     const newGatePass: GatePassRecord = {
       gatePassNo: outwardForm.gatePassNo,
-      date: new Date().toISOString().split('T')[0],
+      date: todayLocal,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
-      plant: activePlant,
+      plant: resolvedOutPlant,
       type: 'Outward',
       movementType: 'Finished Goods',
       partyName: outwardForm.partyName,
@@ -819,7 +836,10 @@ export const GatePassView: React.FC = () => {
         {/* Segmented View Switcher Buttons (Styled like IQC Dashboard) */}
         <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
           <button
-            onClick={() => setActiveTab('INWARD')}
+            onClick={() => {
+              setActiveTab('INWARD');
+              setActiveSubTab('INWARD');
+            }}
             className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
               activeTab === 'INWARD'
                 ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -836,7 +856,10 @@ export const GatePassView: React.FC = () => {
           </button>
 
           <button
-            onClick={() => setActiveTab('OUTWARD')}
+            onClick={() => {
+              setActiveTab('OUTWARD');
+              setActiveSubTab('OUTWARD');
+            }}
             className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
               activeTab === 'OUTWARD'
                 ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -859,7 +882,10 @@ export const GatePassView: React.FC = () => {
           </button>
 
           <button
-            onClick={() => setActiveTab('GATE_PASS')}
+            onClick={() => {
+              setActiveTab('GATE_PASS');
+              setActiveSubTab('GATE_PASS');
+            }}
             className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
               activeTab === 'GATE_PASS'
                 ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1554,25 +1580,25 @@ export const GatePassView: React.FC = () => {
             <div className="bg-white p-5 rounded-[20px] border border-[#ececec] shadow-xs">
               <div className="text-xs text-[#777b86]">Active Passes</div>
               <div className="text-2xl font-serif font-normal text-[#17191c] mt-1">
-                {gatePasses.filter(p => p.status === 'Open').length}
+                {plantGatePasses.filter(p => p.status === 'Open').length}
               </div>
             </div>
             <div className="bg-white p-5 rounded-[20px] border border-[#ececec] shadow-xs">
               <div className="text-xs text-[#777b86]">Closed / Exited Today</div>
               <div className="text-2xl font-serif font-normal text-emerald-700 mt-1">
-                {gatePasses.filter(p => p.status === 'Closed').length}
+                {plantGatePasses.filter(p => p.status === 'Closed').length}
               </div>
             </div>
             <div className="bg-white p-5 rounded-[20px] border border-[#ececec] shadow-xs">
               <div className="text-xs text-[#777b86]">Total Vehicles Logged</div>
               <div className="text-2xl font-serif font-normal text-[#c09748] mt-1">
-                {gatePasses.length}
+                {plantGatePasses.length}
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {gatePasses.map((gp) => (
+            {plantGatePasses.map((gp) => (
               <div key={gp.gatePassNo} className="bg-white rounded-[24px] border border-[#ececec] p-5 shadow-xs space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-[#ececec]">
                   <div className="flex items-center gap-2">
@@ -1594,16 +1620,16 @@ export const GatePassView: React.FC = () => {
                     <span className="font-mono font-semibold text-[#17191c]">{gp.vehicleNo}</span>
                   </div>
                   <div>
-                    <span className="text-[#777b86] block text-[11px]">Driver & Contact</span>
-                    <span className="font-normal text-[#17191c]">{gp.driverName} ({gp.driverPhone})</span>
+                    <span className="text-[#777b86] block text-[11px]">Party / Driver</span>
+                    <span className="font-normal text-[#17191c]">{gp.driverName ? `${gp.driverName}${gp.driverPhone ? ` (${gp.driverPhone})` : ''}` : gp.partyName}</span>
                   </div>
                   <div>
-                    <span className="text-[#777b86] block text-[11px]">Purpose</span>
-                    <span className="font-normal text-[#17191c]">{gp.purpose}</span>
+                    <span className="text-[#777b86] block text-[11px]">Purpose / Movement</span>
+                    <span className="font-normal text-[#17191c]">{gp.purpose || gp.movementType}</span>
                   </div>
                   <div>
                     <span className="text-[#777b86] block text-[11px]">Material Item</span>
-                    <span className="font-normal text-[#17191c]">{gp.materialDescription}</span>
+                    <span className="font-normal text-[#17191c] line-clamp-2">{gp.materialDescription || gp.itemDescription}</span>
                   </div>
                 </div>
 
@@ -1890,11 +1916,13 @@ export const GatePassView: React.FC = () => {
                   Gate Pass: {selectedInward.srNo}
                 </span>
                 <span className={`px-2.5 py-0.5 rounded-full font-bold border ${
-                  selectedInward.grnNo
+                  selectedInward.grnNo && !selectedInward.grnNo.includes('Pending')
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                     : 'bg-amber-50 text-amber-800 border-amber-200'
                 }`}>
-                  {selectedInward.grnNo ? `✓ GRN: ${selectedInward.grnNo}` : 'Pending Store GRN'}
+                  {selectedInward.grnNo && !selectedInward.grnNo.includes('Pending')
+                    ? `✓ GRN: ${selectedInward.grnNo}`
+                    : 'Pending Store GRN'}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full font-mono bg-gray-100 text-[#777b86] border border-gray-200 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-[#777b86]" />
@@ -1977,11 +2005,11 @@ export const GatePassView: React.FC = () => {
                     {/* Card 7 */}
                     <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
                       <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Store GRN Status</span>
-                      <div className={`font-mono font-bold text-xs ${selectedInward.grnNo ? 'text-emerald-700' : 'text-amber-700'}`}>
-                        {selectedInward.grnNo || 'Pending Store GRN'}
+                      <div className={`font-mono font-bold text-xs ${selectedInward.grnNo && !selectedInward.grnNo.includes('Pending') ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {selectedInward.grnNo && !selectedInward.grnNo.includes('Pending') ? selectedInward.grnNo : 'Pending Store GRN'}
                       </div>
                       <div className="text-[11px] text-[#777b86]">
-                        {selectedInward.grnNo ? 'Material Intake in Stores' : 'Awaiting Store Intake'}
+                        {selectedInward.grnNo && !selectedInward.grnNo.includes('Pending') ? 'Material Intake in Stores' : 'Awaiting Store Intake'}
                       </div>
                     </div>
 

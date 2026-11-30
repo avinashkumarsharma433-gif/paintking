@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { FinalQualityRelease, PackingSlipRecord } from '../types/portalTypes';
+import { FinalQualityRelease, PackingSlipRecord, PlantLocation } from '../types/portalTypes';
 import {
   Printer,
   FileDown,
@@ -35,6 +35,7 @@ interface OqcPackableRow {
   jobCardNo: string;
   woNo: string;
   customer: string;
+  plant: PlantLocation;
   assignmentId?: string;
   partCode: string;
   partDescription: string;
@@ -54,10 +55,18 @@ export const PackingView: React.FC = () => {
     packingSlips,
     packOqcClearedItem,
     updatePackingSlipBoxes,
-    dispatchFgStockFromPacking
+    dispatchFgStockFromPacking,
+    activeSubTab: globalSubTab
   } = usePortalStore();
 
   const [activeSubTab, setActiveSubTab] = useState<'oqc_queue' | 'fg_labels'>('oqc_queue');
+  useEffect(() => {
+    if (globalSubTab === 'fg_labels' || globalSubTab === 'PACKING_SLIPS' || globalSubTab === 'TRACEABILITY' || globalSubTab === 'PALLET') {
+      setActiveSubTab('fg_labels');
+    } else if (globalSubTab === 'oqc_queue') {
+      setActiveSubTab('oqc_queue');
+    }
+  }, [globalSubTab]);
   const [partyFilter, setPartyFilter] = useState<string>('ALL');
 
   // Strict Custody & Dispatch Role Segregation:
@@ -125,7 +134,7 @@ export const PackingView: React.FC = () => {
         items.forEach((it, idx) => {
           const alreadyPackedQty = plantSlips
             .filter(s => {
-              const sameRel = s.oqcReleaseId === rel.releaseId || s.woNo === rel.woNo;
+              const sameRel = s.oqcReleaseId ? s.oqcReleaseId === rel.releaseId : s.woNo === rel.woNo;
               if (!sameRel) return false;
               if (it.assignmentId && s.assignmentId) return s.assignmentId === it.assignmentId;
               return s.partCode === it.partCode && s.color === it.color;
@@ -142,6 +151,7 @@ export const PackingView: React.FC = () => {
               jobCardNo: rel.jobCardNo || rel.woNo,
               woNo: rel.woNo,
               customer: rel.customer,
+              plant: (rel.plant && rel.plant !== 'ALL' ? rel.plant : activePlant === 'ALL' ? 'Haridwar' : activePlant) as PlantLocation,
               assignmentId: it.assignmentId,
               partCode: it.partCode,
               partDescription: it.partDescription,
@@ -264,7 +274,7 @@ export const PackingView: React.FC = () => {
         painter: r.painter,
         packedBy: currentUser?.name || 'Packing Team',
         packedDate: new Date().toLocaleDateString('en-GB'),
-        plant: activePlant === 'ALL' ? 'Haridwar' : activePlant
+        plant: r.plant
       });
     }
 
@@ -283,7 +293,7 @@ export const PackingView: React.FC = () => {
       partCode: r.partCode,
       partDescription: r.partDescription,
       color: r.color,
-      plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+      plant: r.plant,
       packQty: qtyToPack,
       pcsPerBox: boxCap,
       totalBoxes,
@@ -347,7 +357,7 @@ export const PackingView: React.FC = () => {
           painter: r.painter,
           packedBy: currentUser?.name || 'Packing Team',
           packedDate: new Date().toLocaleDateString('en-GB'),
-          plant: activePlant === 'ALL' ? 'Haridwar' : activePlant
+          plant: r.plant
         });
       }
 
@@ -360,7 +370,7 @@ export const PackingView: React.FC = () => {
         partCode: r.partCode,
         partDescription: r.partDescription,
         color: r.color,
-        plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+        plant: r.plant,
         packQty: qtyToPack,
         pcsPerBox: boxCap,
         totalBoxes,

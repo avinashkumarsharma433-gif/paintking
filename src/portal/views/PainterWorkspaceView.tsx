@@ -130,6 +130,7 @@ export const PainterWorkspaceView: React.FC = () => {
     if (!matchesPlant(jc.plant, activePlant)) return false;
     const assigned = (jc.assignedPainterName || jc.painterName || '').trim().toLowerCase();
     const targetName = (activeTargetPainter?.name || '').trim().toLowerCase();
+    if (!assigned || !targetName) return false;
     const isMatching = assigned.includes(targetName) || targetName.includes(assigned);
     const isJobActive = jc.status !== 'Completed' && jc.status !== 'Closed' && jc.painterJobStatus !== 'Verified & Accepted';
     return isMatching && isJobActive;
@@ -139,22 +140,29 @@ export const PainterWorkspaceView: React.FC = () => {
     if (!matchesPlant(jc.plant, activePlant)) return false;
     const assigned = (jc.assignedPainterName || jc.painterName || '').trim().toLowerCase();
     const targetName = (activeTargetPainter?.name || '').trim().toLowerCase();
+    if (!assigned || !targetName) return false;
     const isMatching = assigned.includes(targetName) || targetName.includes(assigned);
     return isMatching && (jc.status === 'Completed' || jc.painterJobStatus === 'Verified & Accepted');
   });
 
-  // Active Daily Painter Assignments for the target painter
+  // Active Daily Painter Assignments for the target painter (plant-filtered via parent JobCard)
   const activeDailyAssignments = painterAssignments.filter(asg => {
+    const parentJc = jobCards.find(j => j.jobCardNo === asg.masterJobCardNo);
+    if (parentJc && !matchesPlant(parentJc.plant, activePlant)) return false;
     const assigned = (asg.painterName || '').trim().toLowerCase();
     const targetName = (activeTargetPainter?.name || '').trim().toLowerCase();
+    if (!assigned || !targetName) return false;
     const isMatching = assigned.includes(targetName) || targetName.includes(assigned);
     return isMatching && asg.status === 'Active';
   });
 
-  // Closed & Auto-Expired Daily Painter Assignments for History tab
+  // Closed & Auto-Expired Daily Painter Assignments for History tab (plant-filtered)
   const historyDailyAssignments = painterAssignments.filter(asg => {
+    const parentJc = jobCards.find(j => j.jobCardNo === asg.masterJobCardNo);
+    if (parentJc && !matchesPlant(parentJc.plant, activePlant)) return false;
     const assigned = (asg.painterName || '').trim().toLowerCase();
     const targetName = (activeTargetPainter?.name || '').trim().toLowerCase();
+    if (!assigned || !targetName) return false;
     const isMatching = assigned.includes(targetName) || targetName.includes(assigned);
     return isMatching && asg.status !== 'Active';
   });
@@ -175,7 +183,7 @@ export const PainterWorkspaceView: React.FC = () => {
       showToast(`🔒 Quality Gate 2 Block: First Part Approval (FPA) mandatory before starting mass spray.`);
       return;
     }
-    startPainterJob(jobCardNo, activeTargetPainter.name);
+    startPainterJob(jobCardNo, activeTargetPainter?.name || currentUser.name);
     showToast(`Job ${jobCardNo} started! Booth spraying timer is live.`);
   };
 
@@ -198,12 +206,13 @@ export const PainterWorkspaceView: React.FC = () => {
   };
 
   const handleVerifyJob = (jobCardNo: string) => {
-    verifyAndAcceptJob(jobCardNo, currentUser.name, 'Approved & verified on shop floor by Production Manager');
+    const jc = jobCards.find(j => j.jobCardNo === jobCardNo);
+    verifyAndAcceptJob(jobCardNo, jc?.goodQty || jc?.targetQty || 0, jc?.rejectQty || 0, `Approved & verified on shop floor by ${currentUser.name}`);
     showToast(`✓ Job ${jobCardNo} verified and accepted! Painter booth slot freed.`);
   };
 
   const handleReworkJob = (jobCardNo: string) => {
-    rejectAndRequestRework(jobCardNo, 'Defect observed: Requires de-nibbing and clear lacquer re-spray.');
+    rejectAndRequestRework(jobCardNo, 'Defect observed: Requires de-nibbing and clear lacquer re-spray.', 'Coating Defect');
     showToast(`⚠️ Job ${jobCardNo} routed back for floor rework.`);
   };
 
@@ -212,8 +221,8 @@ export const PainterWorkspaceView: React.FC = () => {
     setTimeout(() => setSuccessToast(null), 4000);
   };
 
-  const activeCount = activePainterJobs.length;
-  const loggedInPainterStats = getPainterPerformanceStats(loggedInPainter.name);
+  const activeCount = activeDailyAssignments.length > 0 ? activeDailyAssignments.length : activePainterJobs.length;
+  const loggedInPainterStats = getPainterPerformanceStats(loggedInPainter?.name || '');
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -1304,9 +1313,12 @@ export const PainterWorkspaceView: React.FC = () => {
             setSelectedAssignmentForClose(null);
           }}
           assignment={selectedAssignmentForClose}
-          onCloseShift={(data) => {
-            closePainterAssignment(data);
-            showToast(`✓ Shift closed for ${selectedAssignmentForClose.painterName}. Production logged & store stock updated!`);
+          onCloseShift={(assignmentId, completionData, materialReconciliations) => {
+            const res = closePainterAssignment(assignmentId, completionData, materialReconciliations);
+            if (res.success) {
+              showToast(`✓ Shift closed for ${selectedAssignmentForClose.painterName}. Production logged & store stock updated!`);
+            }
+            return res;
           }}
         />
       )}

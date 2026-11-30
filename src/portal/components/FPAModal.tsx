@@ -282,7 +282,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
     const fpaData = {
       date,
-      plant: activePlant,
+      plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
       woNo,
       jobCardNo,
       customer,
@@ -328,12 +328,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       overallResult: (isEligibleForApproval ? 'Approved' : 'Hold') as 'Approved' | 'Hold' | 'Rejected'
     };
 
-    createFPARecord(fpaData);
-
-    const generatedRecord: FPARecord = {
-      ...fpaData,
-      reportNo: `PK-FPA-2026-${Math.floor(1000 + Math.random() * 9000)}`
-    };
+    const generatedRecord = createFPARecord(fpaData);
     setCreatedFpa(generatedRecord);
 
     if (onSuccess) {

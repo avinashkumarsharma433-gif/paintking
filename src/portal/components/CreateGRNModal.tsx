@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, MATERIAL_TYPE_OPTIONS, StockMaterialType } from '../types/portalTypes';
+import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, MATERIAL_TYPE_OPTIONS, StockMaterialType, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
+import { matchesPlant } from '../utils/portalAuth';
 import { isChemicalConsumable } from '../utils/stockEngine';
 import { 
   CheckCircle2, 
@@ -35,7 +36,7 @@ interface CreateGRNModalProps {
 export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose, pendingJob }) => {
   const { addGRN, activePlant, currentUser, materialInwardLogs } = usePortalStore();
 
-  const latestGateInward = materialInwardLogs[0];
+  const latestGateInward = materialInwardLogs.find(inw => matchesPlant(inw.plant, activePlant));
 
   // Success & Duplicate-Guard states after receiving material into store
   const [createdGRN, setCreatedGRN] = useState<GoodsReceiptNote | null>(null);
@@ -201,14 +202,21 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
     setItems(prev => prev.map(it => it.id === id ? { ...it, [field]: val } : it));
   };
 
+  const resolvedGrnPlant: PlantLocation = (
+    pendingJob?.inwardRecord?.plant ||
+    pendingJob?.iqcRecord?.plant ||
+    latestGateInward?.plant ||
+    (activePlant === 'ALL' ? 'Haridwar' : activePlant)
+  ) as PlantLocation;
+
   // Preview object matching GoodsReceiptNote
   const previewGRN: GoodsReceiptNote = {
     docNo: 'Doc No:00',
     revNo: '00',
-    revDate: new Date().toISOString().split('T')[0],
+    revDate: getLocalIsoDate(),
     grnNo,
     date: receivedDate,
-    plant: activePlant,
+    plant: resolvedGrnPlant,
     vehicleNo,
     supplierCustomer,
     invoiceChallanNo,

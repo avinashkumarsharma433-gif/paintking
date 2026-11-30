@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { Employee, AttendanceRecord } from '../types/hrAttendanceTypes';
+import { getLocalIsoDate } from '../types/portalTypes';
 import { 
   drawStandardPdfHeader, 
   TABLE_BORDER_COLOR, 
@@ -38,6 +39,8 @@ export function exportPlantMusterRollCSV(
   const dayCols = Array.from({ length: daysInMonth }, (_, i) => String(i + 1).padStart(2, '0'));
   const header = ['Emp ID', 'Name', 'Department', 'Designation', ...dayCols, 'Total Present', 'Half Days', 'Total Absent', 'Total Work Hours'];
 
+  const todayIso = getLocalIsoDate();
+
   const rows = targetEmployees.map((emp) => {
     let presentCount = 0;
     let halfDayCount = 0;
@@ -57,7 +60,8 @@ export function exportPlantMusterRollCSV(
         return 'A';
       }
 
-      if (rec.status === 'HALF_DAY') {
+      const isMissingOutClosed = Boolean(rec.inTime && !rec.outTime && dateStr < todayIso && rec.status !== 'ON_LEAVE');
+      if (rec.status === 'HALF_DAY' || isMissingOutClosed) {
         halfDayCount++;
         totalMinutes += rec.totalWorkMinutes || 240;
         return 'HD';
