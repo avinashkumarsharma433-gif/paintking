@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PaintingBooth, PainterProfile, resolveJobCardInwardParts } from '../types/portalTypes';
+import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PaintingBooth, PainterProfile, PainterAssignment, resolveJobCardInwardParts } from '../types/portalTypes';
 import { 
   AlertTriangle, 
   Plus, 
@@ -55,6 +55,7 @@ import { BoothConfigModal } from '../components/BoothConfigModal';
 import { PainterConfigModal } from '../components/PainterConfigModal';
 import { DailyAssignmentModal } from '../components/DailyAssignmentModal';
 import { ShiftCloseModal } from '../components/ShiftCloseModal';
+import { ReassignPainterModal } from '../components/ReassignPainterModal';
 import { PainterDetailProfileView } from './PainterDetailProfileView';
 import { downloadStandardPreProductionPdf, downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
@@ -274,6 +275,7 @@ export const JobCardsView: React.FC = () => {
     painterAssignments,
     assignmentMaterialLogs,
     createPainterAssignmentsBatch,
+    reassignPainterAssignment,
     closePainterAssignment,
     getPainterConsumablesLedger
   } = usePortalStore();
@@ -284,6 +286,7 @@ export const JobCardsView: React.FC = () => {
 
   const [showShiftCloseModal, setShowShiftCloseModal] = useState<boolean>(false);
   const [selectedAssignmentForClose, setSelectedAssignmentForClose] = useState<any | null>(null);
+  const [reassigningAssignment, setReassigningAssignment] = useState<PainterAssignment | null>(null);
 
   // Drawer / Drilldown State for Master Job Card Details
   const [selectedMasterDrilldown, setSelectedMasterDrilldown] = useState<JobCard | null>(null);
@@ -1794,14 +1797,16 @@ export const JobCardsView: React.FC = () => {
                           { sourceGrnNo: prio.grnNo, partCode: prio.partCode, partDescription: prio.partDescription, targetQty: totalLotQty },
                           grnList
                         );
-                    const assignedPaintersCount = masterCard
+                    const jcAllAssignments = masterCard
                       ? painterAssignments.filter(
                           a => a.masterJobCardNo === masterCard.jobCardNo || a.masterJobCardId === masterCard.jobCardNo
-                        ).length
-                      : 0;
+                        )
+                      : [];
+                    const activeJcAssignments = jcAllAssignments.filter(a => a.status === 'Active');
+                    const expiredJcAssignmentsCount = jcAllAssignments.filter(a => a.status === 'Expired').length;
+                    const assignedPaintersCount = jcAllAssignments.length;
                     const completedOkQty = masterCard
-                      ? painterAssignments
-                          .filter(a => a.masterJobCardNo === masterCard.jobCardNo || a.masterJobCardId === masterCard.jobCardNo)
+                      ? jcAllAssignments
                           .reduce((s, a) => s + Number(a.actualCompletedQty || 0), 0) || Number(masterCard.goodQty || 0)
                       : 0;
 
@@ -1967,6 +1972,62 @@ export const JobCardsView: React.FC = () => {
                           </div>
                         )}
 
+                        {/* 3B. ACTIVE PAINTER TASKS WITH DIRECT REASSIGN / TRANSFER */}
+                        {masterCard && activeJcAssignments.length > 0 && (
+                          <div className="p-3.5 rounded-[18px] bg-[#fafafb] border border-[#ececec] space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#8a6521] flex items-center gap-1.5">
+                                <Paintbrush className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Active Painter Tasks ({activeJcAssignments.length})</span>
+                              </span>
+                            </div>
+                            <div className="space-y-2">
+                              {activeJcAssignments.map(asg => {
+                                const remQty = Math.max(
+                                  0,
+                                  Number(asg.dailyTargetQty || 0) -
+                                    Number(asg.actualCompletedQty || 0) -
+                                    Number(asg.scrapQty || 0)
+                                );
+                                return (
+                                  <div
+                                    key={asg.id}
+                                    className="p-2.5 rounded-[14px] bg-white border border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div className="min-w-0 space-y-0.5">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-mono font-bold text-[#8a6521] text-[11px]">
+                                          {asg.assignmentId || asg.id}
+                                        </span>
+                                        <strong className="text-[#17191c]">{asg.painterName}</strong>
+                                        <span className="text-[11px] text-[#777b86] font-mono">
+                                          • {asg.boothNumber} • {asg.assignmentDate}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-[#777b86]">
+                                        {asg.partDescription || asg.partCode || 'Coating Task'}
+                                        {asg.colorShade ? ` (${asg.colorShade})` : ''} • Done:{' '}
+                                        <strong className="text-emerald-700 font-mono">{asg.actualCompletedQty || 0}</strong> /{' '}
+                                        <strong className="text-[#17191c] font-mono">{asg.dailyTargetQty} Pcs</strong>
+                                      </div>
+                                    </div>
+                                    {remQty > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setReassigningAssignment(asg)}
+                                        className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center active:scale-95"
+                                      >
+                                        <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                                        <span>Reassign / Transfer</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         {/* 4. CLEAN FOOTER: Master Job Card Info & Open / PDF / Delete Actions */}
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[#f2f2f3]">
                           <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
@@ -1978,6 +2039,11 @@ export const JobCardsView: React.FC = () => {
                                 <span className="text-[#777b86]">
                                   • Painters Assigned: <strong className="text-[#17191c]">{assignedPaintersCount}</strong>
                                 </span>
+                                {expiredJcAssignmentsCount > 0 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                                    {expiredJcAssignmentsCount} Expired (Qty Freed)
+                                  </span>
+                                )}
                               </>
                             ) : (
                               <span className="text-[#777b86]">Ready — click right to open Master Job Card</span>
@@ -4482,6 +4548,28 @@ export const JobCardsView: React.FC = () => {
           }}
         />
       )}
+
+      {/* Reassign / Transfer Active Painter Task Modal */}
+      <ReassignPainterModal
+        isOpen={Boolean(reassigningAssignment)}
+        onClose={() => setReassigningAssignment(null)}
+        assignment={reassigningAssignment}
+        painters={filteredPainters}
+        booths={filteredBooths}
+        onConfirmTransfer={(params) => {
+          const res = reassignPainterAssignment({
+            ...params,
+            transferredBy: currentUser?.name
+          });
+          if (res.success && res.newAssignment) {
+            setToastMessage(
+              `✓ Transferred ${params.transferQty.toLocaleString('en-IN')} Pcs to ${params.newPainterName} (${params.newBoothNumber}) • Audit logged!`
+            );
+            setTimeout(() => setToastMessage(null), 4000);
+          }
+          return res;
+        }}
+      />
     </div>
   );
 };

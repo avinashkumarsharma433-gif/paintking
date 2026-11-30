@@ -151,6 +151,14 @@ export const PainterWorkspaceView: React.FC = () => {
     return isMatching && asg.status === 'Active';
   });
 
+  // Closed & Auto-Expired Daily Painter Assignments for History tab
+  const historyDailyAssignments = painterAssignments.filter(asg => {
+    const assigned = (asg.painterName || '').trim().toLowerCase();
+    const targetName = (activeTargetPainter?.name || '').trim().toLowerCase();
+    const isMatching = assigned.includes(targetName) || targetName.includes(assigned);
+    return isMatching && asg.status !== 'Active';
+  });
+
   const checkIsFpaApproved = (jc: JobCard): boolean => {
     if (jc.fpaStatus === 'Approved') return true;
     return fpaRecords.some(f => (
@@ -1024,6 +1032,77 @@ export const PainterWorkspaceView: React.FC = () => {
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Daily Assignments History (Closed & Auto-Expired Un-updated Past Shifts) */}
+          <div className="bg-white rounded-[24px] border border-[#ececec] p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
+              <div>
+                <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
+                  Daily Shift &amp; Expired Assignment History ({historyDailyAssignments.length})
+                </h3>
+                <p className="text-xs text-[#777b86] mt-0.5">
+                  Past shifts that were closed, transferred, or auto-expired due to 0 output update (qty freed back to Master JC).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-xs font-mono font-bold">
+                  {historyDailyAssignments.filter(a => a.status === 'Expired').length} Expired
+                </span>
+              </div>
+            </div>
+
+            {historyDailyAssignments.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                No closed or expired daily shift assignments yet for {activeTargetPainter.name}.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {historyDailyAssignments.map(asg => {
+                  const isExpired = asg.status === 'Expired';
+                  return (
+                    <div
+                      key={asg.id}
+                      className={`p-4 rounded-[18px] border space-y-2 shadow-2xs text-xs ${
+                        isExpired ? 'bg-rose-50/40 border-rose-200' : 'bg-[#fafafb] border-[#ececec]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#ececec]">
+                        <span className="font-mono font-bold text-[#8a6521]">{asg.assignmentId || asg.id}</span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                            isExpired
+                              ? 'bg-rose-100 text-rose-800 border-rose-200'
+                              : asg.status === 'Closed - Target Met'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-amber-50 text-amber-900 border-amber-200'
+                          }`}
+                        >
+                          {asg.status}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-[#17191c]">
+                        {asg.masterJobCardNo} • {asg.partDescription || asg.partCode || 'Coating Task'}
+                      </div>
+                      <div className="text-[11px] text-[#777b86] font-mono">
+                        {asg.assignmentDate} ({asg.shift}) • {asg.boothNumber}
+                      </div>
+                      <div className="p-2 rounded-[12px] bg-white border border-[#ececec] flex items-center justify-between font-mono text-[11px]">
+                        <span>
+                          Done: <strong className="text-emerald-700">{asg.actualCompletedQty || 0} Pcs</strong>
+                        </span>
+                        <span className="text-[#777b86]">Target: {asg.dailyTargetQty} Pcs</span>
+                      </div>
+                      {isExpired && (
+                        <div className="text-[10.5px] text-rose-700 font-medium">
+                          Auto-expired (0 Pcs updated) — allocated qty freed back to Master Job Card.
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

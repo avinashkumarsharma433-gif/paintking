@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-11-30: Daily Painter Assignment Auto-Expiry & Active Task Reassign/Transfer (`portalTypes.ts`, `PortalStoreContext.tsx`, `ReassignPainterModal.tsx`, `JobCardsView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` & `src/portal/context/PortalStoreContext.tsx`: Added `'Expired'` to `AssignmentStatus`, `expireStalePainterAssignments` auto-expiring past-date (`assignmentDate < today`) un-updated (`actualCompletedQty === 0`) Active tasks so `computeAssignmentBalance` automatically frees their qty back to Master JC, plus `reassignPainterAssignment` transferring remaining qty to a new Painter/Booth with linked assignment IDs, MRN sync, and `JobCard` audit progress log.
+    - `src/portal/components/ReassignPainterModal.tsx`, `src/portal/views/JobCardsView.tsx` & `src/portal/components/JobCardModal.tsx`: Added direct `Reassign / Transfer` button on every `Active` painter task and `'Expired'` status pills/counters.
+    - `src/portal/views/PainterWorkspaceView.tsx`: Moved `'Expired'` / closed daily assignments into `COMPLETED` History tab (`Daily Shift & Expired Assignment History`) while keeping `Active` queue clean.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.94s).
+
 - 2026-11-30: Mandatory OUT Half-Day Payroll Rule, Pure Fullscreen Camera Kiosk, Auto-Schedule Window & Welcome/Bye Voice (`HRAttendanceTerminal.tsx`, `voiceService.ts`, `payrollCalculationService.ts`, `HRAttendanceRegister.tsx`, `HRSuiteView.tsx`, `hrAttendanceTypes.ts`)
   - Files touched:
     - `src/portal/services/payrollCalculationService.ts` & `src/portal/modules/hr/HRAttendanceRegister.tsx`: Past closed days with `IN` but missing `OUT` now auto-resolve to `HALF_DAY` (50% pay, 0 OT) and flag `Missing OUT (Half Day)`; `HRSuiteView.tsx` (`handleManualOverride`) restores full/half status when HR adds missing `OUT`.

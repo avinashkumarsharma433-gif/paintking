@@ -653,7 +653,7 @@ export interface JobCardDailyTargetRecord {
 
 export type AssignmentShiftType = 'General Day Shift (08:30 - 18:30)' | 'Day 12H' | 'Night 12H' | 'Rotational Shift';
 export type AssignmentProcessStage = 'Primer' | 'Basecoat' | 'Topcoat / Clear Coat' | 'Full Coating System';
-export type AssignmentStatus = 'Active' | 'Closed - Target Met' | 'Closed - Partial/Incomplete';
+export type AssignmentStatus = 'Active' | 'Closed - Target Met' | 'Closed - Partial/Incomplete' | 'Expired';
 
 export interface PainterDailyMaterialAllocation {
   materialName: string;
@@ -750,6 +750,19 @@ export interface PainterAssignment {
   efficiency?: number;                 // Compatibility alias
   remarks?: string;                    // e.g. "Painter absent next day", "Cleanroom filter replaced"
   materialLogs?: AssignmentMaterialLog[];
+  expiredAt?: string;
+  reassignedFromAssignmentId?: string;
+  reassignedToAssignmentId?: string;
+  transferAuditLogs?: Array<{
+    timestamp: string;
+    fromPainter: string;
+    fromBooth: string;
+    toPainter: string;
+    toBooth: string;
+    transferredQty: number;
+    transferredBy: string;
+    reason?: string;
+  }>;
 }
 
 export interface MasterJobCard {
@@ -1876,6 +1889,7 @@ export function computeAssignmentBalance(
     if (a.status === 'Active') {
       return sum + Math.max(a.dailyTargetQty || 0, a.actualCompletedQty || 0);
     }
+    // Expired (0 completed / 0 scrap) and Closed assignments commit only actual completed + scrap, freeing unused target
     return sum + (a.actualCompletedQty || 0) + (a.scrapQty || 0);
   }, 0);
   const masterBalancePending = Math.max(0, (masterJobCard?.targetQty || 0) - Math.max(masterCompleted, masterCommitted));
@@ -1922,6 +1936,49 @@ export function computeAssignmentBalance(
     isPartScoped: false,
     selectedPart: parts[0]
   };
+}
+
+function normalizeComparableIsoDate(dateStr?: string): string {
+  if (!dateStr) return '';
+  const s = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
+    const [d, m, y] = s.split('-');
+    return `${y}-${m}-${d}`;
+  }
+  return '';
+}
+
+/**
+ * Auto-expires past-date Active PainterAssignments that logged 0 output (actualCompletedQty === 0),
+ * automatically freeing their allocated dailyTargetQty back into computeAssignmentBalance.
+ */
+export function expireStalePainterAssignments(
+  assignments: PainterAssignment[],
+  todayIso: string = new Date().toISOString().split('T')[0]
+): { assignments: PainterAssignment[]; expiredCount: number } {
+  let expiredCount = 0;
+  const next = assignments.map(asg => {
+    const normDate = normalizeComparableIsoDate(asg.assignmentDate);
+    const isStale =
+      asg.status === 'Active' &&
+      Boolean(normDate) &&
+      normDate < todayIso &&
+      Number(asg.actualCompletedQty || 0) === 0;
+
+    if (!isStale) return asg;
+    expiredCount += 1;
+    const expireNote = `Auto-expired: No output logged on ${asg.assignmentDate}; ${asg.dailyTargetQty || 0} Pcs freed back to Master JC`;
+    return {
+      ...asg,
+      status: 'Expired' as AssignmentStatus,
+      expiredAt: todayIso,
+      closedAt: 'Auto-Expired',
+      closedBy: 'System (Daily EOD Expiry)',
+      remarks: asg.remarks ? `${asg.remarks} | ${expireNote}` : expireNote
+    };
+  });
+  return { assignments: next, expiredCount };
 }
 
 export function isLegacyDemoJobCard(j: Partial<JobCard> | null | undefined): boolean {

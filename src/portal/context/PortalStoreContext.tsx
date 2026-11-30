@@ -72,6 +72,7 @@ import {
   PainterBatchTaskLine,
   resolveJobCardInwardParts,
   computeAssignmentBalance,
+  expireStalePainterAssignments,
   isLegacyDemoJobCard,
   extractJobCardSeq,
   getNextJobCardNo
@@ -175,6 +176,15 @@ interface PortalContextType {
     },
     masterJobCardOverride?: JobCard
   ) => { success: boolean; error?: string; assignments?: PainterAssignment[]; mrnNo?: string };
+  reassignPainterAssignment: (params: {
+    assignmentId: string;
+    newPainterId: string;
+    newPainterName: string;
+    newBoothNumber: string;
+    transferQty?: number;
+    reason?: string;
+    transferredBy?: string;
+  }) => { success: boolean; error?: string; updatedAssignment?: PainterAssignment; newAssignment?: PainterAssignment };
   closePainterAssignment: (
     assignmentId: string,
     completionData: {
@@ -973,7 +983,9 @@ export const PortalProvider: React.FC<{
           }
           let hydratedAsgs = painterAssignments;
           if (Array.isArray(remote.pk_painter_assignments)) {
-            hydratedAsgs = filterValidAssignments(remote.pk_painter_assignments as PainterAssignment[], hydratedCards);
+            hydratedAsgs = expireStalePainterAssignments(
+              filterValidAssignments(remote.pk_painter_assignments as PainterAssignment[], hydratedCards)
+            ).assignments;
             setPainterAssignments(hydratedAsgs);
           }
           if (Array.isArray(remote.pk_assignment_material_logs)) {
@@ -1728,7 +1740,9 @@ export const PortalProvider: React.FC<{
     try {
       const s = localStorage.getItem('pk_painter_assignments');
       const parsed: PainterAssignment[] = s ? JSON.parse(s) : [];
-      return filterValidAssignments(Array.isArray(parsed) ? parsed : [], jobCards);
+      return expireStalePainterAssignments(
+        filterValidAssignments(Array.isArray(parsed) ? parsed : [], jobCards)
+      ).assignments;
     } catch {
       return [];
     }
@@ -1744,6 +1758,12 @@ export const PortalProvider: React.FC<{
     }, 0)
   );
   useEffect(() => {
+    const expiredCheck = expireStalePainterAssignments(painterAssignments);
+    if (expiredCheck.expiredCount > 0) {
+      latestAssignmentsRef.current = expiredCheck.assignments;
+      setPainterAssignments(expiredCheck.assignments);
+      return;
+    }
     latestAssignmentsRef.current = painterAssignments;
     const peak = painterAssignments.reduce((max, a) => {
       const m = (a.id || '').match(/ASG-\d{4}-(\d+)/i);
@@ -5103,6 +5123,181 @@ export const PortalProvider: React.FC<{
     }));
   };
 
+  const reassignPainterAssignment = (params: {
+    assignmentId: string;
+    newPainterId: string;
+    newPainterName: string;
+    newBoothNumber: string;
+    transferQty?: number;
+    reason?: string;
+    transferredBy?: string;
+  }): {
+    success: boolean;
+    error?: string;
+    updatedAssignment?: PainterAssignment;
+    newAssignment?: PainterAssignment;
+  } => {
+    const targetAsg = latestAssignmentsRef.current.find(a => a.id === params.assignmentId);
+    if (!targetAsg) {
+      return { success: false, error: `Assignment ${params.assignmentId} not found.` };
+    }
+    if (targetAsg.status !== 'Active') {
+      return { success: false, error: `Sirf Active painter tasks hi reassign/transfer ho sakte hain.` };
+    }
+    if (
+      targetAsg.painterId === params.newPainterId &&
+      targetAsg.boothNumber.trim().toLowerCase() === params.newBoothNumber.trim().toLowerCase()
+    ) {
+      return { success: false, error: 'Naya Painter ya Booth current Painter/Booth se alag select karein.' };
+    }
+
+    const completedOk = Number(targetAsg.actualCompletedQty || 0);
+    const scrap = Number(targetAsg.scrapQty || 0);
+    const remainingQty = Math.max(0, Number(targetAsg.dailyTargetQty || 0) - completedOk - scrap);
+    if (remainingQty <= 0) {
+      return { success: false, error: 'Is task par transfer karne ke liye koi pending quantity bachi nahi hai.' };
+    }
+
+    const qtyToTransfer =
+      params.transferQty !== undefined
+        ? Math.min(remainingQty, Math.max(1, Math.floor(Number(params.transferQty))))
+        : remainingQty;
+    const leftoverOnOld = Math.max(0, remainingQty - qtyToTransfer);
+
+    const now = new Date();
+    const todayIso = now.toISOString().split('T')[0];
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const operator = params.transferredBy || currentUser?.name || 'Production Supervisor';
+
+    asgSeqRef.current += 1;
+    const newAsgId = `ASG-${now.getFullYear()}-${String(asgSeqRef.current).padStart(4, '0')}`;
+
+    const auditEntry = {
+      timestamp: now.toISOString(),
+      fromPainter: targetAsg.painterName,
+      fromBooth: targetAsg.boothNumber,
+      toPainter: params.newPainterName,
+      toBooth: params.newBoothNumber,
+      transferredQty: qtyToTransfer,
+      transferredBy: operator,
+      reason: params.reason
+    };
+
+    const updatedOldAsg: PainterAssignment = {
+      ...targetAsg,
+      dailyTargetQty: completedOk + scrap + leftoverOnOld,
+      status: leftoverOnOld === 0 ? 'Closed - Partial/Incomplete' : 'Active',
+      ...(leftoverOnOld === 0 ? { closedAt: timeStr, closedBy: operator, reassignedToAssignmentId: newAsgId } : {}),
+      remarks: `${targetAsg.remarks ? `${targetAsg.remarks} | ` : ''}Transferred ${qtyToTransfer} Pcs to ${params.newPainterName} (${params.newBoothNumber}) [${newAsgId}]${params.reason ? `: ${params.reason}` : ''}`,
+      transferAuditLogs: [...(targetAsg.transferAuditLogs || []), auditEntry]
+    };
+
+    const newTransferredAsg: PainterAssignment = {
+      id: newAsgId,
+      assignmentId: newAsgId,
+      allocationBatchId: targetAsg.allocationBatchId,
+      masterJobCardNo: targetAsg.masterJobCardNo,
+      masterJobCardId: targetAsg.masterJobCardId || targetAsg.masterJobCardNo,
+      assignmentDate: todayIso,
+      shift: targetAsg.shift,
+      painterId: params.newPainterId,
+      painterName: params.newPainterName,
+      boothNumber: params.newBoothNumber,
+      processStage: targetAsg.processStage,
+      partCode: targetAsg.partCode,
+      partDescription: targetAsg.partDescription,
+      colorShade: targetAsg.colorShade,
+      dailyTargetQty: qtyToTransfer,
+      plannedMaterials: leftoverOnOld === 0 ? targetAsg.plannedMaterials : undefined,
+      storeDemandMrnNo: leftoverOnOld === 0 ? targetAsg.storeDemandMrnNo : undefined,
+      storeTransferStatus: leftoverOnOld === 0 ? targetAsg.storeTransferStatus : undefined,
+      storeMinNo: leftoverOnOld === 0 ? targetAsg.storeMinNo : undefined,
+      status: 'Active',
+      actualCompletedQty: 0,
+      rejectReworkQty: 0,
+      scrapQty: 0,
+      stageOkQty: 0,
+      stageReworkQty: 0,
+      stageScrapQty: 0,
+      efficiencyPercent: 0,
+      efficiency: 0,
+      startedAt: timeStr,
+      reassignedFromAssignmentId: targetAsg.id,
+      transferAuditLogs: [auditEntry],
+      remarks: `Transferred from ${targetAsg.painterName} (${targetAsg.boothNumber}) [${targetAsg.assignmentId || targetAsg.id}]${params.reason ? ` — ${params.reason}` : ''}`
+    };
+
+    const nextAssignments = [
+      newTransferredAsg,
+      ...latestAssignmentsRef.current.map(a => (a.id === targetAsg.id ? updatedOldAsg : a))
+    ];
+    latestAssignmentsRef.current = nextAssignments;
+    setPainterAssignments(nextAssignments);
+
+    // Sync pending MRN demand if still unissued at Store
+    if (leftoverOnOld === 0 && targetAsg.storeDemandMrnNo) {
+      setMaterialRequisitions(prev =>
+        prev.map(req => {
+          if (req.mrnNo !== targetAsg.storeDemandMrnNo || req.status !== 'Pending Store Issue') return req;
+          return {
+            ...req,
+            painterDemands: (req.painterDemands || []).map(pd =>
+              pd.assignmentId === targetAsg.id
+                ? {
+                    ...pd,
+                    assignmentId: newAsgId,
+                    painterId: params.newPainterId,
+                    painterName: params.newPainterName,
+                    boothNumber: params.newBoothNumber,
+                    assignmentDate: todayIso
+                  }
+                : pd
+            )
+          };
+        })
+      );
+    }
+
+    // Record Audit Entry on Master Job Card progressLogs
+    const auditProgressLog: JobCardProductionProgressLog = {
+      id: `LOG-TRF-${Date.now().toString().slice(-6)}`,
+      timestamp: now.toISOString(),
+      timeLabel: timeStr,
+      dateLabel: `${String(now.getDate()).padStart(2, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}`,
+      actionType: 'DETAILS_UPDATED',
+      actionTitle: `Task Reassigned: ${targetAsg.painterName} → ${params.newPainterName}`,
+      exactChanges: [
+        `Assignment ${targetAsg.assignmentId || targetAsg.id} → ${newAsgId}`,
+        `Transferred Qty: ${qtyToTransfer.toLocaleString('en-IN')} Pcs (${targetAsg.partDescription || targetAsg.partCode || 'Model'})`,
+        `Booth: ${targetAsg.boothNumber} → ${params.newBoothNumber}`
+      ],
+      piecesCompleted: 0,
+      cumulativeGoodQty: 0,
+      assignmentId: newAsgId,
+      painterName: params.newPainterName,
+      boothNo: params.newBoothNumber,
+      recordedBy: operator,
+      remarks: params.reason || 'Supervisor task transfer'
+    };
+
+    setJobCards(prev =>
+      prev.map(jc => {
+        if (jc.jobCardNo !== targetAsg.masterJobCardNo) return jc;
+        const jobLogs = [auditProgressLog, ...(jc.progressLogs || [])];
+        return {
+          ...jc,
+          progressLogs: jobLogs
+        };
+      })
+    );
+
+    return {
+      success: true,
+      updatedAssignment: updatedOldAsg,
+      newAssignment: newTransferredAsg
+    };
+  };
+
   const closePainterAssignment = (
     assignmentId: string,
     completionData: {
@@ -6230,6 +6425,7 @@ export const PortalProvider: React.FC<{
         assignmentMaterialLogs,
         createPainterAssignment,
         createPainterAssignmentsBatch,
+        reassignPainterAssignment,
         closePainterAssignment,
         issueAssignmentMaterials,
         requestAssignmentChemicals,

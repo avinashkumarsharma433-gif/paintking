@@ -52,7 +52,8 @@ import {
   Users,
   User,
   Rocket,
-  FlaskConical
+  FlaskConical,
+  ArrowRightLeft
 } from 'lucide-react';
 import { PaintkingDatePicker } from './PaintkingDatePicker';
 import { PaintkingDateTimePicker } from './PaintkingDateTimePicker';
@@ -68,6 +69,7 @@ import {
 } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from './BalanceReturnModal';
 import { PreProductionInspectionModal } from './PreProductionInspectionModal';
+import { ReassignPainterModal } from './ReassignPainterModal';
 import { FPAModal } from './FPAModal';
 import { IPQCModal } from './IPQCModal';
 import { DailyAssignmentModal } from './DailyAssignmentModal';
@@ -267,6 +269,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     deleteJobCard,
     createPainterAssignment,
     createPainterAssignmentsBatch,
+    reassignPainterAssignment,
     requestAssignmentChemicals,
     addTargetToPainterAssignment,
     recordAssignmentStageOutput
@@ -592,6 +595,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
   // 3-Tier Daily Assignment Modal inside JobCardModal
   const [showDailyAssignModal, setShowDailyAssignModal] = useState<boolean>(false);
+  const [reassigningAssignment, setReassigningAssignment] = useState<PainterAssignment | null>(null);
 
   // Quality Gates Modals State
   const [showPirModal, setShowPirModal] = useState<boolean>(false);
@@ -3434,7 +3438,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             <span className="font-mono font-bold text-[11px] text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be]">
                               {metrics.completedGood} / {asg.dailyTargetQty} Pcs
                             </span>
-                            <span className={`block text-[9px] font-mono mt-0.5 ${asg.status.includes('Met') ? 'text-emerald-700 font-bold' : asg.status.includes('Active') ? 'text-blue-700' : 'text-[#777b86]'}`}>
+                            <span className={`block text-[9px] font-mono mt-0.5 ${asg.status.includes('Met') ? 'text-emerald-700 font-bold' : asg.status === 'Expired' ? 'text-rose-700 font-bold' : asg.status.includes('Active') ? 'text-blue-700' : 'text-[#777b86]'}`}>
                               {asg.status}
                             </span>
                           </div>
@@ -4011,6 +4015,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                           activeTab2Assignment.status.startsWith('Closed')
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : activeTab2Assignment.status === 'Expired'
+                            ? 'bg-rose-50 text-rose-800 border border-rose-200'
                             : 'bg-blue-50 text-blue-800 border border-blue-200'
                         }`}>
                           {activeTab2Assignment.status}
@@ -4048,6 +4054,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       </p>
                     </div>
                   </div>
+                  {activeTab2Assignment.status === 'Active' &&
+                    Math.max(0, Number(activeTab2Assignment.dailyTargetQty || 0) - Number(activeTab2Assignment.actualCompletedQty || 0) - Number(activeTab2Assignment.scrapQty || 0)) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setReassigningAssignment(activeTab2Assignment)}
+                        className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center active:scale-95"
+                      >
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                        <span>Reassign / Transfer</span>
+                      </button>
+                    )}
                 </div>
 
                 {/* 5 Dedicated KPI Cards + Party Material Add-On Target Control */}
@@ -5153,7 +5170,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+                        <div className="flex items-center gap-2 shrink-0 self-end md:self-center flex-wrap">
+                          {asg.status === 'Active' &&
+                            Math.max(0, Number(asg.dailyTargetQty || 0) - Number(asg.actualCompletedQty || 0) - Number(asg.scrapQty || 0)) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setReassigningAssignment(asg)}
+                                className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-2xs"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Reassign / Transfer</span>
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => setSelectedAssignmentId(asg.id)}
@@ -5168,6 +5196,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                               : asg.status === 'Closed - Partial/Incomplete'
                                 ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                                : asg.status === 'Expired'
+                                ? 'bg-rose-50 text-rose-800 border border-rose-200'
                                 : 'bg-blue-50 text-blue-800 border border-blue-200'
                           }`}>
                             {asg.status}
@@ -5927,6 +5957,28 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           }}
         />
       )}
+      {/* Reassign / Transfer Active Painter Task Modal */}
+      <ReassignPainterModal
+        isOpen={Boolean(reassigningAssignment)}
+        onClose={() => setReassigningAssignment(null)}
+        assignment={reassigningAssignment}
+        painters={painters.filter(p => matchesPlant(p.plant, activePlant))}
+        booths={paintingBooths.filter(b => matchesPlant(b.plant, activePlant))}
+        onConfirmTransfer={(params) => {
+          const res = reassignPainterAssignment({
+            ...params,
+            transferredBy: currentUser?.name
+          });
+          if (res.success && res.newAssignment) {
+            setSelectedAssignmentId(res.newAssignment.id);
+            setToastMessage(
+              `✓ Transferred ${params.transferQty.toLocaleString('en-IN')} Pcs to ${params.newPainterName} (${params.newBoothNumber}) • Audit logged!`
+            );
+            setTimeout(() => setToastMessage(null), 4000);
+          }
+          return res;
+        }}
+      />
     </div>
   );
 };
