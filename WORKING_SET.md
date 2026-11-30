@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-11-30: Mandatory OUT Half-Day Payroll Rule, Pure Fullscreen Camera Kiosk, Auto-Schedule Window & Welcome/Bye Voice (`HRAttendanceTerminal.tsx`, `voiceService.ts`, `payrollCalculationService.ts`, `HRAttendanceRegister.tsx`, `HRSuiteView.tsx`, `hrAttendanceTypes.ts`)
+  - Files touched:
+    - `src/portal/services/payrollCalculationService.ts` & `src/portal/modules/hr/HRAttendanceRegister.tsx`: Past closed days with `IN` but missing `OUT` now auto-resolve to `HALF_DAY` (50% pay, 0 OT) and flag `Missing OUT (Half Day)`; `HRSuiteView.tsx` (`handleManualOverride`) restores full/half status when HR adds missing `OUT`.
+    - `src/portal/services/voiceService.ts`: Updated `speakAttendanceConfirmation` to greet concisely with `Welcome {FirstName}` on `IN` and `Bye {FirstName}` on `OUT`.
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx` & `src/portal/types/hrAttendanceTypes.ts`: Added `Pure Live Camera View` in Fullscreen (`pureCameraKioskMode`), `?kiosk=1` URL auto-kiosk launch, `Welcome / Bye` popup card, and `Auto Camera Schedule Window` (`scheduleStartTime` / `scheduleEndTime`) that automatically turns camera hardware ON/OFF.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.18s).
+
 - 2026-11-28: Added Stores Billing Information Slip PDF (Tally Advice) & Parked Accounts in Development (`pdfStandardHeader.ts`, `StoresView.tsx`, `PortalSidebar.tsx`, `BillingView.tsx`)
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts`: Added `downloadStandardBillingInfoSlipPdf` generating a compact Tally-ready Billing Information Slip PDF (Party, Order/JC No, No. & Kind of Pkgs, SAC 9989, Model/Colour Qty breakdown in `NO`, Total Pkgs & Total `NO`, and Tally description narration).

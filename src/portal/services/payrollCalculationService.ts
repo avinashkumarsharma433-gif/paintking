@@ -41,6 +41,8 @@ export function calculateEmployeeMonthlyPayroll(
 
   const dailyBreakdown: DailyAttendanceSummary[] = [];
 
+  const todayIso = new Date().toISOString().split('T')[0];
+
   for (let day = 1; day <= totalDaysInMonth; day++) {
     const dayStr = day < 10 ? `0${day}` : `${day}`;
     const dateStr = `${monthStr}-${dayStr}`;
@@ -55,6 +57,12 @@ export function calculateEmployeeMonthlyPayroll(
     let status = record?.status;
     const inTime = record?.inTime;
     const outTime = record?.outTime;
+
+    // Mandatory OUT Policy: Past closed operational day with IN but NO OUT punch counts as HALF_DAY
+    const isMissingOutClosedDay = Boolean(record && inTime && !outTime && dateStr < todayIso);
+    if (isMissingOutClosedDay && status !== 'ON_LEAVE') {
+      status = 'HALF_DAY';
+    }
 
     let workMinutes = record?.totalWorkMinutes || 0;
     if (!workMinutes && inTime && outTime) {
@@ -71,7 +79,12 @@ export function calculateEmployeeMonthlyPayroll(
     // Check Sunday / weekend
     const isSunday = dateObj.getDay() === 0;
 
-    if (record && (status === 'PRESENT' || status === 'LATE' || inTime)) {
+    if (record && status === 'HALF_DAY') {
+      halfDays++;
+      earnedAmount = dailyRate * 0.5;
+      baseSalaryEarned += earnedAmount;
+      totalWorkHours += (workHours || 4.0);
+    } else if (record && (status === 'PRESENT' || status === 'LATE' || inTime)) {
       if (status === 'LATE') lateDays++;
       presentDays++;
 
@@ -86,11 +99,6 @@ export function calculateEmployeeMonthlyPayroll(
       totalWorkHours += workHours;
       totalOtHours += otHours;
       status = status || 'PRESENT';
-    } else if (record && status === 'HALF_DAY') {
-      halfDays++;
-      earnedAmount = dailyRate * 0.5;
-      baseSalaryEarned += earnedAmount;
-      totalWorkHours += (workHours || 4.0);
     } else if (record && status === 'ON_LEAVE') {
       leaveDays++;
       // Approved leave with pay

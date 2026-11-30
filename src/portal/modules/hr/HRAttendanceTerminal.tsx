@@ -97,6 +97,10 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       terminalMode: 'AUTO',
       minPunchGapMinutes: 1,
       maxShiftDurationHours: 16,
+      autoScheduleEnabled: false,
+      scheduleStartTime: '08:00',
+      scheduleEndTime: '21:00',
+      pureCameraKioskMode: true,
     };
   });
 
@@ -159,12 +163,54 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const kioskContainerRef = useRef<HTMLDivElement>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('kiosk') === '1' || params.get('autostart') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [nowClock, setNowClock] = useState<Date>(() => new Date());
+
+  const isWithinScheduleWindow = (now: Date, startHHMM?: string, endHHMM?: string): boolean => {
+    const parseMins = (hhmm: string | undefined, fallback: number) => {
+      if (!hhmm || !hhmm.includes(':')) return fallback;
+      const [h, m] = hhmm.split(':').map(Number);
+      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+    };
+    const startM = parseMins(startHHMM, 8 * 60);
+    const endM = parseMins(endHHMM, 21 * 60);
+    const currM = now.getHours() * 60 + now.getMinutes();
+    if (startM === endM) return true;
+    return startM < endM
+      ? currM >= startM && currM < endM
+      : currM >= startM || currM < endM;
+  };
+
+  const isScheduledOff = Boolean(
+    config.autoScheduleEnabled &&
+      !isWithinScheduleWindow(nowClock, config.scheduleStartTime, config.scheduleEndTime)
+  );
+
+  useEffect(() => {
+    const ticker = setInterval(() => setNowClock(new Date()), 15000);
+    return () => clearInterval(ticker);
+  }, []);
+
+  useEffect(() => {
+    if (!config.autoScheduleEnabled) return;
+    if (isScheduledOff && cameraActive) {
+      setCameraActive(false);
+    } else if (!isScheduledOff && !cameraActive) {
+      setCameraActive(true);
+    }
+  }, [config.autoScheduleEnabled, isScheduledOff, cameraActive]);
 
   // Fullscreen Kiosk Handler
   const toggleFullscreen = () => {
     if (!kioskContainerRef.current) return;
-    if (!document.fullscreenElement) {
+    if (!isFullscreen && !document.fullscreenElement) {
       kioskContainerRef.current.requestFullscreen?.().catch(() => {});
       setIsFullscreen(true);
     } else {
@@ -175,7 +221,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
   useEffect(() => {
     const handleFsChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      if (document.fullscreenElement) {
+        setIsFullscreen(true);
+      }
     };
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
@@ -228,9 +276,18 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.48 }));
   };
 
-  // 3. Start Camera Stream (with mobile portrait fallbacks & HTTPS checks)
+  // 3. Start Camera Stream (with mobile portrait fallbacks, scheduled auto-stop & HTTPS checks)
   useEffect(() => {
-    if (!cameraActive) return;
+    if (!cameraActive) {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+      return;
+    }
 
     let isMounted = true;
     const startCamera = async () => {
@@ -929,6 +986,55 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               </select>
             </div>
           </div>
+
+          {/* Scheduled Auto-Start / Auto-Stop & Pure Kiosk Options */}
+          <div className="pt-3 border-t border-[#f2f2f3] flex flex-wrap items-center gap-4 text-xs text-[#17191c]">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={config.pureCameraKioskMode !== false}
+                onChange={(e) => setConfig({ ...config, pureCameraKioskMode: e.target.checked })}
+                className="rounded border-[#dcdfe4] text-[#c09748] focus:ring-[#c09748]"
+              />
+              <span className="font-semibold">Pure Live Camera View in Full Screen</span>
+            </label>
+
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(config.autoScheduleEnabled)}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  setConfig({ ...config, autoScheduleEnabled: enabled });
+                  if (!enabled) setCameraActive(true);
+                }}
+                className="rounded border-[#dcdfe4] text-[#c09748] focus:ring-[#c09748]"
+              />
+              <span className="font-semibold text-[#8a6521] flex items-center gap-1">
+                <Clock size={13} className="text-[#c09748]" />
+                <span>Auto Camera Schedule Window</span>
+              </span>
+            </label>
+
+            {config.autoScheduleEnabled && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] text-[#777b86]">ON:</span>
+                <input
+                  type="time"
+                  value={config.scheduleStartTime || '08:00'}
+                  onChange={(e) => setConfig({ ...config, scheduleStartTime: e.target.value })}
+                  className="px-2 py-1 rounded-lg bg-[#fafafb] border border-[#dcdfe4] font-mono text-xs"
+                />
+                <span className="text-[11px] text-[#777b86]">OFF:</span>
+                <input
+                  type="time"
+                  value={config.scheduleEndTime || '21:00'}
+                  onChange={(e) => setConfig({ ...config, scheduleEndTime: e.target.value })}
+                  className="px-2 py-1 rounded-lg bg-[#fafafb] border border-[#dcdfe4] font-mono text-xs"
+                />
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -979,8 +1085,20 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               </div>
             )}
 
+            {/* Scheduled Off Window Overlay */}
+            {isScheduledOff && !isLockedOut && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#17191c]/95 backdrop-blur-xs text-white z-25">
+                <Clock size={44} className="text-[#c09748] mb-3" />
+                <h3 className="text-xl font-serif">Attendance Camera Scheduled OFF</h3>
+                <p className="text-xs text-[#dcdfe4] max-w-md mt-1.5 leading-relaxed">
+                  Daily schedule window: <strong className="text-[#f4e5be]">{config.scheduleStartTime || '08:00'}</strong> to{' '}
+                  <strong className="text-[#f4e5be]">{config.scheduleEndTime || '21:00'}</strong>. Camera aur face detection next shift par khud start ho jayega.
+                </p>
+              </div>
+            )}
+
             {/* Camera Error / Permission Overlay */}
-            {cameraError && !isLockedOut && (
+            {cameraError && !isLockedOut && !isScheduledOff && (
               <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#17191c]/95 backdrop-blur-xs text-white z-25">
                 <Camera size={44} className="text-amber-400 mb-3 animate-pulse" />
                 <h3 className="text-lg font-serif">Camera Access Issue</h3>
@@ -1008,23 +1126,27 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
             )}
 
             {/* Active Terminal HUD Overlay */}
-            {!isLockedOut && (
+            {!isLockedOut && !isScheduledOff && (() => {
+              const isPureKiosk = isFullscreen && config.pureCameraKioskMode !== false;
+              return (
               <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-6">
                 
-                {/* HUD Top Bar */}
-                <div className="flex items-center justify-between text-white/90">
-                  <div className="flex items-center gap-2 bg-[#17191c]/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10 text-xs">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="font-mono text-[11px] uppercase tracking-wider flex items-center gap-1.5">
-                      <Users size={12} className="text-[#c09748]" />
-                      <span>Neural Engine: ResNet-34 + Anti-Spoof</span>
-                    </span>
-                  </div>
+                {/* HUD Top Bar (Pure Kiosk hides Neural Engine pill for clean full-screen video) */}
+                <div className={`flex items-center text-white/90 ${isPureKiosk ? 'justify-end' : 'justify-between'}`}>
+                  {!isPureKiosk && (
+                    <div className="flex items-center gap-2 bg-[#17191c]/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10 text-xs">
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="font-mono text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                        <Users size={12} className="text-[#c09748]" />
+                        <span>Neural Engine: ResNet-34 + Anti-Spoof</span>
+                      </span>
+                    </div>
+                  )}
 
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-2 bg-[#17191c]/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10 text-xs font-mono">
                       <Clock size={13} className="text-[#c09748]" />
-                      <span>{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span>{nowClock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
 
                     <button
@@ -1140,8 +1262,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                     );
                   })}
 
-                  {/* Fallback Static Gold Frame */}
-                  {detectedFaces.length === 0 && (
+                  {/* Fallback Static Gold Frame (Hidden in Pure Live Camera Full Screen) */}
+                  {detectedFaces.length === 0 && !isPureKiosk && (
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                       <div className="relative w-[240px] h-[300px] flex items-center justify-center">
                         <div className="absolute top-0 left-0 w-8 h-8 border-t-2 border-l-2 border-[#c09748]" />
@@ -1158,16 +1280,19 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 </div>
 
                 {/* HUD Bottom Bar */}
-                <div className="flex items-center justify-between text-white/80 text-[11px] z-10">
-                  <span className="bg-[#17191c]/60 backdrop-blur-md px-3 py-1 rounded-full border border-white/10">
-                    Location: {activeLocation.name}
-                  </span>
-                  <span className="bg-[#17191c]/60 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 font-mono">
-                    Enrolled Roster: {employees.filter((e) => e.faceEnrolled).length}
-                  </span>
-                </div>
+                {!isPureKiosk && (
+                  <div className="flex items-center justify-between text-white/80 text-[11px] z-10">
+                    <span className="bg-[#17191c]/60 backdrop-blur-md px-3 py-1 rounded-full border border-white/10">
+                      Location: {activeLocation.name}
+                    </span>
+                    <span className="bg-[#17191c]/60 backdrop-blur-md px-3 py-1 rounded-full border border-white/10 font-mono">
+                      Enrolled Roster: {employees.filter((e) => e.faceEnrolled).length}
+                    </span>
+                  </div>
+                )}
               </div>
-            )}
+              );
+            })()}
 
             {/* Real-time Match Success Popup Banner */}
             {recentPunch && (
@@ -1197,8 +1322,10 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                           Match: {recentPunch.confidence}% (Live Verified)
                         </span>
                       </div>
-                      <h4 className="text-sm font-semibold text-[#17191c] mt-0.5">
-                        {recentPunch.employee.name}
+                      <h4 className="text-base sm:text-lg font-serif text-[#17191c] mt-0.5">
+                        {recentPunch.type === 'IN'
+                          ? `Welcome, ${recentPunch.employee.name}`
+                          : `Bye, ${recentPunch.employee.name}`}
                       </h4>
                       <p className="text-[11px] text-[#777b86]">
                         {recentPunch.employee.department} • Time: {recentPunch.time}

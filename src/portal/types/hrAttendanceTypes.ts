@@ -123,6 +123,10 @@ export interface TerminalConfig {
   terminalMode?: 'AUTO' | 'FIXED_IN' | 'FIXED_OUT';
   minPunchGapMinutes?: number; // default 15 minutes minimum gap between IN and OUT
   maxShiftDurationHours?: number; // default 16 hours
+  autoScheduleEnabled?: boolean; // auto-enable/disable camera between scheduled hours
+  scheduleStartTime?: string; // 'HH:MM' 24h e.g. '08:00'
+  scheduleEndTime?: string; // 'HH:MM' 24h e.g. '21:00'
+  pureCameraKioskMode?: boolean; // hide HUD clutter in fullscreen so only live video + greeting show
 }
 
 export interface EnrollmentQualityDetails {

@@ -47,7 +47,7 @@ class IndustrialVoiceEngine {
   public speakAttendanceConfirmation(
     employeeName: string,
     punchType: 'IN' | 'OUT',
-    timeStr: string,
+    _timeStr: string,
     options: VoiceAnnouncementOptions = { language: 'hi-IN' }
   ): void {
     if (!this.synth) return;
@@ -57,21 +57,7 @@ class IndustrialVoiceEngine {
       this.synth.cancel();
 
       const firstName = employeeName.split(' ')[0] || employeeName;
-      let text = '';
-
-      if (options.language === 'hi-IN') {
-        if (punchType === 'IN') {
-          text = `नमस्ते ${firstName}, आपकी इन-टाइम उपस्थिति दर्ज हो गई है।`;
-        } else {
-          text = `धन्यवाद ${firstName}, आपकी आउट-टाइम उपस्थिति दर्ज हो गई है। शुभ संध्या!`;
-        }
-      } else {
-        if (punchType === 'IN') {
-          text = `Welcome ${firstName}. In-time recorded at ${timeStr}.`;
-        } else {
-          text = `Thank you ${firstName}. Out-time recorded at ${timeStr}. Have a great evening.`;
-        }
-      }
+      const text = punchType === 'IN' ? `Welcome ${firstName}` : `Bye ${firstName}`;
 
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.rate = options.rate ?? 0.95; // Slightly slower for crisp industrial clarity

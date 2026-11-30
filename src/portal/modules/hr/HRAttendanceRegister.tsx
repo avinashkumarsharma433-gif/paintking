@@ -282,7 +282,14 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                       IN: <strong>{rec.inTime || '—'}</strong>
                     </span>
                     <span className="text-[11px] text-[#777b86] block">
-                      OUT: {rec.outTime ? <strong>{rec.outTime}</strong> : <span className="text-emerald-600 font-semibold">On-Duty / Working</span>}
+                      OUT:{' '}
+                      {rec.outTime ? (
+                        <strong>{rec.outTime}</strong>
+                      ) : rec.date < new Date().toISOString().split('T')[0] ? (
+                        <span className="text-rose-600 font-semibold">Missing OUT (Half Day)</span>
+                      ) : (
+                        <span className="text-emerald-600 font-semibold">On-Duty / Working</span>
+                      )}
                     </span>
                     {rec.totalWorkMinutes !== undefined && rec.totalWorkMinutes > 0 && (
                       <span className="text-[10px] text-[#8a6521] block font-mono">
@@ -316,15 +323,27 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                 {/* Column 4: Status & Audit */}
                 <td className="py-3 px-4">
                   <div className="space-y-1">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                      rec.status === 'PRESENT'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : rec.status === 'LATE'
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                        : 'bg-rose-50 text-rose-800 border border-rose-200'
-                    }`}>
-                      {rec.status === 'PRESENT' ? 'Present (On Time)' : rec.status}
-                    </span>
+                    {(() => {
+                      const isMissingOutPast = Boolean(rec.inTime && !rec.outTime && rec.date < new Date().toISOString().split('T')[0]);
+                      const displayStatus = isMissingOutPast && rec.status !== 'ON_LEAVE' ? 'HALF_DAY' : rec.status;
+                      return (
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          displayStatus === 'PRESENT'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : displayStatus === 'LATE'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : displayStatus === 'HALF_DAY'
+                            ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                            : 'bg-rose-50 text-rose-800 border border-rose-200'
+                        }`}>
+                          {displayStatus === 'PRESENT'
+                            ? 'Present (On Time)'
+                            : isMissingOutPast
+                            ? 'HALF_DAY (No OUT)'
+                            : displayStatus}
+                        </span>
+                      );
+                    })()}
 
                     {rec.isManualOverride && (
                       <span className="text-[10px] text-[#8a6521] block" title={rec.overrideReason}>
@@ -396,7 +415,14 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
             <div className="pt-2 border-t border-[#ececec] flex flex-col gap-1 text-xs text-[#777b86]">
               <div className="flex items-center justify-between">
                 <span>IN: {rec.inTime || '—'}</span>
-                <span>OUT: {rec.outTime || 'On-Duty'}</span>
+                <span>
+                  OUT:{' '}
+                  {rec.outTime
+                    ? rec.outTime
+                    : rec.date < new Date().toISOString().split('T')[0]
+                    ? 'Missing OUT (Half Day)'
+                    : 'On-Duty'}
+                </span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => exportPlantMusterRollCSV(employees, records, selectedDate.substring(0, 7), rec.employeeName)}

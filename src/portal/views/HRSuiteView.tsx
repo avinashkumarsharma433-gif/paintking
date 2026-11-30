@@ -92,6 +92,10 @@ const DEFAULT_HOLIDAYS: PlantHoliday[] = [
 export const HRSuiteView: React.FC = () => {
   const { activeSubTab, setActiveSubTab } = usePortalStore();
   const [activeTab, setActiveTab] = useState<'TERMINAL' | 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'LAB' | 'PAYROLL' | 'SHIFTS'>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('kiosk') === '1' || sp.get('autostart') === '1') return 'TERMINAL';
+    } catch {}
     if (activeSubTab === 'TERMINAL') return 'TERMINAL';
     if (activeSubTab === 'REGISTER') return 'REGISTER';
     if (activeSubTab === 'DIRECTORY') return 'DIRECTORY';
@@ -418,18 +422,28 @@ export const HRSuiteView: React.FC = () => {
     }
 
     setAttendanceRecords((prev) =>
-      prev.map((r) =>
-        r.id === recordId
-          ? {
-              ...r,
-              inTime,
-              outTime,
-              isManualOverride: true,
-              overrideReason: reason,
-              overrideBy: 'HR Manager',
-            }
-          : r
-      )
+      prev.map((r) => {
+        if (r.id !== recordId) return r;
+        let nextTotalMinutes = r.totalWorkMinutes || 0;
+        let nextStatus: AttendanceRecord['status'] = r.status;
+        if (inTime && outTime) {
+          const [inH, inM] = inTime.split(':').map(Number);
+          const [outH, outM] = outTime.split(':').map(Number);
+          const diff = (outH * 60 + outM) - (inH * 60 + inM);
+          nextTotalMinutes = Math.max(0, diff);
+          nextStatus = nextTotalMinutes < 240 ? 'HALF_DAY' : inTime > '09:15:00' ? 'LATE' : 'PRESENT';
+        }
+        return {
+          ...r,
+          inTime,
+          outTime,
+          totalWorkMinutes: nextTotalMinutes,
+          status: nextStatus,
+          isManualOverride: true,
+          overrideReason: reason,
+          overrideBy: 'HR Manager',
+        };
+      })
     );
   };
 
