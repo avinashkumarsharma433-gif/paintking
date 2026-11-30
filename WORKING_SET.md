@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-11-30: Connected Stores FG Dispatch Directly to Security Outward Gate Pass Queue (`portalTypes.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`, `StoresView.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` & `src/portal/context/PortalStoreContext.tsx`: Added `gateOutwardPassNo` / `gateOutwardClearedAt` on `PackingSlipRecord` and `packingSlipNos` / `boxRangeLabel` / `totalBoxes` on `MaterialOutwardRecord`; `addMaterialOutwardRecord` auto-marks linked packing slips as gate-cleared (`gateOutwardPassNo`) and advances matching `universalJobs` to `7. Outward Dispatched`.
+    - `src/portal/views/GatePassView.tsx`: Added `Stores Dispatched FG Lots — Ready for Gate Outward` queue (`pendingStoreDispatchedFgGroups`) with 1-click `Issue Outward Gate Pass`, badge indicator on `Outwards` tab, and free-text/datalist Tally Invoice Ref input.
+    - `src/portal/views/StoresView.tsx`: Updated `FG_DISPATCH` tab to display live `Gate Out: {gateOutwardPassNo}` vs `Awaiting Gate Out` status.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.62s).
+
 - 2026-11-30: Daily Painter Assignment Auto-Expiry & Active Task Reassign/Transfer (`portalTypes.ts`, `PortalStoreContext.tsx`, `ReassignPainterModal.tsx`, `JobCardsView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` & `src/portal/context/PortalStoreContext.tsx`: Added `'Expired'` to `AssignmentStatus`, `expireStalePainterAssignments` auto-expiring past-date (`assignmentDate < today`) un-updated (`actualCompletedQty === 0`) Active tasks so `computeAssignmentBalance` automatically frees their qty back to Master JC, plus `reassignPainterAssignment` transferring remaining qty to a new Painter/Booth with linked assignment IDs, MRN sync, and `JobCard` audit progress log.

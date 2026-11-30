@@ -159,6 +159,8 @@ export const GatePassView: React.FC = () => {
     updateLearnedParty,
     deleteLearnedParty,
     billingInvoices,
+    packingSlips,
+    qualityReleases,
     recordInvoicePayment,
     markInvoiceDispatched,
     activePlant,
@@ -201,6 +203,85 @@ export const GatePassView: React.FC = () => {
   // Pending Invoices waiting for Outward Dispatch
   const pendingDispatchInvoices = billingInvoices.filter(inv => inv.status !== 'Dispatched');
 
+  // Stores-Dispatched FG Lots awaiting Security Outward Gate Pass (No Billing Dependency — Works directly with Tally workflow)
+  const pendingStoreDispatchedFgGroups = React.useMemo(() => {
+    const dispatchedSlips = packingSlips.filter(
+      s => matchesPlant(s.plant, activePlant) && (s.dispatchedQty || 0) > 0 && !s.gateOutwardPassNo
+    );
+    const groupMap = new Map<
+      string,
+      {
+        groupKey: string;
+        customer: string;
+        orderRef: string;
+        plant: string;
+        slips: typeof dispatchedSlips;
+        totalDispatchedQty: number;
+        totalBoxes: number;
+        pdiCleared: boolean;
+        modelsSummary: string;
+      }
+    >();
+
+    dispatchedSlips.forEach(slip => {
+      const orderRef = slip.jobCardNo || slip.woNo || slip.slipNo;
+      const key = `${(slip.customer || '').trim().toLowerCase()}__${orderRef.trim().toLowerCase()}`;
+      const existing = groupMap.get(key);
+      if (existing) {
+        existing.slips.push(slip);
+        existing.totalDispatchedQty += Number(slip.dispatchedQty || 0);
+        existing.totalBoxes += Number(slip.totalBoxes || 1);
+      } else {
+        const rel = qualityReleases.find(
+          r =>
+            (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
+            (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
+            r.woNo === slip.woNo
+        );
+        groupMap.set(key, {
+          groupKey: key,
+          customer: slip.customer,
+          orderRef,
+          plant: slip.plant,
+          slips: [slip],
+          totalDispatchedQty: Number(slip.dispatchedQty || 0),
+          totalBoxes: Number(slip.totalBoxes || 1),
+          pdiCleared: rel?.pdiStatus === 'Cleared for Invoicing',
+          modelsSummary: ''
+        });
+      }
+    });
+
+    return Array.from(groupMap.values()).map(g => ({
+      ...g,
+      modelsSummary: g.slips
+        .map(s => `${s.partDescription || s.model || s.partCode}${s.color ? ` (${s.color})` : ''}: ${s.dispatchedQty} Pcs`)
+        .join(' + ')
+    }));
+  }, [packingSlips, qualityReleases, activePlant]);
+
+  const handleOpenOutwardForFgGroup = (group: (typeof pendingStoreDispatchedFgGroups)[number]) => {
+    const currentYear = new Date().getFullYear();
+    const slipNos = group.slips.map(s => s.slipNo);
+    const boxRange = group.slips.map(s => s.boxNo).filter(Boolean).join(', ');
+    setOutwardForm({
+      vehicleNo: '',
+      gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
+      partyName: group.customer,
+      descriptionOfMaterial: `${group.modelsSummary} [${group.totalBoxes} Boxes]`,
+      quantity: group.totalDispatchedQty,
+      unit: 'Pcs',
+      transporter: 'Dedicated Customer Dispatch',
+      invoiceRef: '',
+      woNo: group.orderRef,
+      packingSlipNos: slipNos,
+      boxRangeLabel: boxRange,
+      totalBoxes: group.totalBoxes,
+      remarks: `Stores Dispatched FG (${slipNos.join(', ')}) • ${group.totalBoxes} Box(es) (${boxRange || 'Labeled'}) • ${group.pdiCleared ? 'PDI Cleared' : 'OQC Cleared'}`
+    });
+    setShowOutwardModal(true);
+  };
+
   const handleOpenOutwardForInvoice = (inv: any) => {
     const currentYear = new Date().getFullYear();
     const isNewClient = inv.clientType === 'NEW_CLIENT_ADVANCE' || inv.customer.toLowerCase().includes('1st-time') || inv.customer.toLowerCase().includes('new client');
@@ -217,6 +298,10 @@ export const GatePassView: React.FC = () => {
       unit: 'Pcs' as const,
       transporter: 'VRL Dedicated Freight Logistics',
       invoiceRef: inv.invoiceNo,
+      woNo: inv.woNo || '',
+      packingSlipNos: [],
+      boxRangeLabel: '',
+      totalBoxes: 0,
       remarks
     });
     setShowOutwardModal(true);
@@ -281,6 +366,10 @@ export const GatePassView: React.FC = () => {
     unit: 'Pcs' as const,
     transporter: 'VRL LOGISTICS',
     invoiceRef: '',
+    woNo: '',
+    packingSlipNos: [] as string[],
+    boxRangeLabel: '',
+    totalBoxes: 0,
     remarks: 'Outward verified at Gate. Dispatched to Customer.'
   });
 
@@ -583,7 +672,13 @@ export const GatePassView: React.FC = () => {
       transporter: outwardForm.transporter,
       securitySignature: currentUser?.name ? `${currentUser.name} (Gate Security)` : 'Ram Singh (Gate Security)',
       remarks: outwardForm.remarks || 'Outward verified at Gate. Dispatched to Customer.',
-      plant: activePlant
+      plant: activePlant,
+      invoiceRef: outwardForm.invoiceRef || undefined,
+      woNo: outwardForm.woNo || undefined,
+      boxCount: outwardForm.totalBoxes || undefined,
+      totalBoxes: outwardForm.totalBoxes || undefined,
+      boxRangeLabel: outwardForm.boxRangeLabel || undefined,
+      packingSlipNos: outwardForm.packingSlipNos.length > 0 ? outwardForm.packingSlipNos : undefined
     };
 
     addMaterialOutwardRecord(newOutward);
@@ -600,7 +695,7 @@ export const GatePassView: React.FC = () => {
       vehicleNo: outwardForm.vehicleNo || 'DL-01-EE-7741',
       itemDescription: outwardForm.descriptionOfMaterial,
       qty: Number(outwardForm.quantity) || 1,
-      referenceDoc: outwardForm.invoiceRef || 'INV-2026-001',
+      referenceDoc: outwardForm.invoiceRef || outwardForm.woNo || outwardForm.packingSlipNos[0] || 'FG-DISPATCH',
       status: 'Open',
       securityOfficer: currentUser?.name || 'Ram Singh (Gate Security)'
     };
@@ -751,9 +846,15 @@ export const GatePassView: React.FC = () => {
             <ArrowUpRight className={`w-3.5 h-3.5 ${activeTab === 'OUTWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
             <span>Outwards</span>
             <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'OUTWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              pendingStoreDispatchedFgGroups.length > 0
+                ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                : activeTab === 'OUTWARD'
+                ? 'bg-[#f4e5be] text-[#8a6521]'
+                : 'bg-[#f2f2f3] text-[#777b86]'
             }`}>
-              {plantOutwards.length}
+              {pendingStoreDispatchedFgGroups.length > 0
+                ? `${pendingStoreDispatchedFgGroups.length} Ready • ${plantOutwards.length}`
+                : plantOutwards.length}
             </span>
           </button>
 
@@ -1048,6 +1149,72 @@ export const GatePassView: React.FC = () => {
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'OUTWARD' && (
         <div className="space-y-4">
+
+          {/* SECTION 0: STORES DISPATCHED FG QUEUE (1-CLICK SECURITY OUTWARD PASS) */}
+          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-sm space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#f2f2f3] pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${pendingStoreDispatchedFgGroups.length > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-[#c09748]'}`} />
+                  <h2 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
+                    Stores Dispatched FG Lots — Ready for Gate Outward ({pendingStoreDispatchedFgGroups.length})
+                  </h2>
+                </div>
+                <p className="text-[11px] text-[#777b86] mt-0.5">
+                  Stores Incharge jab FG Stock se Dispatch karta hai, boxes &amp; quantities automatic yahan Security Gate Exit pass ke liye aati hain.
+                </p>
+              </div>
+            </div>
+
+            {pendingStoreDispatchedFgGroups.length === 0 ? (
+              <div className="p-4 rounded-[16px] bg-[#fafafb] border border-dashed border-[#ececec] text-center text-xs text-[#777b86]">
+                Abhi koi Store-dispatched FG truckload Security Outward pass ke liye pending nahi hai.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {pendingStoreDispatchedFgGroups.map(group => (
+                  <div
+                    key={group.groupKey}
+                    className="p-4 rounded-[20px] border border-[#f4e5be] bg-[#faf7ed]/60 hover:border-[#c09748] transition flex flex-col justify-between gap-3 shadow-2xs"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-2.5 py-0.5 rounded-full border border-[#f4e5be]">
+                          {group.orderRef}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${group.pdiCleared ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-white text-[#8a6521] border-[#f4e5be]'}`}>
+                          {group.pdiCleared ? '✓ PDI Cleared' : 'OQC Cleared'}
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="font-bold text-xs text-[#17191c] truncate">{group.customer}</div>
+                        <div className="text-[11px] text-[#777b86] line-clamp-2 mt-0.5">{group.modelsSummary}</div>
+                      </div>
+
+                      <div className="p-2.5 rounded-[12px] bg-white border border-[#ececec] flex items-center justify-between font-mono text-[11px]">
+                        <span className="text-[#777b86]">
+                          Boxes: <strong className="text-[#17191c]">{group.totalBoxes}</strong>
+                        </span>
+                        <span className="font-bold text-emerald-700">
+                          {group.totalDispatchedQty.toLocaleString('en-IN')} Pcs
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenOutwardForFgGroup(group)}
+                      className="w-full py-2 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                    >
+                      <Truck className="w-3.5 h-3.5" />
+                      <span>Issue Outward Gate Pass →</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           
           {/* SECTION A: READY FOR OUTWARD DISPATCH QUEUE (LINKED TO INVOICES & ADVANCE PAYMENT GATING) */}
           <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-sm space-y-4">
@@ -1185,7 +1352,25 @@ export const GatePassView: React.FC = () => {
                 </span>
               </div>
               <button
-                onClick={() => setShowOutwardModal(true)}
+                onClick={() => {
+                  const currentYear = new Date().getFullYear();
+                  setOutwardForm({
+                    vehicleNo: '',
+                    gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
+                    partyName: '',
+                    descriptionOfMaterial: '',
+                    quantity: 100,
+                    unit: 'Pcs',
+                    transporter: 'VRL LOGISTICS',
+                    invoiceRef: '',
+                    woNo: '',
+                    packingSlipNos: [],
+                    boxRangeLabel: '',
+                    totalBoxes: 0,
+                    remarks: 'Outward verified at Gate. Dispatched to Customer.'
+                  });
+                  setShowOutwardModal(true);
+                }}
                 className="self-start sm:self-auto px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
               >
                 <Plus className="w-3.5 h-3.5 text-[#c09748]" />
@@ -3320,20 +3505,23 @@ export const GatePassView: React.FC = () => {
 
                 <div>
                   <label className="block text-[11px] font-semibold text-[#777b86] uppercase tracking-wider mb-1.5">
-                    Linked Tax Invoice / Challan Ref
+                    Linked Tax Invoice / Tally Ref (Optional)
                   </label>
-                  <select
+                  <input
+                    type="text"
+                    list="pk-outward-invoice-options"
                     value={outwardForm.invoiceRef}
                     onChange={e => setOutwardForm({ ...outwardForm, invoiceRef: e.target.value })}
-                    className="w-full h-10 px-3.5 rounded-[12px] border border-[#e5e7eb] bg-white text-xs font-medium text-[#17191c] focus:outline-none focus:border-[#17191c] transition-colors cursor-pointer"
-                  >
-                    <option value="">-- Direct Dispatch (No Invoice Link) --</option>
+                    placeholder="e.g. 640-26/27 (Tally) or PK-TAX-..."
+                    className="w-full h-10 px-3.5 rounded-[12px] border border-[#e5e7eb] bg-white text-xs font-mono font-medium text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#17191c] transition-colors"
+                  />
+                  <datalist id="pk-outward-invoice-options">
                     {billingInvoices.map(inv => (
                       <option key={inv.invoiceNo} value={inv.invoiceNo}>
-                        {inv.invoiceNo} • {inv.customer} (PO: {inv.poNumber})
+                        {inv.customer} (WO: {inv.woNo})
                       </option>
                     ))}
-                  </select>
+                  </datalist>
                 </div>
 
                 <div>

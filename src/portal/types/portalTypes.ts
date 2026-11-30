@@ -1309,6 +1309,8 @@ export interface PackingSlipRecord {
   oqcReleaseId?: string;
   dispatchedQty?: number;
   fgStatus?: 'In FG Store' | 'Partially Dispatched' | 'Dispatched';
+  gateOutwardPassNo?: string;
+  gateOutwardClearedAt?: string;
   painter: string;
   paintBatch: string;
   packedBy: string;
@@ -1594,6 +1596,9 @@ export interface MaterialOutwardRecord {
   paymentRef?: string;
   driverPhone?: string;
   boxCount?: number;
+  packingSlipNos?: string[];
+  boxRangeLabel?: string;
+  totalBoxes?: number;
 }
 
 // 11. Defect & CAPA Record (PK-QA-REJ-001 & PK-QA-CAP-001)

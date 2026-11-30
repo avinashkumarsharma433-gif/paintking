@@ -2799,7 +2799,7 @@ export const StoresView: React.FC = () => {
                                         onClick={() => {
                                           dispatchFgStockFromPacking(slip.slipNo, fgBal);
                                           setLastDispatchedSlipNo(slip.slipNo);
-                                          setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Download Billing Info Slip for Accounts!`);
+                                          setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Queued for Security Outward & Tally Billing Slip ready!`);
                                           setTimeout(() => setEmailSentToast(null), 5000);
                                         }}
                                         className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
@@ -2812,9 +2812,13 @@ export const StoresView: React.FC = () => {
                                         Store Custody Only
                                       </span>
                                     )
+                                  ) : slip.gateOutwardPassNo ? (
+                                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-bold">
+                                      Gate Out: {slip.gateOutwardPassNo}
+                                    </span>
                                   ) : (
                                     <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
-                                      Dispatched ({dispQty} Pcs)
+                                      Dispatched ({dispQty} Pcs) • Awaiting Gate Out
                                     </span>
                                   )}
                                 </div>
@@ -2893,8 +2897,8 @@ export const StoresView: React.FC = () => {
                                   <span>Dispatch FG</span>
                                 </button>
                               ) : fgBal === 0 ? (
-                                <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
-                                  Dispatched
+                                <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${slip.gateOutwardPassNo ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-mono' : 'bg-blue-50 text-blue-800 border-blue-200'}`}>
+                                  {slip.gateOutwardPassNo ? `Gate Out: ${slip.gateOutwardPassNo}` : 'Awaiting Gate Out'}
                                 </span>
                               ) : null}
                             </div>

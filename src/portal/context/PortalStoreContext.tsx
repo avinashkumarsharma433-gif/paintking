@@ -2626,6 +2626,33 @@ export const PortalProvider: React.FC<{
     if (matchingGp) {
       setGatePasses(prev => prev.map(gp => gp.gatePassNo === matchingGp.gatePassNo ? { ...gp, status: 'Closed' } : gp));
     }
+
+    // Link Outward Gate Pass back to Store-dispatched FG Packing Slips so they clear the Gate Outward queue
+    if (record.packingSlipNos && record.packingSlipNos.length > 0) {
+      const slipSet = new Set(record.packingSlipNos);
+      const clearedStamp = `${record.date} ${record.outTime}`.trim();
+      setPackingSlips(prev =>
+        prev.map(slip =>
+          slipSet.has(slip.slipNo)
+            ? {
+                ...slip,
+                fgStatus: 'Dispatched',
+                gateOutwardPassNo: record.gatePassNo,
+                gateOutwardClearedAt: clearedStamp
+              }
+            : slip
+        )
+      );
+      if (record.woNo) {
+        setUniversalJobs(prev =>
+          prev.map(job =>
+            job.jobNumber === record.woNo
+              ? { ...job, currentStage: '7. Outward Dispatched' }
+              : job
+          )
+        );
+      }
+    }
   };
 
 
