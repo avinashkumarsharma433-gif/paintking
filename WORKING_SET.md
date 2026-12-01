@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: One-Time Shraddha Die Plastic Job Card Reset & Full `deleteJobCard` Store/QA Cleanup (`PortalStoreContext.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx`: Added one-time idempotent hydration cleanup (`pk_reset_shraddha_jc_v1`) that deletes all existing **Shraddha Die Plastic** Job Cards (Master + splits), Painter Assignments, MRNs, and QA/Packing records, resets its Plant Head Priority back to `'Priority Assigned'`, and restores 100% of its GRN Store stock batches so the user can re-create the Job Card from scratch; also upgraded `deleteJobCard` to refund chemical batches and clean child cards + QA/Packing records.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).
+
 - 2026-12-01: Fixed Store 0-Balance Bug, Multi-Model GRN Batch Collisions & Partial MRN Allocation (`stockEngine.ts`, `CreateGRNModal.tsx`, `IssueWizardModal.tsx`, `StoresView.tsx`, `JobCardsView.tsx`, `PortalStoreContext.tsx`, `portalTypes.ts`)
   - Files touched:
     - `src/portal/views/StoresView.tsx` (`materialTrackerList`) & `src/portal/views/JobCardsView.tsx` (`storeStockList`): Replaced faulty `totalInward - masterJobCard.targetQty` subtraction (which immediately forced Store Balance to `0` on any Master Job Card) with live `stockBatches` (`receivedQty` / `balanceQty`) and Store-issued MRN totals.
@@ -59,9 +64,3 @@
   - Files touched:
     - `src/portal/views/QAView.tsx`: Decluttered Group Header (only 2 clean utility links on right), collapsed the 11-pill strip into a sleek 1-line `✓ 11/11 Visual Checks OK` bar (`Flag Visual Issue` expandable grid), put the master Select-All checkbox inside table `<th>`, and added a dedicated bottom summary & `Create OQC Report (X Selected)` CTA footer.
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
-
-- 2026-11-26: Added Selective Multi-Model Dispatch Pick Checkboxes in OQC & Annexure Table in OQC/PDI PDFs (`QAView.tsx`, `pdfStandardHeader.ts`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx`: Added per-model pick checkboxes (`selectedOqcRowKeys`) and `Select All / Unselect All` toggle in Gate 4 Tab 1 so QC Manager can select 1, 2, 3, or all models going in the dispatch lot (`Create OQC Report (X Selected)`).
-    - `src/portal/utils/pdfStandardHeader.ts`: Added shared `drawCheckedModelsBreakdownPage` annexure helper used by both `downloadStandardOqcPdf` and `downloadStandardPdiPdf` when multiple models are part of the dispatch lot.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).

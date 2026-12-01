@@ -1015,6 +1015,188 @@ export const PortalProvider: React.FC<{
           if (Array.isArray(remote.pk_hr_leaves)) setHrLeaves(remote.pk_hr_leaves as HRLeaveRecord[]);
           if (Array.isArray(remote.pk_day_end_closures)) setDayEndClosures(remote.pk_day_end_closures as PlantDayEndClosure[]);
         }
+
+        // One-time cleanup: delete existing Shraddha Die Plastic Job Cards + floor allocations & restore 100% GRN Store stock
+        // so user can freshly re-create the Job Card and verify all calculations from scratch.
+        const SHRADDHA_RESET_KEY = 'pk_reset_shraddha_jc_v1';
+        const alreadyResetShraddha =
+          Boolean(remote && remote[SHRADDHA_RESET_KEY] === 'done') ||
+          localStorage.getItem(SHRADDHA_RESET_KEY) === 'done';
+
+        if (!alreadyResetShraddha) {
+          const isShraddhaParty = (name?: string): boolean =>
+            Boolean(name && name.trim().toLowerCase().includes('shraddha'));
+
+          const baseCards: JobCard[] =
+            remote && Array.isArray(remote.pk_jobcards_data)
+              ? (remote.pk_jobcards_data as JobCard[]).filter(j => !isLegacyDemoJobCard(j) && Boolean(j.jobCardNo))
+              : latestJobCardsRef.current;
+
+          const shraddhaMasterNos = new Set(
+            baseCards.filter(j => isShraddhaParty(j.customer)).map(j => j.jobCardNo)
+          );
+          const removedShraddhaCardNos = new Set<string>(shraddhaMasterNos);
+          baseCards.forEach(j => {
+            if (j.parentJobCardId && shraddhaMasterNos.has(j.parentJobCardId)) {
+              removedShraddhaCardNos.add(j.jobCardNo);
+            }
+          });
+
+          const baseGrns: GoodsReceiptNote[] =
+            remote && Array.isArray(remote.pk_grn_data)
+              ? (remote.pk_grn_data as GoodsReceiptNote[])
+              : latestGrnListRef.current;
+          const shraddhaGrnNos = new Set(
+            baseGrns.filter(g => isShraddhaParty(g.supplierCustomer)).map(g => g.grnNo)
+          );
+
+          const baseReqs: MaterialRequisitionNote[] =
+            remote && Array.isArray(remote.pk_material_requisitions)
+              ? (remote.pk_material_requisitions as MaterialRequisitionNote[])
+              : latestReqsRef.current;
+
+          const deletedReqs = baseReqs.filter(
+            r =>
+              removedShraddhaCardNos.has(r.jobCardNo) ||
+              isShraddhaParty(r.customer) ||
+              (r.sourceGrnNo && r.sourceGrnNo.split(',').some(g => shraddhaGrnNos.has(g.trim())))
+          );
+          const keptReqs = baseReqs.filter(r => !deletedReqs.includes(r));
+
+          // Refund any Company Consumable deductions from deleted Shraddha MRNs & restore Shraddha Party GRN batches to 100%
+          const chemRefundByBatch = new Map<string, number>();
+          deletedReqs.forEach(r => {
+            if (r.status === 'Pending Store Issue' || r.status === 'Cancelled') return;
+            (r.requisitionLines || [])
+              .filter(l => l.category === 'COMPANY_CONSUMABLE')
+              .forEach(l => {
+                (l.issuedLines || []).forEach(bl => {
+                  if (bl.batchId && Number(bl.issuedQty) > 0) {
+                    chemRefundByBatch.set(bl.batchId, (chemRefundByBatch.get(bl.batchId) || 0) + Number(bl.issuedQty));
+                  }
+                });
+              });
+          });
+
+          const cleanedCards = baseCards.filter(j => !removedShraddhaCardNos.has(j.jobCardNo));
+          latestJobCardsRef.current = cleanedCards;
+          setJobCards(cleanedCards);
+          localStorage.setItem('pk_jobcards_data', JSON.stringify(cleanedCards));
+          await persistRemoteState('pk_jobcards_data', cleanedCards, currentUser?.name);
+
+          latestReqsRef.current = keptReqs;
+          setMaterialRequisitions(keptReqs);
+          localStorage.setItem('pk_material_requisitions', JSON.stringify(keptReqs));
+          await persistRemoteState('pk_material_requisitions', keptReqs, currentUser?.name);
+
+          const baseAsgs: PainterAssignment[] =
+            remote && Array.isArray(remote.pk_painter_assignments)
+              ? (remote.pk_painter_assignments as PainterAssignment[])
+              : latestAssignmentsRef.current;
+          const keptAsgs = baseAsgs.filter(
+            a => !removedShraddhaCardNos.has(a.masterJobCardNo) && !(a.masterJobCardId && removedShraddhaCardNos.has(a.masterJobCardId))
+          );
+          latestAssignmentsRef.current = keptAsgs;
+          setPainterAssignments(keptAsgs);
+          localStorage.setItem('pk_painter_assignments', JSON.stringify(keptAsgs));
+          await persistRemoteState('pk_painter_assignments', keptAsgs, currentUser?.name);
+
+          const baseMatLogs: AssignmentMaterialLog[] =
+            remote && Array.isArray(remote.pk_assignment_material_logs)
+              ? (remote.pk_assignment_material_logs as AssignmentMaterialLog[])
+              : assignmentMaterialLogs;
+          const keptMatLogs = baseMatLogs.filter(
+            l => !removedShraddhaCardNos.has(l.masterJobCardNo) && !(l.masterJobCardId && removedShraddhaCardNos.has(l.masterJobCardId))
+          );
+          setAssignmentMaterialLogs(keptMatLogs);
+          localStorage.setItem('pk_assignment_material_logs', JSON.stringify(keptMatLogs));
+          await persistRemoteState('pk_assignment_material_logs', keptMatLogs, currentUser?.name);
+
+          const baseReturns: BalanceReturnSlip[] =
+            remote && Array.isArray(remote.pk_balance_return_slips)
+              ? (remote.pk_balance_return_slips as BalanceReturnSlip[])
+              : balanceReturnSlips;
+          const keptReturns = baseReturns.filter(rtn => !removedShraddhaCardNos.has(rtn.jobCardNo));
+          setBalanceReturnSlips(keptReturns);
+          localStorage.setItem('pk_balance_return_slips', JSON.stringify(keptReturns));
+          await persistRemoteState('pk_balance_return_slips', keptReturns, currentUser?.name);
+
+          const basePrios: PlantHeadPriorityAssignment[] =
+            remote && Array.isArray(remote.pk_plant_head_priorities)
+              ? (remote.pk_plant_head_priorities as PlantHeadPriorityAssignment[])
+              : plantHeadPriorities;
+          const resetPrios = basePrios.map(p =>
+            isShraddhaParty(p.customer) || (p.linkedJobCardNo && removedShraddhaCardNos.has(p.linkedJobCardNo)) || (p.grnNo && shraddhaGrnNos.has(p.grnNo))
+              ? { ...p, status: 'Priority Assigned' as const, linkedJobCardNo: undefined }
+              : p
+          );
+          setPlantHeadPriorities(resetPrios);
+          localStorage.setItem('pk_plant_head_priorities', JSON.stringify(resetPrios));
+          await persistRemoteState('pk_plant_head_priorities', resetPrios, currentUser?.name);
+
+          const baseBatches: StockBatch[] =
+            remote && Array.isArray(remote.pk_stock_batches)
+              ? (remote.pk_stock_batches as StockBatch[])
+              : stockBatches;
+          const restoredBatches = baseBatches.map(b => {
+            if (b.category === 'PARTY_MATERIAL' && (isShraddhaParty(b.customer) || (b.grnNo && shraddhaGrnNos.has(b.grnNo)))) {
+              const fullQty = Number(b.receivedQty || 0);
+              return {
+                ...b,
+                balanceQty: fullQty,
+                status: fullQty > 0 ? ('Available' as const) : b.status
+              };
+            }
+            const chemRefund = chemRefundByBatch.get(b.batchId) || 0;
+            if (chemRefund > 0) {
+              const nextBal = Math.min(Number(b.receivedQty || 0) || (Number(b.balanceQty || 0) + chemRefund), Number(b.balanceQty || 0) + chemRefund);
+              return {
+                ...b,
+                balanceQty: Number(nextBal.toFixed(3)),
+                status: nextBal > 0 ? ('Available' as const) : b.status
+              };
+            }
+            return b;
+          });
+          setStockBatches(restoredBatches);
+          localStorage.setItem('pk_stock_batches', JSON.stringify(restoredBatches));
+          await persistRemoteState('pk_stock_batches', restoredBatches, currentUser?.name);
+
+          if (removedShraddhaCardNos.size > 0) {
+            const basePir = remote && Array.isArray(remote.pk_pir_data) ? (remote.pk_pir_data as PreProductionInspectionRecord[]) : preProductionReports;
+            const keptPir = basePir.filter(x => !removedShraddhaCardNos.has(x.jobCardNo));
+            setPreProductionReports(keptPir);
+            localStorage.setItem('pk_pir_data', JSON.stringify(keptPir));
+            await persistRemoteState('pk_pir_data', keptPir, currentUser?.name);
+
+            const baseFpa = remote && Array.isArray(remote.pk_fpa_data) ? (remote.pk_fpa_data as FPARecord[]) : fpaRecords;
+            const keptFpa = baseFpa.filter(x => !removedShraddhaCardNos.has(x.jobCardNo));
+            setFpaRecords(keptFpa);
+            localStorage.setItem('pk_fpa_data', JSON.stringify(keptFpa));
+            await persistRemoteState('pk_fpa_data', keptFpa, currentUser?.name);
+
+            const baseIpqc = remote && Array.isArray(remote.pk_ipqc_data) ? (remote.pk_ipqc_data as IPQCRecord[]) : ipqcRecords;
+            const keptIpqc = baseIpqc.filter(x => !x.jobCardNo || !removedShraddhaCardNos.has(x.jobCardNo));
+            setIpqcRecords(keptIpqc);
+            localStorage.setItem('pk_ipqc_data', JSON.stringify(keptIpqc));
+            await persistRemoteState('pk_ipqc_data', keptIpqc, currentUser?.name);
+
+            const baseOqc = remote && Array.isArray(remote.pk_quality_releases) ? (remote.pk_quality_releases as FinalQualityRelease[]) : qualityReleases;
+            const keptOqc = baseOqc.filter(x => !x.jobCardNo || !removedShraddhaCardNos.has(x.jobCardNo));
+            setQualityReleases(keptOqc);
+            localStorage.setItem('pk_quality_releases', JSON.stringify(keptOqc));
+            await persistRemoteState('pk_quality_releases', keptOqc, currentUser?.name);
+
+            const basePkg = remote && Array.isArray(remote.pk_packing_data) ? (remote.pk_packing_data as PackingSlipRecord[]) : packingSlips;
+            const keptPkg = basePkg.filter(x => !x.jobCardNo || !removedShraddhaCardNos.has(x.jobCardNo));
+            setPackingSlips(keptPkg);
+            localStorage.setItem('pk_packing_data', JSON.stringify(keptPkg));
+            await persistRemoteState('pk_packing_data', keptPkg, currentUser?.name);
+          }
+
+          localStorage.setItem(SHRADDHA_RESET_KEY, 'done');
+          await persistRemoteState(SHRADDHA_RESET_KEY, 'done', currentUser?.name);
+        }
       } catch (e) {
         console.warn('Hydration error:', e);
       } finally {
@@ -3071,26 +3253,74 @@ export const PortalProvider: React.FC<{
   };
 
   const deleteJobCard = (jobCardNo: string) => {
-    latestJobCardsRef.current = latestJobCardsRef.current.filter(existing => existing.jobCardNo !== jobCardNo);
+    const removedCardNos = new Set<string>([jobCardNo]);
+    latestJobCardsRef.current.forEach(existing => {
+      if (existing.parentJobCardId === jobCardNo) {
+        removedCardNos.add(existing.jobCardNo);
+      }
+    });
+
+    // Refund any Company Consumable quantities issued on MRNs linked to the deleted Job Card
+    // (Party Material batches auto-reconcile to 100% GRN balance via the Store Batch Reconciler effect)
+    const deletedReqs = latestReqsRef.current.filter(r => removedCardNos.has(r.jobCardNo));
+    const chemRefundByBatch = new Map<string, number>();
+    deletedReqs.forEach(r => {
+      if (r.status === 'Pending Store Issue' || r.status === 'Cancelled') return;
+      (r.requisitionLines || [])
+        .filter(l => l.category === 'COMPANY_CONSUMABLE')
+        .forEach(l => {
+          (l.issuedLines || []).forEach(bl => {
+            if (bl.batchId && Number(bl.issuedQty) > 0) {
+              chemRefundByBatch.set(bl.batchId, (chemRefundByBatch.get(bl.batchId) || 0) + Number(bl.issuedQty));
+            }
+          });
+        });
+    });
+
+    if (chemRefundByBatch.size > 0) {
+      setStockBatches(prev =>
+        prev.map(b => {
+          const refund = chemRefundByBatch.get(b.batchId) || 0;
+          if (refund <= 0) return b;
+          const nextBal = Math.min(
+            Number(b.receivedQty || 0) || (Number(b.balanceQty || 0) + refund),
+            Number(b.balanceQty || 0) + refund
+          );
+          return {
+            ...b,
+            balanceQty: Number(nextBal.toFixed(3)),
+            status: nextBal > 0 ? 'Available' : b.status
+          };
+        })
+      );
+    }
+
+    latestJobCardsRef.current = latestJobCardsRef.current.filter(existing => !removedCardNos.has(existing.jobCardNo));
     setJobCards(prev => {
-      const next = prev.filter(existing => existing.jobCardNo !== jobCardNo);
+      const next = prev.filter(existing => !removedCardNos.has(existing.jobCardNo));
       syncState('pk_jobcards_data', next);
       return next;
     });
     latestAssignmentsRef.current = latestAssignmentsRef.current.filter(
-      a => a.masterJobCardNo !== jobCardNo && a.masterJobCardId !== jobCardNo
+      a => !removedCardNos.has(a.masterJobCardNo) && !(a.masterJobCardId && removedCardNos.has(a.masterJobCardId))
     );
     setPainterAssignments(prev =>
-      prev.filter(a => a.masterJobCardNo !== jobCardNo && a.masterJobCardId !== jobCardNo)
+      prev.filter(a => !removedCardNos.has(a.masterJobCardNo) && !(a.masterJobCardId && removedCardNos.has(a.masterJobCardId)))
     );
     setAssignmentMaterialLogs(prev =>
-      prev.filter(l => l.masterJobCardNo !== jobCardNo && l.masterJobCardId !== jobCardNo)
+      prev.filter(l => !removedCardNos.has(l.masterJobCardNo) && !(l.masterJobCardId && removedCardNos.has(l.masterJobCardId)))
     );
-    latestReqsRef.current = latestReqsRef.current.filter(r => r.jobCardNo !== jobCardNo);
-    setMaterialRequisitions(prev => prev.filter(r => r.jobCardNo !== jobCardNo));
+    latestReqsRef.current = latestReqsRef.current.filter(r => !removedCardNos.has(r.jobCardNo));
+    setMaterialRequisitions(prev => prev.filter(r => !removedCardNos.has(r.jobCardNo)));
+    setBalanceReturnSlips(prev => prev.filter(rtn => !removedCardNos.has(rtn.jobCardNo)));
+    setPreProductionReports(prev => prev.filter(x => !removedCardNos.has(x.jobCardNo)));
+    setFpaRecords(prev => prev.filter(x => !removedCardNos.has(x.jobCardNo)));
+    setIpqcRecords(prev => prev.filter(x => !x.jobCardNo || !removedCardNos.has(x.jobCardNo)));
+    setQualityReleases(prev => prev.filter(x => !x.jobCardNo || !removedCardNos.has(x.jobCardNo)));
+    setPackingSlips(prev => prev.filter(x => !x.jobCardNo || !removedCardNos.has(x.jobCardNo)));
     setPlantHeadPriorities(prev =>
       prev.map(p =>
-        p.linkedJobCardNo === jobCardNo
+        p.linkedJobCardNo && removedCardNos.has(p.linkedJobCardNo)
           ? { ...p, status: 'Priority Assigned', linkedJobCardNo: undefined }
           : p
       )
