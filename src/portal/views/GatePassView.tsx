@@ -2022,6 +2022,7 @@ export const GatePassView: React.FC = () => {
             heroSlots={[
               { label: 'Supplier / Party', value: selectedInward.partyName },
               { label: 'Challan No.', value: selectedInward.challanNo || '-', tone: 'gold', mono: true },
+              { label: 'Challan Date', value: formatDateDDMMYYYY(selectedInward.challanDate || selectedInward.date), mono: true },
               { label: 'Received Date', value: formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date), mono: true },
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"

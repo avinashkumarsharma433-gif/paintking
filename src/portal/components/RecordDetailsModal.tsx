@@ -190,12 +190,16 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
           {(heroSlots.length > 0 || metadataFields.length > 0) && (
             <div className="space-y-2.5">
               {heroSlots.length > 0 && (
-                <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-2.5">
+                <div
+                  className={`rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid gap-x-5 gap-y-2.5 ${
+                    heroSlots.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-3'
+                  }`}
+                >
                   {heroSlots.map((slot, idx) => (
                     <div
                       key={idx}
                       className={`min-w-0 space-y-0.5 ${
-                        idx === 0 ? 'col-span-2 sm:col-span-1' : ''
+                        heroSlots.length === 3 && idx === 0 ? 'col-span-2 sm:col-span-1' : ''
                       } ${
                         idx > 0 ? 'sm:border-l sm:border-[#f4e5be] sm:pl-4' : ''
                       }`}

@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Added `Challan Date` Alongside `Received Date` in 4-Slot Hero Strip (`RecordDetailsModal.tsx`, `GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx` & `src/portal/views/GatePassView.tsx`: Supported 4-slot `heroSlots` (`grid-cols-2 sm:grid-cols-4`) and added `Challan Date` right next to `Challan No.` and `Received Date` in Inward `View Details`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Removed `Driver Contact` & Split `Boxes / Lot` into Single-Value Cells (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Removed `Driver Contact` from Inward `View Details` and separated `Total Boxes` and `Monthly Lot` into dedicated single-datum cells while keeping the clean 3×2 spec grid.
