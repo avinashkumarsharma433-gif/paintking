@@ -17,7 +17,6 @@ import {
   ArrowDownLeft, 
   ArrowUpRight, 
   Plus, 
-  ShieldCheck, 
   Truck, 
   Search, 
   Clock, 
@@ -35,11 +34,8 @@ import {
   Eye,
   Download,
   Printer,
-  FileText,
   Mail,
   Building2,
-  Calendar,
-  PackageCheck,
   Layers,
   Lock,
   Unlock,
@@ -2513,158 +2509,100 @@ export const GatePassView: React.FC = () => {
       )}
 
       {/* -------------------------------------------------------------------------- */}
-      {/* FULL-PAGE DEDICATED MATERIAL INWARD VIEW (JobCardModal 1520px Canvas)      */}
+      {/* POPUP MODAL: NEW MATERIAL INWARD ENTRY (CENTERED DESKTOP / FULLSCREEN MOB) */}
       {/* -------------------------------------------------------------------------- */}
       {showInwardModal && (
-        <div className="fixed inset-0 z-50 bg-[#fafafb] overflow-y-auto overflow-x-hidden w-full h-[100dvh] flex flex-col font-sans antialiased text-[#17191c]">
-          
-          {/* 1. STICKY TOP HEADER (Max width 1520px matching JobCardModal) */}
-          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-3.5 sm:px-8 lg:px-10 py-3 sm:py-3.5 shadow-2xs">
-            <div className="max-w-[1520px] mx-auto w-full flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                <button
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5">
+          <div className="bg-white w-full h-[100dvh] sm:h-auto sm:max-h-[90dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
+            
+            {/* 1. COMPACT POPUP HEADER + CONNECTED PILL STEPPER */}
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase tracking-wider">
+                      {activePlant} Unit
+                    </span>
+                    <span className="text-[11px] font-mono text-[#777b86]">
+                      {inwardHeader.materialCategory}
+                    </span>
+                  </div>
+                  <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight mt-0.5">
+                    New Material Inward Entry
+                  </h3>
+                </div>
+
+                <button 
                   type="button"
                   onClick={() => setShowInwardModal(false)}
-                  className="p-2 sm:px-3 sm:py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold shrink-0"
-                  title="Return to Gate Pass Register"
+                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+                  title="Close Form"
                 >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span className="hidden sm:inline">Back to Gate Pass</span>
+                  <X className="w-4 h-4" />
                 </button>
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
-                      INWARD • PART {inwardStep}/2
-                    </span>
-                    <span className="text-[10.5px] sm:text-[11px] font-mono text-[#777b86] truncate">
-                      {activePlant} • {inwardHeader.materialCategory}
-                    </span>
-                  </div>
-                  <h1 className="text-xs sm:text-base font-serif text-[#17191c] font-normal leading-tight mt-0.5 truncate">
-                    {inwardStep === 1 
-                      ? 'Part 1: General & Logistics Information' 
-                      : `Part 2: Material Line Items (${inwardItems.length} Items)`}
-                  </h1>
-                </div>
               </div>
 
-              {/* Close Button */}
-              <button 
-                type="button"
-                onClick={() => setShowInwardModal(false)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                title="Close Form"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </header>
-
-          {/* 2. STANDARDIZED COMPACT CONNECTED PILL STEPPER */}
-          <div className="bg-white border-b border-[#ececec] py-2 px-4">
-            <div className="flex items-center justify-center gap-2 sm:gap-3 overflow-x-auto no-scrollbar">
-              {[
-                { num: 1, label: '1. General & Logistics' },
-                { num: 2, label: `2. Material Items (${inwardItems.length})` }
-              ].map((st, idx, arr) => {
-                const isActive = inwardStep === st.num;
-                const isDone = inwardStep > st.num;
-                return (
-                  <React.Fragment key={st.num}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (st.num === 1) setInwardStep(1);
-                        else handleStep1Next();
-                      }}
-                      className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-2 border shrink-0 ${
-                        isActive
-                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs ring-1 ring-[#c09748]/20'
-                          : isDone
-                          ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
-                          : 'bg-white text-[#777b86] border-[#e5e7eb] hover:border-gray-400'
-                      }`}
-                    >
-                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold ${
-                        isActive
-                          ? 'bg-[#c09748] text-white shadow-2xs'
-                          : isDone
-                          ? 'bg-[#8a6521] text-white'
-                          : 'bg-gray-200 text-[#777b86]'
-                      }`}>
-                        {isDone ? '✓' : st.num}
-                      </span>
-                      <span>{st.label}</span>
-                    </button>
-                    {idx < arr.length - 1 && (
-                      <div className="w-6 sm:w-10 h-px bg-[#e5e7eb] shrink-0" />
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 3. MAIN FORM CANVAS (Full 1520px width matching JobCardModal) */}
-          <main className="flex-1 max-w-[1520px] mx-auto w-full px-4 sm:px-8 lg:px-10 py-6 space-y-6 pb-24">
-            {/* Validation Error Banner */}
-            {formError && (
-              <div className="p-4 rounded-[20px] bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-3 shadow-2xs animate-in fade-in duration-150">
-                <AlertCircle className="w-5 h-5 shrink-0 text-rose-600" />
-                <span className="font-semibold">{formError}</span>
+              {/* Connected Pill Stepper */}
+              <div className="flex items-center gap-2">
+                {[
+                  { num: 1, label: '1. Challan & Vehicle' },
+                  { num: 2, label: `2. Materials (${inwardItems.length})` }
+                ].map((st, idx, arr) => {
+                  const isActive = inwardStep === st.num;
+                  const isDone = inwardStep > st.num;
+                  return (
+                    <React.Fragment key={st.num}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (st.num === 1) setInwardStep(1);
+                          else handleStep1Next();
+                        }}
+                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border ${
+                          isActive
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                            : isDone
+                            ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
+                            : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-gray-300'
+                        }`}
+                      >
+                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
+                          isActive
+                            ? 'bg-[#c09748] text-white'
+                            : isDone
+                            ? 'bg-[#8a6521] text-white'
+                            : 'bg-gray-200 text-[#777b86]'
+                        }`}>
+                          {isDone ? '✓' : st.num}
+                        </span>
+                        <span className="truncate">{st.label}</span>
+                      </button>
+                      {idx < arr.length - 1 && (
+                        <div className="w-4 sm:w-8 h-px bg-[#dcdfe4] shrink-0" />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
-            <form onSubmit={handleInwardSubmit} className="space-y-6">
-              {/* ================================================================ */}
-              {/* PART 1: GENERAL & LOGISTICS INFORMATION                         */}
-              {/* ================================================================ */}
-              {inwardStep === 1 && (
-                <div className="space-y-6 animate-in fade-in duration-150">
-                  
-                  {/* Top Live Security Gate Inward Strip */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 rounded-[20px] sm:rounded-[24px] bg-[#faf7ed] border border-[#f4e5be] shadow-2xs">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-9 h-9 rounded-full bg-[#f4e5be]/70 flex items-center justify-center shrink-0">
-                        <Truck className="w-4 h-4 text-[#8a6521]" />
-                      </div>
-                      <div className="text-xs">
-                        <span className="font-mono uppercase font-bold text-[#8a6521] tracking-wide mr-2">
-                          GATE SECURITY INWARD DESK:
-                        </span>
-                        <span className="text-[#555863]">
-                          Log incoming vehicle, verify supplier delivery challan, check package seal, and route for Store verification.
-                        </span>
-                      </div>
-                    </div>
-                    <div className="shrink-0 flex items-center gap-2 self-start sm:self-auto">
-                      <span className="text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] px-3.5 py-1 rounded-full uppercase tracking-wider shadow-2xs">
-                        Plant: {activePlant} • Gate Verification
-                      </span>
-                    </div>
+            {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
+            <form onSubmit={handleInwardSubmit} className="flex-1 flex flex-col min-h-0">
+              <div ref={materialListRef} className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+                {formError && (
+                  <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2.5 animate-in fade-in duration-150">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span className="font-semibold">{formError}</span>
                   </div>
+                )}
 
-                  {/* Section 1: Inward Material Category Selection */}
-                  <div className="bg-white p-5 sm:p-6 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
-                    <div className="pb-3 border-b border-[#ececec] flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold font-mono text-xs shadow-2xs">
-                          1
-                        </span>
-                        <div>
-                          <span className="text-[10px] font-bold text-[#c09748] uppercase tracking-wider font-mono block">
-                            Point 1: Inward Material Classification
-                          </span>
-                          <h3 className="text-sm sm:text-base font-serif text-[#17191c] font-normal">
-                            Select Material Category
-                          </h3>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                      {/* Option 1: Party Material */}
+                {/* ================================================================ */}
+                {/* STEP 1: SIMPLE UNIFIED CHALLAN & VEHICLE FORM                   */}
+                {/* ================================================================ */}
+                {inwardStep === 1 && (
+                  <div className="space-y-4 text-xs animate-in fade-in duration-150">
+                    {/* Compact 2-Pill Material Category Switch */}
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#f2f2f3] border border-[#ececec]">
                       <button
                         type="button"
                         onClick={() => {
@@ -2675,31 +2613,16 @@ export const GatePassView: React.FC = () => {
                             unit: item.unit === 'Litres' ? 'Pcs' : item.unit
                           })));
                         }}
-                        className={`p-4 sm:p-4.5 rounded-[18px] border text-left transition-all cursor-pointer flex items-center justify-between gap-4 ${
+                        className={`py-2 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                           inwardHeader.materialCategory === 'Party Material'
-                            ? 'border-[#17191c] bg-[#fafafb] ring-2 ring-[#17191c]/15 shadow-2xs'
-                            : 'border-[#e5e7eb] bg-white hover:border-gray-300 hover:bg-[#fafafb]/50'
+                            ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                            : 'text-[#777b86] hover:text-[#17191c]'
                         }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
-                            <Layers className="w-4.5 h-4.5 text-[#8a6521]" />
-                          </div>
-                          <div className="text-sm sm:text-base font-semibold text-[#17191c] font-sans">
-                            Party Material
-                          </div>
-                        </div>
-                        <div className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
-                          inwardHeader.materialCategory === 'Party Material' ? 'border-[#17191c] bg-[#17191c]' : 'border-gray-300'
-                        }`}
-                        >
-                          {inwardHeader.materialCategory === 'Party Material' && (
-                            <div className="w-2 h-2 rounded-full bg-white" />
-                          )}
-                        </div>
+                        <Layers className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                        <span className="truncate">Party Material</span>
                       </button>
 
-                      {/* Option 2: Internal Company Material */}
                       <button
                         type="button"
                         onClick={() => {
@@ -2710,120 +2633,33 @@ export const GatePassView: React.FC = () => {
                             unit: item.unit === 'Pcs' ? 'Litres' : item.unit
                           })));
                         }}
-                        className={`p-4 sm:p-4.5 rounded-[18px] border text-left transition-all cursor-pointer flex items-center justify-between gap-4 ${
+                        className={`py-2 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                           inwardHeader.materialCategory === 'Internal Company'
-                            ? 'border-[#17191c] bg-[#fafafb] ring-2 ring-[#17191c]/15 shadow-2xs'
-                            : 'border-[#e5e7eb] bg-white hover:border-gray-300 hover:bg-[#fafafb]/50'
+                            ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
+                            : 'text-[#777b86] hover:text-[#17191c]'
                         }`}
                       >
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-[#faf7ed] border border-[#f4e5be] flex items-center justify-center shrink-0">
-                            <Sparkles className="w-4.5 h-4.5 text-[#8a6521]" />
-                          </div>
-                          <div className="text-sm sm:text-base font-semibold text-[#17191c] font-sans">
-                            Internal Company Material
-                          </div>
-                        </div>
-                        <div className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
-                          inwardHeader.materialCategory === 'Internal Company' ? 'border-[#17191c] bg-[#17191c]' : 'border-gray-300'
-                        }`}
-                        >
-                          {inwardHeader.materialCategory === 'Internal Company' && (
-                            <div className="w-2 h-2 rounded-full bg-white" />
-                          )}
-                        </div>
+                        <Sparkles className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                        <span className="truncate">Company Stock</span>
                       </button>
                     </div>
-                  </div>
 
-
-                  {/* Section 2: Supplier Challan & Dispatch Logistics */}
-                  <div className="bg-white p-4 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-5 sm:space-y-6">
-                    <div className="pb-3.5 border-b border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold font-mono text-xs shadow-2xs">
-                          2
-                        </span>
-                        <div>
-                          <span className="text-[11px] font-bold text-[#c09748] uppercase tracking-wider font-mono block">
-                            Point 2: Supplier Challan & Vehicle Logistics
-                          </span>
-                          <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal">
-                            Delivery Challan details aur gaadi ke documents confirm karein
-                          </h3>
-                        </div>
-                      </div>
-                      <div className="text-xs text-[#777b86]">
-                        Fields with <span className="text-rose-500 font-bold">*</span> are required
-                      </div>
-                    </div>
-
-                    {/* Row 1: Document Reference & Dates (3 columns) */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <FileText className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>1. Challan / DC Number</span>
-                          <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={inwardHeader.challanNo}
-                          onChange={e => {
-                            setInwardHeader({ ...inwardHeader, challanNo: e.target.value });
-                            if (formError) setFormError(null);
-                          }}
-                          placeholder="e.g. CH-88219"
-                          className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-mono font-bold text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <Calendar className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>2. Challan Date</span>
-                          <span className="text-[#777b86] font-normal text-[10px]">(on document)</span>
-                        </label>
-                        <PaintkingDatePicker
-                          value={inwardHeader.challanDate}
-                          onChange={val => setInwardHeader({ ...inwardHeader, challanDate: val })}
-                          placeholder="DD-MM-YYYY"
-                        />
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>3. Receiving Date</span>
-                          <span className="text-[#777b86] font-normal text-[10px]">(Gate Inward)</span>
-                        </label>
-                        <PaintkingDatePicker
-                          value={inwardHeader.receivingDate}
-                          onChange={val => setInwardHeader({ ...inwardHeader, receivingDate: val })}
-                          placeholder="DD-MM-YYYY"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Row 2: Supplier / Party / Vendor, Transporter & Vehicle (3 columns) */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                      <div className="space-y-2">
+                    {/* Clean 2-Column Field Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      {/* Party / Vendor Name (Full Width) */}
+                      <div className="sm:col-span-2 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                            <Building2 className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>
-                              {inwardHeader.materialCategory === 'Internal Company'
-                                ? '4. Finalised Company Vendor'
-                                : '4. Name of Party / Customer'}
-                            </span>
+                          <label className="text-[11px] font-semibold text-[#17191c]">
+                            {inwardHeader.materialCategory === 'Internal Company'
+                              ? 'Approved Company Vendor'
+                              : 'Party / Customer Name'}{' '}
                             <span className="text-rose-500">*</span>
                           </label>
                           {inwardHeader.materialCategory === 'Internal Company' && (
                             <button
                               type="button"
                               onClick={openNewVendorModal}
-                              className="text-[10.5px] font-bold text-[#8a6521] hover:underline cursor-pointer"
+                              className="text-[11px] font-bold text-[#8a6521] hover:underline cursor-pointer"
                             >
                               + Add Vendor
                             </button>
@@ -2866,17 +2702,17 @@ export const GatePassView: React.FC = () => {
                                 sublabel: v.materials.map(m => m.materialName).slice(0, 3).join(', '),
                                 badge: `${v.materials.length} Items`
                               }))}
-                              placeholder="Type 1-2 letters to select Finalised Vendor..."
-                              emptyHint="Koi matching Finalised Vendor nahi mila. '+ Add Vendor' se pehle vendor save karein."
-                              className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
+                              placeholder="Select approved vendor..."
+                              emptyHint="Koi matching Finalised Vendor nahi mila. '+ Add Vendor' se save karein."
+                              className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedFinalisedVendor ? (
                               <div className="text-[10.5px] font-mono text-emerald-700 font-semibold">
-                                ✓ Approved Vendor ({matchedFinalisedVendor.materials.length} catalog materials ready)
+                                ✓ {matchedFinalisedVendor.materials.length} catalog materials ready
                               </div>
                             ) : inwardHeader.partyName.trim() ? (
                               <div className="text-[10.5px] font-mono text-amber-700">
-                                Select an exact Finalised Vendor from dropdown above
+                                Select an exact vendor from dropdown
                               </div>
                             ) : null}
                           </>
@@ -2896,592 +2732,470 @@ export const GatePassView: React.FC = () => {
                               options={learnedParties.map(p => ({
                                 value: p.id,
                                 label: p.partyName,
-                                sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'No materials logged yet',
+                                sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'Saved party',
                                 badge: `${p.materials.length} Parts`
                               }))}
-                              placeholder="Type 1-2 letters for saved Party, or enter new Party Name..."
-                              className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
+                              placeholder="Type or select Party Name..."
+                              className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedLearnedParty && (
                               <div className="text-[10.5px] font-mono text-emerald-700 font-semibold">
-                                ✓ Saved Party ({matchedLearnedParty.materials.length} past material suggestions available)
+                                ✓ {matchedLearnedParty.materials.length} past material suggestions available
                               </div>
                             )}
                           </>
                         )}
                       </div>
 
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <Truck className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>5. Transporter Name</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={inwardHeader.transporter}
-                          onChange={e => setInwardHeader({ ...inwardHeader, transporter: e.target.value })}
-                          placeholder="e.g. VRL Logistics / Direct Delivery"
-                          className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
-                        />
+                      {/* Challan No & Vehicle No (2-Col even on mobile for crisp compact fit) */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:col-span-2">
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#17191c] block">
+                            Challan / DC No <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={inwardHeader.challanNo}
+                            onChange={e => {
+                              setInwardHeader({ ...inwardHeader, challanNo: e.target.value });
+                              if (formError) setFormError(null);
+                            }}
+                            placeholder="e.g. CH-88219"
+                            className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-mono font-bold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#17191c] block">
+                            Vehicle Number <span className="text-rose-500">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={inwardHeader.vehicleNo}
+                            onChange={e => {
+                              setInwardHeader({ ...inwardHeader, vehicleNo: e.target.value });
+                              if (formError) setFormError(null);
+                            }}
+                            placeholder="MH-04-AB-1234"
+                            className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-mono font-bold text-xs text-[#17191c] uppercase focus:border-[#c09748] focus:outline-none transition"
+                          />
+                        </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <Truck className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>6. Vehicle Number</span>
-                          <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={inwardHeader.vehicleNo}
-                          onChange={e => {
-                            setInwardHeader({ ...inwardHeader, vehicleNo: e.target.value });
-                            if (formError) setFormError(null);
-                          }}
-                          placeholder="e.g. MH-04-AB-1234"
-                          className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-mono font-bold text-xs text-[#17191c] uppercase focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
-                        />
-                      </div>
-                    </div>
+                      {/* Challan Date & Receiving Date */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:col-span-2">
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#777b86] block">
+                            Challan Date
+                          </label>
+                          <PaintkingDatePicker
+                            value={inwardHeader.challanDate}
+                            onChange={val => setInwardHeader({ ...inwardHeader, challanDate: val })}
+                            placeholder="DD-MM-YYYY"
+                          />
+                        </div>
 
-                    {/* Row 3: Box Quantity */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <PackageCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>7. Box Quantity</span>
-                          <span className="text-[#777b86] font-normal text-[10px]">(Cartons / Boxes)</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={inwardHeader.totalBoxes}
-                          onChange={e => setInwardHeader({ ...inwardHeader, totalBoxes: e.target.value })}
-                          placeholder="e.g. 12 Boxes"
-                          className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-mono font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
-                        />
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#777b86] block">
+                            Receiving Date
+                          </label>
+                          <PaintkingDatePicker
+                            value={inwardHeader.receivingDate}
+                            onChange={val => setInwardHeader({ ...inwardHeader, receivingDate: val })}
+                            placeholder="DD-MM-YYYY"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Transporter & Total Boxes */}
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:col-span-2">
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#777b86] block">
+                            Transporter
+                          </label>
+                          <input
+                            type="text"
+                            value={inwardHeader.transporter}
+                            onChange={e => setInwardHeader({ ...inwardHeader, transporter: e.target.value })}
+                            placeholder="VRL / Direct"
+                            className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-[11px] font-semibold text-[#777b86] block">
+                            Boxes / Cartons
+                          </label>
+                          <input
+                            type="text"
+                            value={inwardHeader.totalBoxes}
+                            onChange={e => setInwardHeader({ ...inwardHeader, totalBoxes: e.target.value })}
+                            placeholder="e.g. 12 Boxes"
+                            className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-mono text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
+                )}
 
-                  {/* Step 1 Action Bar */}
-                  <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowInwardModal(false)}
-                      className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition active:scale-95 flex items-center"
-                    >
-                      Cancel & Discard
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleStep1Next}
-                      className="w-full sm:w-auto justify-center px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
-                    >
-                      <span>Continue to Material Line Items (Part 2)</span>
-                      <ChevronRight className="w-4 h-4 text-[#c09748] shrink-0" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ================================================================ */}
-              {/* PART 2: MATERIAL LINE ITEMS & RECEIVING CONFIRMATION             */}
-              {/* ================================================================ */}
-              {inwardStep === 2 && (
-                <div className="space-y-6 animate-in fade-in duration-150">
-                  
-                  {/* Top Bar with Mode Banner & Add Row Action */}
-                  <div className="bg-white p-4 sm:p-7 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold font-mono text-xs shadow-2xs shrink-0">
-                          2
-                        </span>
-                        <span className="text-[11px] font-bold text-[#c09748] uppercase tracking-wider font-mono">
-                          {inwardHeader.materialCategory === 'Party Material' ? 'Party Customer Substrates' : 'Internal Paints & Chemicals'}
-                        </span>
-                        <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
-                          {inwardItems.length} {inwardItems.length === 1 ? 'Line Item' : 'Line Items'}
-                        </span>
+                {/* ================================================================ */}
+                {/* STEP 2: SIMPLE MATERIAL ROWS & HANDOVER                         */}
+                {/* ================================================================ */}
+                {inwardStep === 2 && (
+                  <div className="space-y-4 text-xs animate-in fade-in duration-150">
+                    {/* Compact Summary Bar + Add Row */}
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                      <div className="min-w-0 text-[11px] truncate">
+                        <strong className="text-[#17191c]">{inwardHeader.partyName}</strong>
+                        <span className="text-[#777b86] font-mono"> • Ch: {inwardHeader.challanNo} • {inwardHeader.vehicleNo}</span>
                       </div>
-                      <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal">
-                        Challan me mention sabhi materials aur unki quantities enter karein
-                      </h3>
-                      <p className="text-xs text-[#777b86] mt-0.5 break-words">
-                        Challan: <strong className="font-mono text-[#17191c]">{inwardHeader.challanNo}</strong> • Party: <strong className="text-[#17191c]">{inwardHeader.partyName}</strong> • Vehicle: <strong className="font-mono text-[#17191c]">{inwardHeader.vehicleNo}</strong>
-                      </p>
+                      <button
+                        type="button"
+                        onClick={handleAddItemRow}
+                        className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>+ Add Row</span>
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={handleAddItemRow}
-                      className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 shrink-0"
-                    >
-                      <Plus className="w-4 h-4 text-[#8a6521]" />
-                      <span>+ Add Material Row</span>
-                    </button>
-                  </div>
+                    {/* Dynamic Material Rows (Safe p-1 container + explicit 12th delete col on desktop) */}
+                    {inwardHeader.materialCategory === 'Party Material' ? (
+                      <div className="space-y-2.5 p-1">
+                        <div className="hidden sm:grid sm:grid-cols-12 sm:gap-2.5 px-2.5 text-[10.5px] font-semibold text-[#777b86] uppercase tracking-wider">
+                          <div className="col-span-5">Material Description *</div>
+                          <div className="col-span-3">Part Code (Opt)</div>
+                          <div className="col-span-2 text-center">Qty *</div>
+                          <div className="col-span-1">Unit</div>
+                          <div className="col-span-1 text-right"></div>
+                        </div>
 
-                  {/* DUAL MODE: 1. Party Material (Clean Wide 12-Column Table) vs 2. Company Material (Full-Width Cards) */}
-                  {inwardHeader.materialCategory === 'Party Material' ? (
-                    <div className="bg-white p-4 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
-                      {/* Desktop Table Header */}
-                      <div className="hidden sm:grid sm:grid-cols-12 sm:gap-4 sm:items-center px-4 py-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs font-bold text-[#777b86] uppercase tracking-wider font-mono">
-                        <div className="col-span-1 text-center">#</div>
-                        <div className="col-span-3">Item / Part Code (Optional)</div>
-                        <div className="col-span-4">Material Description *</div>
-                        <div className="col-span-2 text-center">Quantity *</div>
-                        <div className="col-span-2">Packaging Unit</div>
-                      </div>
+                        {inwardItems.map((item, idx) => (
+                          <div
+                            key={item.id}
+                            className="p-3 sm:p-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2.5 sm:space-y-0 sm:grid sm:grid-cols-12 sm:gap-2.5 sm:items-center"
+                          >
+                            {/* Mobile Mini Row Header */}
+                            <div className="sm:hidden flex items-center justify-between">
+                              <span className="text-[11px] font-mono font-bold text-[#8a6521]">
+                                Item #{idx + 1}
+                              </span>
+                              {inwardItems.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItemRow(item.id)}
+                                  className="h-7 w-7 rounded-full text-[#777b86] hover:text-rose-600 hover:bg-rose-50 bg-white border border-[#ececec] flex items-center justify-center cursor-pointer"
+                                  title="Delete Row"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
 
-                      {/* Line Items List */}
-                      <div className="relative">
-                        <div 
-                          ref={materialListRef}
-                          className="space-y-3 sm:max-h-[520px] sm:min-h-[240px] sm:pb-24 sm:overflow-y-auto no-scrollbar p-1"
-                        >
-                          {inwardItems.map((item, idx) => (
-                            <div
-                              key={item.id}
-                              className="p-3.5 sm:p-0 rounded-[18px] bg-[#fafafb] sm:bg-transparent border border-[#ececec] sm:border-0 sm:grid sm:grid-cols-12 sm:gap-4 sm:items-center space-y-3 sm:space-y-0"
-                            >
-                              {/* Item # (with Mobile Delete Action on right) */}
-                              <div className="sm:col-span-1 flex items-center justify-between sm:justify-center">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold text-xs font-mono shadow-2xs">
-                                    {idx + 1}
-                                  </span>
-                                  <span className="sm:hidden text-xs font-mono font-bold text-[#17191c]">
-                                    Material Row #{idx + 1}
-                                  </span>
-                                </div>
-                                {inwardItems.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveItemRow(item.id)}
-                                    className="sm:hidden h-8 w-8 rounded-full text-[#777b86] hover:text-rose-600 hover:bg-rose-50 border border-[#ececec] bg-white flex items-center justify-center transition cursor-pointer"
-                                    title="Delete Line Item"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                            {/* Col 1-5: Material Description */}
+                            <div className="sm:col-span-5">
+                              <SmartSuggestInput
+                                required
+                                value={item.materialName}
+                                onChange={val => {
+                                  handleItemChange(item.id, 'materialName', val);
+                                  if (formError) setFormError(null);
+                                }}
+                                onSelectOption={opt => {
+                                  const matMatch = matchedLearnedParty?.materials.find(
+                                    m => m.materialName === opt.label
+                                  );
+                                  setInwardItems(prev =>
+                                    prev.map(row =>
+                                      row.id === item.id
+                                        ? {
+                                            ...row,
+                                            materialName: opt.label,
+                                            itemCode: matMatch?.itemCode || row.itemCode || '',
+                                            unit: matMatch?.defaultUnit || row.unit
+                                          }
+                                        : row
+                                    )
+                                  );
+                                  if (formError) setFormError(null);
+                                }}
+                                options={(matchedLearnedParty?.materials || []).map(m => ({
+                                  value: m.materialName,
+                                  label: m.materialName,
+                                  sublabel: m.itemCode ? `Code: ${m.itemCode}` : 'Saved item',
+                                  badge: m.defaultUnit
+                                }))}
+                                placeholder="Material Description *"
+                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
 
-                              {/* Part Code */}
-                              <div className="sm:col-span-3">
-                                <label className="block text-[10px] font-bold text-[#777b86] mb-1 sm:hidden">
-                                  Part Code (Optional)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={item.itemCode || ''}
-                                  onChange={e => handleItemChange(item.id, 'itemCode', e.target.value)}
-                                  placeholder="e.g. PK-VENT-01"
-                                  className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 transition shadow-2xs"
-                                />
-                              </div>
+                            {/* Col 6-8: Part Code */}
+                            <div className="sm:col-span-3">
+                              <input
+                                type="text"
+                                value={item.itemCode || ''}
+                                onChange={e => handleItemChange(item.id, 'itemCode', e.target.value)}
+                                placeholder="Part Code (Optional)"
+                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
 
-                              {/* Material Description (With Auto-Learned Party Suggestions) */}
-                              <div className="sm:col-span-4">
-                                <label className="block text-[10px] font-bold text-[#777b86] mb-1 sm:hidden">
-                                  Material Description *
-                                </label>
-                                <SmartSuggestInput
-                                  required
-                                  value={item.materialName}
-                                  onChange={val => {
-                                    handleItemChange(item.id, 'materialName', val);
-                                    if (formError) setFormError(null);
-                                  }}
-                                  onSelectOption={opt => {
-                                    const matMatch = matchedLearnedParty?.materials.find(
-                                      m => m.materialName === opt.label
-                                    );
-                                    setInwardItems(prev =>
-                                      prev.map(row =>
-                                        row.id === item.id
-                                          ? {
-                                              ...row,
-                                              materialName: opt.label,
-                                              itemCode: matMatch?.itemCode || row.itemCode || '',
-                                              unit: matMatch?.defaultUnit || row.unit
-                                            }
-                                          : row
-                                      )
-                                    );
-                                    if (formError) setFormError(null);
-                                  }}
-                                  options={(matchedLearnedParty?.materials || []).map(m => ({
-                                    value: m.materialName,
-                                    label: m.materialName,
-                                    sublabel: m.itemCode ? `Code: ${m.itemCode}` : 'Previously inwarded from this party',
-                                    badge: m.defaultUnit
-                                  }))}
-                                  placeholder={
-                                    matchedLearnedParty && matchedLearnedParty.materials.length > 0
-                                      ? 'Type 1-2 letters for past material or enter new...'
-                                      : 'e.g. ABS Car AC Vent Bezels'
-                                  }
-                                  className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 transition shadow-2xs"
-                                />
-                              </div>
-
-                              {/* Quantity */}
+                            {/* Mobile 2-Col Qty + Unit / Desktop Cols 9-11 */}
+                            <div className="grid grid-cols-2 gap-2 sm:contents">
                               <div className="sm:col-span-2">
-                                <label className="block text-[10px] font-bold text-[#777b86] mb-1 sm:hidden">
-                                  Quantity *
-                                </label>
                                 <input
                                   type="number"
                                   min="1"
                                   required
                                   value={item.quantity}
                                   onChange={e => handleItemChange(item.id, 'quantity', Number(e.target.value))}
-                                  placeholder="100"
-                                  className="w-full h-11 px-3 rounded-[16px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] text-center font-bold focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 transition shadow-2xs"
+                                  placeholder="Qty *"
+                                  className="w-full h-10 px-2.5 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] text-center font-bold focus:outline-none focus:border-[#c09748]"
                                 />
                               </div>
 
-                              {/* Packaging Unit & Delete Action */}
-                              <div className="sm:col-span-2 flex items-center gap-2">
-                                <div className="flex-1">
-                                  <label className="block text-[10px] font-bold text-[#777b86] mb-1 sm:hidden">
-                                    Packaging Unit
-                                  </label>
-                                  <CenteredSelectModal
-                                    title="Select Packaging Unit"
-                                    value={item.unit}
-                                    onChange={val => handleItemChange(item.id, 'unit', val)}
-                                    options={['Pcs', 'Boxes', 'Drums', 'Litres', 'Kg', 'Rolls', 'Packets']}
-                                    placeholder="Unit"
-                                    className="h-11 rounded-[16px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
-                                  />
-                                </div>
-
-                                {inwardItems.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveItemRow(item.id)}
-                                    className="hidden sm:flex h-11 w-11 rounded-[14px] text-[#777b86] hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 items-center justify-center transition cursor-pointer shrink-0"
-                                    title="Delete Line Item"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
+                              <div className="sm:col-span-1">
+                                <CenteredSelectModal
+                                  title="Select Packaging Unit"
+                                  value={item.unit}
+                                  onChange={val => handleItemChange(item.id, 'unit', val)}
+                                  options={['Pcs', 'Boxes', 'Drums', 'Litres', 'Kg', 'Rolls', 'Packets']}
+                                  placeholder="Unit"
+                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                />
                               </div>
                             </div>
-                          ))}
-                        </div>
 
-                        <ScrollRemainingToast 
-                          totalCount={inwardItems.length}
-                          containerRef={materialListRef}
-                          label="MORE MATERIALS BELOW"
-                          position="bottom"
-                          className="hidden sm:flex"
-                        />
-                      </div>
-
-                      {/* Total Quantities Summary Strip */}
-                      <div className="pt-3 border-t border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
-                        <span className="text-[#777b86]">
-                          Total Line Items: <strong className="text-[#17191c]">{inwardItems.length}</strong>
-                        </span>
-                        <span className="font-bold text-[#8a6521] bg-[#faf3e0] px-3.5 py-1.5 rounded-full border border-[#f4e5be] text-center">
-                          Cumulative Substrate Pieces: {inwardItems.reduce((acc, i) => acc + (Number(i.quantity) || 0), 0).toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    /* 2. Company Material Cards Layout (Paints, Thinners, Hardeners & Consumables) */
-                    <div className="space-y-4">
-                      <div className="relative">
-                        <div 
-                          ref={materialListRef}
-                          className="space-y-4 sm:max-h-[560px] sm:overflow-y-auto no-scrollbar p-1"
-                        >
-                          {inwardItems.map((item, idx) => (
-                            <div
-                              key={item.id}
-                              className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-7 shadow-xs space-y-4 relative hover:border-[#c09748] transition"
-                            >
-                              {/* Card Header */}
-                              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold text-xs font-mono shadow-2xs shrink-0">
-                                    {idx + 1}
-                                  </span>
-                                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                    <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-[#17191c] font-mono">
-                                      Company Material #{idx + 1}
-                                    </span>
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
-                                      Batch Tracked (FIFO)
-                                    </span>
-                                  </div>
-                                </div>
-
-                                {inwardItems.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveItemRow(item.id)}
-                                    className="text-[#777b86] hover:text-rose-600 hover:bg-rose-50 p-2 rounded-full transition cursor-pointer shrink-0"
-                                    title="Delete Item"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Vendor Approved Material Selector (Strict Catalog Picker) */}
-                              {matchedFinalisedVendor && (
-                                <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] space-y-1.5">
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                                    <label className="text-[11px] font-bold text-[#8a6521] uppercase font-mono break-words">
-                                      Select Approved Material from {matchedFinalisedVendor.vendorName} *
-                                    </label>
-                                    <span className="text-[10px] font-mono text-[#777b86]">
-                                      Locked to Finalised Catalog (No Typos)
-                                    </span>
-                                  </div>
-                                  <CenteredSelectModal
-                                    title={`Select Material from ${matchedFinalisedVendor.vendorName}`}
-                                    value={item.materialName}
-                                    onChange={selectedName => {
-                                      const vm = matchedFinalisedVendor.materials.find(m => m.materialName === selectedName);
-                                      if (!vm) return;
-                                      setInwardItems(prev =>
-                                        prev.map(row =>
-                                          row.id === item.id
-                                            ? {
-                                                ...row,
-                                                materialName: vm.materialName,
-                                                itemCode: vm.itemCode || '',
-                                                materialType: vm.materialType,
-                                                unit: vm.defaultUnit
-                                              }
-                                            : row
-                                        )
-                                      );
-                                      if (formError) setFormError(null);
-                                    }}
-                                    options={matchedFinalisedVendor.materials.map(vm => ({
-                                      value: vm.materialName,
-                                      label: `${vm.materialName}${vm.itemCode ? ` [${vm.itemCode}]` : ''} • ${vm.defaultUnit}`
-                                    }))}
-                                    placeholder="Choose Approved Material..."
-                                    className="h-11 rounded-[16px] bg-white border border-[#f4e5be] text-xs font-bold text-[#17191c]"
-                                  />
-                                </div>
+                            {/* Col 12: Explicit Desktop Delete Column */}
+                            <div className="hidden sm:flex sm:col-span-1 justify-end">
+                              {inwardItems.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItemRow(item.id)}
+                                  className="h-9 w-9 rounded-full text-[#777b86] hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition cursor-pointer"
+                                  title="Delete Row"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
                               )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      /* Company Material Compact Cards */
+                      <div className="space-y-3 p-1">
+                        {inwardItems.map((item, idx) => (
+                          <div
+                            key={item.id}
+                            className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-3"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-mono font-bold text-[#8a6521]">
+                                Material #{idx + 1} • FIFO Batch
+                              </span>
+                              {inwardItems.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItemRow(item.id)}
+                                  className="h-7 w-7 rounded-full text-[#777b86] hover:text-rose-600 hover:bg-rose-50 bg-white border border-[#ececec] flex items-center justify-center cursor-pointer shrink-0"
+                                  title="Delete Item"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
 
-                              {/* 5 Dedicated Form Fields in Order: Classification -> Batch No -> Description -> Quantity -> Unit */}
-                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 sm:gap-5">
-                                {/* 1. Classification / Type */}
-                                <div className="sm:col-span-1 lg:col-span-3 space-y-2">
-                                  <label className="block text-[11px] font-bold text-[#777b86] uppercase font-mono">
-                                    Classification / Type <span className="text-rose-500">*</span>
-                                  </label>
-                                  {matchedFinalisedVendor ? (
-                                    <div className="w-full h-11 px-4 rounded-[16px] border border-[#ececec] bg-[#fafafb] text-xs font-semibold text-[#17191c] flex items-center">
-                                      {MATERIAL_TYPE_OPTIONS.find(o => o.value === (item.materialType || 'paint'))?.label || item.materialType}
-                                    </div>
-                                  ) : (
-                                    <CenteredSelectModal
-                                      title="Select Chemical Classification"
-                                      value={item.materialType || 'paint'}
-                                      onChange={val => {
-                                        const newType = val as StockMaterialType;
-                                        handleItemChange(item.id, 'materialType', newType);
-                                        if (['paint', 'thinner', 'hardener', 'primer', 'clear_coat', 'activator'].includes(newType) && item.unit === 'Pcs') {
-                                          handleItemChange(item.id, 'unit', 'Litres');
-                                        }
-                                      }}
-                                      options={MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate').map(opt => ({
-                                        value: opt.value,
-                                        label: opt.label
-                                      }))}
-                                      placeholder="Select Classification"
-                                      className="h-11 rounded-[16px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
-                                    />
-                                  )}
-                                </div>
+                            {matchedFinalisedVendor ? (
+                              <CenteredSelectModal
+                                title={`Select Material from ${matchedFinalisedVendor.vendorName}`}
+                                value={item.materialName}
+                                onChange={selectedName => {
+                                  const vm = matchedFinalisedVendor.materials.find(m => m.materialName === selectedName);
+                                  if (!vm) return;
+                                  setInwardItems(prev =>
+                                    prev.map(row =>
+                                      row.id === item.id
+                                        ? {
+                                            ...row,
+                                            materialName: vm.materialName,
+                                            itemCode: vm.itemCode || '',
+                                            materialType: vm.materialType,
+                                            unit: vm.defaultUnit
+                                          }
+                                        : row
+                                    )
+                                  );
+                                  if (formError) setFormError(null);
+                                }}
+                                options={matchedFinalisedVendor.materials.map(vm => ({
+                                  value: vm.materialName,
+                                  label: `${vm.materialName}${vm.itemCode ? ` [${vm.itemCode}]` : ''} • ${vm.defaultUnit}`
+                                }))}
+                                placeholder="Choose Approved Vendor Material *"
+                                className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                              />
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <CenteredSelectModal
+                                  title="Select Chemical Classification"
+                                  value={item.materialType || 'paint'}
+                                  onChange={val => {
+                                    const newType = val as StockMaterialType;
+                                    handleItemChange(item.id, 'materialType', newType);
+                                    if (['paint', 'thinner', 'hardener', 'primer', 'clear_coat', 'activator'].includes(newType) && item.unit === 'Pcs') {
+                                      handleItemChange(item.id, 'unit', 'Litres');
+                                    }
+                                  }}
+                                  options={MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate').map(opt => ({
+                                    value: opt.value,
+                                    label: opt.label
+                                  }))}
+                                  placeholder="Classification *"
+                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                />
+                                <input
+                                  type="text"
+                                  required
+                                  value={item.materialName}
+                                  onChange={e => {
+                                    handleItemChange(item.id, 'materialName', e.target.value);
+                                    if (formError) setFormError(null);
+                                  }}
+                                  placeholder="Chemical / Shade Name *"
+                                  className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                />
+                              </div>
+                            )}
 
-                                {/* 2. Supplier Batch No (Moved directly after Classification) */}
-                                <div className="sm:col-span-1 lg:col-span-2 space-y-2">
-                                  <label className="block text-[11px] font-bold text-[#777b86] uppercase font-mono">
-                                    Supplier Batch No <span className="text-rose-500">*</span>
-                                  </label>
-                                  <input
-                                    type="text"
-                                    required
-                                    value={item.batchNo || ''}
-                                    onChange={e => handleItemChange(item.id, 'batchNo', e.target.value)}
-                                    placeholder="e.g. BAT-2610-01"
-                                    className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-white font-mono text-xs font-bold text-[#17191c] focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 transition shadow-2xs"
-                                  />
-                                </div>
-
-                                {/* 3. Chemical / Shade Description */}
-                                <div className="sm:col-span-2 lg:col-span-3 space-y-2">
-                                  <label className="block text-[11px] font-bold text-[#777b86] uppercase font-mono">
-                                    Chemical / Shade Description <span className="text-rose-500">*</span>
-                                  </label>
-                                  <input
-                                    type="text"
-                                    required
-                                    readOnly={Boolean(matchedFinalisedVendor)}
-                                    value={item.materialName}
-                                    onChange={e => {
-                                      handleItemChange(item.id, 'materialName', e.target.value);
-                                      if (formError) setFormError(null);
-                                    }}
-                                    placeholder="Select from Vendor Catalog above..."
-                                    className={`w-full h-11 px-4 rounded-[16px] border text-xs font-semibold text-[#17191c] placeholder:text-gray-400 focus:outline-none transition shadow-2xs ${
-                                      matchedFinalisedVendor
-                                        ? 'border-[#ececec] bg-[#fafafb] cursor-not-allowed'
-                                        : 'border-[#dcdfe4] bg-white focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15'
-                                    }`}
-                                  />
-                                </div>
-
-                                {/* 4. Quantity (Dedicated Title) */}
-                                <div className="sm:col-span-1 lg:col-span-2 space-y-2">
-                                  <label className="block text-[11px] font-bold text-[#777b86] uppercase font-mono">
-                                    Quantity <span className="text-rose-500">*</span>
-                                  </label>
-                                  <input
-                                    type="number"
-                                    min="0.1"
-                                    step="any"
-                                    required
-                                    value={item.quantity}
-                                    onChange={e => handleItemChange(item.id, 'quantity', Number(e.target.value))}
-                                    placeholder="100"
-                                    className="w-full h-11 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-white font-mono text-xs font-bold text-[#17191c] text-center focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 transition shadow-2xs"
-                                  />
-                                </div>
-
-                                {/* 5. Unit (Dedicated Title) */}
-                                <div className="sm:col-span-1 lg:col-span-2 space-y-2">
-                                  <label className="block text-[11px] font-bold text-[#777b86] uppercase font-mono">
-                                    Unit <span className="text-rose-500">*</span>
-                                  </label>
-                                  <CenteredSelectModal
-                                    title="Select Packaging Unit"
-                                    value={item.unit}
-                                    onChange={val => handleItemChange(item.id, 'unit', val)}
-                                    options={['Litres', 'Kg', 'Drums', 'Boxes', 'Pcs', 'Packets']}
-                                    placeholder="Unit"
-                                    className="h-11 rounded-[16px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
-                                  />
-                                </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <input
+                                type="text"
+                                required
+                                value={item.batchNo || ''}
+                                onChange={e => handleItemChange(item.id, 'batchNo', e.target.value)}
+                                placeholder="Supplier Batch No *"
+                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                              <div className="grid grid-cols-2 gap-2.5 sm:col-span-2">
+                                <input
+                                  type="number"
+                                  min="0.1"
+                                  step="any"
+                                  required
+                                  value={item.quantity}
+                                  onChange={e => handleItemChange(item.id, 'quantity', Number(e.target.value))}
+                                  placeholder="Qty *"
+                                  className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs font-bold text-[#17191c] text-center focus:outline-none focus:border-[#c09748]"
+                                />
+                                <CenteredSelectModal
+                                  title="Select Packaging Unit"
+                                  value={item.unit}
+                                  onChange={val => handleItemChange(item.id, 'unit', val)}
+                                  options={['Litres', 'Kg', 'Drums', 'Boxes', 'Pcs', 'Packets']}
+                                  placeholder="Unit"
+                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                />
                               </div>
                             </div>
-                          ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Compact Handover & Remarks */}
+                    <div className="pt-3 border-t border-[#ececec] space-y-3">
+                      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
+                        <div className="space-y-1">
+                          <label className="text-[10.5px] font-semibold text-[#777b86] block">
+                            Security Officer
+                          </label>
+                          <input
+                            type="text"
+                            value={inwardHeader.securitySignature}
+                            onChange={e => setInwardHeader({ ...inwardHeader, securitySignature: e.target.value })}
+                            placeholder="Gate Security"
+                            className="w-full h-9.5 px-3 rounded-[12px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                          />
                         </div>
 
-                        <ScrollRemainingToast 
-                          totalCount={inwardItems.length}
-                          containerRef={materialListRef}
-                          label="MORE MATERIALS BELOW"
-                          position="bottom"
-                          className="hidden sm:flex"
-                        />
+                        <div className="space-y-1">
+                          <label className="text-[10.5px] font-semibold text-[#777b86] block">
+                            Store Receiver
+                          </label>
+                          <input
+                            type="text"
+                            value={inwardHeader.receivedBy}
+                            onChange={e => setInwardHeader({ ...inwardHeader, receivedBy: e.target.value })}
+                            placeholder="Store Dept"
+                            className="w-full h-9.5 px-3 rounded-[12px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                          />
+                        </div>
                       </div>
-                    </div>
-                  )}
 
-                  {/* Section 3: Signatures & Gate Physical Verification Notes */}
-                  <div className="bg-white p-4 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-5">
-                    <div className="pb-3.5 border-b border-[#ececec]">
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#c09748] block">
-                        Section 3 • Physical Inspection & Verification
-                      </span>
-                      <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal mt-0.5">
-                        Physical Status Notes & Store Officer Handover
-                      </h3>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>Security Officer / Logged By</span>
+                      <div className="space-y-1">
+                        <label className="text-[10.5px] font-semibold text-[#777b86] block">
+                          Gate Verification Remarks (Optional)
                         </label>
                         <input
                           type="text"
-                          value={inwardHeader.securitySignature}
-                          onChange={e => setInwardHeader({ ...inwardHeader, securitySignature: e.target.value })}
-                          placeholder="e.g. Ram Singh (Gate Security)"
-                          className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
+                          value={inwardHeader.remarks}
+                          onChange={e => setInwardHeader({ ...inwardHeader, remarks: e.target.value })}
+                          placeholder="e.g. Boxes intact, physical seal verified at gate."
+                          className="w-full h-9.5 px-3 rounded-[12px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
                         />
                       </div>
-
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                          <PackageCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>Received By (Store Dept)</span>
-                        </label>
-                        <input
-                          type="text"
-                          value={inwardHeader.receivedBy}
-                          onChange={e => setInwardHeader({ ...inwardHeader, receivedBy: e.target.value })}
-                          placeholder="e.g. Manoj Tiwari (Store Dept)"
-                          className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                        <span>Gate Physical Inspection Remarks & Discrepancy Notes</span>
-                        <span className="text-[10px] text-[#777b86] font-normal font-sans">Box seal condition, damages, driver comments</span>
-                      </label>
-                      <textarea
-                        rows={3}
-                        value={inwardHeader.remarks}
-                        onChange={e => setInwardHeader({ ...inwardHeader, remarks: e.target.value })}
-                        placeholder="Type remarks, gate physical verification notes, drum seal condition, or any discrepancy details here..."
-                        className="w-full p-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white text-xs text-[#17191c] placeholder:text-gray-400 focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs resize-none leading-relaxed"
-                      />
                     </div>
                   </div>
+                )}
+              </div>
 
-                  {/* Step 2 Action Bar */}
-                  <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setInwardStep(1)}
-                        className="justify-center px-3.5 sm:px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
-                      >
-                        <ArrowLeft className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Back (Part 1)</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowInwardModal(false)}
-                        className="justify-center px-3.5 sm:px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition flex items-center active:scale-95"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-
+              {/* 3. CLEAN STICKY POPUP FOOTER */}
+              <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
+                {inwardStep === 1 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowInwardModal(false)}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleStep1Next}
+                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                    >
+                      <span>Next: Materials</span>
+                      <ChevronRight className="w-4 h-4 text-[#c09748]" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setInwardStep(1)}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
                     <button
                       type="submit"
-                      className="w-full sm:w-auto justify-center px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
+                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                     >
-                      <Check className="w-4 h-4 text-[#c09748] shrink-0" />
-                      <span>Submit & Generate Inward Pass</span>
+                      <Check className="w-4 h-4 text-[#c09748]" />
+                      <span>Submit Inward Pass</span>
                     </button>
-                  </div>
-                </div>
-              )}
+                  </>
+                )}
+              </div>
             </form>
-          </main>
+          </div>
         </div>
       )}
 

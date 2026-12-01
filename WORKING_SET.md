@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Simplified Inward Form into Centered Responsive Popup Modal (Full-Screen on Mobile) (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`: Converted `showInwardModal` from a sprawling full-page 1520px canvas into a centered `sm:max-w-3xl sm:rounded-[24px] sm:max-h-[90dvh]` popup modal on desktop and a clean full-screen `h-[100dvh]` popup on mobile; simplified Step 1 (`1. Challan & Vehicle`) into a single unified 2-column form with a 2-pill category switch (`Party Material` / `Company Stock`) and Step 2 (`2. Materials`) into compact 12-column rows/cards + compact handover fields + single-row sticky footer, and cleaned up unused icon imports.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.80s).
+
 - 2026-12-01: Mobile Responsiveness Pass — Module 1: Gate Pass Security (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Made all 4 tabs (`INWARD`, `OUTWARD`, `GATE_PASS`, `MASTER_DIRECTORY`) and all 5 modals/wizards (`showInwardModal`, `selectedInward`, `selectedOutward`, `showOutwardModal`, `showPaymentModal`, `showVendorModal`) fully mobile-responsive (`375px–430px`): replaced `w-screen h-screen` overflow with `w-full h-[100dvh] overflow-x-hidden`, stacked Step 1 & Step 2 wizard action bars (`flex-col-reverse sm:flex-row`), added mobile row headers + top-right delete buttons and removed nested scroll traps in Part 2 material lists, added `<640px` stacked item cards in both Inward & Outward View Details modals (and fixed `colSpan={2}` in Outward `tfoot`), added Vehicle/Challan/Transporter metadata & 36px (`h-9`) buttons to Inward/Outward mobile cards, compacted Vehicles KPIs to a 3-column mobile strip, fixed GST/Phone & Vendor Catalog modal stacking, and replaced pitch-black `hover:bg-black` button styling per PK-OS rules.
