@@ -2063,27 +2063,21 @@ export const GatePassView: React.FC = () => {
                         : 'default',
               },
             ]}
-            tableTitle={`Material Line Items Intake (${rawItems.length} Items)`}
+            tableTitle={`Material Line Items (${rawItems.length} ${rawItems.length === 1 ? 'Item' : 'Items'})`}
             columns={columns}
             rows={rows}
             footerSummaryRows={footerSummaryRows}
             signoffs={[
               {
-                label: 'Received By (Store Dept)',
+                label: 'Received By (Store)',
                 value: selectedInward.receivedBy || 'Manoj Tiwari (Store Dept)',
-                sublabel: 'Physical Store Intake Confirmed',
-                badge: '✓ Store Clearance',
-                badgeTone: 'emerald',
               },
               {
-                label: 'Security Officer Signature',
+                label: 'Verified By (Security)',
                 value: selectedInward.securitySignature || 'Ram Singh (Gate Security)',
-                sublabel: 'Gate Seal Verified at Intake',
-                badge: '✓ Gate Verified',
-                badgeTone: 'emerald',
               },
             ]}
-            remarksLabel="Physical Verification Remarks"
+            remarksLabel="Remarks"
             remarks={selectedInward.remarks || 'Boxes intact, physical seal verified at gate barrier.'}
             actions={[
               {
@@ -2166,18 +2160,13 @@ export const GatePassView: React.FC = () => {
             {
               label: 'Dispatch Incharge',
               value: 'Authorized Dispatch Desk',
-              badge: '✓ Dispatched',
-              badgeTone: 'emerald',
             },
             {
-              label: 'Security Officer Signature',
+              label: 'Verified By (Security)',
               value: selectedOutward.securitySignature || 'Ram Singh (Gate Security)',
-              sublabel: 'Exit Clearance Verified',
-              badge: '✓ Gate Verified',
-              badgeTone: 'emerald',
             },
           ]}
-          remarksLabel="Gate Verification & Remarks"
+          remarksLabel="Remarks"
           remarks={selectedOutward.remarks || 'Outward verified at factory gate barrier. Material cleared for physical transit.'}
           actions={[
             {

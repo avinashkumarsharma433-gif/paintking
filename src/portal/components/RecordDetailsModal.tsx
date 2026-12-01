@@ -341,30 +341,23 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                 </div>
               </div>
 
-              {/* Mobile Compact Stacked Breakdown */}
-              <div className="sm:hidden space-y-2">
+              {/* Mobile Unified Card Breakdown */}
+              <div className="sm:hidden border border-[#ececec] rounded-[16px] overflow-hidden bg-white divide-y divide-[#ececec]">
                 {rows.map((row, idx) => (
                   <div
                     key={row.id}
-                    className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-start justify-between gap-2.5"
+                    className="px-3.5 py-2.5 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-1.5 py-0.2 rounded-full border border-[#f4e5be]">
-                          #{idx + 1}
-                        </span>
-                        {row.mobileSubcode && (
-                          <span className="font-mono text-[10.5px] font-semibold text-[#777b86]">
-                            {row.mobileSubcode}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs font-medium text-[#17191c] break-words">
+                      <div className="text-xs font-semibold text-[#17191c] break-words">
                         {row.mobileTitle ?? String(Object.values(row.cells)[1] ?? '')}
+                      </div>
+                      <div className="text-[10.5px] font-mono text-[#777b86]">
+                        #{idx + 1}{row.mobileSubcode ? ` • ${row.mobileSubcode}` : ''}
                       </div>
                     </div>
                     {row.mobileQty && (
-                      <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right">
+                      <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right whitespace-nowrap">
                         {row.mobileQty}
                       </div>
                     )}
@@ -373,8 +366,8 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                 {footerSummaryRows.map((fr, idx) => (
                   <div
                     key={idx}
-                    className={`p-2.5 rounded-[14px] border flex items-center justify-between gap-2 text-xs font-bold text-[#17191c] ${
-                      fr.highlighted ? 'bg-[#f2f2f3] border-[#dcdfe4]' : 'bg-[#fafafb] border-[#ececec]'
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-[#17191c] ${
+                      fr.highlighted ? 'bg-[#f2f2f3]' : 'bg-[#fafafb]'
                     }`}
                   >
                     <span className="uppercase tracking-wider text-[10px]">{fr.label}</span>
@@ -389,42 +382,31 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
 
           {children}
 
-          {/* 2C. SIGNOFF & REMARKS STRIP */}
+          {/* 2C. UNIFIED VERIFICATION & REMARKS PANEL (Matches Spec Grid — Max 2 Details Per Slot) */}
           {(signoffs.length > 0 || remarks) && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {signoffs.map((s, idx) => (
-                <div
-                  key={idx}
-                  className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">
-                      {s.label}
-                    </span>
-                    <div className="font-semibold text-xs text-[#17191c] mt-0.5 break-words flex items-center gap-1">
-                      <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>{s.value}</span>
+            <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3.5 space-y-3">
+              {signoffs.length > 0 && (
+                <div className="grid grid-cols-2 gap-x-5 gap-y-2.5">
+                  {signoffs.map((s, idx) => (
+                    <div key={idx} className="min-w-0 space-y-0.5">
+                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+                        {s.label}
+                      </span>
+                      <div className="font-semibold text-xs text-[#17191c] flex items-center gap-1.5 min-w-0">
+                        <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate" title={s.value}>{s.value}</span>
+                      </div>
                     </div>
-                    {s.sublabel && (
-                      <div className="text-[10px] font-mono text-[#777b86] mt-0.5">{s.sublabel}</div>
-                    )}
-                  </div>
-                  {s.badge && (
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${BADGE_CLASSES[s.badgeTone || 'emerald']}`}
-                    >
-                      {s.badge}
-                    </span>
-                  )}
+                  ))}
                 </div>
-              ))}
+              )}
 
               {remarks && (
-                <div className="sm:col-span-2 p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block mb-0.5">
+                <div className={signoffs.length > 0 ? 'pt-2.5 border-t border-[#ececec] space-y-0.5' : 'space-y-0.5'}>
+                  <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">
                     {remarksLabel}
                   </span>
-                  <div className="text-xs text-[#17191c] font-medium">{remarks}</div>
+                  <div className="text-xs text-[#17191c] font-medium leading-relaxed">{remarks}</div>
                 </div>
               )}
             </div>

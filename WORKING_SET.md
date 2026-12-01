@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Unified Mobile Items Card & Compact Custody/Remarks Panel Across All Devices (`RecordDetailsModal.tsx`, `GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx` & `src/portal/views/GatePassView.tsx`: Combined detached mobile item cards + total row into a single unified bordered card (`divide-y divide-[#ececec]`), and replaced the 3 bloated signoff/remarks boxes with one cohesive `#fafafb` Verification & Remarks panel (2-column officers row with zero redundant sublabels/badges + divider + remarks).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Streamlined `RecordDetailsModal` Header (Replaced 3 Stacked Capsules with Single-Row Eyebrow + Status Pill) (`RecordDetailsModal.tsx`, `GatePassView.tsx`)
   - Files touched:
     - `src/portal/components/RecordDetailsModal.tsx` & `src/portal/views/GatePassView.tsx`: Replaced the 3 stacked header capsules (`PK-SEC-INW-001`, `INW-...`, `GRN:...`) and generic subtitle with a clean single-row Editorial header (`refNo` gold mono eyebrow above Serif title on left + single `statusBadge` pill and Close `X` on right).
