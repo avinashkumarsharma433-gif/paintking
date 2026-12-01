@@ -9,7 +9,13 @@ export interface RecordDetailBadge {
 export interface RecordDetailField {
   label: string;
   value: string | number;
-  sublabel?: string;
+  tone?: 'default' | 'gold' | 'emerald' | 'amber' | 'rose';
+  mono?: boolean;
+}
+
+export interface RecordDetailHeroSlot {
+  label: string;
+  value: string | number;
   tone?: 'default' | 'gold' | 'emerald' | 'amber' | 'rose';
   mono?: boolean;
 }
@@ -60,6 +66,7 @@ export interface RecordDetailsModalProps {
   title: string;
   subtitle?: string;
   badges?: RecordDetailBadge[];
+  heroSlots?: RecordDetailHeroSlot[];
   metadataFields: RecordDetailField[];
   metadataColsClass?: string;
   tableTitle?: string;
@@ -108,7 +115,7 @@ const ALIGN_CLASSES: Record<'left' | 'center' | 'right', string> = {
 /**
  * Universal PK-OS "View Details" Modal & Table Standard.
  * - Full-screen mobile (`<640px`), centered popup tablet/desktop (`sm:max-w-4xl sm:rounded-[24px]`).
- * - Top: Sticky header + compact hairline key-value spec grid (2 cols mobile, 3-4 cols tablet/desktop).
+ * - Top: Sticky header + Optional Champagne Hero Strip + Open Breathable Spec Grid (strictly MAX 2 details per cell: Label + Value).
  * - Middle: Standardized `#f2f2f3` bordered table on tablet/desktop (`hidden sm:block`) and compact stacked items on mobile (`sm:hidden`).
  * - Bottom: Custody/remarks strip + uniform light pill action footer.
  */
@@ -118,8 +125,9 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
   title,
   subtitle,
   badges = [],
+  heroSlots = [],
   metadataFields,
-  metadataColsClass = 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4',
+  metadataColsClass = 'grid-cols-2 sm:grid-cols-4',
   tableTitle,
   tableTotalLabel,
   columns = [],
@@ -178,27 +186,51 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
 
         {/* 2. SCROLLABLE BODY */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
-          {/* 2A. TOP JOB / RECORD DETAILS SUMMARY GRID */}
-          {metadataFields.length > 0 && (
-            <div className={`rounded-[16px] border border-[#ececec] overflow-hidden bg-[#ececec] grid gap-px ${metadataColsClass}`}>
-              {metadataFields.map((field, idx) => (
-                <div key={idx} className="bg-[#fafafb] px-3 py-2.5 space-y-0.5 min-w-0">
-                  <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
-                    {field.label}
-                  </span>
-                  <div
-                    className={`text-xs font-semibold truncate ${field.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[field.tone || 'default']}`}
-                    title={String(field.value ?? '-')}
-                  >
-                    {field.value ?? '-'}
-                  </div>
-                  {field.sublabel && (
-                    <div className="text-[10.5px] font-mono text-[#777b86] truncate" title={field.sublabel}>
-                      {field.sublabel}
+          {/* 2A. TOP JOB / RECORD DETAILS (2-Zone Editorial Layout — Strictly Max 2 Details Per Cell) */}
+          {(heroSlots.length > 0 || metadataFields.length > 0) && (
+            <div className="space-y-2.5">
+              {heroSlots.length > 0 && (
+                <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-2.5">
+                  {heroSlots.map((slot, idx) => (
+                    <div
+                      key={idx}
+                      className={`min-w-0 space-y-0.5 ${
+                        idx === 0 ? 'col-span-2 sm:col-span-1' : ''
+                      } ${
+                        idx > 0 ? 'sm:border-l sm:border-[#f4e5be] sm:pl-4' : ''
+                      }`}
+                    >
+                      <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
+                        {slot.label}
+                      </span>
+                      <div
+                        className={`text-sm font-semibold truncate ${slot.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[slot.tone || 'default']}`}
+                        title={String(slot.value ?? '-')}
+                      >
+                        {slot.value ?? '-'}
+                      </div>
                     </div>
-                  )}
+                  ))}
                 </div>
-              ))}
+              )}
+
+              {metadataFields.length > 0 && (
+                <div className={`rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3.5 grid gap-x-5 gap-y-3 ${metadataColsClass}`}>
+                  {metadataFields.map((field, idx) => (
+                    <div key={idx} className="space-y-0.5 min-w-0">
+                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+                        {field.label}
+                      </span>
+                      <div
+                        className={`text-xs font-semibold truncate ${field.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[field.tone || 'default']}`}
+                        title={String(field.value ?? '-')}
+                      >
+                        {field.value ?? '-'}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

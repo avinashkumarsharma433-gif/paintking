@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Redesigned `RecordDetailsModal` Top Spec Layout with Strictly Max 2 Details Per Cell (`RecordDetailsModal.tsx`, `GatePassView.tsx`, `Design.md`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx`, `src/portal/views/GatePassView.tsx`, & `Design.md`: Replaced the 3-line spreadsheet box grid with a clean 2-Zone Editorial Layout — a Champagne Hero Strip (`heroSlots`) + open breathable `#fafafb` spec grid where every cell strictly contains **1 Label + 1 Value (max 2 details)** with zero 3rd sublabel clutter.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Finalized Universal `RecordDetailsModal` Template & Design Standard (`RecordDetailsModal.tsx`, `GatePassView.tsx`, `Design.md`)
   - Files touched:
     - `src/portal/components/RecordDetailsModal.tsx`: Created reusable PK-OS "View Details" modal template (fullscreen mobile / centered desktop popup, compact 2/3/4-col hairline spec grid for top job/record details, standardized `#f2f2f3` bordered breakdown table with `sm:hidden` mobile cards, custody signoff strip, and sticky light-pill footer).

@@ -239,9 +239,11 @@ Full 4–5 column operational summary (`1. Ref & Date`, `2. Party / Metadata`, `
 
 ### 3. Universal "View Details" Modal & Spec Table Standard (`RecordDetailsModal`)
 ALL "View Details" popups across every ERP module MUST use `src/portal/components/RecordDetailsModal.tsx` with this 3-part blueprint:
-1. **Top Record / Job Details Spec Grid:**
+1. **Top Record / Job Details Spec Layout (2-Zone Editorial Format):**
    - Sticky header with Serif title, mono subtitle, status badge pills, and circular Close button.
-   - Compact hairline summary grid (`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-px bg-[#ececec] rounded-[16px] border border-[#ececec]`) with `#fafafb` cells (`10px` uppercase label + `12px` value + optional subtext) — never 8 bloated stacked cards.
+   - **Champagne Hero Strip** (`heroSlots`): 3 primary highlight slots (`bg-[#faf7ed] border border-[#f4e5be] rounded-[18px]`) for the main identity fields (e.g. Party Name, Ref/Challan, Total Qty).
+   - **Open Spec Grid** (`metadataFields`): Clean, borderless breathable card (`bg-[#fafafb] rounded-[18px] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3`).
+   - **Strict 2-Details-Per-Cell Rule:** Every cell MUST show ONLY **1 tiny Label + 1 crisp Value** (never add a 3rd sublabel line or cram multiple unrelated values into one cell).
 2. **Line Items / Breakdown Table Format:**
    - **Tablet & Desktop (`hidden sm:block`):** `border border-[#ececec] rounded-[16px] bg-white`, sticky light-grey header (`bg-[#f2f2f3] text-[#17191c] text-[10.5px] uppercase font-bold`), hairline vertical column dividers (`divide-x divide-[#ececec]`), and clean `tfoot` total bar.
    - **Mobile (`sm:hidden`):** Numbered `#1` compact stacked item rows (`rounded-[14px] bg-[#fafafb] border border-[#ececec]`) + highlighted summary total strip.

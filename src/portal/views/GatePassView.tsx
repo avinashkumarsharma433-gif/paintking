@@ -2015,63 +2015,51 @@ export const GatePassView: React.FC = () => {
             title="Gate Inward Verification Slip"
             subtitle="Security Gate Material Intake Record • PaintKing Surface Solutions"
             badges={[
-              { label: 'PK-SEC-INW-001 (Rev 00)', tone: 'gold' },
-              { label: `Gate Pass: ${selectedInward.srNo}`, tone: 'neutral' },
-              { label: hasGrn ? `✓ GRN: ${selectedInward.grnNo}` : 'Pending Store GRN', tone: hasGrn ? 'emerald' : 'amber' },
-              { label: `${formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date)} • ${selectedInward.inTime || '10:30 AM'}`, tone: 'neutral' },
+              { label: 'PK-SEC-INW-001', tone: 'gold' },
+              { label: selectedInward.srNo, tone: 'neutral' },
+              { label: hasGrn ? `GRN: ${selectedInward.grnNo}` : 'Pending GRN', tone: hasGrn ? 'emerald' : 'amber' },
+            ]}
+            heroSlots={[
+              { label: 'Supplier / Party', value: selectedInward.partyName },
+              { label: 'Challan No.', value: selectedInward.challanNo || '-', tone: 'gold', mono: true },
+              { label: 'Total Quantity', value: breakdown.displayTotal, tone: 'emerald', mono: true },
             ]}
             metadataFields={[
               {
-                label: 'Inward Sr No',
-                value: selectedInward.srNo,
-                sublabel: `${formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date)} • ${selectedInward.inTime || '10:30 AM'}`,
-                tone: 'gold',
+                label: 'Received Date',
+                value: formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date),
                 mono: true,
               },
               {
-                label: 'Supplier / Party',
-                value: selectedInward.partyName,
-                sublabel: `Challan: ${selectedInward.challanNo}`,
-              },
-              {
-                label: 'Vehicle & Driver',
-                value: selectedInward.vehicleNo,
-                sublabel: `Driver: ${selectedInward.driverPhone || 'On File'}`,
+                label: 'Gate In Time',
+                value: selectedInward.inTime || '10:30 AM',
                 mono: true,
               },
               {
-                label: 'Transporter & E-Way',
+                label: 'Vehicle No.',
+                value: selectedInward.vehicleNo || '-',
+                mono: true,
+              },
+              {
+                label: 'Driver Contact',
+                value: selectedInward.driverPhone || 'On File',
+              },
+              {
+                label: 'Transporter',
                 value: selectedInward.transporter || 'Direct Delivery',
-                sublabel: `E-Way: ${selectedInward.ewayBillNo || '-'}`,
               },
               {
-                label: 'Total Recorded Qty',
-                value: breakdown.displayTotal,
-                sublabel: [
-                  `${rawItems.length} Item(s)`,
-                  selectedInward.totalBoxes || '',
-                  selectedInward.monthlyLotNo ? `Lot ${selectedInward.monthlyLotNo}` : '',
-                ].filter(Boolean).join(' • '),
-                tone: 'emerald',
+                label: 'E-Way Bill',
+                value: selectedInward.ewayBillNo || '-',
                 mono: true,
               },
               {
-                label: 'Challan Date',
-                value: formatDateDDMMYYYY(selectedInward.challanDate || selectedInward.date),
-                sublabel: 'Vendor Dispatched Date',
-                mono: true,
+                label: 'Boxes / Lot',
+                value: [selectedInward.totalBoxes, selectedInward.monthlyLotNo ? `Lot ${selectedInward.monthlyLotNo}` : ''].filter(Boolean).join(' • ') || `${rawItems.length} Item(s)`,
               },
               {
-                label: 'Store GRN Status',
-                value: hasGrn ? String(selectedInward.grnNo) : 'Pending Store GRN',
-                sublabel: hasGrn ? 'Material Intake in Stores' : 'Awaiting Store Intake',
-                tone: hasGrn ? 'emerald' : 'amber',
-                mono: true,
-              },
-              {
-                label: 'IQC Quality Status',
+                label: 'IQC Status',
                 value: selectedInward.iqcStatus || 'Pending IQC',
-                sublabel: selectedInward.iqcStatus === 'Accepted' ? 'Cleared for Production' : 'Quality Intake Audit',
                 tone:
                   selectedInward.iqcStatus === 'Accepted'
                     ? 'emerald'
@@ -2140,20 +2128,24 @@ export const GatePassView: React.FC = () => {
           title="Gate Outward Verification Slip"
           subtitle="Finished Goods Dispatch & Exit Record • PaintKing Surface Solutions"
           badges={[
-            { label: 'PK-SEC-OUT-001 (Rev 00)', tone: 'gold' },
-            { label: `Gate Pass: ${selectedOutward.gatePassNo || selectedOutward.srNo}`, tone: 'neutral' },
+            { label: 'PK-SEC-OUT-001', tone: 'gold' },
+            { label: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'neutral' },
             { label: '✓ Dispatched & Passed', tone: 'emerald' },
-            { label: `${formatDateDDMMYYYY(selectedOutward.date)} • ${selectedOutward.outTime || '04:30 PM'}`, tone: 'neutral' },
+          ]}
+          heroSlots={[
+            { label: 'Customer / Party', value: selectedOutward.partyName },
+            { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'gold', mono: true },
+            { label: 'Dispatched Quantity', value: `${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`, tone: 'emerald', mono: true },
           ]}
           metadataFields={[
-            { label: 'Outward Sr No.', value: selectedOutward.srNo, tone: 'gold', mono: true },
-            { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, mono: true },
-            { label: 'Dispatch Date & Time', value: `${formatDateDDMMYYYY(selectedOutward.date)}${selectedOutward.outTime ? ` • ${selectedOutward.outTime}` : ''}`, mono: true },
-            { label: 'Customer / Party Name', value: selectedOutward.partyName },
-            { label: 'Vehicle Number', value: selectedOutward.vehicleNo, mono: true },
-            { label: 'Transporter / Courier', value: selectedOutward.transporter || 'Direct Dispatch' },
-            { label: 'Total Dispatched Qty', value: `${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`, tone: 'emerald', mono: true },
-            { label: 'Linked Tax Invoice', value: selectedOutward.invoiceRef || 'Direct Dispatch', sublabel: `${selectedOutward.plant || activePlant} Unit`, mono: true },
+            { label: 'Outward Sr No.', value: selectedOutward.srNo, mono: true },
+            { label: 'Dispatch Date', value: formatDateDDMMYYYY(selectedOutward.date), mono: true },
+            { label: 'Gate Exit Time', value: selectedOutward.outTime || '04:30 PM', mono: true },
+            { label: 'Vehicle No.', value: selectedOutward.vehicleNo, mono: true },
+            { label: 'Transporter', value: selectedOutward.transporter || 'Direct Dispatch' },
+            { label: 'Tax Invoice Ref', value: selectedOutward.invoiceRef || 'Direct Dispatch', mono: true },
+            { label: 'Plant Unit', value: `${selectedOutward.plant || activePlant} Unit`, mono: true },
+            { label: 'Pass Status', value: 'Dispatched', tone: 'emerald' },
           ]}
           tableTitle="Finished Goods & Material Breakdown"
           tableTotalLabel={`Total: ${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`}
