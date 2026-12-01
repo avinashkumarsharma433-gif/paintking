@@ -224,10 +224,10 @@ export function formatUnitBreakdown(items?: { quantity: number; unit?: string }[
   const isSingleUnit = distinctUnitsCount <= 1;
   const primaryUnit = isSingleUnit && unitTotals[0] ? unitTotals[0].unit : 'Mixed';
 
-  const unitSummary = unitTotals.map(u => `${u.quantity} ${u.unit}`).join(', ');
+  const unitSummary = unitTotals.map(u => `${u.quantity.toLocaleString('en-IN')} ${u.unit}`).join(', ');
   const displayTotal = isSingleUnit
-    ? `${totalQty} ${primaryUnit}`
-    : unitTotals.map(u => `${u.quantity} ${u.unit}`).join(' • ');
+    ? `${totalQty.toLocaleString('en-IN')} ${primaryUnit}`
+    : unitTotals.map(u => `${u.quantity.toLocaleString('en-IN')} ${u.unit}`).join(' • ');
 
   return {
     isSingleUnit,

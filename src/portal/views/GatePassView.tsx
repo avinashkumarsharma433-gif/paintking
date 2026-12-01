@@ -793,65 +793,60 @@ export const GatePassView: React.FC = () => {
         </div>
       )}
 
-      {/* Minimal Editorial Top Header + Tab Bar + Search (Single Compact Bar) */}
-      <div className="bg-white rounded-[20px] border border-[#ececec] p-3.5 sm:p-4 shadow-2xs space-y-3">
-        {/* Row 1: Page Title + Unit Pill + Direct Primary CTA */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <h1 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
-              {activeTab === 'INWARD' && 'Material Inward'}
-              {activeTab === 'OUTWARD' && 'Material Outward'}
-              {activeTab === 'GATE_PASS' && 'Vehicle Passes'}
-              {activeTab === 'MASTER_DIRECTORY' && 'Vendors & Parties'}
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] text-[#777b86] border border-[#ececec] font-mono text-[10.5px] shrink-0">
-              {activePlant}
-            </span>
-          </div>
+      {/* Direct Canvas Title + Primary CTA (Zero Outer Card Box, Zero Plant Pill) */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-0.5">
+        <h1 className="text-xl sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+          {activeTab === 'INWARD' && 'Material Inward'}
+          {activeTab === 'OUTWARD' && 'Material Outward'}
+          {activeTab === 'GATE_PASS' && 'Vehicle Passes'}
+          {activeTab === 'MASTER_DIRECTORY' && 'Vendors & Parties'}
+        </h1>
 
-          {activeTab === 'INWARD' && (
-            <button
-              type="button"
-              onClick={openNewInwardModal}
-              className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-            >
-              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-              <span>New Inward Entry</span>
-            </button>
-          )}
+        {activeTab === 'INWARD' && (
+          <button
+            type="button"
+            onClick={openNewInwardModal}
+            className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+            <span>New Inward Entry</span>
+          </button>
+        )}
 
-          {activeTab === 'OUTWARD' && (
-            <button
-              type="button"
-              onClick={() => {
-                const currentYear = new Date().getFullYear();
-                setOutwardForm({
-                  vehicleNo: '',
-                  gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
-                  partyName: '',
-                  descriptionOfMaterial: '',
-                  quantity: 100,
-                  unit: 'Pcs',
-                  transporter: 'VRL LOGISTICS',
-                  invoiceRef: '',
-                  woNo: '',
-                  packingSlipNos: [],
-                  boxRangeLabel: '',
-                  totalBoxes: 0,
-                  remarks: 'Outward verified at Gate. Dispatched to Customer.'
-                });
-                setShowOutwardModal(true);
-              }}
-              className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-            >
-              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-              <span>New Outward Pass</span>
-            </button>
-          )}
-        </div>
+        {activeTab === 'OUTWARD' && (
+          <button
+            type="button"
+            onClick={() => {
+              const currentYear = new Date().getFullYear();
+              setOutwardForm({
+                vehicleNo: '',
+                gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
+                partyName: '',
+                descriptionOfMaterial: '',
+                quantity: 100,
+                unit: 'Pcs',
+                transporter: 'VRL LOGISTICS',
+                invoiceRef: '',
+                woNo: '',
+                packingSlipNos: [],
+                boxRangeLabel: '',
+                totalBoxes: 0,
+                remarks: 'Outward verified at Gate. Dispatched to Customer.'
+              });
+              setShowOutwardModal(true);
+            }}
+            className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+          >
+            <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+            <span>New Outward Pass</span>
+          </button>
+        )}
+      </div>
 
-        {/* Row 2: Compact View Tabs & Search */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2.5 border-t border-[#f2f2f3]">
+      {/* Unified Single-Card Workspace: Tabs + Search Toolbar + Active Register */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+        {/* Top Card Toolbar: All 4 Persistent Tabs & Counts + Search */}
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
             <button
               onClick={() => {
@@ -891,9 +886,6 @@ export const GatePassView: React.FC = () => {
               }`}>
                 {plantOutwards.length}
               </span>
-              {pendingStoreDispatchedFgGroups.length > 0 && (
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={`${pendingStoreDispatchedFgGroups.length} FG lot ready`} />
-              )}
             </button>
 
             <button
@@ -960,14 +952,12 @@ export const GatePassView: React.FC = () => {
             )}
           </div>
         </div>
-      </div>
 
-      {/* -------------------------------------------------------------------------- */}
-      {/* TAB 1: SUBMITTED INWARDS (CONCISE 4 KEY COLUMNS + VIEW DETAILS)            */}
-      {/* -------------------------------------------------------------------------- */}
-      {activeTab === 'INWARD' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-[20px] border border-[#ececec] p-3 sm:p-4 shadow-2xs space-y-3">
+        {/* -------------------------------------------------------------------------- */}
+        {/* TAB 1: SUBMITTED INWARDS (CONCISE 4 KEY COLUMNS + VIEW DETAILS)            */}
+        {/* -------------------------------------------------------------------------- */}
+        {activeTab === 'INWARD' && (
+          <div className="p-3 sm:p-4 space-y-3">
             <div className="relative">
               <div ref={inwardTableRef} className="hidden sm:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full table-fixed text-left text-xs">
@@ -1087,7 +1077,6 @@ export const GatePassView: React.FC = () => {
                 )}
               </div>
 
-              {/* Floating scroll indicator toast on desktop table */}
               <ScrollRemainingToast
                 containerRef={inwardTableRef}
                 totalCount={filteredInward.length}
@@ -1096,18 +1085,17 @@ export const GatePassView: React.FC = () => {
                 className="hidden sm:flex"
               />
             </div>
-        </div>
-      </div>
-      )}
+          </div>
+        )}
 
       {/* -------------------------------------------------------------------------- */}
       {/* TAB 2: MATERIAL OUTWARD REGISTER (CONCISE 4 KEY COLUMNS + MOBILE CARDS)    */}
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'OUTWARD' && (
-        <div className="space-y-4">
+        <div className="p-3 sm:p-4 space-y-4">
 
           {/* SECTION 0: STORES DISPATCHED FG QUEUE (1-CLICK SECURITY OUTWARD PASS) */}
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-sm space-y-4">
+          <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] p-3.5 sm:p-4 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#f2f2f3] pb-3">
               <div>
                 <div className="flex items-center gap-2">
@@ -1297,7 +1285,7 @@ export const GatePassView: React.FC = () => {
               </div>
             )}
           </div>
-          <div className="bg-white rounded-[20px] border border-[#ececec] p-3 sm:p-4 shadow-2xs space-y-3">
+          <div className="space-y-3">
             <div className="relative">
               {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
               <div ref={outwardTableRef} className="hidden sm:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
@@ -1331,7 +1319,7 @@ export const GatePassView: React.FC = () => {
                             {item.partyName}
                           </td>
                           <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
-                            {item.quantity} {item.unit || 'Pcs'}
+                            {Number(item.quantity || 0).toLocaleString('en-IN')} {item.unit || 'Pcs'}
                           </td>
                           <td className="py-2.5 px-3 text-right">
                             <button
@@ -1375,7 +1363,7 @@ export const GatePassView: React.FC = () => {
                           {item.partyName}
                         </div>
                         <div className="font-mono font-bold text-[13px] text-[#17191c] shrink-0">
-                          {item.quantity} {item.unit || 'Pcs'}
+                          {Number(item.quantity || 0).toLocaleString('en-IN')} {item.unit || 'Pcs'}
                         </div>
                       </div>
 
@@ -1421,9 +1409,9 @@ export const GatePassView: React.FC = () => {
       {/* TAB 3: VEHICLE GATE PASSES                                                 */}
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'GATE_PASS' && (
-        <div className="space-y-4">
+        <div className="p-3 sm:p-4 space-y-4">
           <div className="grid grid-cols-3 gap-2 sm:gap-4">
-            <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
+            <div className="bg-[#fafafb] p-3 sm:p-4 rounded-[16px] border border-[#ececec]">
               <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Active Passes</div>
               <div className="text-lg sm:text-2xl font-serif font-normal text-[#17191c] mt-1">
                 {plantGatePasses.filter(p => p.status === 'Open').length}
@@ -1506,9 +1494,9 @@ export const GatePassView: React.FC = () => {
       {/* TAB 4: FINALISED VENDORS & AUTO-LEARNED PARTY DIRECTORY                    */}
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'MASTER_DIRECTORY' && (
-        <div className="space-y-5">
+        <div className="p-3 sm:p-4 space-y-5">
           {/* Card 1: Finalised Company Vendors & Approved Materials */}
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs space-y-4">
+          <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1622,7 +1610,7 @@ export const GatePassView: React.FC = () => {
           </div>
 
           {/* Card 2: Auto-Learned Party & Material Memory (Party Material Inwards) */}
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs space-y-4">
+          <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1723,6 +1711,7 @@ export const GatePassView: React.FC = () => {
           </div>
         </div>
       )}
+      </div>
 
       {/* -------------------------------------------------------------------------- */}
       {/* POPUP MODAL: INWARD VIEW DETAILS (UNIVERSAL PK-OS DETAILS TEMPLATE)        */}
@@ -1754,20 +1743,20 @@ export const GatePassView: React.FC = () => {
             sr: idx + 1,
             code: it.itemCode || '-',
             desc: it.materialName,
-            qty: it.quantity,
+            qty: Number(it.quantity || 0).toLocaleString('en-IN'),
             unit: it.unit,
           },
           mobileTitle: it.materialName,
           mobileSubcode: it.itemCode || undefined,
-          mobileQty: `${it.quantity} ${it.unit}`,
+          mobileQty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit}`,
         }));
 
         const footerSummaryRows: RecordDetailFooterRow[] = breakdown.isSingleUnit
-          ? [{ label: 'Total Quantity Received', qty: breakdown.totalQty, unit: breakdown.primaryUnit, highlighted: true }]
+          ? [{ label: 'Total Quantity Received', qty: breakdown.totalQty.toLocaleString('en-IN'), unit: breakdown.primaryUnit, highlighted: true }]
           : [
               ...breakdown.multiItemUnitTotals.map(u => ({
                 label: `Sub-Total (${u.unit} • ${u.itemCount} items)`,
-                qty: u.quantity,
+                qty: u.quantity.toLocaleString('en-IN'),
                 unit: u.unit,
               })),
               {
@@ -1911,17 +1900,17 @@ export const GatePassView: React.FC = () => {
               cells: {
                 sr: 1,
                 desc: selectedOutward.descriptionOfMaterial,
-                qty: selectedOutward.quantity,
+                qty: Number(selectedOutward.quantity || 0).toLocaleString('en-IN'),
                 unit: selectedOutward.unit || 'Pcs',
               },
               mobileTitle: selectedOutward.descriptionOfMaterial,
-              mobileQty: `${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`,
+              mobileQty: `${Number(selectedOutward.quantity || 0).toLocaleString('en-IN')} ${selectedOutward.unit || 'Pcs'}`,
             },
           ]}
           footerSummaryRows={[
             {
               label: 'Total Quantity Dispatched',
-              qty: selectedOutward.quantity,
+              qty: Number(selectedOutward.quantity || 0).toLocaleString('en-IN'),
               unit: selectedOutward.unit || 'Pcs',
               highlighted: true,
             },
