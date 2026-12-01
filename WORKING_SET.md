@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-01: Fixed Store 0-Balance Bug, Multi-Model GRN Batch Collisions & Partial MRN Allocation (`stockEngine.ts`, `CreateGRNModal.tsx`, `IssueWizardModal.tsx`, `StoresView.tsx`, `JobCardsView.tsx`, `PortalStoreContext.tsx`, `portalTypes.ts`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`materialTrackerList`) & `src/portal/views/JobCardsView.tsx` (`storeStockList`): Replaced faulty `totalInward - masterJobCard.targetQty` subtraction (which immediately forced Store Balance to `0` on any Master Job Card) with live `stockBatches` (`receivedQty` / `balanceQty`) and Store-issued MRN totals.
+    - `src/portal/components/CreateGRNModal.tsx`, `src/portal/types/portalTypes.ts` (`resolveJobCardInwardParts`, `computeAssignmentBalance`) & `src/portal/context/PortalStoreContext.tsx` (`addGRN`, self-healing `useEffect` reconciler, `issueMaterialRequisitionWithBatches`, `upsertPendingFloorDemand`, `createMaterialRequisition`): Enforced unique per-row `partCode` & `batchId` (`SB-${grnNo}-${idx+1}-...`), auto-healed existing multi-model GRN `stockBatches` against actual Store-issued MRNs + returns, accumulated `issuedQty` when completing `'Partially Issued'` MRNs, and excluded `'Expired'`/`'Closed'` painter tasks from pending MRNs.
+    - `src/portal/utils/stockEngine.ts` (`getEligibleSortedBatches`) & `src/portal/components/IssueWizardModal.tsx`: Fixed `'ALL'` plant rejection, stopped filtering raw unpainted party substrates by target paint shade, matched `sourceGrnNo` + `itemName`, tracked running `workingBatches` deductions across multi-line MRNs, and replaced single-batch `partyFallback` with multi-batch customer/GRN allocation + `'Partially Issued'` remaining-balance resume.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).
+
 - 2026-12-01: Simplified Inward Form into Centered Responsive Popup Modal (Full-Screen on Mobile) (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Converted `showInwardModal` from a sprawling full-page 1520px canvas into a centered `sm:max-w-3xl sm:rounded-[24px] sm:max-h-[90dvh]` popup modal on desktop and a clean full-screen `h-[100dvh]` popup on mobile; simplified Step 1 (`1. Challan & Vehicle`) into a single unified 2-column form with a 2-pill category switch (`Party Material` / `Company Stock`) and Step 2 (`2. Materials`) into compact 12-column rows/cards + compact handover fields + single-row sticky footer, and cleaned up unused icon imports.
@@ -57,11 +64,4 @@
   - Files touched:
     - `src/portal/views/QAView.tsx`: Added per-model pick checkboxes (`selectedOqcRowKeys`) and `Select All / Unselect All` toggle in Gate 4 Tab 1 so QC Manager can select 1, 2, 3, or all models going in the dispatch lot (`Create OQC Report (X Selected)`).
     - `src/portal/utils/pdfStandardHeader.ts`: Added shared `drawCheckedModelsBreakdownPage` annexure helper used by both `downloadStandardOqcPdf` and `downloadStandardPdiPdf` when multiple models are part of the dispatch lot.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).
-
-- 2026-11-26: Enforced 11 Visual OQC Parameters & Optional Delta-E Hierarchy (Manual -> IPQC -> Omit) (`QAView.tsx`, `OQCModal.tsx`, `pdfStandardHeader.ts`, `PortalStoreContext.tsx`)
-  - Files touched:
-    - `src/portal/types/portalTypes.ts` & `src/portal/context/PortalStoreContext.tsx`: Added `visualChecklist` and strict `deltaSource: 'Manual' | 'IPQC' | 'None'` logic (`resolveDeltaFromIpqcOnly` — no hardcoded/fake fallback values).
-    - `src/portal/views/QAView.tsx` & `src/portal/components/OQCModal.tsx`: Rendered all 11 official visual items (`Damage`, `Scratch`, `Sink Mark`, `Short fill`, `Bubble`, `Pin Mark`, `Dust Spot`, `Over Paint`, `Paint Missing`, `Colour`, `Overall Finishing`) and optional Delta-E inputs (uses Manual if filled -> else IPQC -> else omitted from View modal & PDF).
-    - `src/portal/utils/pdfStandardHeader.ts`: Updated `downloadStandardOqcPdf` to render `visualChecklist` status (`OK`/`NOT OK`) per row and hide Section 2 (`DELTA VALUE TEST`) completely when neither Manual nor IPQC Delta data exists.
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).

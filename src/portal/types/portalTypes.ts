@@ -1832,14 +1832,29 @@ export function resolveJobCardInwardParts(
   jc?: Partial<JobCard> | null,
   grnList?: GoodsReceiptNote[]
 ): JobCardOrderLineItem[] {
+  const ensureDistinctPartCodes = (rawItems: JobCardOrderLineItem[]): JobCardOrderLineItem[] => {
+    if (rawItems.length <= 1) return rawItems;
+    const seenCodes = new Set<string>();
+    return rawItems.map((it, idx) => {
+      let code = (it.partCode || 'PART').trim();
+      if (seenCodes.has(code.toLowerCase())) {
+        code = `${code}-${String(idx + 1).padStart(2, '0')}`;
+      }
+      seenCodes.add(code.toLowerCase());
+      return { ...it, partCode: code };
+    });
+  };
+
   if (jc?.orderLineItems && jc.orderLineItems.length > 0) {
-    return jc.orderLineItems
-      .filter(it => (it.partCode && it.partCode.trim()) || (it.partDescription && it.partDescription.trim()))
-      .map(it => ({
-        partCode: (it.partCode || 'PART').trim(),
-        partDescription: (it.partDescription || it.partCode || 'Substrate Material').trim(),
-        targetQty: Number(it.targetQty || 0)
-      }));
+    return ensureDistinctPartCodes(
+      jc.orderLineItems
+        .filter(it => (it.partCode && it.partCode.trim()) || (it.partDescription && it.partDescription.trim()))
+        .map(it => ({
+          partCode: (it.partCode || 'PART').trim(),
+          partDescription: (it.partDescription || it.partCode || 'Substrate Material').trim(),
+          targetQty: Number(it.targetQty || 0)
+        }))
+    );
   }
 
   if (grnList && grnList.length > 0 && jc) {
@@ -1849,13 +1864,15 @@ export function resolveJobCardInwardParts(
       (challan ? grnList.find(g => g.invoiceChallanNo && g.invoiceChallanNo.trim().toLowerCase() === challan) : undefined);
 
     if (matchedGrn?.items && matchedGrn.items.length > 0) {
-      return matchedGrn.items
-        .filter(it => (it.partCode && it.partCode.trim()) || (it.partDescription && it.partDescription.trim()))
-        .map(it => ({
-          partCode: (it.partCode || 'PART').trim(),
-          partDescription: (it.partDescription || it.partCode || 'Substrate Material').trim(),
-          targetQty: Number(it.actualReceivedQty || it.invoicedQty || 0)
-        }));
+      return ensureDistinctPartCodes(
+        matchedGrn.items
+          .filter(it => (it.partCode && it.partCode.trim()) || (it.partDescription && it.partDescription.trim()))
+          .map(it => ({
+            partCode: (it.partCode || 'PART').trim(),
+            partDescription: (it.partDescription || it.partCode || 'Substrate Material').trim(),
+            targetQty: Number(it.actualReceivedQty || it.invoicedQty || 0)
+          }))
+      );
     }
   }
 
@@ -1907,13 +1924,22 @@ export function computeAssignmentBalance(
       parts.find(p => p.partDescription.trim().toLowerCase() === normalized);
 
     if (matchedPart && matchedPart.targetQty > 0) {
+      const targetDesc = matchedPart.partDescription.trim().toLowerCase();
+      const targetCode = matchedPart.partCode.trim().toLowerCase();
+      const baseTargetCode = targetCode.replace(/-\d{2}$/, '');
+      const hasSharedBaseCode =
+        parts.filter(p => p.partCode.trim().toLowerCase().replace(/-\d{2}$/, '') === baseTargetCode).length > 1;
+
       const partAssignments = masterAssignments.filter(a => {
         const aCode = (a.partCode || '').trim().toLowerCase();
         const aDesc = (a.partDescription || '').trim().toLowerCase();
-        return (
-          aCode === matchedPart.partCode.trim().toLowerCase() ||
-          aDesc === matchedPart.partDescription.trim().toLowerCase()
-        );
+        if (aDesc && targetDesc) {
+          return aDesc === targetDesc;
+        }
+        if (hasSharedBaseCode) {
+          return aCode === targetCode;
+        }
+        return aCode === targetCode || aDesc === targetDesc;
       });
       const partCompleted = partAssignments.reduce((s, a) => s + (a.actualCompletedQty || 0), 0);
       const partCommitted = partAssignments.reduce((sum, a) => {

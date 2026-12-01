@@ -132,8 +132,17 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
       uom: string;
     }> = [];
 
+    const isResumingPartial = mrn.status === 'Partially Issued';
+
     if (mrn.requisitionLines && mrn.requisitionLines.length > 0) {
       mrn.requisitionLines.forEach(rl => {
+        const lineRemaining = isResumingPartial
+          ? (rl.pendingQty !== undefined
+              ? Number(rl.pendingQty)
+              : Math.max(0, Number(rl.requestedQty || 0) - Number(rl.issuedQty || 0)))
+          : Number(rl.requestedQty || 0);
+        if (isResumingPartial && lineRemaining <= 0.001) return;
+
         demandItems.push({
           id: rl.id,
           itemName: rl.itemName,
@@ -142,13 +151,19 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
           partCode: rl.partCode || mrn.partCode,
           colour: rl.colour || mrn.colorName,
           customer: rl.customer || mrn.customer,
-          requestedQty: rl.requestedQty,
+          requestedQty: lineRemaining,
           uom: rl.uom
         });
       });
     } else {
       // Legacy single-item MRN
       const isChem = isChemicalConsumable(undefined, undefined, mrn.partDescription);
+      const legacyRemaining = isResumingPartial
+        ? (mrn.pendingQty !== undefined
+            ? Number(mrn.pendingQty)
+            : Math.max(0, Number(mrn.requestedQty || 0) - Number(mrn.issuedQty || 0)))
+        : Number(mrn.requestedQty || 0);
+
       demandItems.push({
         id: 'line_legacy_1',
         itemName: mrn.partDescription,
@@ -157,14 +172,33 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
         partCode: mrn.partCode,
         colour: mrn.colorName,
         customer: mrn.customer,
-        requestedQty: mrn.requestedQty,
+        requestedQty: Math.max(0, legacyRemaining),
         uom: mrn.uom
       });
     }
 
+    const resolvedGrnNo = (linkedJobCard?.sourceGrnNo || mrn.sourceGrnNo || '').split(',')[0].trim();
+    const resolvedPlant =
+      mrn.plant && String(mrn.plant) !== 'ALL'
+        ? mrn.plant
+        : String(activePlant) === 'ALL'
+          ? undefined
+          : activePlant;
+
+    // Maintain a running working copy of Store batches across lines so multi-model MRNs never double-claim the same lot
+    const workingBatches = plantBatches.map(b => ({ ...b }));
+    const deductFromWorkingBatch = (batchId: string, qty: number) => {
+      const target = workingBatches.find(wb => wb.batchId === batchId);
+      if (!target || qty <= 0) return;
+      target.balanceQty = Math.max(0, Number(target.balanceQty || 0) - qty);
+      if (target.balanceQty <= 0) {
+        target.status = 'Exhausted';
+      }
+    };
+
     // Run suggestBatches for each line strictly isolated by StockCategory (Party vs Company)
     const initialLines: EditableLineState[] = demandItems.map(item => {
-      const categoryScopedBatches = plantBatches.filter(b => b.category === item.category);
+      const categoryScopedBatches = workingBatches.filter(b => b.category === item.category);
       const suggestion = suggestBatches(
         {
           itemName: item.itemName,
@@ -173,46 +207,104 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
           customer: item.customer,
           partCode: item.partCode,
           colour: item.colour,
+          sourceGrnNo: resolvedGrnNo || undefined,
           requestedQty: item.requestedQty,
-          plant: activePlant
+          plant: resolvedPlant
         },
         categoryScopedBatches
       );
 
       const mappedBatchLines: EditableLineState['batchLines'] = suggestion.suggestedLines.map(sl => {
         const matchingBatch = categoryScopedBatches.find(b => b.batchId === sl.batchId);
+        const availBeforeLine = matchingBatch ? Number(matchingBatch.balanceQty || 0) : sl.issuedQty;
+        deductFromWorkingBatch(sl.batchId, Number(sl.issuedQty || 0));
         return {
           batchId: sl.batchId,
           supplierBatchNo: sl.supplierBatchNo,
-          grnNo: sl.grnNo || linkedJobCard?.sourceGrnNo || mrn.sourceGrnNo || '',
+          grnNo: sl.grnNo || resolvedGrnNo,
           issuedQty: sl.issuedQty,
           expiryDate: sl.expiryDate,
-          availableBalance: matchingBatch ? matchingBatch.balanceQty : sl.issuedQty
+          availableBalance: availBeforeLine
         };
       });
 
       let isDirectUnbatched = false;
       if (mappedBatchLines.length === 0) {
         if (item.category === 'PARTY_MATERIAL') {
-          const fallbackGrn = linkedJobCard?.sourceGrnNo || mrn.sourceGrnNo || '';
-          const partyFallback =
-            categoryScopedBatches.find(b => (fallbackGrn && b.grnNo === fallbackGrn) || (item.partCode && b.partCode === item.partCode)) ||
-            categoryScopedBatches[0];
-          if (partyFallback) {
+          const reqCustLower = (item.customer || mrn.customer || '').trim().toLowerCase();
+          const reqNameLower = (item.itemName || '').trim().toLowerCase();
+
+          // All batches belonging to this GRN or Customer (including exhausted ones, to distinguish 0 stock vs unbatched job)
+          const allCustomerOrGrnBatches = plantBatches.filter(b => {
+            if (b.category !== 'PARTY_MATERIAL') return false;
+            if (resolvedGrnNo && b.grnNo === resolvedGrnNo) return true;
+            if (reqCustLower && b.customer) {
+              const bCust = b.customer.trim().toLowerCase();
+              return bCust.includes(reqCustLower) || reqCustLower.includes(bCust);
+            }
+            return false;
+          });
+
+          const availablePartyCandidates = categoryScopedBatches
+            .filter(b => {
+              if (b.status !== 'Available' || Number(b.balanceQty) <= 0) return false;
+              if (resolvedGrnNo && b.grnNo === resolvedGrnNo) return true;
+              if (reqCustLower && b.customer) {
+                const bCust = b.customer.trim().toLowerCase();
+                return bCust.includes(reqCustLower) || reqCustLower.includes(bCust);
+              }
+              return false;
+            })
+            .sort((a, b) => {
+              const aName = (a.itemName || '').trim().toLowerCase();
+              const bName = (b.itemName || '').trim().toLowerCase();
+              const aExact = reqNameLower && (aName === reqNameLower || aName.includes(reqNameLower) || reqNameLower.includes(aName)) ? 0 : 1;
+              const bExact = reqNameLower && (bName === reqNameLower || bName.includes(reqNameLower) || reqNameLower.includes(bName)) ? 0 : 1;
+              if (aExact !== bExact) return aExact - bExact;
+              const aGrn = resolvedGrnNo && a.grnNo === resolvedGrnNo ? 0 : 1;
+              const bGrn = resolvedGrnNo && b.grnNo === resolvedGrnNo ? 0 : 1;
+              return aGrn - bGrn;
+            });
+
+          if (availablePartyCandidates.length > 0) {
+            let remainingToFill = item.requestedQty;
+            for (const candidate of availablePartyCandidates) {
+              if (remainingToFill <= 0) break;
+              const availNow = Number(candidate.balanceQty || 0);
+              if (availNow <= 0) continue;
+              const takeQty = Math.min(remainingToFill, availNow);
+              mappedBatchLines.push({
+                batchId: candidate.batchId,
+                supplierBatchNo: candidate.supplierBatchNo,
+                grnNo: candidate.grnNo || resolvedGrnNo,
+                issuedQty: takeQty,
+                expiryDate: candidate.expiryDate,
+                availableBalance: availNow
+              });
+              deductFromWorkingBatch(candidate.batchId, takeQty);
+              remainingToFill = Math.max(0, remainingToFill - takeQty);
+            }
+          } else if (allCustomerOrGrnBatches.length > 0) {
+            // Customer/GRN batches exist in Store, but balance is genuinely 0
+            const refBatch =
+              allCustomerOrGrnBatches.find(
+                b => reqNameLower && (b.itemName || '').trim().toLowerCase() === reqNameLower
+              ) || allCustomerOrGrnBatches[0];
             mappedBatchLines.push({
-              batchId: partyFallback.batchId,
-              supplierBatchNo: partyFallback.supplierBatchNo,
-              grnNo: partyFallback.grnNo || fallbackGrn,
-              issuedQty: Math.min(item.requestedQty, partyFallback.balanceQty),
-              expiryDate: partyFallback.expiryDate,
-              availableBalance: partyFallback.balanceQty
+              batchId: refBatch.batchId,
+              supplierBatchNo: refBatch.supplierBatchNo,
+              grnNo: refBatch.grnNo || resolvedGrnNo,
+              issuedQty: 0,
+              expiryDate: refBatch.expiryDate,
+              availableBalance: 0
             });
           } else {
+            // Standalone direct floor job with no Store GRN batch created
             isDirectUnbatched = true;
             mappedBatchLines.push({
               batchId: `direct_${item.id}`,
               supplierBatchNo: linkedJobCard?.batchLotNo || mrn.partCode || 'LOT-INW',
-              grnNo: fallbackGrn || 'Direct Floor Stock',
+              grnNo: resolvedGrnNo || 'Direct Floor Stock',
               issuedQty: item.requestedQty,
               availableBalance: item.requestedQty
             });

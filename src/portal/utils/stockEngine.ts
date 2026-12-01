@@ -23,6 +23,7 @@ export interface SuggestBatchesParams {
   customer?: string;
   partCode?: string;
   colour?: string;
+  sourceGrnNo?: string;
 }
 
 export interface BatchAllocationResult {
@@ -190,12 +191,31 @@ export function getEligibleSortedBatches(
   const reqItemCode = (params.itemCode || '').trim().toLowerCase();
   const reqCustomer = (params.customer || '').trim().toLowerCase();
   const reqPartCode = (params.partCode || '').trim().toLowerCase();
-  const reqColour = (params.colour || '').trim().toLowerCase();
+  const reqGrnNo = (params.sourceGrnNo || '').trim().toLowerCase();
+
+  const isGenericCode = (code: string): boolean =>
+    !code || code === 'substrate' || code === 'part' || /^part-?\d+$/i.test(code) || /^item-?\d+$/i.test(code);
 
   const safeBatches = Array.isArray(allBatches) ? allBatches : [];
+  const hasMatchingGrnPartyStock =
+    params.category === 'PARTY_MATERIAL' &&
+    Boolean(reqGrnNo) &&
+    safeBatches.some(
+      b =>
+        b.category === 'PARTY_MATERIAL' &&
+        b.status === 'Available' &&
+        Number(b.balanceQty) > 0 &&
+        (b.grnNo || '').trim().toLowerCase() === reqGrnNo
+    );
+
   const filtered = safeBatches.filter(batch => {
-    // 1. Plant location match (if specified)
-    if (params.plant && batch.plant.toLowerCase() !== params.plant.toLowerCase()) {
+    // 1. Plant location match (ignore 'ALL' super-admin/director view)
+    if (
+      params.plant &&
+      String(params.plant) !== 'ALL' &&
+      String(batch.plant || '') !== 'ALL' &&
+      batch.plant.toLowerCase() !== params.plant.toLowerCase()
+    ) {
       return false;
     }
 
@@ -219,23 +239,35 @@ export function getEligibleSortedBatches(
     if (params.category === 'PARTY_MATERIAL') {
       if (batch.category !== 'PARTY_MATERIAL') return false;
 
+      // Prefer exact linked GRN lot when available in Store
+      if (hasMatchingGrnPartyStock && (batch.grnNo || '').trim().toLowerCase() !== reqGrnNo) {
+        return false;
+      }
+
       // Customer match
       if (reqCustomer && batch.customer) {
-        if (!batch.customer.toLowerCase().includes(reqCustomer) && !reqCustomer.includes(batch.customer.toLowerCase())) {
+        const bCust = batch.customer.trim().toLowerCase();
+        if (!bCust.includes(reqCustomer) && !reqCustomer.includes(bCust)) {
           return false;
         }
       }
 
-      // Part code match
-      if (reqPartCode && batch.partCode) {
-        if (!batch.partCode.toLowerCase().includes(reqPartCode) && !reqPartCode.includes(batch.partCode.toLowerCase())) {
-          return false;
+      // Model / Substrate identity match (raw unpainted party plastics are NOT filtered by target paint colour)
+      const bName = (batch.itemName || '').trim().toLowerCase();
+      const bCode = (batch.partCode || '').trim().toLowerCase();
+      const isConsolidatedMultiItem = reqItemName.includes(' + ') || reqItemName.includes(',');
+
+      if (reqItemName && !isConsolidatedMultiItem && bName) {
+        const nameMatches = bName === reqItemName || bName.includes(reqItemName) || reqItemName.includes(bName);
+        if (nameMatches) return true;
+        if (!isGenericCode(reqPartCode) && !isGenericCode(bCode) && bCode === reqPartCode) {
+          return true;
         }
+        return false;
       }
 
-      // Colour match
-      if (reqColour && batch.colour) {
-        if (!batch.colour.toLowerCase().includes(reqColour) && !reqColour.includes(batch.colour.toLowerCase())) {
+      if (!isGenericCode(reqPartCode) && !isGenericCode(bCode) && !reqPartCode.includes(',')) {
+        if (!bCode.includes(reqPartCode) && !reqPartCode.includes(bCode)) {
           return false;
         }
       }

@@ -235,6 +235,7 @@ export const JobCardsView: React.FC = () => {
     updatePriorityStatus, 
     universalJobs, 
     grnList,
+    stockBatches,
     preProductionReports,
     addPreProductionReport,
     fpaRecords,
@@ -900,8 +901,15 @@ export const JobCardsView: React.FC = () => {
       .map(grn => {
         const customer = grn.supplierCustomer;
         const partCode = grn.items?.[0]?.partCode || grn.partCode || 'SUBSTRATE';
-        const partDesc = grn.items?.[0]?.partDescription || grn.description || 'Raw Components';
-        const totalInward = Number(grn.actualReceivedQty) || Number(grn.totalQty) || 0;
+        const partDesc =
+          grn.items && grn.items.length > 1
+            ? `${grn.items[0]?.partDescription || 'Components'} (+${grn.items.length - 1} more)`
+            : (grn.items?.[0]?.partDescription || grn.description || 'Raw Components');
+        const itemsInwardSum = (grn.items || []).reduce(
+          (sum, it) => sum + Number(it.actualReceivedQty || it.invoicedQty || 0),
+          0
+        );
+        const rawGrnInward = Math.max(itemsInwardSum, Number(grn.actualReceivedQty) || Number(grn.totalQty) || 0);
         const receivedDate = grn.receivedDate || grn.date;
         const uom = (partCode.startsWith('PNT') || partCode.startsWith('CHEM') || partCode.startsWith('THN') || partCode.startsWith('HDN') || partDesc.toLowerCase().includes('drum') || partDesc.toLowerCase().includes('paint') || partDesc.toLowerCase().includes('thinner')) ? 'Litres' : 'Pcs';
 
@@ -923,18 +931,47 @@ export const JobCardsView: React.FC = () => {
           customer.toLowerCase().includes('asian paints') ||
           grn.remarks?.toLowerCase().includes('internal');
 
-        // Match job cards target quantity
+        // Linked Master Job Cards for reference count
         const matchingJobCards = jobCards.filter(jc => 
-          (jc.customer && jc.customer.trim().toLowerCase() === customer.trim().toLowerCase()) ||
-          (jc.partCode && jc.partCode.trim().toLowerCase() === partCode.trim().toLowerCase()) ||
-          (jc.woNo && grn.invoiceChallanNo && jc.woNo.includes(grn.invoiceChallanNo)) ||
-          (jc.wNo && grn.invoiceChallanNo && jc.wNo.includes(grn.invoiceChallanNo))
+          (jc.sourceGrnNo && jc.sourceGrnNo === grn.grnNo) ||
+          (!jc.sourceGrnNo &&
+            jc.customer &&
+            jc.customer.trim().toLowerCase() === customer.trim().toLowerCase() &&
+            ((jc.woNo && grn.invoiceChallanNo && jc.woNo.includes(grn.invoiceChallanNo)) ||
+              (jc.wNo && grn.invoiceChallanNo && jc.wNo.includes(grn.invoiceChallanNo)) ||
+              (jc.partCode && jc.partCode.trim().toLowerCase() === partCode.trim().toLowerCase())))
         );
         const primaryJobCards = matchingJobCards.filter(jc => jc.jobCardType === 'master' || (!jc.jobCardType && !jc.parentJobCardId));
-        const totalJobCardDemands = primaryJobCards.reduce((acc, curr) => acc + (Number(curr.targetQty) || 0), 0);
+        const linkedJobCardNos = new Set(primaryJobCards.map(jc => jc.jobCardNo));
 
-        const totalIssuedToFloor = totalJobCardDemands;
-        const balanceAvailable = Math.max(0, totalInward - totalIssuedToFloor);
+        // Live Store stock balance from real StockBatches / Store-issued MRNs (never Master JC targetQty)
+        const grnStockBatches = stockBatches.filter(b => b.grnNo === grn.grnNo);
+        let totalInward = rawGrnInward;
+        let balanceAvailable = 0;
+        let totalIssuedToFloor = 0;
+
+        if (grnStockBatches.length > 0) {
+          const batchReceivedSum = grnStockBatches.reduce((sum, b) => sum + Number(b.receivedQty || 0), 0);
+          const batchBalanceSum = grnStockBatches.reduce((sum, b) => sum + Number(b.balanceQty || 0), 0);
+          totalInward = Math.max(rawGrnInward, batchReceivedSum);
+          balanceAvailable = Math.max(0, Math.min(totalInward, batchBalanceSum));
+          totalIssuedToFloor = Math.max(0, totalInward - balanceAvailable);
+        } else {
+          const mrnIssuedQty = materialRequisitions
+            .filter(
+              r =>
+                (r.status === 'Dispatched by Store' ||
+                  r.status === 'Partially Issued' ||
+                  r.status === 'Received by Production' ||
+                  r.status === 'Discrepancy Flagged') &&
+                ((r.sourceGrnNo && r.sourceGrnNo.split(',').map(s => s.trim()).includes(grn.grnNo)) ||
+                  (!r.sourceGrnNo && linkedJobCardNos.has(r.jobCardNo)))
+            )
+            .reduce((sum, r) => sum + Number(r.issuedQty ?? (r.status !== 'Partially Issued' ? r.requestedQty : 0)), 0);
+
+          totalIssuedToFloor = Math.min(totalInward, Math.max(0, mrnIssuedQty));
+          balanceAvailable = Math.max(0, totalInward - totalIssuedToFloor);
+        }
 
         return {
           grnNo: grn.grnNo,
@@ -954,13 +991,13 @@ export const JobCardsView: React.FC = () => {
           status: isInternalConsumable 
             ? 'Internal Chemical / Consumable' 
             : balanceAvailable === 0 
-              ? 'Exhausted (100% Allocated)' 
+              ? 'Fully Issued to Floor' 
               : balanceAvailable < 100 
                 ? 'Low Balance' 
                 : 'Ready in Store'
         };
       });
-  }, [grnList, jobCards]);
+  }, [grnList, jobCards, stockBatches, materialRequisitions, activePlant]);
 
   const uniqueStockCustomers = useMemo(() => {
     return Array.from(new Set(storeStockList.map(s => s.customer))).filter(Boolean);

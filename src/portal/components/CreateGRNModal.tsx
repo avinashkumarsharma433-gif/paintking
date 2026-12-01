@@ -100,6 +100,7 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
         setApprovedBy(pendingJob.verifiedBy || pendingJob.iqcRecord?.verifiedBy || '');
 
         if (pendingJob.items && pendingJob.items.length > 0) {
+          const usedPartCodes = new Set<string>();
           const mappedItems: GRNLineItem[] = pendingJob.items.map((it: any, i: number) => {
             const itemId = it.id || String(i + 1);
             const invQ = Number(it.challanQty || it.quantity || pendingJob.totalQty || 1000);
@@ -108,9 +109,24 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
             const actQ = invQ - rejQ;
             const okQ = actQ;
 
+            let resolvedPartCode = String(it.partCode || it.itemCode || '').trim();
+            if (!resolvedPartCode) {
+              const baseCode =
+                (it.materialName || pendingJob.partComponent || 'SUBSTRATE')
+                  .slice(0, 10)
+                  .replace(/[^a-zA-Z0-9]/g, '')
+                  .toUpperCase() || 'SUBSTRATE';
+              resolvedPartCode =
+                pendingJob.items.length > 1 ? `${baseCode}-${String(i + 1).padStart(2, '0')}` : baseCode;
+            }
+            if (usedPartCodes.has(resolvedPartCode.toUpperCase())) {
+              resolvedPartCode = `${resolvedPartCode}-${String(i + 1).padStart(2, '0')}`;
+            }
+            usedPartCodes.add(resolvedPartCode.toUpperCase());
+
             return {
               id: itemId,
-              partCode: it.partCode || (it.materialName || pendingJob.partComponent || 'SUBSTRATE').slice(0, 12).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || 'SUBSTRATE',
+              partCode: resolvedPartCode,
               partDescription: it.materialName || pendingJob.partDescription || 'Component Substrate',
               invoicedQty: invQ,
               actualReceivedQty: actQ,

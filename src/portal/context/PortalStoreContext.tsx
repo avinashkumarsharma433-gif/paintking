@@ -1173,40 +1173,53 @@ export const PortalProvider: React.FC<{
     const minNo = params.issuedSlipNo || `MIN-${new Date().getFullYear()}-${String(Math.max(existingMinPeak, latestReqsRef.current.length) + 1).padStart(3, '0')}`;
     const timestamp = `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
-    // 4. Update MRN status & batch allocations
-    setMaterialRequisitions(prev => prev.map(req => {
+    // 4. Update MRN status & batch allocations (accumulating issuedQty if completing a Partially Issued MRN)
+    const nextRequisitions = latestReqsRef.current.map(req => {
       if (req.mrnNo !== params.mrnNo) return req;
+      const isCompletingPartial = req.status === 'Partially Issued';
 
       const updatedReqLines = (req.requisitionLines || []).map(rLine => {
         const alloc = params.lineAllocations.find(la => la.requisitionLineId === rLine.id || la.itemName === rLine.itemName);
         if (!alloc) return rLine;
-        const lineIssuedQty = alloc.batchLines.reduce((acc, bl) => acc + Number(bl.issuedQty || 0), 0);
-        const linePendingQty = Math.max(0, rLine.requestedQty - lineIssuedQty);
+        const addedIssuedQty = alloc.batchLines.reduce((acc, bl) => acc + Number(bl.issuedQty || 0), 0);
+        const cumulativeIssuedQty = isCompletingPartial
+          ? Number((Number(rLine.issuedQty || 0) + addedIssuedQty).toFixed(3))
+          : addedIssuedQty;
+        const linePendingQty = Math.max(0, Number((rLine.requestedQty - cumulativeIssuedQty).toFixed(3)));
         return {
           ...rLine,
-          issuedQty: lineIssuedQty,
-          issuedLines: alloc.batchLines,
+          issuedQty: cumulativeIssuedQty,
+          issuedLines: isCompletingPartial
+            ? [...(rLine.issuedLines || []), ...alloc.batchLines]
+            : alloc.batchLines,
           pendingQty: linePendingQty,
           status: (linePendingQty <= 0.001 ? 'Fully Issued' : 'Partially Issued') as 'Fully Issued' | 'Partially Issued'
         };
       });
 
-      const partyIssuedTotal = updatedReqLines
-        .filter(l => l.category === 'PARTY_MATERIAL')
-        .reduce((acc, l) => acc + Number(l.issuedQty || 0), 0);
-      const totalIssued = updatedReqLines.length > 0 && partyIssuedTotal > 0
-        ? partyIssuedTotal
-        : allIssueLines.reduce((acc, l) => acc + Number(l.issuedQty || 0), 0);
-      const isPartial = updatedReqLines.length > 0
-        ? updatedReqLines.some(l => (l.pendingQty || 0) > 0.001)
-        : totalIssued < req.requestedQty;
-      const pendingQty = Math.max(0, req.requestedQty - totalIssued);
+      const partyReqLines = updatedReqLines.filter(l => l.category === 'PARTY_MATERIAL');
+      const partyIssuedTotal = partyReqLines.reduce((acc, l) => acc + Number(l.issuedQty || 0), 0);
+      const addedAllTotal = allIssueLines.reduce((acc, l) => acc + Number(l.issuedQty || 0), 0);
+      const totalIssued =
+        partyReqLines.length > 0
+          ? partyIssuedTotal
+          : isCompletingPartial
+            ? Number((Number(req.issuedQty || 0) + addedAllTotal).toFixed(3))
+            : addedAllTotal;
+      const isPartial =
+        updatedReqLines.length > 0
+          ? updatedReqLines.some(l => (l.pendingQty || 0) > 0.001)
+          : totalIssued < req.requestedQty - 0.001;
+      const pendingQty = Math.max(0, Number((req.requestedQty - totalIssued).toFixed(3)));
 
-      const grnSummary = Array.from(new Set(allIssueLines.map(l => l.grnNo).filter(Boolean))).join(', ');
+      const mergedBatchLines = isCompletingPartial
+        ? [...(req.batchLines || []), ...allIssueLines]
+        : allIssueLines;
+      const grnSummary = Array.from(new Set(mergedBatchLines.map(l => l.grnNo).filter(Boolean))).join(', ');
 
       return {
         ...req,
-        status: isPartial ? 'Partially Issued' : 'Dispatched by Store',
+        status: isPartial ? ('Partially Issued' as const) : ('Dispatched by Store' as const),
         issuedSlipNo: minNo,
         minNo,
         sourceGrnNo: grnSummary || req.sourceGrnNo,
@@ -1218,10 +1231,12 @@ export const PortalProvider: React.FC<{
         fifoStatus: params.fifoStatus || 'FIFO OK',
         overrideReasonCode: params.overrideReasonCode,
         overrideRemark: params.overrideRemark,
-        batchLines: allIssueLines,
+        batchLines: mergedBatchLines,
         requisitionLines: updatedReqLines.length > 0 ? updatedReqLines : req.requisitionLines
       };
-    }));
+    });
+    latestReqsRef.current = nextRequisitions;
+    setMaterialRequisitions(nextRequisitions);
 
     // 4B. Sync Store -> Production Floor Transfer to Painter Assignments & Chemical Logs
     if (targetMrn) {
@@ -1548,15 +1563,33 @@ export const PortalProvider: React.FC<{
 
   // Store <-> Production Material Handshake Handlers
   const createMaterialRequisition = (req: Omit<MaterialRequisitionNote, 'mrnNo' | 'status' | 'date' | 'time'>) => {
-    const mrnNo = `MRN-2026-${String(materialRequisitions.length + 1).padStart(3, '0')}`;
+    const mrnNo = getNextUniqueMrnNo();
+    const linkedCard = latestJobCardsRef.current.find(jc => jc.jobCardNo === req.jobCardNo);
+    const matchedGrn =
+      !req.sourceGrnNo && !linkedCard?.sourceGrnNo
+        ? latestGrnListRef.current.find(
+            g =>
+              g.supplierCustomer?.trim().toLowerCase() === req.customer?.trim().toLowerCase() &&
+              ((req.woNo && g.invoiceChallanNo && g.invoiceChallanNo.trim().toLowerCase() === req.woNo.trim().toLowerCase()) ||
+                (g.items || []).some(
+                  it =>
+                    (it.partDescription || '').trim().toLowerCase() === (req.partDescription || '').trim().toLowerCase() ||
+                    (it.partCode || '').trim().toLowerCase() === (req.partCode || '').trim().toLowerCase()
+                ))
+          )
+        : undefined;
+
     const newReq: MaterialRequisitionNote = {
       ...req,
       mrnNo,
+      sourceGrnNo: req.sourceGrnNo || linkedCard?.sourceGrnNo || matchedGrn?.grnNo,
       date: new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       status: 'Pending Store Issue'
     };
-    setMaterialRequisitions(prev => [newReq, ...prev]);
+    const next = [newReq, ...latestReqsRef.current];
+    latestReqsRef.current = next;
+    setMaterialRequisitions(next);
   };
 
   const issueMaterialRequisition = (
@@ -1735,6 +1768,274 @@ export const PortalProvider: React.FC<{
       setStockBatches(prev => prev.filter(b => !b.grnNo || !removedGrnNos.has(b.grnNo)));
     }
   }, [grnList.length, jobCards.length, plantHeadPriorities.length]);
+
+  // Self-healing Store Batch Reconciler: repairs multi-model GRN batches that collided on duplicate batchId/partCode
+  // or had mismatched balances vs actual Store-issued MRNs + accepted returns.
+  useEffect(() => {
+    if (grnList.length === 0) return;
+
+    const isGenericCode = (c: string): boolean =>
+      !c || c === 'substrate' || c === 'part' || /^part-?\d+$/i.test(c) || /^item-?\d+$/i.test(c);
+
+    let anyHealed = false;
+    const replacementByGrn = new Map<string, StockBatch[]>();
+
+    grnList.forEach(grn => {
+      if (!grn.grnNo || grn.iqcStatus === 'Pending' || grn.iqcStatus === 'Rejected') return;
+      if (!grn.items || grn.items.length === 0) return;
+
+      const partyItems = grn.items
+        .map((item, idx) => {
+          const isChem = isChemicalConsumable(item.materialType, item.category, item.partDescription);
+          const isParty =
+            item.category === 'PARTY_MATERIAL' ||
+            (!isChem &&
+              Boolean(grn.supplierCustomer) &&
+              !grn.supplierCustomer.toLowerCase().includes('asian') &&
+              !grn.supplierCustomer.toLowerCase().includes('ppg') &&
+              !grn.supplierCustomer.toLowerCase().includes('berger'));
+          const receivedQty = Number(item.actualReceivedQty || item.invoicedQty || 0);
+          return { item, idx, isParty, receivedQty };
+        })
+        .filter(entry => entry.isParty && entry.receivedQty > 0);
+
+      if (partyItems.length === 0) return;
+
+      const expectedTotalReceived = partyItems.reduce((sum, p) => sum + p.receivedQty, 0);
+      const linkedCardNos = new Set(
+        jobCards
+          .filter(jc => jc.sourceGrnNo === grn.grnNo)
+          .map(jc => jc.jobCardNo)
+      );
+
+      // Compute exact Store-issued party quantities against this GRN
+      const issuedPerIdx = partyItems.map(() => 0);
+      let unmatchedIssued = 0;
+
+      const matchModelIdx = (itemName?: string, partCode?: string): number => {
+        const normName = (itemName || '').trim().toLowerCase();
+        const normCode = (partCode || '').trim().toLowerCase();
+        const isMultiName = normName.includes(' + ') || normName.includes(',');
+
+        if (normName && !isMultiName) {
+          const exactIdx = partyItems.findIndex(
+            p => (p.item.partDescription || '').trim().toLowerCase() === normName
+          );
+          if (exactIdx >= 0) return exactIdx;
+
+          const subMatches = partyItems
+            .map((p, i) => ({ desc: (p.item.partDescription || '').trim().toLowerCase(), i }))
+            .filter(x => x.desc && (x.desc.includes(normName) || normName.includes(x.desc)));
+          if (subMatches.length === 1) return subMatches[0].i;
+        }
+
+        if (!isGenericCode(normCode) && !normCode.includes(',')) {
+          const codeMatches = partyItems
+            .map((p, i) => ({ code: (p.item.partCode || '').trim().toLowerCase(), i }))
+            .filter(x => x.code === normCode);
+          if (codeMatches.length === 1) return codeMatches[0].i;
+        }
+
+        return partyItems.length === 1 ? 0 : -1;
+      };
+
+      materialRequisitions.forEach(req => {
+        const isIssuedState =
+          req.status === 'Dispatched by Store' ||
+          req.status === 'Partially Issued' ||
+          req.status === 'Received by Production' ||
+          req.status === 'Discrepancy Flagged';
+        if (!isIssuedState) return;
+
+        const batchMatchesGrn = (req.batchLines || []).some(bl => bl.grnNo === grn.grnNo);
+        const sourceMatchesGrn = Boolean(
+          req.sourceGrnNo &&
+            req.sourceGrnNo
+              .split(',')
+              .map(s => s.trim())
+              .includes(grn.grnNo)
+        );
+        const cardMatchesGrn = !req.sourceGrnNo && linkedCardNos.has(req.jobCardNo);
+        if (!batchMatchesGrn && !sourceMatchesGrn && !cardMatchesGrn) return;
+
+        const partyLines = (req.requisitionLines || []).filter(l => l.category === 'PARTY_MATERIAL');
+        if (partyLines.length > 0) {
+          partyLines.forEach(pLine => {
+            const qty = Number(
+              pLine.issuedQty !== undefined
+                ? pLine.issuedQty
+                : req.status !== 'Partially Issued'
+                  ? pLine.requestedQty
+                  : 0
+            );
+            if (qty <= 0) return;
+            const mIdx = matchModelIdx(pLine.itemName, pLine.partCode);
+            if (mIdx >= 0) issuedPerIdx[mIdx] += qty;
+            else unmatchedIssued += qty;
+          });
+        } else if (!isChemicalConsumable(undefined, undefined, req.partDescription)) {
+          const qty = Number(
+            req.issuedQty !== undefined
+              ? req.issuedQty
+              : req.status !== 'Partially Issued'
+                ? req.requestedQty
+                : 0
+          );
+          if (qty > 0) {
+            const mIdx = matchModelIdx(req.partDescription, req.partCode);
+            if (mIdx >= 0) issuedPerIdx[mIdx] += qty;
+            else unmatchedIssued += qty;
+          }
+        }
+      });
+
+      // Credit back any Accepted Floor Balance Return Slips for this GRN
+      balanceReturnSlips.forEach(rtn => {
+        if (rtn.status !== 'Accepted') return;
+        const cardMatches = linkedCardNos.has(rtn.jobCardNo);
+        (rtn.lines || []).forEach(rLine => {
+          const retQty = Number(rLine.returnedQty || 0);
+          if (retQty <= 0) return;
+          const batchForRet = stockBatches.find(b => b.batchId === rLine.batchId);
+          if ((batchForRet && batchForRet.grnNo === grn.grnNo) || (!batchForRet && cardMatches)) {
+            const mIdx = matchModelIdx(rLine.itemName, batchForRet?.partCode);
+            if (mIdx >= 0) {
+              issuedPerIdx[mIdx] = Math.max(0, issuedPerIdx[mIdx] - retQty);
+            } else {
+              unmatchedIssued = Math.max(0, unmatchedIssued - retQty);
+            }
+          }
+        });
+      });
+
+      // Redistribute any per-model overflow or consolidated unmatched issued qty across remaining model capacities
+      for (let i = 0; i < partyItems.length; i++) {
+        if (issuedPerIdx[i] > partyItems[i].receivedQty) {
+          unmatchedIssued += issuedPerIdx[i] - partyItems[i].receivedQty;
+          issuedPerIdx[i] = partyItems[i].receivedQty;
+        }
+      }
+      if (unmatchedIssued > 0) {
+        for (let i = 0; i < partyItems.length && unmatchedIssued > 0; i++) {
+          const cap = Math.max(0, partyItems[i].receivedQty - issuedPerIdx[i]);
+          if (cap <= 0) continue;
+          const take = Math.min(cap, unmatchedIssued);
+          issuedPerIdx[i] += take;
+          unmatchedIssued -= take;
+        }
+      }
+
+      const expectedBalances = partyItems.map((p, i) => Math.max(0, p.receivedQty - issuedPerIdx[i]));
+      const expectedTotalBalance = expectedBalances.reduce((s, b) => s + b, 0);
+
+      const existingGrnBatches = stockBatches.filter(
+        b => b.grnNo === grn.grnNo && b.category === 'PARTY_MATERIAL'
+      );
+      const existingBatchIds = new Set(existingGrnBatches.map(b => b.batchId));
+      const existingReceivedSum = existingGrnBatches.reduce((s, b) => s + Number(b.receivedQty || 0), 0);
+      const existingBalanceSum = existingGrnBatches.reduce((s, b) => s + Number(b.balanceQty || 0), 0);
+
+      const usedCodes = new Set<string>();
+      const expectedSpecs = partyItems.map(entry => {
+        let distinctCode = (entry.item.partCode || `ITEM-${String(entry.idx + 1).padStart(2, '0')}`).trim();
+        if (partyItems.length > 1 && usedCodes.has(distinctCode.toUpperCase())) {
+          distinctCode = `${distinctCode}-${String(entry.idx + 1).padStart(2, '0')}`;
+        }
+        usedCodes.add(distinctCode.toUpperCase());
+        const cleanToken = distinctCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || `ITEM${entry.idx + 1}`;
+        const deterministicId =
+          partyItems.length > 1
+            ? `SB-${grn.grnNo}-${entry.idx + 1}-${cleanToken}`
+            : existingGrnBatches[0]?.batchId || `SB-${grn.grnNo}-${cleanToken}`;
+        return { distinctCode, deterministicId };
+      });
+
+      let perItemMismatch = false;
+      if (existingGrnBatches.length === partyItems.length && partyItems.length > 1) {
+        const claimedBatchIds = new Set<string>();
+        for (let i = 0; i < partyItems.length; i++) {
+          const expDesc = (partyItems[i].item.partDescription || '').trim().toLowerCase();
+          const matchedBatch =
+            existingGrnBatches.find(b => b.batchId === expectedSpecs[i].deterministicId && !claimedBatchIds.has(b.batchId)) ||
+            existingGrnBatches.find(b => !claimedBatchIds.has(b.batchId) && (b.itemName || '').trim().toLowerCase() === expDesc) ||
+            (!claimedBatchIds.has(existingGrnBatches[i]?.batchId) ? existingGrnBatches[i] : undefined);
+          if (
+            !matchedBatch ||
+            Math.abs(Number(matchedBatch.receivedQty || 0) - partyItems[i].receivedQty) > 0.001 ||
+            Math.abs(Number(matchedBatch.balanceQty || 0) - expectedBalances[i]) > 0.001
+          ) {
+            perItemMismatch = true;
+            break;
+          }
+          claimedBatchIds.add(matchedBatch.batchId);
+        }
+      }
+
+      const needsHeal =
+        existingGrnBatches.length !== partyItems.length ||
+        existingBatchIds.size !== existingGrnBatches.length ||
+        Math.abs(existingReceivedSum - expectedTotalReceived) > 0.001 ||
+        Math.abs(existingBalanceSum - expectedTotalBalance) > 0.001 ||
+        perItemMismatch;
+
+      if (!needsHeal) return;
+
+      anyHealed = true;
+      const healedBatches: StockBatch[] = partyItems.map((entry, i) => {
+        const { item, idx, receivedQty } = entry;
+        const { distinctCode, deterministicId: batchId } = expectedSpecs[i];
+        const expDesc = (item.partDescription || '').trim().toLowerCase();
+        const prior =
+          existingGrnBatches.find(b => b.batchId === batchId) ||
+          existingGrnBatches.find(b => (b.itemName || '').trim().toLowerCase() === expDesc) ||
+          (partyItems.length === 1 ? existingGrnBatches[0] : undefined);
+
+        const balanceQty = expectedBalances[i];
+        const preservedHold =
+          prior?.status === 'Quarantine' || prior?.status === 'QC Hold' ? prior.status : undefined;
+
+        return {
+          batchId,
+          itemCode: distinctCode,
+          itemName: item.partDescription || grn.description || `Component #${idx + 1}`,
+          category: 'PARTY_MATERIAL',
+          materialType: item.materialType || 'substrate',
+          supplierBatchNo: item.supplierBatchNo || prior?.supplierBatchNo || grn.batchNo || `LOT-${grn.grnNo.slice(-4)}`,
+          grnNo: grn.grnNo,
+          plant: grn.plant,
+          customer: grn.supplierCustomer,
+          partCode: distinctCode,
+          receivedDate: grn.receivedDate || grn.date,
+          challanNo: prior?.challanNo || grn.invoiceChallanNo || undefined,
+          challanDate: prior?.challanDate || grn.invoiceDate || undefined,
+          totalBoxes: prior?.totalBoxes || grn.totalBoxes,
+          monthlyLotNo: prior?.monthlyLotNo || grn.monthlyLotNo,
+          monthlyLotMonth: prior?.monthlyLotMonth,
+          mfgDate: item.mfgDate || grn.mfgDate,
+          expiryDate: item.expiryDate || grn.expiryDate,
+          uom: item.uom || prior?.uom || 'Pcs',
+          receivedQty,
+          balanceQty,
+          status: preservedHold || (balanceQty > 0 ? 'Available' : 'Exhausted'),
+          storageLocation: prior?.storageLocation || 'Stores Intake Bay',
+          storageBay: prior?.storageBay
+        };
+      });
+
+      replacementByGrn.set(grn.grnNo, healedBatches);
+    });
+
+    if (anyHealed) {
+      setStockBatches(prev => {
+        const kept = prev.filter(
+          b => !(b.category === 'PARTY_MATERIAL' && b.grnNo && replacementByGrn.has(b.grnNo))
+        );
+        const inserted: StockBatch[] = [];
+        replacementByGrn.forEach(list => inserted.push(...list));
+        return [...inserted, ...kept];
+      });
+    }
+  }, [grnList, materialRequisitions, balanceReturnSlips, jobCards, stockBatches]);
 
   const [painterAssignments, setPainterAssignments] = useState<PainterAssignment[]>(() => {
     try {
@@ -3259,9 +3560,13 @@ export const PortalProvider: React.FC<{
         const category: StockCategory = item.category || (isParty ? 'PARTY_MATERIAL' : 'COMPANY_CONSUMABLE');
         const materialType: StockMaterialType = item.materialType || (isChemical ? 'paint' : 'substrate');
 
+        const cleanToken = (item.partCode || `ITEM${idx + 1}`).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || `ITEM${idx + 1}`;
         newStockBatches.push({
-          batchId: `SB-${grn.grnNo}-${item.partCode || idx + 1}`,
-          itemCode: item.partCode || 'ITEM-01',
+          batchId:
+            grn.items.length > 1
+              ? `SB-${grn.grnNo}-${idx + 1}-${cleanToken}`
+              : `SB-${grn.grnNo}-${cleanToken}`,
+          itemCode: item.partCode || `ITEM-${String(idx + 1).padStart(2, '0')}`,
           itemName: item.partDescription,
           category,
           materialType,
@@ -4533,9 +4838,16 @@ export const PortalProvider: React.FC<{
     });
 
     const pendingAsgsForDate = allAssignmentsForJob.filter(
-      a => a.assignmentDate === targetDate && !dispatchedAsgIds.has(a.id)
+      a => a.status === 'Active' && a.assignmentDate === targetDate && !dispatchedAsgIds.has(a.id)
     );
-    const activePendingAsgs = pendingAsgsForDate.length > 0 ? pendingAsgsForDate : allAssignmentsForJob.filter(a => !dispatchedAsgIds.has(a.id));
+    const activePendingAsgs =
+      pendingAsgsForDate.length > 0
+        ? pendingAsgsForDate
+        : allAssignmentsForJob.filter(a => a.status === 'Active' && !dispatchedAsgIds.has(a.id));
+
+    if (activePendingAsgs.length === 0) {
+      return '';
+    }
 
     const painterDemands: PainterFloorDemandEntry[] = activePendingAsgs.map(a => ({
       assignmentId: a.id,

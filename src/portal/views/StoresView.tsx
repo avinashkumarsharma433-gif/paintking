@@ -336,8 +336,15 @@ export const StoresView: React.FC = () => {
       .map(grn => {
       const customer = grn.supplierCustomer;
       const partCode = grn.items?.[0]?.partCode || grn.partCode || 'SUBSTRATE';
-      const partDesc = grn.items?.[0]?.partDescription || grn.description || 'Raw Components';
-      const totalInward = grn.actualReceivedQty || grn.totalQty || 0;
+      const partDesc =
+        grn.items && grn.items.length > 1
+          ? `${grn.items[0]?.partDescription || 'Components'} (+${grn.items.length - 1} more)`
+          : (grn.items?.[0]?.partDescription || grn.description || 'Raw Components');
+      const itemsReceivedSum = (grn.items || []).reduce(
+        (sum, it) => sum + Number(it.actualReceivedQty || it.invoicedQty || 0),
+        0
+      );
+      const rawGrnInward = Math.max(itemsReceivedSum, Number(grn.actualReceivedQty || grn.totalQty || 0));
       const receivedDate = grn.receivedDate || grn.date;
       const uom = (partCode.startsWith('PNT') || partCode.startsWith('CHEM') || partDesc.toLowerCase().includes('drum') || partDesc.toLowerCase().includes('paint')) ? 'Litres' : 'Pcs';
 
@@ -355,24 +362,51 @@ export const StoresView: React.FC = () => {
         shelfHealth = 'FRESH';
       }
 
-      // Find all Job Cards issued against this customer AND part code (or linked by GRN)
+      // Linked Master Job Cards (for reference count only — NOT subtracted as Store stock!)
       const matchingJobCards = jobCards.filter(jc => 
-        ((jc.customer && jc.customer.trim().toLowerCase() === customer.trim().toLowerCase()) &&
-         (jc.partCode && jc.partCode.trim().toLowerCase() === partCode.trim().toLowerCase())) ||
-        (jc.sourceGrnNo && jc.sourceGrnNo === grn.grnNo)
+        (jc.sourceGrnNo && jc.sourceGrnNo === grn.grnNo) ||
+        (!jc.sourceGrnNo &&
+          jc.customer &&
+          jc.customer.trim().toLowerCase() === customer.trim().toLowerCase() &&
+          jc.partCode &&
+          jc.partCode.trim().toLowerCase() === partCode.trim().toLowerCase())
       );
-
-      // Only count master job cards or standalone job cards (prevent double count of painter child cards)
       const primaryJobCards = matchingJobCards.filter(jc => jc.jobCardType === 'master' || (!jc.jobCardType && !jc.parentJobCardId));
-      const totalJobCardDemands = primaryJobCards.reduce((acc, curr) => acc + (curr.targetQty || 0), 0);
+      const linkedJobCardNos = new Set(primaryJobCards.map(jc => jc.jobCardNo));
 
       // Add custom manual issue slips
       const customIssuedQty = customIssuedRecords
         .filter(r => r.grnNo === grn.grnNo || (r.partCode === partCode && r.customer === customer))
         .reduce((sum, r) => sum + r.qty, 0);
 
-      const totalIssuedToFloor = Math.max(0, Math.max(totalJobCardDemands, customIssuedQty));
-      const balanceAvailable = Math.max(0, totalInward - totalIssuedToFloor);
+      // Compute LIVE Store balance from actual StockBatches (or actual Store-dispatched MRNs, never Master JC targetQty)
+      const grnStockBatches = stockBatches.filter(b => b.grnNo === grn.grnNo);
+      let totalInward = rawGrnInward;
+      let balanceAvailable = 0;
+      let totalIssuedToFloor = 0;
+
+      if (grnStockBatches.length > 0) {
+        const batchReceivedSum = grnStockBatches.reduce((sum, b) => sum + Number(b.receivedQty || 0), 0);
+        const batchBalanceSum = grnStockBatches.reduce((sum, b) => sum + Number(b.balanceQty || 0), 0);
+        totalInward = Math.max(rawGrnInward, batchReceivedSum);
+        balanceAvailable = Math.max(0, Math.min(totalInward, batchBalanceSum - customIssuedQty));
+        totalIssuedToFloor = Math.max(0, totalInward - balanceAvailable);
+      } else {
+        const mrnIssuedQty = materialRequisitions
+          .filter(
+            r =>
+              (r.status === 'Dispatched by Store' ||
+                r.status === 'Partially Issued' ||
+                r.status === 'Received by Production' ||
+                r.status === 'Discrepancy Flagged') &&
+              ((r.sourceGrnNo && r.sourceGrnNo.split(',').map(s => s.trim()).includes(grn.grnNo)) ||
+                (!r.sourceGrnNo && linkedJobCardNos.has(r.jobCardNo)))
+          )
+          .reduce((sum, r) => sum + Number(r.issuedQty ?? (r.status !== 'Partially Issued' ? r.requestedQty : 0)), 0);
+
+        totalIssuedToFloor = Math.min(totalInward, Math.max(0, mrnIssuedQty + customIssuedQty));
+        balanceAvailable = Math.max(0, totalInward - totalIssuedToFloor);
+      }
       
       // Dynamic Re-order / Low Stock Trigger: Less than 20% of inward OR less than 50 pcs / 5 Litres
       const isReorderAlert = balanceAvailable > 0 && (balanceAvailable < (totalInward * 0.2) || (uom === 'Litres' ? balanceAvailable <= 5 : balanceAvailable <= 100));
@@ -404,7 +438,7 @@ export const StoresView: React.FC = () => {
         shelfHealth
       };
     });
-  }, [grnList, jobCards, customIssuedRecords, activePlant]);
+  }, [grnList, jobCards, customIssuedRecords, stockBatches, materialRequisitions, activePlant]);
 
   // FIFO 1st Priority Lot Calculation: For each part code, the oldest inward lot with available balance > 0
   const fifoPriorityGrnSet = useMemo(() => {
@@ -1338,13 +1372,15 @@ export const StoresView: React.FC = () => {
                         </span>
                         <span
                           className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs border ${
-                            isPending
+                            isPending || req.status === 'Partially Issued'
                               ? 'bg-amber-50 text-amber-900 border-amber-300'
                               : isDispatched
                                 ? 'bg-blue-50 text-blue-900 border-blue-200'
                                 : isReceived
                                   ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                                  : 'bg-rose-50 text-rose-900 border-rose-300'
+                                  : isDiscrepant
+                                    ? 'bg-rose-50 text-rose-900 border-rose-300'
+                                    : 'bg-gray-100 text-gray-700 border-gray-200'
                           }`}
                         >
                           {isPending && <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />}
@@ -1435,10 +1471,19 @@ export const StoresView: React.FC = () => {
                       {/* Right Area: Demanded Stat & Store Action Button */}
                       <div className="lg:col-span-4 flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#f2f2f3]">
                         <div className="text-left lg:text-right">
-                          <div className="text-[10px] font-mono uppercase text-[#777b86]">Demanded Qty</div>
-                          <div className="font-mono font-bold text-base text-[#17191c]">
-                            {req.requestedQty.toLocaleString('en-IN')} {req.uom}
+                          <div className="text-[10px] font-mono uppercase text-[#777b86]">
+                            {req.status === 'Partially Issued' ? 'Pending Balance' : 'Demanded Qty'}
                           </div>
+                          <div className="font-mono font-bold text-base text-[#17191c]">
+                            {req.status === 'Partially Issued'
+                              ? `${Math.max(0, Number(req.pendingQty ?? (req.requestedQty - Number(req.issuedQty || 0)))).toLocaleString('en-IN')} ${req.uom}`
+                              : `${req.requestedQty.toLocaleString('en-IN')} ${req.uom}`}
+                          </div>
+                          {req.status === 'Partially Issued' && (
+                            <div className="text-[10px] font-mono text-[#8a6521]">
+                              Issued: {Number(req.issuedQty || 0).toLocaleString('en-IN')} / {req.requestedQty.toLocaleString('en-IN')} {req.uom}
+                            </div>
+                          )}
                         </div>
 
                         {(isPending || req.status === 'Partially Issued') ? (
