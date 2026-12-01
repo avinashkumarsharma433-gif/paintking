@@ -2037,16 +2037,18 @@ export const GatePassView: React.FC = () => {
                 mono: true,
               },
               {
-                label: 'Driver Contact',
-                value: selectedInward.driverPhone || 'On File',
-              },
-              {
                 label: 'Transporter',
                 value: selectedInward.transporter || 'Direct Delivery',
               },
               {
-                label: 'Boxes / Lot',
-                value: [selectedInward.totalBoxes, selectedInward.monthlyLotNo ? `Lot ${selectedInward.monthlyLotNo}` : ''].filter(Boolean).join(' • ') || `${rawItems.length} Item(s)`,
+                label: 'Total Boxes',
+                value: selectedInward.totalBoxes ? `${selectedInward.totalBoxes} Boxes` : `${rawItems.length} Item(s)`,
+                mono: true,
+              },
+              {
+                label: 'Monthly Lot',
+                value: selectedInward.monthlyLotNo ? `Lot ${selectedInward.monthlyLotNo}` : '-',
+                mono: true,
               },
               {
                 label: 'IQC Status',

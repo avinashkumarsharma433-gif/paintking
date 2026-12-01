@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Removed `Driver Contact` & Split `Boxes / Lot` into Single-Value Cells (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`: Removed `Driver Contact` from Inward `View Details` and separated `Total Boxes` and `Monthly Lot` into dedicated single-datum cells while keeping the clean 3×2 spec grid.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Removed Duplicate Totals & E-Way Bill from GatePass `View Details` Modal (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Removed duplicate `Total Quantity` from top Champagne Hero Strip and `Total:` pill above the items table (keeping ONLY the final `tfoot` row inside the table), removed unused `E-Way Bill` field, and aligned the supporting spec grid to a balanced 3×2 desktop / 2×3 mobile grid (`grid-cols-2 sm:grid-cols-3`).
