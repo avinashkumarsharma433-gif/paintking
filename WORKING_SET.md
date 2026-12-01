@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-01: Finalized Universal `RecordDetailsModal` Template & Design Standard (`RecordDetailsModal.tsx`, `GatePassView.tsx`, `Design.md`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx`: Created reusable PK-OS "View Details" modal template (fullscreen mobile / centered desktop popup, compact 2/3/4-col hairline spec grid for top job/record details, standardized `#f2f2f3` bordered breakdown table with `sm:hidden` mobile cards, custody signoff strip, and sticky light-pill footer).
+    - `src/portal/views/GatePassView.tsx` & `Design.md`: Applied `RecordDetailsModal` to Inward & Outward `View Details` popups and documented the finalized Mobile 4-Key Card / Tablet Zero-Scroll Table / Desktop Table / `RecordDetailsModal` rules in `Design.md` Section 9.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).
+
 - 2026-12-01: Added Zero-Scroll 5-Column Tablet Tables (4 Key Details + View Details) in GatePass (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Moved the full 5-column rich Inward & Outward tables to `hidden lg:block` (`>=1024px`) and added dedicated `hidden sm:block lg:hidden` `table-fixed` tablet tables (`640px–1023px`) with only the 4 key details (`Inward/Pass No`, `Date`, `Party Name`, `Total Qty`) + 5th `View Details` button column so horizontal scrolling is completely eliminated on tablet.

@@ -46,6 +46,7 @@ import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
 import { CenteredSelectModal } from '../components/CenteredSelectModal';
 import { ScrollRemainingToast } from '../components/ScrollRemainingToast';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
+import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
 import { composeGatePassEmailDraft, composeGateOutwardEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { matchesPlant } from '../utils/portalAuth';
 
@@ -1954,629 +1955,274 @@ export const GatePassView: React.FC = () => {
       )}
 
       {/* -------------------------------------------------------------------------- */}
-      {/* POPUP MODAL: PROFESSIONAL VIEW DETAILS SLIP & PRINT/PDF                    */}
+      {/* POPUP MODAL: INWARD VIEW DETAILS (UNIVERSAL PK-OS DETAILS TEMPLATE)        */}
       {/* -------------------------------------------------------------------------- */}
-      {selectedInward && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-4xl w-full p-4 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            
-            {/* Modal Header */}
-            <div className="pb-4 border-b border-[#ececec] space-y-2.5">
-              {/* Row 1: Title & Close Button */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-0.5">
-                  <h3 className="text-lg sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight">
-                    Gate Inward Verification Slip
-                  </h3>
-                  <p className="text-[11px] font-mono text-[#777b86]">
-                    Security Gate Material Intake Record • PaintKing Surface Solutions
-                  </p>
-                </div>
+      {selectedInward && (() => {
+        const breakdown = formatUnitBreakdown(
+          selectedInward.items && selectedInward.items.length > 0
+            ? selectedInward.items
+            : [{ quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }]
+        );
+        const hasGrn = Boolean(selectedInward.grnNo && !selectedInward.grnNo.includes('Pending'));
+        const hasItemCode = Boolean(selectedInward.items?.some(it => it.itemCode && it.itemCode.trim().length > 0));
+        const rawItems =
+          selectedInward.items && selectedInward.items.length > 0
+            ? selectedInward.items
+            : [{ id: '1', itemCode: '', materialName: selectedInward.descriptionOfMaterial, quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }];
 
-                <button 
-                  onClick={() => setSelectedInward(null)}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-                  aria-label="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
+          ...(hasItemCode ? [{ key: 'code', label: 'ITEM / PART CODE', align: 'left' as const, widthClass: 'w-32', mono: true }] : []),
+          { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
+          { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' },
+        ];
 
-              {/* Row 2: Clean Badge Metadata Strip */}
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[10px] sm:text-[11px]">
-                <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                  PK-SEC-INW-001 (Rev 00)
-                </span>
-                <span className="font-mono font-bold text-[#17191c] bg-[#fafafb] px-2.5 py-0.5 rounded-full border border-[#ececec]">
-                  Gate Pass: {selectedInward.srNo}
-                </span>
-                <span className={`px-2.5 py-0.5 rounded-full font-bold border ${
-                  selectedInward.grnNo && !selectedInward.grnNo.includes('Pending')
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}>
-                  {selectedInward.grnNo && !selectedInward.grnNo.includes('Pending')
-                    ? `✓ GRN: ${selectedInward.grnNo}`
-                    : 'Pending Store GRN'}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full font-mono bg-gray-100 text-[#777b86] border border-gray-200 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#777b86]" />
-                  <span>{formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date)} at {selectedInward.inTime || '10:30 AM'}</span>
-                </span>
-              </div>
-            </div>
+        const rows: RecordDetailTableRow[] = rawItems.map((it, idx) => ({
+          id: it.id || String(idx + 1),
+          cells: {
+            sr: idx + 1,
+            code: it.itemCode || '-',
+            desc: it.materialName,
+            qty: it.quantity,
+            unit: it.unit,
+          },
+          mobileTitle: it.materialName,
+          mobileSubcode: it.itemCode || undefined,
+          mobileQty: `${it.quantity} ${it.unit}`,
+        }));
 
-            {/* 8 Structured Summary Cards (2-4 Responsive Grid) */}
-            {(() => {
-              const breakdown = formatUnitBreakdown(
-                selectedInward.items && selectedInward.items.length > 0
-                  ? selectedInward.items
-                  : [{ quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }]
-              );
+        const footerSummaryRows: RecordDetailFooterRow[] = breakdown.isSingleUnit
+          ? [{ label: 'Total Quantity Received', qty: breakdown.totalQty, unit: breakdown.primaryUnit, highlighted: true }]
+          : [
+              ...breakdown.multiItemUnitTotals.map(u => ({
+                label: `Sub-Total (${u.unit} • ${u.itemCount} items)`,
+                qty: u.quantity,
+                unit: u.unit,
+              })),
+              {
+                label: `Consolidated Total (${rawItems.length} Line Items)`,
+                qty: `${rawItems.length} Items`,
+                unit: 'Various',
+                highlighted: true,
+              },
+            ];
 
-              return (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {/* Card 1 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Inward Sr No & Time</span>
-                      <div className="font-mono font-bold text-sm text-[#c09748]">{selectedInward.srNo}</div>
-                      <div className="text-[11px] text-[#777b86]">
-                        {formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date)} • {selectedInward.inTime || '10:30 AM'}
-                      </div>
-                    </div>
-
-                    {/* Card 2 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Supplier / Party</span>
-                      <div className="font-semibold text-xs text-[#17191c] truncate" title={selectedInward.partyName}>
-                        {selectedInward.partyName}
-                      </div>
-                      <div className="text-[11px] font-mono text-[#777b86]">
-                        Challan: <strong className="text-[#17191c]">{selectedInward.challanNo}</strong>
-                      </div>
-                    </div>
-
-                    {/* Card 3 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Vehicle & Driver</span>
-                      <div className="font-mono font-bold text-xs text-[#17191c]">{selectedInward.vehicleNo}</div>
-                      <div className="text-[11px] text-[#777b86]">
-                        Driver: {selectedInward.driverPhone || 'On File'}
-                      </div>
-                    </div>
-
-                    {/* Card 4 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Transporter & E-Way</span>
-                      <div className="font-medium text-xs text-[#17191c] truncate" title={selectedInward.transporter || 'Direct Delivery'}>
-                        {selectedInward.transporter || 'Direct Delivery'}
-                      </div>
-                      <div className="text-[11px] font-mono text-[#777b86]">
-                        E-Way: <span className="font-semibold text-[#17191c]">{selectedInward.ewayBillNo || '-'}</span>
-                      </div>
-                    </div>
-
-                    {/* Card 5 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Total Recorded Qty</span>
-                      <div className="font-mono font-bold text-xs text-emerald-800">{breakdown.displayTotal}</div>
-                      <div className="text-[11px] text-[#777b86]">
-                        {selectedInward.items?.length || 1} Line Item(s)
-                        {selectedInward.totalBoxes ? ` • ${selectedInward.totalBoxes}` : ''}
-                        {selectedInward.monthlyLotNo ? ` • Lot No. ${selectedInward.monthlyLotNo}` : ''}
-                      </div>
-                    </div>
-
-                    {/* Card 6 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Challan Date</span>
-                      <div className="font-medium text-xs text-[#17191c]">
-                        {formatDateDDMMYYYY(selectedInward.challanDate || selectedInward.date)}
-                      </div>
-                      <div className="text-[11px] text-[#777b86]">Vendor Dispatched Date</div>
-                    </div>
-
-                    {/* Card 7 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Store GRN Status</span>
-                      <div className={`font-mono font-bold text-xs ${selectedInward.grnNo && !selectedInward.grnNo.includes('Pending') ? 'text-emerald-700' : 'text-amber-700'}`}>
-                        {selectedInward.grnNo && !selectedInward.grnNo.includes('Pending') ? selectedInward.grnNo : 'Pending Store GRN'}
-                      </div>
-                      <div className="text-[11px] text-[#777b86]">
-                        {selectedInward.grnNo && !selectedInward.grnNo.includes('Pending') ? 'Material Intake in Stores' : 'Awaiting Store Intake'}
-                      </div>
-                    </div>
-
-                    {/* Card 8 */}
-                    <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                      <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">IQC Quality Status</span>
-                      <div className={`font-semibold text-xs ${
-                        selectedInward.iqcStatus === 'Accepted'
-                          ? 'text-emerald-700'
-                          : selectedInward.iqcStatus === 'Hold'
-                          ? 'text-amber-700'
-                          : selectedInward.iqcStatus === 'Rejected'
-                          ? 'text-rose-700'
-                          : 'text-[#777b86]'
-                      }`}>
-                        {selectedInward.iqcStatus ? `${selectedInward.iqcStatus}` : 'Pending IQC'}
-                      </div>
-                      <div className="text-[11px] text-[#777b86]">
-                        {selectedInward.iqcStatus === 'Accepted' ? '✓ Cleared for Production' : 'Quality Intake Audit'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Material Items Breakdown Table */}
-                  <div className="space-y-2">
-                    {(() => {
-                      const hasItemCode = selectedInward.items?.some(it => it.itemCode && it.itemCode.trim().length > 0);
-                      const totalColSpan = hasItemCode ? 3 : 2;
-
-                      return (
-                        <>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                              Material Line Items Intake ({selectedInward.items?.length || 1} Items)
-                            </span>
-                            <span className="text-[11px] font-mono font-semibold text-[#17191c] bg-[#fafafb] px-2.5 py-1 rounded-full border border-[#ececec]">
-                              Total: {breakdown.displayTotal}
-                            </span>
-                          </div>
-
-                          {/* Desktop Breakdown Table */}
-                          <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left text-xs border-collapse">
-                                <thead className="bg-[#f2f2f3] text-[#17191c] font-semibold border-b border-[#ececec]">
-                                  <tr>
-                                    <th className="p-3 w-14 text-center">SR NO.</th>
-                                    {hasItemCode && <th className="p-3 w-32 min-w-[120px]">Item / Part Code</th>}
-                                    <th className="p-3 min-w-[200px]">Material Description</th>
-                                    <th className="p-3 text-center w-28 whitespace-nowrap">Quantity</th>
-                                    <th className="p-3 text-center w-20 whitespace-nowrap">Unit</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                                  {selectedInward.items && selectedInward.items.length > 0 ? (
-                                    selectedInward.items.map((it, idx) => (
-                                      <tr key={it.id || idx} className="hover:bg-[#fafafb] transition">
-                                        <td className="p-3 text-center font-mono text-[#777b86] font-semibold">{idx + 1}</td>
-                                        {hasItemCode && (
-                                          <td className="p-3 font-mono text-xs font-medium text-[#17191c]">
-                                            {it.itemCode || '-'}
-                                          </td>
-                                        )}
-                                        <td className="p-3 font-medium text-[#17191c]">
-                                          {it.materialName}
-                                        </td>
-                                        <td className="p-3 text-center font-mono font-bold text-emerald-800">{it.quantity}</td>
-                                        <td className="p-3 text-center text-[#777b86]">{it.unit}</td>
-                                      </tr>
-                                    ))
-                                  ) : (
-                                    <tr className="hover:bg-[#fafafb] transition">
-                                      <td className="p-3 text-center font-mono text-[#777b86] font-semibold">1</td>
-                                      {hasItemCode && <td className="p-3 text-center font-mono text-[#777b86]">-</td>}
-                                      <td className="p-3 font-medium text-[#17191c]">{selectedInward.descriptionOfMaterial}</td>
-                                      <td className="p-3 text-center font-mono font-bold text-emerald-800">{selectedInward.quantity}</td>
-                                      <td className="p-3 text-center text-[#777b86]">{selectedInward.unit}</td>
-                                    </tr>
-                                  )}
-                                </tbody>
-                                <tfoot className="border-t-2 border-[#ececec] bg-[#fafafb]">
-                                  {breakdown.isSingleUnit ? (
-                                    <tr className="font-bold">
-                                      <td colSpan={totalColSpan} className="p-3 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
-                                        Total Quantity Received
-                                      </td>
-                                      <td className="p-3 text-center font-mono text-sm text-[#17191c]">
-                                        {breakdown.totalQty}
-                                      </td>
-                                      <td className="p-3 text-center font-medium text-[#17191c]">
-                                        {breakdown.primaryUnit}
-                                      </td>
-                                    </tr>
-                                  ) : (
-                                    <>
-                                      {breakdown.multiItemUnitTotals.length > 0 &&
-                                        breakdown.multiItemUnitTotals.map(u => (
-                                          <tr key={u.unit} className="text-xs">
-                                            <td colSpan={totalColSpan} className="p-2.5 text-right font-medium text-[#777b86]">
-                                              Sub-Total ({u.unit} • {u.itemCount} items)
-                                            </td>
-                                            <td className="p-2.5 text-center font-mono font-bold text-[#17191c]">
-                                              {u.quantity}
-                                            </td>
-                                            <td className="p-2.5 text-center text-[#777b86]">
-                                              {u.unit}
-                                            </td>
-                                          </tr>
-                                        ))}
-                                      <tr className="bg-[#f2f2f3] font-bold">
-                                        <td colSpan={totalColSpan} className="p-3 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
-                                          Consolidated Total ({selectedInward.items?.length || 1} Line Items)
-                                        </td>
-                                        <td className="p-3 text-center font-mono text-xs text-[#17191c]">
-                                          {selectedInward.items?.length || 1} Items
-                                        </td>
-                                        <td className="p-3 text-center text-xs text-[#777b86]">
-                                          Various
-                                        </td>
-                                      </tr>
-                                    </>
-                                  )}
-                                </tfoot>
-                              </table>
-                            </div>
-                          </div>
-
-                          {/* Mobile (<640px) Clean Stacked Item Cards */}
-                          <div className="sm:hidden space-y-2">
-                            {(selectedInward.items && selectedInward.items.length > 0
-                              ? selectedInward.items
-                              : [{ id: '1', itemCode: '', materialName: selectedInward.descriptionOfMaterial, quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }]
-                            ).map((it, idx) => (
-                              <div key={it.id || idx} className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-start justify-between gap-2.5">
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-1.5 py-0.2 rounded-full border border-[#f4e5be]">
-                                      #{idx + 1}
-                                    </span>
-                                    {it.itemCode && (
-                                      <span className="font-mono text-[10.5px] font-semibold text-[#777b86]">
-                                        {it.itemCode}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-xs font-medium text-[#17191c] break-words">
-                                    {it.materialName}
-                                  </div>
-                                </div>
-                                <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right">
-                                  {it.quantity} <span className="font-normal text-[11px] text-[#777b86]">{it.unit}</span>
-                                </div>
-                              </div>
-                            ))}
-                            <div className="p-3 rounded-[14px] bg-[#f2f2f3] border border-[#ececec] flex items-center justify-between gap-2 text-xs font-bold text-[#17191c]">
-                              <span className="uppercase tracking-wider text-[10.5px]">Total Quantity Received</span>
-                              <span className="font-mono">{breakdown.displayTotal}</span>
-                            </div>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                </>
-              );
-            })()}
-
-            {/* Custody & Inspection Note */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-semibold text-[#777b86] uppercase block">Received By (Store Dept)</span>
-                  <div className="font-bold text-xs text-[#17191c] mt-0.5 break-words">{selectedInward.receivedBy || 'Manoj Tiwari (Store Dept)'}</div>
-                  <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
-                    Physical Store Intake Confirmed
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
-                  ✓ Store Clearance
-                </span>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="text-[10px] font-semibold text-[#777b86] uppercase block">Security Officer Signature</span>
-                  <div className="font-bold text-xs text-[#17191c] mt-0.5 break-words">{selectedInward.securitySignature || 'Ram Singh (Gate Security)'}</div>
-                  <div className="text-[10px] text-[#777b86] font-mono mt-0.5">
-                    Gate Seal Verified at Intake
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
-                  ✓ Gate Verified
-                </span>
-              </div>
-
-              <div className="sm:col-span-2 p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block mb-0.5">
-                  Physical Verification Remarks
-                </span>
-                <div className="text-xs text-[#17191c] font-medium">{selectedInward.remarks || 'Boxes intact, physical seal verified at gate barrier.'}</div>
-              </div>
-            </div>
-
-            {/* Modal Actions Bar (Email, Download PDF, Print, Close) */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#ececec]">
-              <div className="text-[11px] text-[#777b86] font-mono text-center sm:text-left hidden lg:block">
-                ISO 9001:2015 & IATF 16949 Certified Operational Record
-              </div>
-
-              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setEmailModalPayload(composeGatePassEmailDraft(selectedInward))}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                  title="Compose and Email Inward Gate Pass to Party"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Email Pass</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => downloadInwardPDF(selectedInward)}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download PDF</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedInward(null)}
-                  className="flex items-center justify-center px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      )}
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedInward(null)}
+            title="Gate Inward Verification Slip"
+            subtitle="Security Gate Material Intake Record • PaintKing Surface Solutions"
+            badges={[
+              { label: 'PK-SEC-INW-001 (Rev 00)', tone: 'gold' },
+              { label: `Gate Pass: ${selectedInward.srNo}`, tone: 'neutral' },
+              { label: hasGrn ? `✓ GRN: ${selectedInward.grnNo}` : 'Pending Store GRN', tone: hasGrn ? 'emerald' : 'amber' },
+              { label: `${formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date)} • ${selectedInward.inTime || '10:30 AM'}`, tone: 'neutral' },
+            ]}
+            metadataFields={[
+              {
+                label: 'Inward Sr No',
+                value: selectedInward.srNo,
+                sublabel: `${formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date)} • ${selectedInward.inTime || '10:30 AM'}`,
+                tone: 'gold',
+                mono: true,
+              },
+              {
+                label: 'Supplier / Party',
+                value: selectedInward.partyName,
+                sublabel: `Challan: ${selectedInward.challanNo}`,
+              },
+              {
+                label: 'Vehicle & Driver',
+                value: selectedInward.vehicleNo,
+                sublabel: `Driver: ${selectedInward.driverPhone || 'On File'}`,
+                mono: true,
+              },
+              {
+                label: 'Transporter & E-Way',
+                value: selectedInward.transporter || 'Direct Delivery',
+                sublabel: `E-Way: ${selectedInward.ewayBillNo || '-'}`,
+              },
+              {
+                label: 'Total Recorded Qty',
+                value: breakdown.displayTotal,
+                sublabel: [
+                  `${rawItems.length} Item(s)`,
+                  selectedInward.totalBoxes || '',
+                  selectedInward.monthlyLotNo ? `Lot ${selectedInward.monthlyLotNo}` : '',
+                ].filter(Boolean).join(' • '),
+                tone: 'emerald',
+                mono: true,
+              },
+              {
+                label: 'Challan Date',
+                value: formatDateDDMMYYYY(selectedInward.challanDate || selectedInward.date),
+                sublabel: 'Vendor Dispatched Date',
+                mono: true,
+              },
+              {
+                label: 'Store GRN Status',
+                value: hasGrn ? String(selectedInward.grnNo) : 'Pending Store GRN',
+                sublabel: hasGrn ? 'Material Intake in Stores' : 'Awaiting Store Intake',
+                tone: hasGrn ? 'emerald' : 'amber',
+                mono: true,
+              },
+              {
+                label: 'IQC Quality Status',
+                value: selectedInward.iqcStatus || 'Pending IQC',
+                sublabel: selectedInward.iqcStatus === 'Accepted' ? 'Cleared for Production' : 'Quality Intake Audit',
+                tone:
+                  selectedInward.iqcStatus === 'Accepted'
+                    ? 'emerald'
+                    : selectedInward.iqcStatus === 'Hold'
+                      ? 'amber'
+                      : selectedInward.iqcStatus === 'Rejected'
+                        ? 'rose'
+                        : 'default',
+              },
+            ]}
+            tableTitle={`Material Line Items Intake (${rawItems.length} Items)`}
+            tableTotalLabel={`Total: ${breakdown.displayTotal}`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={footerSummaryRows}
+            signoffs={[
+              {
+                label: 'Received By (Store Dept)',
+                value: selectedInward.receivedBy || 'Manoj Tiwari (Store Dept)',
+                sublabel: 'Physical Store Intake Confirmed',
+                badge: '✓ Store Clearance',
+                badgeTone: 'emerald',
+              },
+              {
+                label: 'Security Officer Signature',
+                value: selectedInward.securitySignature || 'Ram Singh (Gate Security)',
+                sublabel: 'Gate Seal Verified at Intake',
+                badge: '✓ Gate Verified',
+                badgeTone: 'emerald',
+              },
+            ]}
+            remarksLabel="Physical Verification Remarks"
+            remarks={selectedInward.remarks || 'Boxes intact, physical seal verified at gate barrier.'}
+            actions={[
+              {
+                label: 'Email Pass',
+                icon: <Mail className="w-3.5 h-3.5 text-[#c09748]" />,
+                onClick: () => setEmailModalPayload(composeGatePassEmailDraft(selectedInward)),
+                variant: 'gold',
+                title: 'Compose and Email Inward Gate Pass to Party',
+              },
+              {
+                label: 'Download PDF',
+                icon: <Download className="w-3.5 h-3.5 text-[#c09748]" />,
+                onClick: () => downloadInwardPDF(selectedInward),
+                variant: 'primary',
+              },
+              {
+                label: 'Print',
+                icon: <Printer className="w-3.5 h-3.5" />,
+                onClick: () => window.print(),
+                variant: 'secondary',
+              },
+            ]}
+          />
+        );
+      })()}
 
       {/* -------------------------------------------------------------------------- */}
-      {/* POPUP MODAL: OUTWARD VIEW DETAILS SLIP & PRINT/PDF                         */}
+      {/* POPUP MODAL: OUTWARD VIEW DETAILS (UNIVERSAL PK-OS DETAILS TEMPLATE)       */}
       {/* -------------------------------------------------------------------------- */}
       {selectedOutward && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-4 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-200">
-            
-            {/* Modal Header */}
-            <div className="pb-4 border-b border-[#ececec] space-y-2.5">
-              {/* Row 1: Title & Close Button */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-0.5">
-                  <h3 className="text-lg sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight">
-                    Gate Outward Verification Slip
-                  </h3>
-                  <p className="text-[11px] font-mono text-[#777b86]">
-                    Finished Goods Dispatch & Exit Record • PaintKing Surface Solutions
-                  </p>
-                </div>
-
-                <button 
-                  onClick={() => setSelectedOutward(null)}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-                  aria-label="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Row 2: Clean Badge Metadata Strip */}
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[10px] sm:text-[11px]">
-                <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                  PK-SEC-OUT-001 (Rev 00)
-                </span>
-                <span className="font-mono font-bold text-[#17191c] bg-[#fafafb] px-2.5 py-0.5 rounded-full border border-[#ececec]">
-                  Gate Pass: {selectedOutward.gatePassNo || selectedOutward.srNo}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  ✓ Dispatched & Passed
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full font-mono bg-gray-100 text-[#777b86] border border-gray-200 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#777b86]" />
-                  <span>{formatDateDDMMYYYY(selectedOutward.date)} at {selectedOutward.outTime || '04:30 PM'}</span>
-                </span>
-              </div>
-            </div>
-
-            {/* 9 Structured Summary Cards (3 Rows x 3 Columns) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {/* Row 1 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Outward Sr No.</span>
-                <div className="font-mono font-bold text-sm text-[#c09748]">{selectedOutward.srNo}</div>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Gate Pass No.</span>
-                <div className="font-mono text-xs font-bold text-[#17191c]">{selectedOutward.gatePassNo}</div>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Dispatch Date & Time</span>
-                <div className="text-xs font-medium text-[#777b86]">{formatDateDDMMYYYY(selectedOutward.date)} {selectedOutward.outTime && `• ${selectedOutward.outTime}`}</div>
-              </div>
-
-              {/* Row 2 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Customer / Party Name</span>
-                <div className="text-xs font-medium text-[#777b86] truncate" title={selectedOutward.partyName}>{selectedOutward.partyName}</div>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Vehicle Number</span>
-                <div className="font-mono text-xs font-medium text-[#777b86]">{selectedOutward.vehicleNo}</div>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Transporter / Courier</span>
-                <div className="text-xs font-medium text-[#777b86]">{selectedOutward.transporter || 'Direct Dispatch'}</div>
-              </div>
-
-              {/* Row 3 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Total Dispatched Qty</span>
-                <div className="font-mono font-bold text-xs text-[#17191c]">{selectedOutward.quantity} {selectedOutward.unit || 'Pcs'}</div>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Linked Tax Invoice</span>
-                <div className="font-mono text-xs font-medium text-[#777b86]">{(selectedOutward as any).invoiceRef || 'Direct Dispatch'}</div>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#17191c] uppercase tracking-wider block">Operational Plant</span>
-                <div className="font-mono text-xs font-medium text-[#777b86]">{selectedOutward.plant || activePlant} Unit</div>
-              </div>
-            </div>
-
-            {/* Material Items Breakdown (Desktop Table + Mobile Card) */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider">
-                  Finished Goods & Material Breakdown
-                </span>
-                <span className="text-[11px] font-mono font-semibold text-[#17191c] bg-[#fafafb] px-2.5 py-1 rounded-full border border-[#ececec]">
-                  Total: {selectedOutward.quantity} {selectedOutward.unit || 'Pcs'}
-                </span>
-              </div>
-
-              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-semibold text-[11px]">
-                      <tr className="divide-x divide-[#ececec]">
-                        <th className="p-2.5 w-14 text-center">SR NO.</th>
-                        <th className="p-2.5">Material Description</th>
-                        <th className="p-2.5 text-center w-28">Quantity</th>
-                        <th className="p-2.5 text-center w-20">Unit</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec] text-[#17191c] text-xs">
-                      <tr className="divide-x divide-[#ececec]">
-                        <td className="p-2.5 text-center font-mono text-[#777b86]">1</td>
-                        <td className="p-2.5 font-medium">{selectedOutward.descriptionOfMaterial}</td>
-                        <td className="p-2.5 text-center font-mono font-semibold">{selectedOutward.quantity}</td>
-                        <td className="p-2.5 text-center text-[#777b86]">{selectedOutward.unit || 'Pcs'}</td>
-                      </tr>
-                    </tbody>
-                    <tfoot className="border-t-2 border-[#ececec] bg-[#fafafb]">
-                      <tr className="divide-x divide-[#ececec] font-bold">
-                        <td colSpan={2} className="p-2.5 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
-                          Total Quantity Dispatched
-                        </td>
-                        <td className="p-2.5 text-center font-mono text-sm text-[#17191c]">
-                          {selectedOutward.quantity}
-                        </td>
-                        <td className="p-2.5 text-center font-medium text-[#17191c]">
-                          {selectedOutward.unit || 'Pcs'}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-
-              <div className="sm:hidden space-y-2">
-                <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-start justify-between gap-2.5">
-                  <div className="min-w-0 space-y-0.5">
-                    <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-1.5 py-0.2 rounded-full border border-[#f4e5be]">
-                      #1
-                    </span>
-                    <div className="text-xs font-medium text-[#17191c] break-words">
-                      {selectedOutward.descriptionOfMaterial}
-                    </div>
-                  </div>
-                  <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right">
-                    {selectedOutward.quantity} <span className="font-normal text-[11px] text-[#777b86]">{selectedOutward.unit || 'Pcs'}</span>
-                  </div>
-                </div>
-                <div className="p-3 rounded-[14px] bg-[#f2f2f3] border border-[#ececec] flex items-center justify-between gap-2 text-xs font-bold text-[#17191c]">
-                  <span className="uppercase tracking-wider text-[10.5px]">Total Quantity Dispatched</span>
-                  <span className="font-mono">{selectedOutward.quantity} {selectedOutward.unit || 'Pcs'}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Custody & Inspection Note */}
-            <div className="p-4 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              <div>
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block mb-1">
-                  Dispatch Incharge
-                </span>
-                <div className="font-medium text-[#17191c]">Authorized Dispatch Desk</div>
-              </div>
-
-              <div>
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block mb-1">
-                  Security Officer Signature
-                </span>
-                <div className="font-mono text-[#17191c] flex items-center gap-1.5">
-                  <BadgeCheck className="w-4 h-4 text-emerald-600" />
-                  <span>{selectedOutward.securitySignature || 'Ram Singh (Gate Security)'}</span>
-                </div>
-              </div>
-
-              <div className="sm:col-span-2 pt-2 border-t border-[#ececec]">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block mb-0.5">
-                  Gate Verification & Remarks
-                </span>
-                <div className="text-[#777b86]">{selectedOutward.remarks || 'Outward verified at factory gate barrier. Material cleared for physical transit.'}</div>
-              </div>
-            </div>
-
-            {/* Modal Actions Bar (Download PDF, Print, Close) */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#ececec]">
-              <div className="text-[11px] text-[#777b86] font-mono text-center sm:text-left hidden lg:block">
-                ISO 9001:2015 & IATF 16949 Certified Operational Record
-              </div>
-
-              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setEmailModalPayload(composeGateOutwardEmailDraft(selectedOutward))}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                  title="Compose and Email Outward Gate Pass to Party"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Email Pass</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => downloadOutwardPDF(selectedOutward)}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download PDF</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedOutward(null)}
-                  className="flex items-center justify-center px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
+        <RecordDetailsModal
+          isOpen={true}
+          onClose={() => setSelectedOutward(null)}
+          title="Gate Outward Verification Slip"
+          subtitle="Finished Goods Dispatch & Exit Record • PaintKing Surface Solutions"
+          badges={[
+            { label: 'PK-SEC-OUT-001 (Rev 00)', tone: 'gold' },
+            { label: `Gate Pass: ${selectedOutward.gatePassNo || selectedOutward.srNo}`, tone: 'neutral' },
+            { label: '✓ Dispatched & Passed', tone: 'emerald' },
+            { label: `${formatDateDDMMYYYY(selectedOutward.date)} • ${selectedOutward.outTime || '04:30 PM'}`, tone: 'neutral' },
+          ]}
+          metadataFields={[
+            { label: 'Outward Sr No.', value: selectedOutward.srNo, tone: 'gold', mono: true },
+            { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, mono: true },
+            { label: 'Dispatch Date & Time', value: `${formatDateDDMMYYYY(selectedOutward.date)}${selectedOutward.outTime ? ` • ${selectedOutward.outTime}` : ''}`, mono: true },
+            { label: 'Customer / Party Name', value: selectedOutward.partyName },
+            { label: 'Vehicle Number', value: selectedOutward.vehicleNo, mono: true },
+            { label: 'Transporter / Courier', value: selectedOutward.transporter || 'Direct Dispatch' },
+            { label: 'Total Dispatched Qty', value: `${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`, tone: 'emerald', mono: true },
+            { label: 'Linked Tax Invoice', value: selectedOutward.invoiceRef || 'Direct Dispatch', sublabel: `${selectedOutward.plant || activePlant} Unit`, mono: true },
+          ]}
+          tableTitle="Finished Goods & Material Breakdown"
+          tableTotalLabel={`Total: ${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`}
+          columns={[
+            { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
+            { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
+            { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+            { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' },
+          ]}
+          rows={[
+            {
+              id: selectedOutward.srNo || '1',
+              cells: {
+                sr: 1,
+                desc: selectedOutward.descriptionOfMaterial,
+                qty: selectedOutward.quantity,
+                unit: selectedOutward.unit || 'Pcs',
+              },
+              mobileTitle: selectedOutward.descriptionOfMaterial,
+              mobileQty: `${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`,
+            },
+          ]}
+          footerSummaryRows={[
+            {
+              label: 'Total Quantity Dispatched',
+              qty: selectedOutward.quantity,
+              unit: selectedOutward.unit || 'Pcs',
+              highlighted: true,
+            },
+          ]}
+          signoffs={[
+            {
+              label: 'Dispatch Incharge',
+              value: 'Authorized Dispatch Desk',
+              badge: '✓ Dispatched',
+              badgeTone: 'emerald',
+            },
+            {
+              label: 'Security Officer Signature',
+              value: selectedOutward.securitySignature || 'Ram Singh (Gate Security)',
+              sublabel: 'Exit Clearance Verified',
+              badge: '✓ Gate Verified',
+              badgeTone: 'emerald',
+            },
+          ]}
+          remarksLabel="Gate Verification & Remarks"
+          remarks={selectedOutward.remarks || 'Outward verified at factory gate barrier. Material cleared for physical transit.'}
+          actions={[
+            {
+              label: 'Email Pass',
+              icon: <Mail className="w-3.5 h-3.5 text-[#c09748]" />,
+              onClick: () => setEmailModalPayload(composeGateOutwardEmailDraft(selectedOutward)),
+              variant: 'gold',
+              title: 'Compose and Email Outward Gate Pass to Party',
+            },
+            {
+              label: 'Download PDF',
+              icon: <Download className="w-3.5 h-3.5 text-[#c09748]" />,
+              onClick: () => downloadOutwardPDF(selectedOutward),
+              variant: 'primary',
+            },
+            {
+              label: 'Print',
+              icon: <Printer className="w-3.5 h-3.5" />,
+              onClick: () => window.print(),
+              variant: 'secondary',
+            },
+          ]}
+        />
       )}
 
       {/* -------------------------------------------------------------------------- */}

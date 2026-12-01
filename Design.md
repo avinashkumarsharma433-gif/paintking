@@ -223,67 +223,30 @@ Inspired by modern world-class SaaS software (e.g. Linear, Figma, Vercel, Temeli
   4. `4. STATUS` (Clean semantic status chip e.g. `GRN-xxx` or `Dispatched & Passed`)
   5. `ACTION` (`View Details` button + `PDF` icon button)
 
-### 2. Standard Mobile Responsive Card Architecture (`sm:hidden`)
-On mobile screens (`<640px`), hide table view completely and render minimal 3-row structured cards:
-```tsx
-<div className="sm:hidden space-y-2.5">
-  {items.map((item) => (
-    <div key={item.id} className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
-      {/* 1. Header: Ref No + Status Badge */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-mono font-bold text-xs text-[#c09748] tracking-tight shrink-0">
-          {item.srNo}
-        </span>
-        <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold shrink-0">
-          {item.status}
-        </span>
-      </div>
+### 2. Standard Responsive List Architecture (Mobile 4-Key Card -> Tablet Zero-Scroll -> Desktop)
 
-      {/* 2. Core Body: Party Name, Date, Material & Total Qty */}
-      <div className="space-y-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <div className="font-semibold text-xs text-[#17191c] truncate">
-            {item.partyName}
-          </div>
-          <div className="text-[10.5px] text-[#777b86] shrink-0 font-medium">
-            {formatDateDDMMYYYY(item.date)}
-          </div>
-        </div>
+#### A. Mobile Responsive Cards (`sm:hidden`, `<640px`)
+Hide tables completely and render compact 2-row summary cards with strictly the **4 most important key details** + `View Details` / `PDF` footer (all extra metadata stays inside `View Details` modal):
+- **Row 1:** `Ref No` (left, gold mono bold) + `Date` (right, mono muted)
+- **Row 2:** `Party / Context Name` (left, semibold truncate) + `Total Qty` (right, mono bold)
+- **Footer:** `View Details` (secondary pill) + `PDF` (light pill)
 
-        <div className="flex items-center justify-between gap-2 text-[11px]">
-          <div className="text-[#777b86] truncate max-w-[65%]">
-            {item.descriptionOfMaterial}
-          </div>
-          <div className="font-mono font-bold text-xs text-[#17191c] shrink-0">
-            {item.totalQty} {item.unit}
-          </div>
-        </div>
-      </div>
+#### B. Tablet Table (`hidden sm:block lg:hidden`, `640px–1023px`)
+Render a zero-horizontal-scroll `w-full table-fixed` 5-column table using the exact same **4 Key Detail Columns + 5th `View Details` button** (`Ref No`, `Date`, `Party Name`, `Qty`, `View Details`). Horizontal overflow is forbidden on tablet.
 
-      {/* 3. Actions Footer: View Details Modal Trigger + PDF Download */}
-      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setSelectedRecord(item)}
-          className="flex-1 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
-        >
-          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>View Details</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => downloadRecordPdf(item)}
-          className="h-8 px-3 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
-          title="Download PDF"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>PDF</span>
-        </button>
-      </div>
-    </div>
-  ))}
-</div>
-```
+#### C. Desktop Table (`hidden lg:block`, `>=1024px`)
+Full 4–5 column operational summary (`1. Ref & Date`, `2. Party / Metadata`, `3. Material & Qty`, `4. Status`, `5. Action`).
+
+### 3. Universal "View Details" Modal & Spec Table Standard (`RecordDetailsModal`)
+ALL "View Details" popups across every ERP module MUST use `src/portal/components/RecordDetailsModal.tsx` with this 3-part blueprint:
+1. **Top Record / Job Details Spec Grid:**
+   - Sticky header with Serif title, mono subtitle, status badge pills, and circular Close button.
+   - Compact hairline summary grid (`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-px bg-[#ececec] rounded-[16px] border border-[#ececec]`) with `#fafafb` cells (`10px` uppercase label + `12px` value + optional subtext) — never 8 bloated stacked cards.
+2. **Line Items / Breakdown Table Format:**
+   - **Tablet & Desktop (`hidden sm:block`):** `border border-[#ececec] rounded-[16px] bg-white`, sticky light-grey header (`bg-[#f2f2f3] text-[#17191c] text-[10.5px] uppercase font-bold`), hairline vertical column dividers (`divide-x divide-[#ececec]`), and clean `tfoot` total bar.
+   - **Mobile (`sm:hidden`):** Numbered `#1` compact stacked item rows (`rounded-[14px] bg-[#fafafb] border border-[#ececec]`) + highlighted summary total strip.
+3. **Custody Signoffs & Sticky Action Footer:**
+   - Verification signoff chips + remarks card, followed by a sticky light-pill footer (`Email` / `Download PDF` / `Print` / `Close` — no pitch-black `#000000` buttons).
 
 ---
 
