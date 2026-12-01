@@ -231,11 +231,8 @@ Hide tables completely and render compact 2-row summary cards with strictly the 
 - **Row 2:** `Party / Context Name` (left, semibold truncate) + `Total Qty` (right, mono bold)
 - **Footer:** `View Details` (secondary pill) + `PDF` (light pill)
 
-#### B. Tablet Table (`hidden sm:block lg:hidden`, `640px–1023px`)
-Render a zero-horizontal-scroll `w-full table-fixed` 5-column table using the exact same **4 Key Detail Columns + 5th `View Details` button** (`Ref No`, `Date`, `Party Name`, `Qty`, `View Details`). Horizontal overflow is forbidden on tablet.
-
-#### C. Desktop Table (`hidden lg:block`, `>=1024px`)
-Full 4–5 column operational summary (`1. Ref & Date`, `2. Party / Metadata`, `3. Material & Qty`, `4. Status`, `5. Action`).
+#### B. Tablet & Desktop Table (`hidden sm:block`, `>=640px`)
+Render a zero-horizontal-scroll, low-cognitive-load `w-full table-fixed` 5-column table using the exact same **4 Key Detail Columns + 5th `View Details` button** (`Ref No`, `Date`, `Party Name`, `Qty`, `View Details`). No multi-line subtext clutter or horizontal scrolling on either Tablet or Desktop — full details + PDF download open cleanly inside `RecordDetailsModal`.
 
 ### 3. Universal "View Details" Modal & Spec Table Standard (`RecordDetailsModal`)
 ALL "View Details" popups across every ERP module MUST use `src/portal/components/RecordDetailsModal.tsx` with this 3-part blueprint:

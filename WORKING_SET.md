@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Unified Desktop & Tablet List Tables to Clean 4 Key Details + `View Details` (`GatePassView.tsx`, `Design.md`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` & `Design.md`: Replaced cluttered multi-line Desktop Inward & Outward tables with the same crisp `w-full table-fixed` 5-column format used on Tablet (`1. Ref No`, `2. Date`, `3. Party Name`, `4. Qty`, `5. Action: View Details`), removing redundant subtext/status badges/duplicate buttons from the table and cleaning unused `Clock`/`BadgeCheck` imports.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Unified Mobile Items Card & Compact Custody/Remarks Panel Across All Devices (`RecordDetailsModal.tsx`, `GatePassView.tsx`)
   - Files touched:
     - `src/portal/components/RecordDetailsModal.tsx` & `src/portal/views/GatePassView.tsx`: Combined detached mobile item cards + total row into a single unified bordered card (`divide-y divide-[#ececec]`), and replaced the 3 bloated signoff/remarks boxes with one cohesive `#fafafb` Verification & Remarks panel (2-column officers row with zero redundant sublabels/badges + divider + remarks).
