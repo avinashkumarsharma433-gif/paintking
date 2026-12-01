@@ -2022,14 +2022,10 @@ export const GatePassView: React.FC = () => {
             heroSlots={[
               { label: 'Supplier / Party', value: selectedInward.partyName },
               { label: 'Challan No.', value: selectedInward.challanNo || '-', tone: 'gold', mono: true },
-              { label: 'Total Quantity', value: breakdown.displayTotal, tone: 'emerald', mono: true },
+              { label: 'Received Date', value: formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date), mono: true },
             ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              {
-                label: 'Received Date',
-                value: formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date),
-                mono: true,
-              },
               {
                 label: 'Gate In Time',
                 value: selectedInward.inTime || '10:30 AM',
@@ -2049,11 +2045,6 @@ export const GatePassView: React.FC = () => {
                 value: selectedInward.transporter || 'Direct Delivery',
               },
               {
-                label: 'E-Way Bill',
-                value: selectedInward.ewayBillNo || '-',
-                mono: true,
-              },
-              {
                 label: 'Boxes / Lot',
                 value: [selectedInward.totalBoxes, selectedInward.monthlyLotNo ? `Lot ${selectedInward.monthlyLotNo}` : ''].filter(Boolean).join(' • ') || `${rawItems.length} Item(s)`,
               },
@@ -2071,7 +2062,6 @@ export const GatePassView: React.FC = () => {
               },
             ]}
             tableTitle={`Material Line Items Intake (${rawItems.length} Items)`}
-            tableTotalLabel={`Total: ${breakdown.displayTotal}`}
             columns={columns}
             rows={rows}
             footerSummaryRows={footerSummaryRows}
@@ -2135,20 +2125,18 @@ export const GatePassView: React.FC = () => {
           heroSlots={[
             { label: 'Customer / Party', value: selectedOutward.partyName },
             { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'gold', mono: true },
-            { label: 'Dispatched Quantity', value: `${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`, tone: 'emerald', mono: true },
+            { label: 'Dispatch Date', value: formatDateDDMMYYYY(selectedOutward.date), mono: true },
           ]}
+          metadataColsClass="grid-cols-2 sm:grid-cols-3"
           metadataFields={[
             { label: 'Outward Sr No.', value: selectedOutward.srNo, mono: true },
-            { label: 'Dispatch Date', value: formatDateDDMMYYYY(selectedOutward.date), mono: true },
             { label: 'Gate Exit Time', value: selectedOutward.outTime || '04:30 PM', mono: true },
             { label: 'Vehicle No.', value: selectedOutward.vehicleNo, mono: true },
             { label: 'Transporter', value: selectedOutward.transporter || 'Direct Dispatch' },
             { label: 'Tax Invoice Ref', value: selectedOutward.invoiceRef || 'Direct Dispatch', mono: true },
             { label: 'Plant Unit', value: `${selectedOutward.plant || activePlant} Unit`, mono: true },
-            { label: 'Pass Status', value: 'Dispatched', tone: 'emerald' },
           ]}
           tableTitle="Finished Goods & Material Breakdown"
-          tableTotalLabel={`Total: ${selectedOutward.quantity} ${selectedOutward.unit || 'Pcs'}`}
           columns={[
             { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
             { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },

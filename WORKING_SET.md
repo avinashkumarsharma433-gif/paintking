@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Removed Duplicate Totals & E-Way Bill from GatePass `View Details` Modal (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`: Removed duplicate `Total Quantity` from top Champagne Hero Strip and `Total:` pill above the items table (keeping ONLY the final `tfoot` row inside the table), removed unused `E-Way Bill` field, and aligned the supporting spec grid to a balanced 3×2 desktop / 2×3 mobile grid (`grid-cols-2 sm:grid-cols-3`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Redesigned `RecordDetailsModal` Top Spec Layout with Strictly Max 2 Details Per Cell (`RecordDetailsModal.tsx`, `GatePassView.tsx`, `Design.md`)
   - Files touched:
     - `src/portal/components/RecordDetailsModal.tsx`, `src/portal/views/GatePassView.tsx`, & `Design.md`: Replaced the 3-line spreadsheet box grid with a clean 2-Zone Editorial Layout — a Champagne Hero Strip (`heroSlots`) + open breathable `#fafafb` spec grid where every cell strictly contains **1 Label + 1 Value (max 2 details)** with zero 3rd sublabel clutter.
