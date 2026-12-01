@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Consolidated Store MRN Painter Floor Report by Unique Painter Name & Full Paint Totals (`portalTypes.ts`, `PortalStoreContext.tsx`, `StoresView.tsx`, `IssueWizardModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`groupPainterDemandsByPainter`), `src/portal/context/PortalStoreContext.tsx` (`buildConsolidatedFloorDemand`, `distributeBatchMaterials`), `src/portal/views/StoresView.tsx`, & `src/portal/components/IssueWizardModal.tsx`: Grouped `painterDemands` by unique painter name so 1 painter assigned 2 colour splits shows `1 Painter Assigned` with full combined party pieces (`7,424 Pcs`) and full combined paint/thinner (`10 Litres` / `5 Litres`) instead of splitting into `2.95 + 7.05` rows, while multiple distinct painters still display separately by name.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: One-Time Shraddha Die Plastic Job Card Reset & Full `deleteJobCard` Store/QA Cleanup (`PortalStoreContext.tsx`)
   - Files touched:
     - `src/portal/context/PortalStoreContext.tsx`: Added one-time idempotent hydration cleanup (`pk_reset_shraddha_jc_v1`) that deletes all existing **Shraddha Die Plastic** Job Cards (Master + splits), Painter Assignments, MRNs, and QA/Packing records, resets its Plant Head Priority back to `'Priority Assigned'`, and restores 100% of its GRN Store stock batches so the user can re-create the Job Card from scratch; also upgraded `deleteJobCard` to refund chemical batches and clean child cards + QA/Packing records.
@@ -59,8 +64,3 @@
     - `src/portal/views/PackingView.tsx`: Guarded `PDI` action (`canPerformPdi`: QA/Head/Admin only) and `Dispatch` action (`canDispatchFg`: `STORES`, `PLANT_HEAD`, `DIRECTOR`, `SUPER_ADMIN` only); Packing/Production see `With FG Store` pill after label printing.
     - `src/portal/views/StoresView.tsx`: Added `FG Stock & Dispatch` tab (`activeTab === 'FG_DISPATCH'`) with 4 KPI cards, PDI/Invoice status badges, OQC/PDI PDF downloads, mobile cards, and Stores-controlled `Dispatch FG` action (`dispatchFgStockFromPacking`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).
-
-- 2026-11-26: Cleaned Gate 4 OQC Card Layout (Header, Collapsible 11-Point Strip, Bottom Action Bar) (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx`: Decluttered Group Header (only 2 clean utility links on right), collapsed the 11-pill strip into a sleek 1-line `✓ 11/11 Visual Checks OK` bar (`Flag Visual Issue` expandable grid), put the master Select-All checkbox inside table `<th>`, and added a dedicated bottom summary & `Create OQC Report (X Selected)` CTA footer.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).

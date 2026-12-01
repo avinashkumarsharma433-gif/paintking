@@ -7,7 +7,8 @@ import {
   StockCategory, 
   FifoOverrideReasonCode, 
   BatchIssueLine,
-  StockBatch
+  StockBatch,
+  groupPainterDemandsByPainter
 } from '../types/portalTypes';
 import { 
   suggestBatches, 
@@ -143,13 +144,26 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
           : Number(rl.requestedQty || 0);
         if (isResumingPartial && lineRemaining <= 0.001) return;
 
+        if (rl.category === 'COMPANY_CONSUMABLE') {
+          const existingChem = demandItems.find(
+            d =>
+              d.category === 'COMPANY_CONSUMABLE' &&
+              d.itemName.trim().toLowerCase() === rl.itemName.trim().toLowerCase() &&
+              d.uom === rl.uom
+          );
+          if (existingChem) {
+            existingChem.requestedQty = Number((existingChem.requestedQty + lineRemaining).toFixed(2));
+            return;
+          }
+        }
+
         demandItems.push({
           id: rl.id,
           itemName: rl.itemName,
           category: rl.category,
           materialType: rl.materialType,
           partCode: rl.partCode || mrn.partCode,
-          colour: rl.colour || mrn.colorName,
+          colour: rl.category === 'COMPANY_CONSUMABLE' ? rl.colour : (rl.colour || mrn.colorName),
           customer: rl.customer || mrn.customer,
           requestedQty: lineRemaining,
           uom: rl.uom
@@ -513,37 +527,40 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
         )}
 
         <form onSubmit={handleConfirmIssue} className="space-y-4">
-          {/* Painter-Wise Demand Breakdown Summary inside Wizard */}
-          {mrn.painterDemands && mrn.painterDemands.length > 0 && (
-            <div className="p-3.5 rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] space-y-2">
-              <div className="text-[10.5px] font-mono font-bold text-[#8a6521] uppercase tracking-wider flex items-center justify-between">
-                <span>Assigned Painters &amp; Production Floor Breakdown ({mrn.painterDemands.length} Painter{mrn.painterDemands.length > 1 ? 's' : ''})</span>
-                <span className="text-[#17191c]">Transferring to Floor</span>
-              </div>
-              <div className="space-y-1.5">
-                {mrn.painterDemands.map((pd, pIdx) => (
-                  <div key={pd.assignmentId || pIdx} className="p-2.5 rounded-[12px] bg-white border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div>
-                      <strong className="text-[#17191c]">{pd.painterName}</strong>
-                      <span className="text-[#777b86] font-mono ml-1.5">({pd.boothNumber})</span>
-                      {pd.partyTargetQty > 0 && (
-                        <span className="text-[#777b86] ml-2">
-                          • Party: <strong className="text-[#8a6521]">{pd.partDescription || pd.partCode} ({pd.partyTargetQty.toLocaleString('en-IN')} Pcs)</strong>
-                        </span>
-                      )}
+          {/* Painter-Wise Demand Breakdown Summary inside Wizard (Consolidated by Unique Painter Name) */}
+          {mrn.painterDemands && mrn.painterDemands.length > 0 && (() => {
+            const groupedPainters = groupPainterDemandsByPainter(mrn.painterDemands);
+            return (
+              <div className="p-3.5 rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] space-y-2">
+                <div className="text-[10.5px] font-mono font-bold text-[#8a6521] uppercase tracking-wider flex items-center justify-between">
+                  <span>Assigned Painters &amp; Production Floor Breakdown ({groupedPainters.length} Painter{groupedPainters.length > 1 ? 's' : ''})</span>
+                  <span className="text-[#17191c]">Transferring to Floor</span>
+                </div>
+                <div className="space-y-1.5">
+                  {groupedPainters.map(gp => (
+                    <div key={gp.painterKey} className="p-2.5 rounded-[12px] bg-white border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div>
+                        <strong className="text-[#17191c]">{gp.painterName}</strong>
+                        <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
+                        {gp.partyBreakdownLabel && (
+                          <span className="text-[#777b86] ml-2">
+                            • Party: <strong className="text-[#8a6521]">{gp.partyBreakdownLabel}</strong>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {gp.companyMaterials.map((cm, cmi) => (
+                          <span key={cmi} className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[10.5px] font-mono text-[#17191c]">
+                            {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      {(pd.companyMaterials || []).map((cm, cmi) => (
-                        <span key={cmi} className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[10.5px] font-mono text-[#17191c]">
-                          {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* ========================================================================= */}
           {/* DEMAND LINES GROUP (PARTY SUBSTRATES & COMPANY CONSUMABLES)               */}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote } from '../types/portalTypes';
+import { GoodsReceiptNote, groupPainterDemandsByPainter } from '../types/portalTypes';
 import { 
   Plus, 
   Clock, 
@@ -1404,54 +1404,72 @@ export const StoresView: React.FC = () => {
                         </div>
 
                         {/* Breakdown Chips */}
-                        {req.requisitionLines && req.requisitionLines.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider">Store Release Total:</span>
-                            {req.requisitionLines.map((l, i) => (
-                              <span
-                                key={i}
-                                className={`px-2.5 py-1 rounded-lg text-xs font-mono border shadow-2xs ${
-                                  l.category === 'COMPANY_CONSUMABLE'
-                                    ? 'bg-blue-50/50 border-blue-100 text-blue-900'
-                                    : 'bg-[#faf7ed] border-[#f4e5be] text-[#8a6521]'
-                                }`}
-                              >
-                                {l.itemName}: <strong className={l.category === 'COMPANY_CONSUMABLE' ? 'text-blue-900' : 'text-[#8a6521]'}>{l.requestedQty} {l.uom}</strong>
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Painter-Wise Allocation Report */}
-                        {req.painterDemands && req.painterDemands.length > 0 && (
-                          <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1.5">
-                            <div className="text-[10px] font-mono font-bold text-[#8a6521] uppercase tracking-wider">
-                              Painter-Wise Floor Report ({req.painterDemands.length} Painter{req.painterDemands.length > 1 ? 's' : ''} Assigned):
-                            </div>
-                            <div className="space-y-1">
-                              {req.painterDemands.map((pd, pIdx) => (
-                                <div key={pd.assignmentId || pIdx} className="flex flex-wrap items-center justify-between gap-2 text-[11px] py-1 border-b border-[#ececec] last:border-b-0">
-                                  <div className="text-[#17191c]">
-                                    <strong>{pd.painterName}</strong>
-                                    <span className="text-[#777b86] font-mono ml-1.5">({pd.boothNumber})</span>
-                                    <span className="text-[#777b86] ml-2">
-                                      • Party: <strong className="text-[#8a6521]">{pd.partDescription || pd.partCode} ({pd.partyTargetQty.toLocaleString('en-IN')} Pcs)</strong>
-                                    </span>
-                                  </div>
-                                  {pd.companyMaterials && pd.companyMaterials.length > 0 && (
-                                    <div className="flex flex-wrap gap-1">
-                                      {pd.companyMaterials.map((cm, cmi) => (
-                                        <span key={cmi} className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10px] font-mono text-[#17191c]">
-                                          {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
-                                        </span>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
+                        {req.requisitionLines && req.requisitionLines.length > 0 && (() => {
+                          const mergedDisplayLines: Array<{ itemName: string; category: string; requestedQty: number; uom: string }> = [];
+                          req.requisitionLines.forEach((l: any) => {
+                            if (l.category === 'COMPANY_CONSUMABLE') {
+                              const existing = mergedDisplayLines.find(x => x.category === 'COMPANY_CONSUMABLE' && x.itemName.trim().toLowerCase() === String(l.itemName || '').trim().toLowerCase() && x.uom === l.uom);
+                              if (existing) {
+                                existing.requestedQty = Number((existing.requestedQty + Number(l.requestedQty || 0)).toFixed(2));
+                                return;
+                              }
+                            }
+                            mergedDisplayLines.push({ itemName: l.itemName, category: l.category, requestedQty: Number(l.requestedQty || 0), uom: l.uom });
+                          });
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider">Store Release Total:</span>
+                              {mergedDisplayLines.map((l, i) => (
+                                <span
+                                  key={i}
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-mono border shadow-2xs ${
+                                    l.category === 'COMPANY_CONSUMABLE'
+                                      ? 'bg-blue-50/50 border-blue-100 text-blue-900'
+                                      : 'bg-[#faf7ed] border-[#f4e5be] text-[#8a6521]'
+                                  }`}
+                                >
+                                  {l.itemName}: <strong className={l.category === 'COMPANY_CONSUMABLE' ? 'text-blue-900' : 'text-[#8a6521]'}>{l.requestedQty} {l.uom}</strong>
+                                </span>
                               ))}
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
+
+                        {/* Painter-Wise Allocation Report (Consolidated by Unique Painter Name) */}
+                        {req.painterDemands && req.painterDemands.length > 0 && (() => {
+                          const groupedPainters = groupPainterDemandsByPainter(req.painterDemands);
+                          return (
+                            <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1.5">
+                              <div className="text-[10px] font-mono font-bold text-[#8a6521] uppercase tracking-wider">
+                                Painter-Wise Floor Report ({groupedPainters.length} Painter{groupedPainters.length > 1 ? 's' : ''} Assigned):
+                              </div>
+                              <div className="space-y-1">
+                                {groupedPainters.map(gp => (
+                                  <div key={gp.painterKey} className="flex flex-wrap items-center justify-between gap-2 text-[11px] py-1 border-b border-[#ececec] last:border-b-0">
+                                    <div className="text-[#17191c]">
+                                      <strong>{gp.painterName}</strong>
+                                      <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
+                                      {gp.partyBreakdownLabel && (
+                                        <span className="text-[#777b86] ml-2">
+                                          • Party: <strong className="text-[#8a6521]">{gp.partyBreakdownLabel}</strong>
+                                        </span>
+                                      )}
+                                    </div>
+                                    {gp.companyMaterials.length > 0 && (
+                                      <div className="flex flex-wrap gap-1">
+                                        {gp.companyMaterials.map((cm, cmi) => (
+                                          <span key={cmi} className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10px] font-mono text-[#17191c]">
+                                            {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {/* Store Issue Verification or Floor Status */}
                         {req.issuedSlipNo && (

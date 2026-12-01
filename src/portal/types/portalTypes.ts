@@ -1822,6 +1822,108 @@ export interface PlantHeadPriorityAssignment {
   plant: PlantLocation;
 }
 
+export interface GroupedPainterDemandSummary {
+  painterKey: string;
+  painterName: string;
+  boothLabel: string;
+  partyBreakdownLabel: string;
+  totalPartyTargetQty: number;
+  uom: string;
+  companyMaterials: PainterDailyMaterialAllocation[];
+}
+
+/**
+ * Consolidates `PainterFloorDemandEntry[]` by unique Painter Name so Store sees
+ * 1 row per Painter with their full Party Substrate + full Paint/Thinner totals
+ * (even when a single painter has multiple colour-split tasks on the floor).
+ */
+export function groupPainterDemandsByPainter(
+  demands?: PainterFloorDemandEntry[]
+): GroupedPainterDemandSummary[] {
+  if (!demands || demands.length === 0) return [];
+
+  const map = new Map<
+    string,
+    {
+      painterName: string;
+      booths: Set<string>;
+      partsMap: Map<string, { label: string; qty: number }>;
+      totalPartyTargetQty: number;
+      uom: string;
+      chemMap: Map<string, PainterDailyMaterialAllocation>;
+    }
+  >();
+
+  demands.forEach((pd, idx) => {
+    const rawName = (pd.painterName || pd.painterId || `Painter ${idx + 1}`).trim();
+    const painterKey = rawName.toLowerCase();
+
+    let bucket = map.get(painterKey);
+    if (!bucket) {
+      bucket = {
+        painterName: rawName,
+        booths: new Set<string>(),
+        partsMap: new Map(),
+        totalPartyTargetQty: 0,
+        uom: pd.uom || 'Pcs',
+        chemMap: new Map()
+      };
+      map.set(painterKey, bucket);
+    }
+
+    if (pd.boothNumber && pd.boothNumber.trim()) {
+      bucket.booths.add(pd.boothNumber.trim());
+    }
+
+    const partyQty = Number(pd.partyTargetQty || 0);
+    if (partyQty > 0) {
+      bucket.totalPartyTargetQty += partyQty;
+      const partLabel = (pd.partDescription || pd.partCode || 'Substrate').trim();
+      const partKey = partLabel.toLowerCase();
+      const prevPart = bucket.partsMap.get(partKey);
+      if (prevPart) {
+        prevPart.qty += partyQty;
+      } else {
+        bucket.partsMap.set(partKey, { label: partLabel, qty: partyQty });
+      }
+    }
+
+    (pd.companyMaterials || []).forEach(cm => {
+      if (!cm.materialName || !cm.materialName.trim() || Number(cm.qty) <= 0) return;
+      const mName = cm.materialName.trim();
+      const mUom = cm.uom || 'Litres';
+      const cKey = `${mName.toLowerCase()}__${mUom.toLowerCase()}`;
+      const prevChem = bucket!.chemMap.get(cKey);
+      if (prevChem) {
+        prevChem.qty = Number((Number(prevChem.qty || 0) + Number(cm.qty || 0)).toFixed(2));
+      } else {
+        bucket!.chemMap.set(cKey, {
+          ...cm,
+          materialName: mName,
+          qty: Number(Number(cm.qty || 0).toFixed(2)),
+          uom: mUom
+        });
+      }
+    });
+  });
+
+  return Array.from(map.entries()).map(([painterKey, b]) => {
+    const partyBreakdownLabel = Array.from(b.partsMap.values())
+      .map(p => `${p.label} (${p.qty.toLocaleString('en-IN')} ${b.uom})`)
+      .join(' + ');
+
+    return {
+      painterKey,
+      painterName: b.painterName,
+      boothLabel: Array.from(b.booths).join(', ') || 'Main Booth',
+      partyBreakdownLabel,
+      totalPartyTargetQty: b.totalPartyTargetQty,
+      uom: b.uom,
+      companyMaterials: Array.from(b.chemMap.values())
+    };
+  });
+}
+
 /**
  * Resolves all inward substrate/material line items for a Master Job Card:
  * 1) Explicit `orderLineItems` saved on the Job Card

@@ -70,6 +70,7 @@ import {
   AssignmentShiftType,
   MasterJobCard,
   PainterBatchTaskLine,
+  groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
   computeAssignmentBalance,
   expireStalePainterAssignments,
@@ -5005,7 +5006,7 @@ export const PortalProvider: React.FC<{
 
       (pd.companyMaterials || []).forEach((cm, cIdx) => {
         if (!cm.materialName.trim() || Number(cm.qty) <= 0) return;
-        const cKey = `${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}__${(cm.colour || '').trim().toLowerCase()}`;
+        const cKey = `${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}`;
         const existingChem = chemMap.get(cKey);
         if (existingChem) {
           existingChem.requestedQty = Number((existingChem.requestedQty + Number(cm.qty)).toFixed(2));
@@ -5020,7 +5021,7 @@ export const PortalProvider: React.FC<{
             materialType: mapPainterMatTypeToStockType(cm.materialType),
             requestedQty: Number(Number(cm.qty).toFixed(2)),
             uom: cm.uom || 'Litres',
-            colour: cm.colour || pd.colorShade || parentJob.color,
+            colour: cm.colour || undefined,
             status: 'Pending',
             assignmentIds: [pd.assignmentId],
             painterNames: [pd.painterName]
@@ -5031,8 +5032,11 @@ export const PortalProvider: React.FC<{
 
     const reqLines = [...Array.from(partyMap.values()), ...Array.from(chemMap.values())];
     const totalPartyPcs = Array.from(partyMap.values()).reduce((sum, l) => sum + Number(l.requestedQty || 0), 0);
-    const painterListStr = demands.map(d => `${d.painterName.split('(')[0].trim()} (${d.partyTargetQty} Pcs)`).join(', ');
-    const summaryText = `Floor Demand for ${demands.length} Painter(s): ${painterListStr}. Party Substrate: ${totalPartyPcs} Pcs + ${chemMap.size} Daily Chemical Item(s).`;
+    const groupedPainters = groupPainterDemandsByPainter(demands);
+    const painterListStr = groupedPainters
+      .map(gp => `${gp.painterName.split('(')[0].trim()} (${gp.totalPartyTargetQty} Pcs)`)
+      .join(', ');
+    const summaryText = `Floor Demand for ${groupedPainters.length} Painter(s): ${painterListStr}. Party Substrate: ${totalPartyPcs} Pcs + ${chemMap.size} Daily Chemical Item(s).`;
 
     return { reqLines, totalPartyPcs, summaryText };
   };
@@ -5202,7 +5206,7 @@ export const PortalProvider: React.FC<{
           perRow[rowIdx].push({
             ...mat,
             qty: q,
-            colour: mat.colour || taskLines[rowIdx].colorShade
+            colour: mat.colour || undefined
           });
         }
       });
