@@ -793,181 +793,182 @@ export const GatePassView: React.FC = () => {
         </div>
       )}
 
-      {/* SaaS Contextual Header & Workbench Banner (Clean Editorial Header - No Action Buttons) */}
-      <div className="bg-white rounded-[18px] border border-[#ececec] p-4 sm:p-5 shadow-xs flex items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          {/* Breadcrumb Path & Meta Pills */}
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-[11px]">
-            <span className="font-semibold text-[#17191c]">Gate Security</span>
-            <span className="text-gray-300">/</span>
-            <span className="text-[#777b86]">
-              {activeTab === 'INWARD' ? 'Material Inward' : activeTab === 'OUTWARD' ? 'Material Outward' : activeTab === 'MASTER_DIRECTORY' ? 'Vendor & Party Master' : 'Vehicle Passes'}
-            </span>
-            <span className="text-gray-300">•</span>
-            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono font-bold text-[10px]">
-              {activePlant} Unit
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-[#fafafb] text-[#777b86] border border-[#ececec] font-mono text-[10px] truncate max-w-[140px] sm:max-w-none">
-              {currentUser.name}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <h1 className="text-lg sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight leading-tight">
-              {activeTab === 'INWARD' && 'Material Inward Intake Desk'}
-              {activeTab === 'OUTWARD' && 'Material Outward Dispatch Desk'}
-              {activeTab === 'GATE_PASS' && 'Vehicle Movement & Gate Barrier'}
-              {activeTab === 'MASTER_DIRECTORY' && 'Finalised Vendors & Party Directory'}
+      {/* Minimal Editorial Top Header + Tab Bar + Search (Single Compact Bar) */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] p-3.5 sm:p-4 shadow-2xs space-y-3">
+        {/* Row 1: Page Title + Unit Pill + Direct Primary CTA */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+              {activeTab === 'INWARD' && 'Material Inward'}
+              {activeTab === 'OUTWARD' && 'Material Outward'}
+              {activeTab === 'GATE_PASS' && 'Vehicle Passes'}
+              {activeTab === 'MASTER_DIRECTORY' && 'Vendors & Parties'}
             </h1>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold shrink-0">
-              Live QMS
+            <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] text-[#777b86] border border-[#ececec] font-mono text-[10.5px] shrink-0">
+              {activePlant}
             </span>
           </div>
-        </div>
-      </div>
 
-      {/* Segmented View Switcher & Search Bar (Mobile Responsive) */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-        {/* Segmented View Switcher Buttons (Styled like IQC Dashboard) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-          <button
-            onClick={() => {
-              setActiveTab('INWARD');
-              setActiveSubTab('INWARD');
-            }}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'INWARD'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <ArrowDownLeft className={`w-3.5 h-3.5 ${activeTab === 'INWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Inwards</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'INWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {plantInwards.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('OUTWARD');
-              setActiveSubTab('OUTWARD');
-            }}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'OUTWARD'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <ArrowUpRight className={`w-3.5 h-3.5 ${activeTab === 'OUTWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Outwards</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              pendingStoreDispatchedFgGroups.length > 0
-                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                : activeTab === 'OUTWARD'
-                ? 'bg-[#f4e5be] text-[#8a6521]'
-                : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {pendingStoreDispatchedFgGroups.length > 0
-                ? `${pendingStoreDispatchedFgGroups.length} Ready • ${plantOutwards.length}`
-                : plantOutwards.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('GATE_PASS');
-              setActiveSubTab('GATE_PASS');
-            }}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'GATE_PASS'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Truck className={`w-3.5 h-3.5 ${activeTab === 'GATE_PASS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Vehicles</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'GATE_PASS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {plantGatePasses.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('MASTER_DIRECTORY');
-              setActiveSubTab('MASTER_DIRECTORY');
-            }}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'MASTER_DIRECTORY'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Vendors &amp; Parties</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {finalisedVendors.length + learnedParties.length}
-            </span>
-          </button>
-        </div>
-
-        {/* Inline Compact Search */}
-        <div className="relative flex-1 sm:max-w-md">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="w-3.5 h-3.5 text-[#777b86]" />
-          </div>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search Challan, Party, Vehicle, Material..."
-            style={{ paddingLeft: '32px' }}
-            className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-          />
-          {searchQuery && (
+          {activeTab === 'INWARD' && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+              onClick={openNewInwardModal}
+              className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
             >
-              <X className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+              <span>New Inward Entry</span>
+            </button>
+          )}
+
+          {activeTab === 'OUTWARD' && (
+            <button
+              type="button"
+              onClick={() => {
+                const currentYear = new Date().getFullYear();
+                setOutwardForm({
+                  vehicleNo: '',
+                  gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
+                  partyName: '',
+                  descriptionOfMaterial: '',
+                  quantity: 100,
+                  unit: 'Pcs',
+                  transporter: 'VRL LOGISTICS',
+                  invoiceRef: '',
+                  woNo: '',
+                  packingSlipNos: [],
+                  boxRangeLabel: '',
+                  totalBoxes: 0,
+                  remarks: 'Outward verified at Gate. Dispatched to Customer.'
+                });
+                setShowOutwardModal(true);
+              }}
+              className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+              <span>New Outward Pass</span>
             </button>
           )}
         </div>
+
+        {/* Row 2: Compact View Tabs & Search */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2.5 border-t border-[#f2f2f3]">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+            <button
+              onClick={() => {
+                setActiveTab('INWARD');
+                setActiveSubTab('INWARD');
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+                activeTab === 'INWARD'
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              }`}
+            >
+              <ArrowDownLeft className={`w-3.5 h-3.5 ${activeTab === 'INWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+              <span>Inwards</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                activeTab === 'INWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}>
+                {plantInwards.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('OUTWARD');
+                setActiveSubTab('OUTWARD');
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+                activeTab === 'OUTWARD'
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              }`}
+            >
+              <ArrowUpRight className={`w-3.5 h-3.5 ${activeTab === 'OUTWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+              <span>Outwards</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                activeTab === 'OUTWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}>
+                {plantOutwards.length}
+              </span>
+              {pendingStoreDispatchedFgGroups.length > 0 && (
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title={`${pendingStoreDispatchedFgGroups.length} FG lot ready`} />
+              )}
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('GATE_PASS');
+                setActiveSubTab('GATE_PASS');
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+                activeTab === 'GATE_PASS'
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              }`}
+            >
+              <Truck className={`w-3.5 h-3.5 ${activeTab === 'GATE_PASS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+              <span>Vehicles</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                activeTab === 'GATE_PASS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}>
+                {plantGatePasses.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('MASTER_DIRECTORY');
+                setActiveSubTab('MASTER_DIRECTORY');
+              }}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+                activeTab === 'MASTER_DIRECTORY'
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              }`}
+            >
+              <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+              <span>Vendors</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}>
+                {finalisedVendors.length + learnedParties.length}
+              </span>
+            </button>
+          </div>
+
+          <div className="relative flex-1 sm:max-w-xs">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+              <Search className="w-3.5 h-3.5 text-[#777b86]" />
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search ref, party, vehicle..."
+              style={{ paddingLeft: '32px' }}
+              className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* -------------------------------------------------------------------------- */}
-      {/* TAB 1: SUBMITTED INWARDS (CONCISE 4 KEY COLUMNS + VIEW DETAILS & PDF)      */}
+      {/* TAB 1: SUBMITTED INWARDS (CONCISE 4 KEY COLUMNS + VIEW DETAILS)            */}
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'INWARD' && (
         <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-serif font-normal text-[#17191c]">
-                  Submitted Inwards Register ({filteredInward.length} records)
-                </h2>
-                <span className="text-[11px] text-[#777b86]">
-                  Key Summary View • Click &quot;View Details&quot; for complete 12-field verification slip & printable PDF.
-                </span>
-              </div>
-              <button
-                onClick={openNewInwardModal}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>+ New Inward Entry</span>
-              </button>
-            </div>
-
+          <div className="bg-white rounded-[20px] border border-[#ececec] p-3 sm:p-4 shadow-2xs space-y-3">
             <div className="relative">
-              {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
               <div ref={inwardTableRef} className="hidden sm:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[10.5px] sm:text-[11px] uppercase tracking-wider">
@@ -1296,43 +1297,7 @@ export const GatePassView: React.FC = () => {
               </div>
             )}
           </div>
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-serif font-normal text-[#17191c]">
-                  Material Outward Register ({filteredOutward.length} records)
-                </h2>
-                <span className="text-[11px] text-[#777b86]">
-                  Key Summary View • Click &quot;View Details&quot; for complete gate pass verification slip & printable PDF.
-                </span>
-              </div>
-              <button
-                onClick={() => {
-                  const currentYear = new Date().getFullYear();
-                  setOutwardForm({
-                    vehicleNo: '',
-                    gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
-                    partyName: '',
-                    descriptionOfMaterial: '',
-                    quantity: 100,
-                    unit: 'Pcs',
-                    transporter: 'VRL LOGISTICS',
-                    invoiceRef: '',
-                    woNo: '',
-                    packingSlipNos: [],
-                    boxRangeLabel: '',
-                    totalBoxes: 0,
-                    remarks: 'Outward verified at Gate. Dispatched to Customer.'
-                  });
-                  setShowOutwardModal(true);
-                }}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>+ New Outward Gate Pass</span>
-              </button>
-            </div>
-
+          <div className="bg-white rounded-[20px] border border-[#ececec] p-3 sm:p-4 shadow-2xs space-y-3">
             <div className="relative">
               {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
               <div ref={outwardTableRef} className="hidden sm:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
