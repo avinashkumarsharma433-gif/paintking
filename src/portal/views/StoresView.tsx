@@ -42,13 +42,24 @@ import {
 import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardMINPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
 import { OfficialGRNDocument } from '../components/OfficialGRNDocument';
-import { BatchLedger } from '../components/BatchLedger';
+import { BatchLedger, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { IssueWizardModal } from '../components/IssueWizardModal';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
 import { matchesPlant } from '../utils/portalAuth';
 import { FifoCompliancePanel } from '../components/FifoCompliancePanel';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
-import { MaterialRequisitionNote } from '../types/portalTypes';
+import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
+import {
+  ActiveFilterChips,
+  countActiveFilters,
+  DEFAULT_LIST_FILTERS,
+  FilterToggleButton,
+  ListFilterModal,
+  ListFilterState,
+  matchesDateRange
+} from '../components/ListFilterBar';
+import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
+import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
 
 export const StoresView: React.FC = () => {
   const { 
@@ -96,9 +107,10 @@ export const StoresView: React.FC = () => {
   const isStoreIncharge = currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'STORES' || currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR';
   const canViewCompliance = currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR' || currentUser.role === 'STORES';
 
-  const [fgStatusFilter, setFgStatusFilter] = useState<'ALL' | 'IN_FG' | 'DISPATCHED'>('ALL');
   const [selectedFgSlips, setSelectedFgSlips] = useState<Record<string, boolean>>({});
+  const [selectedFgSlipForView, setSelectedFgSlipForView] = useState<PackingSlipRecord | null>(null);
   const [lastDispatchedSlipNo, setLastDispatchedSlipNo] = useState<string | null>(null);
+  const { isUnread: isStoreRecordUnread, markSeen: markStoreRecordSeen } = useSeenRecords('stores', currentUser);
 
   const plantFgSlips = useMemo(() => {
     return packingSlips.filter(s => matchesPlant(s.plant, activePlant));
@@ -114,6 +126,7 @@ export const StoresView: React.FC = () => {
   // New Modals State
   const [showIssueWizard, setShowIssueWizard] = useState<boolean>(false);
   const [selectedMrnForWizard, setSelectedMrnForWizard] = useState<MaterialRequisitionNote | null>(null);
+  const [selectedMrnForView, setSelectedMrnForView] = useState<MaterialRequisitionNote | null>(null);
   const [showReturnModal, setShowReturnModal] = useState<boolean>(false);
   const [selectedJobForReturn, setSelectedJobForReturn] = useState<string | undefined>(undefined);
   const [returnSubFilter, setReturnSubFilter] = useState<'ALL' | 'AUTO_CUTOFF' | 'PENDING' | 'ACCEPTED'>('ALL');
@@ -124,9 +137,28 @@ export const StoresView: React.FC = () => {
       setActiveTab(activeSubTab);
     }
   }, [activeSubTab]);
+  type StoresTabKey = 'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER' | 'FIFO_COMPLIANCE';
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [clientFilter, setClientFilter] = useState<string>('ALL');
-  const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState<boolean>(false);
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+  const [filtersByTab, setFiltersByTab] = useState<Record<StoresTabKey, ListFilterState>>({
+    TRACKER: { ...DEFAULT_LIST_FILTERS },
+    REQUISITIONS: { ...DEFAULT_LIST_FILTERS },
+    ISSUED_SLIPS: { ...DEFAULT_LIST_FILTERS },
+    RETURNS: { ...DEFAULT_LIST_FILTERS },
+    FG_DISPATCH: { ...DEFAULT_LIST_FILTERS },
+    PENDING: { ...DEFAULT_LIST_FILTERS },
+    GRN_REGISTER: { ...DEFAULT_LIST_FILTERS },
+    FIFO_COMPLIANCE: { ...DEFAULT_LIST_FILTERS }
+  });
+  const activeFilters = filtersByTab[activeTab];
+  const activeFilterCount = countActiveFilters(activeFilters);
+  const setActiveFilters = (next: ListFilterState) => {
+    setFiltersByTab(prev => ({ ...prev, [activeTab]: next }));
+  };
+  const clearCurrentSearchAndFilters = () => {
+    setSearchQuery('');
+    setActiveFilters({ ...DEFAULT_LIST_FILTERS });
+  };
 
   // Selected Requisition to Issue from Store
   const [selectedMrnToFulfill, setSelectedMrnToFulfill] = useState<any | null>(null);
@@ -493,47 +525,9 @@ export const StoresView: React.FC = () => {
     });
   }, [stockBatches, activePlant]);
 
-  // Unique customers for dropdown filter
-  const uniqueClients = useMemo(() => {
-    return Array.from(new Set(materialTrackerList.map(m => m.customer))).filter(Boolean);
-  }, [materialTrackerList]);
-
-  // Filtered Tracker List (Clean Part stock list)
-  const filteredTracker = useMemo(() => {
-    return materialTrackerList.filter(item => {
-      if (clientFilter !== 'ALL' && item.customer !== clientFilter) return false;
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        item.customer.toLowerCase().includes(q) ||
-        item.partCode.toLowerCase().includes(q) ||
-        item.partDesc.toLowerCase().includes(q) ||
-        item.grnNo.toLowerCase().includes(q) ||
-        item.challanNo.toLowerCase().includes(q)
-      );
-    });
-  }, [materialTrackerList, clientFilter, searchQuery]);
-
-  // High-signal aggregates
-  const totalInwardPieces = materialTrackerList.reduce((acc, curr) => acc + curr.totalInward, 0);
-  const totalIssuedPieces = materialTrackerList.reduce((acc, curr) => acc + curr.totalIssuedToFloor, 0);
-  const totalBalancePieces = materialTrackerList.reduce((acc, curr) => acc + curr.balanceAvailable, 0);
-
-  const filteredPending = pendingJobs.filter(j => 
-    !searchQuery || 
-    j.vendorCustomer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    j.reportNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    j.invoiceChallanNo.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const filteredGrnList = grnList.filter(g =>
-    matchesPlant(g.plant, activePlant) && (
-      !searchQuery ||
-      g.grnNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      g.supplierCustomer.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      g.invoiceChallanNo.toLowerCase().includes(searchQuery.toLowerCase())
-    )
-  );
+  const plantGrnList = useMemo(() => {
+    return grnList.filter(g => matchesPlant(g.plant, activePlant));
+  }, [grnList, activePlant]);
 
   const plantBalanceReturnSlips = useMemo(() => {
     return balanceReturnSlips.filter(s => matchesPlant(s.plant, activePlant));
@@ -572,7 +566,31 @@ export const StoresView: React.FC = () => {
     setShowGRNModal(true);
   };
 
-  // Unified List of Issued MIN Slips (Dispatched MRNs + Legacy Slips)
+  const handleDownloadMinPdf = (slip: (typeof allIssuedSlips)[number]) => {
+    const mrnForPdf: MaterialRequisitionNote = slip.rawMrn || {
+      mrnNo: `MRN-${slip.slipNo.replace('MIN-', '')}`,
+      jobCardNo: slip.jobCardId,
+      date: slip.date,
+      plant: activePlant,
+      customer: slip.customer,
+      partCode: slip.partCode,
+      partDescription: slip.partDescription || slip.partCode,
+      requestedQty: slip.qty,
+      issuedQty: slip.qty,
+      uom: slip.uom,
+      status: 'Dispatched by Store',
+      urgency: 'Normal',
+      requestedBy: slip.issuedTo,
+      issuedSlipNo: slip.slipNo,
+      sourceGrnNo: slip.grnNo,
+      fifoStatus: slip.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
+      issuedBatchLines: slip.batchLines || [],
+      issuedMaterials: slip.materials || []
+    };
+    downloadStandardMINPdf(mrnForPdf);
+  };
+
+  // Unified List of Issued MIN Slips (Dispatched MRNs + Legacy Slips — unfiltered base for stable tab counts)
   const allIssuedSlips = useMemo(() => {
     // 1. From plantMaterialRequisitions that are dispatched or partially issued
     const mrnIssued = plantMaterialRequisitions
@@ -585,23 +603,6 @@ export const StoresView: React.FC = () => {
           ? r.batchLines
           : (r.issuedBatchLines || []);
 
-        let batchSummary = '';
-        if (r.requisitionLines && r.requisitionLines.length > 0) {
-          batchSummary = r.requisitionLines
-            .map(rl => `${rl.itemName} (${rl.issuedQty ?? rl.requestedQty} ${rl.uom})`)
-            .join(', ');
-        } else if (resolvedBatchLines.length > 0) {
-          batchSummary = resolvedBatchLines
-            .map(b => `${b.supplierBatchNo || b.batchId} (${b.issuedQty} ${b.uom || r.uom})`)
-            .join(', ');
-        } else if (r.issuedMaterials && r.issuedMaterials.length > 0) {
-          batchSummary = r.issuedMaterials
-            .map(m => m.batchNo ? `${m.batchNo} (${m.qty} ${m.uom})` : `${m.itemDescription} (${m.qty} ${m.uom})`)
-            .join(', ');
-        } else {
-          batchSummary = `Lot-${r.sourceGrnNo?.slice(-4) || '2026'} (${r.issuedQty || r.requestedQty} ${r.uom})`;
-        }
-
         const resolvedIssuedTo =
           (r.painterDemands && r.painterDemands.length > 0)
             ? r.painterDemands.map(pd => pd.painterName.split('(')[0].trim()).join(', ')
@@ -610,6 +611,7 @@ export const StoresView: React.FC = () => {
         return {
           slipNo,
           date: r.storeIssuedTimestamp || r.issuedDate || `${r.date} ${r.time}`,
+          filterDate: r.issuedDate || r.date,
           grnNo: r.sourceGrnNo || r.issuedMaterials?.[0]?.grnNo || 'Direct Store Issue',
           partCode: r.partCode,
           partDescription: r.partDescription,
@@ -636,6 +638,7 @@ export const StoresView: React.FC = () => {
         const hasOverride = fifoOverrideLogs.some(l => l.minNo === c.slipNo);
         return {
           ...c,
+          filterDate: c.date,
           partDescription: c.partCode,
           batchLines: [],
           requisitionLines: [],
@@ -647,17 +650,328 @@ export const StoresView: React.FC = () => {
         };
       });
 
-    const combined = [...mrnIssued, ...legacyIssued];
-    if (!searchQuery.trim()) return combined;
-    const q = searchQuery.toLowerCase();
-    return combined.filter(s =>
+    return [...mrnIssued, ...legacyIssued];
+  }, [plantMaterialRequisitions, customIssuedRecords, fifoOverrideLogs]);
+
+  const collectParties = (names: (string | undefined)[]) =>
+    Array.from(new Set(names.map(n => (n || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
+  const matchesPendingFilters = (j: (typeof pendingJobs)[number], f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (j.vendorCustomer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(j.receivedDate || j.invoiceChallanDate, f.fromDate, f.toDate)) return false;
+    const iqcRes = j.iqcRecord?.status || 'Accepted';
+    if (f.status !== 'ALL' && iqcRes !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      j.vendorCustomer.toLowerCase().includes(q) ||
+      j.reportNo.toLowerCase().includes(q) ||
+      j.invoiceChallanNo.toLowerCase().includes(q) ||
+      (j.partDescription || '').toLowerCase().includes(q)
+    );
+  };
+
+  const matchesGrnFilters = (g: GoodsReceiptNote, f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (g.supplierCustomer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(g.receivedDate || g.date, f.fromDate, f.toDate)) return false;
+    const st = g.iqcStatus || 'Accepted';
+    if (f.status !== 'ALL' && st !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      g.grnNo.toLowerCase().includes(q) ||
+      g.supplierCustomer.toLowerCase().includes(q) ||
+      g.invoiceChallanNo.toLowerCase().includes(q) ||
+      (g.partCode || '').toLowerCase().includes(q) ||
+      (g.description || '').toLowerCase().includes(q)
+    );
+  };
+
+  const matchesRequisitionFilters = (r: MaterialRequisitionNote, f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (r.customer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(r.date, f.fromDate, f.toDate)) return false;
+    if (f.status !== 'ALL' && r.status !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.mrnNo.toLowerCase().includes(q) ||
+      r.jobCardNo.toLowerCase().includes(q) ||
+      r.customer.toLowerCase().includes(q) ||
+      (r.partCode || '').toLowerCase().includes(q) ||
+      (r.partDescription || '').toLowerCase().includes(q)
+    );
+  };
+
+  const matchesIssuedSlipFilters = (s: (typeof allIssuedSlips)[number], f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (s.customer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(s.filterDate, f.fromDate, f.toDate)) return false;
+    if (f.status === 'FIFO_OK' && s.hasOverride) return false;
+    if (f.status === 'FIFO_OVERRIDE' && !s.hasOverride) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
       s.slipNo.toLowerCase().includes(q) ||
       s.customer.toLowerCase().includes(q) ||
-      s.partCode.toLowerCase().includes(q) ||
+      (s.partCode || '').toLowerCase().includes(q) ||
       s.jobCardId.toLowerCase().includes(q) ||
       s.grnNo.toLowerCase().includes(q)
     );
-  }, [plantMaterialRequisitions, customIssuedRecords, fifoOverrideLogs, searchQuery]);
+  };
+
+  const matchesReturnFilters = (slip: (typeof plantBalanceReturnSlips)[number], f: ListFilterState, rawQ: string) => {
+    const linkedJc = jobCards.find(j => j.jobCardId === slip.jobCardNo);
+    const partyName = (linkedJc?.customer || slip.returnedBy || '').trim();
+    if (f.party !== 'ALL' && partyName !== f.party) return false;
+    if (!matchesDateRange(slip.date, f.fromDate, f.toDate)) return false;
+    const isAuto = Boolean(slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO');
+    if (f.category === 'AUTO_CUTOFF' && !isAuto) return false;
+    if (f.category === 'MANUAL' && isAuto) return false;
+    if (f.status === 'PENDING' && slip.status !== 'Pending Store Verification') return false;
+    if (f.status === 'ACCEPTED' && slip.status !== 'Accepted' && slip.status !== 'Closed with Supervisor Sign-off') return false;
+    if (f.status === 'DISCREPANT' && slip.status !== 'Discrepancy Flagged') return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      slip.rtnNo.toLowerCase().includes(q) ||
+      slip.jobCardNo.toLowerCase().includes(q) ||
+      (slip.minNo || '').toLowerCase().includes(q) ||
+      partyName.toLowerCase().includes(q) ||
+      slip.lines.some(l => l.itemName.toLowerCase().includes(q))
+    );
+  };
+
+  const matchesFgFilters = (s: (typeof plantFgSlips)[number], f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (s.customer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(s.date, f.fromDate, f.toDate)) return false;
+    const okQty = s.packedOkQty ?? s.packedQty ?? 0;
+    const dispQty = s.dispatchedQty || 0;
+    const bal = Math.max(0, okQty - dispQty);
+    if (f.status === 'IN_FG' && bal <= 0) return false;
+    if (f.status === 'DISPATCHED' && dispQty <= 0) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.customer.toLowerCase().includes(q) ||
+      (s.jobCardNo || s.woNo).toLowerCase().includes(q) ||
+      s.model.toLowerCase().includes(q) ||
+      s.color.toLowerCase().includes(q) ||
+      s.slipNo.toLowerCase().includes(q)
+    );
+  };
+
+  const filteredPending = useMemo(
+    () => pendingJobs.filter(j => matchesPendingFilters(j, filtersByTab.PENDING, searchQuery)),
+    [pendingJobs, filtersByTab.PENDING, searchQuery]
+  );
+
+  const filteredGrnList = useMemo(
+    () => plantGrnList.filter(g => matchesGrnFilters(g, filtersByTab.GRN_REGISTER, searchQuery)),
+    [plantGrnList, filtersByTab.GRN_REGISTER, searchQuery]
+  );
+
+  const filteredRequisitions = useMemo(
+    () => plantMaterialRequisitions.filter(r => matchesRequisitionFilters(r, filtersByTab.REQUISITIONS, searchQuery)),
+    [plantMaterialRequisitions, filtersByTab.REQUISITIONS, searchQuery]
+  );
+
+  const filteredIssuedSlips = useMemo(
+    () => allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, filtersByTab.ISSUED_SLIPS, searchQuery)),
+    [allIssuedSlips, filtersByTab.ISSUED_SLIPS, searchQuery]
+  );
+
+  const filteredReturnSlips = useMemo(
+    () => plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, filtersByTab.RETURNS, searchQuery)),
+    [plantBalanceReturnSlips, filtersByTab.RETURNS, searchQuery, jobCards]
+  );
+
+  const plantStockBatches = useMemo(
+    () => stockBatches.filter(b => matchesPlant(b.plant, activePlant)),
+    [stockBatches, activePlant]
+  );
+
+  const stockLedgerData = useMemo(
+    () =>
+      buildStockLedgerGroups(
+        plantStockBatches,
+        grnList,
+        materialInwardLogs,
+        jobCards,
+        materialRequisitions,
+        activePlant
+      ),
+    [plantStockBatches, grnList, materialInwardLogs, jobCards, materialRequisitions, activePlant]
+  );
+
+  const filteredStockGroups = useMemo(
+    () => stockLedgerData.groups.filter(g => matchesStockLedgerGroup(g, filtersByTab.TRACKER, searchQuery)),
+    [stockLedgerData.groups, filtersByTab.TRACKER, searchQuery]
+  );
+
+  const filteredFgSlips = useMemo(
+    () => plantFgSlips.filter(s => matchesFgFilters(s, filtersByTab.FG_DISPATCH, searchQuery)),
+    [plantFgSlips, filtersByTab.FG_DISPATCH, searchQuery]
+  );
+
+  const selectedFgSlipsList = useMemo(
+    () => filteredFgSlips.filter(s => Boolean(selectedFgSlips[s.slipNo])),
+    [filteredFgSlips, selectedFgSlips]
+  );
+
+  const triggerBillingInfoSlipDownload = (targetSlips: typeof plantFgSlips) => {
+    if (targetSlips.length === 0) return;
+    const pdiRefs: string[] = Array.from(
+      new Set<string>(
+        targetSlips
+          .map(sl => {
+            const rel = qualityReleases.find(
+              r =>
+                (sl.oqcReleaseId && r.releaseId === sl.oqcReleaseId) ||
+                (sl.jobCardNo && r.jobCardNo === sl.jobCardNo) ||
+                r.woNo === sl.woNo
+            );
+            return rel?.pdiReportNo || rel?.releaseId || '';
+          })
+          .filter(v => v.length > 0)
+      )
+    );
+    downloadStandardBillingInfoSlipPdf({
+      slips: targetSlips,
+      plant: activePlant === 'ALL' ? (targetSlips[0]?.plant || 'Haridwar') : activePlant,
+      preparedBy: currentUser?.name || 'Stores Incharge',
+      pdiRefs
+    });
+  };
+
+  const getDraftMatchCount = (draft: ListFilterState): number => {
+    if (activeTab === 'TRACKER') return stockLedgerData.groups.filter(g => matchesStockLedgerGroup(g, draft, searchQuery)).length;
+    if (activeTab === 'PENDING') return pendingJobs.filter(j => matchesPendingFilters(j, draft, searchQuery)).length;
+    if (activeTab === 'GRN_REGISTER') return plantGrnList.filter(g => matchesGrnFilters(g, draft, searchQuery)).length;
+    if (activeTab === 'REQUISITIONS') return plantMaterialRequisitions.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
+    if (activeTab === 'ISSUED_SLIPS') return allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, draft, searchQuery)).length;
+    if (activeTab === 'RETURNS') return plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, draft, searchQuery)).length;
+    if (activeTab === 'FG_DISPATCH') return plantFgSlips.filter(s => matchesFgFilters(s, draft, searchQuery)).length;
+    return 0;
+  };
+
+  const tabFilterConfig = useMemo(() => {
+    if (activeTab === 'TRACKER') {
+      return {
+        title: 'Filter Stock Ledger',
+        partyOptions: stockLedgerData.partyOptions,
+        partyLabel: 'Party / Customer',
+        dateLabel: 'Inward Date Range',
+        categoryLabel: 'Material Category',
+        categoryOptions: [
+          { value: 'PARTY_MATERIAL', label: 'Party Material (Substrates)' },
+          { value: 'COMPANY_CONSUMABLE', label: 'Company Consumables' }
+        ],
+        statusLabel: 'Stock Status',
+        statusOptions: [
+          { value: 'AVAILABLE', label: 'Available Only (>0)' },
+          { value: 'NEAR_EXPIRY', label: 'Near Expiry (<30d)' },
+          { value: 'EXPIRED', label: 'Expired Batches' },
+          { value: 'HOLD', label: 'QC Hold' },
+          { value: 'EXHAUSTED', label: 'Exhausted (0 Bal)' }
+        ]
+      };
+    }
+    if (activeTab === 'PENDING') {
+      return {
+        title: 'Filter Pending IQC Lots',
+        partyOptions: collectParties(pendingJobs.map(j => j.vendorCustomer)),
+        partyLabel: 'Party / Supplier',
+        dateLabel: 'Received Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'IQC Result',
+        statusOptions: [
+          { value: 'Accepted', label: 'Accepted' },
+          { value: 'Part Accepted', label: 'Part Accepted' }
+        ]
+      };
+    }
+    if (activeTab === 'GRN_REGISTER') {
+      return {
+        title: 'Filter GRN Register',
+        partyOptions: collectParties(plantGrnList.map(g => g.supplierCustomer)),
+        partyLabel: 'Party / Supplier',
+        dateLabel: 'GRN Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'IQC Status',
+        statusOptions: [
+          { value: 'Accepted', label: 'Accepted' },
+          { value: 'Part Accepted', label: 'Part Accepted' }
+        ]
+      };
+    }
+    if (activeTab === 'REQUISITIONS') {
+      return {
+        title: 'Filter Floor Demands (MRN)',
+        partyOptions: collectParties(plantMaterialRequisitions.map(r => r.customer)),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Requisition Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'Issue Status',
+        statusOptions: [
+          { value: 'Pending Store Issue', label: 'Pending Store Issue' },
+          { value: 'Partially Issued', label: 'Partially Issued' },
+          { value: 'Dispatched by Store', label: 'Dispatched' },
+          { value: 'Received by Production', label: 'Received' }
+        ]
+      };
+    }
+    if (activeTab === 'ISSUED_SLIPS') {
+      return {
+        title: 'Filter Material Issue Slips',
+        partyOptions: collectParties(allIssuedSlips.map(s => s.customer)),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Issue Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'FIFO Compliance',
+        statusOptions: [
+          { value: 'FIFO_OK', label: 'FIFO OK' },
+          { value: 'FIFO_OVERRIDE', label: 'FIFO Override' }
+        ]
+      };
+    }
+    if (activeTab === 'RETURNS') {
+      return {
+        title: 'Filter Return Slips (RTN)',
+        partyOptions: collectParties(
+          plantBalanceReturnSlips.map(s => jobCards.find(j => j.jobCardId === s.jobCardNo)?.customer || s.returnedBy)
+        ),
+        partyLabel: 'Customer / Returned By',
+        dateLabel: 'Return Date Range',
+        categoryLabel: 'Source',
+        categoryOptions: [
+          { value: 'AUTO_CUTOFF', label: 'Auto 20:45 Cutoff' },
+          { value: 'MANUAL', label: 'Manual Return' }
+        ],
+        statusLabel: 'Store Verification',
+        statusOptions: [
+          { value: 'PENDING', label: 'Pending Verification' },
+          { value: 'ACCEPTED', label: 'Restocked' },
+          { value: 'DISCREPANT', label: 'Discrepancy' }
+        ]
+      };
+    }
+    return {
+      title: 'Filter FG Store Lots',
+      partyOptions: collectParties(plantFgSlips.map(s => s.customer)),
+      partyLabel: 'Customer / Party',
+      dateLabel: 'Packing Date Range',
+      categoryLabel: 'Type',
+      categoryOptions: [],
+      statusLabel: 'Dispatch Status',
+      statusOptions: [
+        { value: 'IN_FG', label: 'In FG Store' },
+        { value: 'DISPATCHED', label: 'Dispatched' }
+      ]
+    };
+  }, [activeTab, stockLedgerData.partyOptions, pendingJobs, plantGrnList, plantMaterialRequisitions, allIssuedSlips, plantBalanceReturnSlips, plantFgSlips, jobCards]);
 
   // Handlers for Material Issue Slip (MIN) and Return to Store
   const handleOpenIssueModal = (item: any) => {
@@ -698,868 +1012,503 @@ export const StoresView: React.FC = () => {
     setTimeout(() => setEmailSentToast(null), 5000);
   };
 
+  const showSearchAndFilters = activeTab !== 'FIFO_COMPLIANCE';
+
+  const getTabTitleSummary = (): string => {
+    if (activeTab === 'PENDING') {
+      return filteredPending.length === pendingJobs.length
+        ? `${pendingJobs.length} Pending IQC`
+        : `${filteredPending.length} of ${pendingJobs.length} Pending IQC`;
+    }
+    if (activeTab === 'TRACKER') {
+      return filteredStockGroups.length === stockLedgerData.groups.length
+        ? `${stockLedgerData.groups.length} Stock Lots`
+        : `${filteredStockGroups.length} of ${stockLedgerData.groups.length} Stock Lots`;
+    }
+    if (activeTab === 'REQUISITIONS') {
+      return filteredRequisitions.length === plantMaterialRequisitions.length
+        ? `${plantMaterialRequisitions.length} Floor Demands`
+        : `${filteredRequisitions.length} of ${plantMaterialRequisitions.length} Floor Demands`;
+    }
+    if (activeTab === 'ISSUED_SLIPS') {
+      return filteredIssuedSlips.length === allIssuedSlips.length
+        ? `${allIssuedSlips.length} Issue Slips`
+        : `${filteredIssuedSlips.length} of ${allIssuedSlips.length} Issue Slips`;
+    }
+    if (activeTab === 'GRN_REGISTER') {
+      return filteredGrnList.length === plantGrnList.length
+        ? `${plantGrnList.length} GRNs`
+        : `${filteredGrnList.length} of ${plantGrnList.length} GRNs`;
+    }
+    if (activeTab === 'RETURNS') {
+      return filteredReturnSlips.length === plantBalanceReturnSlips.length
+        ? `${plantBalanceReturnSlips.length} Returns`
+        : `${filteredReturnSlips.length} of ${plantBalanceReturnSlips.length} Returns`;
+    }
+    if (activeTab === 'FG_DISPATCH') {
+      return filteredFgSlips.length === plantFgSlips.length
+        ? `${plantFgSlips.length} FG Lots`
+        : `${filteredFgSlips.length} of ${plantFgSlips.length} FG Lots`;
+    }
+    return 'FIFO Compliance';
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Header Banner - Standardized Persona Layout */}
-      <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold">
-              PK-STR-GRN-001 | STORES & INWARD DESK
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[10px] font-semibold flex items-center gap-1">
-              <User className="w-3 h-3 text-[#777b86]" />
-              <span>{currentUser.name} ({currentUser.roleTitle})</span>
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-emerald-600" />
-              <span>{activePlant}</span>
-            </span>
+    <div className="space-y-4">
+      {emailSentToast && (
+        <div className="p-3.5 px-4 rounded-[14px] bg-[#17191c] text-white shadow-xl flex items-center justify-between gap-3 border border-[#2b2e35] animate-in fade-in duration-150">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-[#c09748] shrink-0" />
+            <span className="text-xs font-medium">{emailSentToast}</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] tracking-tight">
-            Store Material Stock & Inward Tracker
-          </h1>
-          <p className="text-xs text-[#777b86] mt-1">
-            Har customer ka kitna material aaya, kitna shop floor par issue hua, aur kitna balance bacha hai.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            disabled={!isStoreIncharge}
-            title={!isStoreIncharge ? "Store Incharge persona required to accept returns" : undefined}
-            onClick={() => setShowReturnModal(true)}
-            className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition active:scale-95 ${
-              isStoreIncharge
-                ? 'bg-[#faf7ed] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] cursor-pointer font-bold'
-                : 'bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200'
-            }`}
+            onClick={() => setEmailSentToast(null)}
+            className="text-gray-400 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-[#c09748]" />
-            <span>Process Return to Store (RTN)</span>
-          </button>
-          <button
-            type="button"
-            disabled={!isStoreIncharge}
-            onClick={() => setShowGRNModal(true)}
-            className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition active:scale-95 ${
-              isStoreIncharge
-                ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] cursor-pointer font-bold'
-                : 'bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200'
-            }`}
-          >
-            <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-            <span>Create Inward GRN</span>
+            ✕
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Real-time Inventory Summary Cards - All 4 Clickable */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Card 1: TOTAL INWARD (Clickable -> Stock Tracker) */}
-        <div 
-          onClick={() => { setActiveTab('TRACKER'); setClientFilter('ALL'); }}
-          className={`p-4 rounded-[20px] bg-white border shadow-xs space-y-1 cursor-pointer transition hover:shadow-sm hover:border-[#c09748]/60 active:scale-[0.98] ${
-            activeTab === 'TRACKER' ? 'border-[#c09748] ring-1 ring-[#c09748]/30' : 'border-[#ececec]'
+      {/* Canvas Tabs Strip (All 8 Persistent Tabs — Uniform h-8 Pills, Zero Search Collision) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('PENDING')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'PENDING'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
-          title="Click to view all Inward Stock in Material Stock Tracker"
         >
-          <div className="text-[10px] font-bold text-[#777b86] uppercase tracking-wider flex items-center justify-between font-mono">
-            <span className="flex items-center gap-1">
-              <Package className="w-3.5 h-3.5 text-[#c09748]" />
-              TOTAL INWARD
-            </span>
-            <span className="text-[9px] underline font-sans text-[#8a6521]">View Stock &rarr;</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-[#17191c]">
-            {totalInwardPieces.toLocaleString('en-IN')} pcs
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-[#777b86] truncate">All verified GRN stock</div>
-        </div>
+          <Clock className={`w-3.5 h-3.5 ${activeTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Pending IQC</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {pendingJobs.length}
+          </span>
+        </button>
 
-        {/* Card 2: ISSUED TO FLOOR (Clickable -> Issued Slips) */}
-        <div 
-          onClick={() => setActiveTab('ISSUED_SLIPS')}
-          className={`p-4 rounded-[20px] bg-white border shadow-xs space-y-1 cursor-pointer transition hover:shadow-sm hover:border-blue-400 active:scale-[0.98] ${
-            activeTab === 'ISSUED_SLIPS' ? 'border-blue-400 ring-1 ring-blue-300' : 'border-[#ececec]'
+        <button
+          type="button"
+          onClick={() => setActiveTab('TRACKER')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'TRACKER'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
-          title="Click to view all Issued Materials & MIN Slips"
         >
-          <div className="text-[10px] font-bold text-blue-700 uppercase tracking-wider flex items-center justify-between font-mono">
-            <span className="flex items-center gap-1">
-              <Layers className="w-3.5 h-3.5 text-blue-600" />
-              ISSUED TO FLOOR
-            </span>
-            <span className="text-[9px] underline font-sans text-blue-600">View Slips &rarr;</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-blue-900">
-            {totalIssuedPieces.toLocaleString('en-IN')} pcs
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-[#777b86] truncate">
-            {allIssuedSlips.length} Issue Slips generated
-          </div>
-        </div>
+          <Package className={`w-3.5 h-3.5 ${activeTab === 'TRACKER' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Stock Ledger</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'TRACKER' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {stockLedgerData.groups.length}
+          </span>
+        </button>
 
-        {/* Card 3: STORE BALANCE (Clickable -> Filtered Available Stock) */}
-        <div 
-          onClick={() => { setActiveTab('TRACKER'); setClientFilter('ALL'); }}
-          className={`p-4 rounded-[20px] bg-[#faf7ed] border shadow-xs space-y-1 cursor-pointer transition hover:shadow-sm hover:border-[#c09748] active:scale-[0.98] ${
-            activeTab === 'TRACKER' ? 'border-[#c09748] ring-1 ring-[#c09748]/30' : 'border-[#f4e5be]'
-          }`}
-          title="Click to filter Available Balance Stock in Store"
-        >
-          <div className="text-[10px] font-bold text-[#8a6521] uppercase tracking-wider flex items-center justify-between font-mono">
-            <span className="flex items-center gap-1">
-              <Boxes className="w-3.5 h-3.5 text-[#c09748]" />
-              STORE BALANCE
-            </span>
-            <span className="text-[9px] underline font-sans text-[#8a6521]">View Bal &rarr;</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-[#8a6521]">
-            {totalBalancePieces.toLocaleString('en-IN')} pcs
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-[#8a6521]/80 truncate">Available in warehouse</div>
-        </div>
-
-        {/* Card 4: FLOOR DEMANDS (Clickable -> Floor Demands Tab) */}
-        <div 
+        <button
+          type="button"
           onClick={() => setActiveTab('REQUISITIONS')}
-          className={`p-4 rounded-[20px] border shadow-xs space-y-1 cursor-pointer transition hover:shadow-sm active:scale-[0.98] ${
-            activeTab === 'REQUISITIONS' 
-              ? 'border-amber-400 ring-1 ring-amber-300' 
-              : plantMaterialRequisitions.filter(r => r.status === 'Pending Store Issue').length > 0 
-                ? 'bg-amber-50/70 border-amber-300 hover:border-amber-400' 
-                : 'bg-white border-[#ececec] hover:border-[#c09748]/60'
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'REQUISITIONS'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
-          title="Click to view Floor Demands (MRN)"
         >
-          <div className="text-[10px] font-bold uppercase tracking-wider flex items-center justify-between font-mono text-amber-800">
-            <span className="flex items-center gap-1">
-              <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600" />
-              FLOOR DEMANDS
+          <ArrowRightLeft className={`w-3.5 h-3.5 ${activeTab === 'REQUISITIONS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Floor Demands</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'REQUISITIONS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantMaterialRequisitions.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('ISSUED_SLIPS')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'ISSUED_SLIPS'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <Layers className={`w-3.5 h-3.5 ${activeTab === 'ISSUED_SLIPS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Issue Slips</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'ISSUED_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {allIssuedSlips.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('GRN_REGISTER')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'GRN_REGISTER'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <FileText className={`w-3.5 h-3.5 ${activeTab === 'GRN_REGISTER' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>GRN Register</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'GRN_REGISTER' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantGrnList.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('RETURNS')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'RETURNS'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <RotateCcw className={`w-3.5 h-3.5 ${activeTab === 'RETURNS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Returns</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'RETURNS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantBalanceReturnSlips.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('FG_DISPATCH')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'FG_DISPATCH'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <Truck className={`w-3.5 h-3.5 ${activeTab === 'FG_DISPATCH' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>FG Dispatch</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'FG_DISPATCH' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {fgReadyCount}
+          </span>
+        </button>
+
+        {canViewCompliance && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('FIFO_COMPLIANCE')}
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+              activeTab === 'FIFO_COMPLIANCE'
+                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+            }`}
+          >
+            <ShieldCheck className={`w-3.5 h-3.5 ${activeTab === 'FIFO_COMPLIANCE' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+            <span>FIFO Audit</span>
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+              activeTab === 'FIFO_COMPLIANCE' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+            }`}>
+              {fifoOverrideLogs.length > 0 ? fifoOverrideLogs.length : 'OK'}
             </span>
-            <span className="text-[9px] uppercase tracking-normal underline text-[#8a6521]">View Demands &rarr;</span>
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-amber-900">
-            {plantMaterialRequisitions.filter(r => r.status === 'Pending Store Issue').length} Pending
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-[#777b86] truncate">
-            {plantMaterialRequisitions.length} Total requisitions raised
-          </div>
-        </div>
+          </button>
+        )}
       </div>
 
-      {/* Segmented Sub-Tab Switcher & Search Bar (Standardized UI matching Gate Security & IQC) */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec] shadow-2xs">
-        {/* Horizontal Sub-Tabs */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-          <button
-            onClick={() => setActiveTab('PENDING')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'PENDING'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Clock className={`w-3.5 h-3.5 ${activeTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Pending IQC Inwards</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              pendingJobs.length > 0 
-                ? (activeTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900 border border-amber-300')
-                : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {pendingJobs.length}
+      {/* Unified Stores Card: Count + Search + Filters + Primary CTA Toolbar */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
+          {/* Left: Clean Serif Record Count / View Label */}
+          <div className="order-1 flex items-center gap-2 shrink-0">
+            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+              {getTabTitleSummary()}
             </span>
-          </button>
+          </div>
 
-          <button
-            onClick={() => setActiveTab('TRACKER')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'TRACKER'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Package className={`w-3.5 h-3.5 ${activeTab === 'TRACKER' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Stock Ledger</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'TRACKER' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {materialTrackerList.length}
-            </span>
-          </button>
+          {/* Search + Filters */}
+          {showSearchAndFilters && (
+            <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm md:ml-auto flex items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <Search className="w-3.5 h-3.5 text-[#777b86]" />
+                </div>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Search party, ref, code, GRN..."
+                  style={{ paddingLeft: '32px' }}
+                  className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
 
-          <button
-            onClick={() => setActiveTab('REQUISITIONS')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'REQUISITIONS'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <ArrowRightLeft className={`w-3.5 h-3.5 ${activeTab === 'REQUISITIONS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Floor Demands</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'REQUISITIONS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {plantMaterialRequisitions.length}
-            </span>
-          </button>
+              <FilterToggleButton
+                isOpen={isFilterOpen}
+                onToggle={() => setIsFilterOpen(prev => !prev)}
+                activeCount={activeFilterCount}
+              />
+            </div>
+          )}
 
-          <button
-            onClick={() => setActiveTab('ISSUED_SLIPS')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'ISSUED_SLIPS'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Layers className={`w-3.5 h-3.5 ${activeTab === 'ISSUED_SLIPS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Issue Slips</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'ISSUED_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {allIssuedSlips.length}
-            </span>
-          </button>
-
-
-          <button
-            onClick={() => setActiveTab('GRN_REGISTER')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'GRN_REGISTER'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <FileText className={`w-3.5 h-3.5 ${activeTab === 'GRN_REGISTER' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>GRN Register</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              activeTab === 'GRN_REGISTER' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {grnList.filter(g => matchesPlant(g.plant, activePlant)).length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('RETURNS')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'RETURNS'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <RotateCcw className={`w-3.5 h-3.5 ${activeTab === 'RETURNS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>Returns (RTN)</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              plantBalanceReturnSlips.filter(r => r.status === 'Pending Store Verification').length > 0
-                ? (activeTab === 'RETURNS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900 border border-amber-300')
-                : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {plantBalanceReturnSlips.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('FG_DISPATCH')}
-            className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'FG_DISPATCH'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Truck className={`w-3.5 h-3.5 ${activeTab === 'FG_DISPATCH' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>FG Stock &amp; Dispatch</span>
-            <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-              fgReadyCount > 0
-                ? (activeTab === 'FG_DISPATCH' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-emerald-100 text-emerald-900 border border-emerald-300')
-                : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {fgReadyCount}
-            </span>
-          </button>
-
-          {canViewCompliance && (
-            <button
-              onClick={() => setActiveTab('FIFO_COMPLIANCE')}
-              className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                activeTab === 'FIFO_COMPLIANCE'
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-              }`}
-            >
-              <ShieldCheck className={`w-3.5 h-3.5 ${activeTab === 'FIFO_COMPLIANCE' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-              <span>FIFO Compliance</span>
-              <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold ${
-                fifoOverrideLogs.length > 0
-                  ? (activeTab === 'FIFO_COMPLIANCE' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900 border border-amber-300')
-                  : 'bg-[#f2f2f3] text-[#777b86]'
-              }`}>
-                {fifoOverrideLogs.length > 0 ? `${fifoOverrideLogs.length} Dev` : '100%'}
-              </span>
-            </button>
+          {/* Right: Compact h-8 Tab-Specific Action */}
+          {(activeTab === 'RETURNS' || (activeTab === 'FG_DISPATCH' && selectedFgSlipsList.length > 0)) && (
+            <div className="order-2 md:order-3 flex items-center gap-1.5 shrink-0">
+              {activeTab === 'RETURNS' ? (
+                <button
+                  type="button"
+                  disabled={!isStoreIncharge}
+                  title={!isStoreIncharge ? 'Store Incharge persona required to accept returns' : undefined}
+                  onClick={() => setShowReturnModal(true)}
+                  className={`h-8 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 ${
+                    isStoreIncharge
+                      ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] cursor-pointer'
+                      : 'bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200'
+                  }`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-[#8a6521]" />
+                  <span>Process Return (RTN)</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => triggerBillingInfoSlipDownload(selectedFgSlipsList)}
+                  className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#8a6521]" />
+                  <span>Billing Info ({selectedFgSlipsList.length})</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Inline Search Bar */}
-        <div className="relative flex-1 sm:max-w-xs">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="w-3.5 h-3.5 text-[#777b86]" />
-          </div>
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search party, part code, GRN, challan..."
-            style={{ paddingLeft: '32px' }}
-            className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+        {/* Active Filter Summary Chips & Centered Filter Popup */}
+        {showSearchAndFilters && (
+          <>
+            <ActiveFilterChips
+              filters={activeFilters}
+              onChange={setActiveFilters}
+              onOpenFilter={() => setIsFilterOpen(true)}
+              categoryOptions={tabFilterConfig.categoryOptions}
+              statusOptions={tabFilterConfig.statusOptions}
+            />
+
+            <ListFilterModal
+              isOpen={isFilterOpen}
+              onClose={() => setIsFilterOpen(false)}
+              filters={activeFilters}
+              onApply={setActiveFilters}
+              title={tabFilterConfig.title}
+              partyOptions={tabFilterConfig.partyOptions}
+              partyLabel={tabFilterConfig.partyLabel}
+              dateLabel={tabFilterConfig.dateLabel}
+              categoryLabel={tabFilterConfig.categoryLabel}
+              categoryOptions={tabFilterConfig.categoryOptions}
+              statusLabel={tabFilterConfig.statusLabel}
+              statusOptions={tabFilterConfig.statusOptions}
+              getMatchCount={getDraftMatchCount}
+            />
+          </>
+        )}
 
       {/* ====================================================================== */}
       {/* TAB 1: MATERIAL STOCK TRACKER (CLEAN, FOCUSED STOCK LEDGER)            */}
       {/* ====================================================================== */}
       {activeTab === 'TRACKER' && (
-        <BatchLedger />
+        <BatchLedger
+          groups={filteredStockGroups}
+          totalCount={stockLedgerData.groups.length}
+          hasActiveSearchOrFilter={Boolean(searchQuery.trim() || activeFilterCount > 0)}
+          onClearFilters={clearCurrentSearchAndFilters}
+          isUnreadKey={isStoreRecordUnread}
+          onMarkSeenKey={markStoreRecordSeen}
+        />
       )}
 
-      {false && activeTab === 'TRACKER' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
-                  Customer Material Stock Ledger
-                </h3>
-                <p className="text-xs text-[#777b86] mt-0.5">
-                  Kis party ka kitna part store me aaya, shop floor par kitna gaya, aur kitne pieces bache hain.
-                </p>
-              </div>
-
-              {/* High-End Styled Custom Customer Filter Dropdown */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setIsCustomerDropdownOpen(!isCustomerDropdownOpen)}
-                  className="px-4 py-2 rounded-full bg-white hover:bg-gray-50 border border-[#ececec] hover:border-[#c09748] text-xs font-semibold text-[#17191c] flex items-center gap-2 shadow-2xs cursor-pointer transition select-none"
-                >
-                  <Filter className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span className="text-[#777b86] font-normal">Customer:</span>
-                  <span className="font-bold text-[#17191c] max-w-[140px] truncate">
-                    {clientFilter === 'ALL' ? `All Customers (${uniqueClients.length})` : clientFilter}
-                  </span>
-                  <ChevronDown className={`w-3.5 h-3.5 text-[#777b86] transition-transform duration-200 ${isCustomerDropdownOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {/* Dropdown Menu Window */}
-                {isCustomerDropdownOpen && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-30" 
-                      onClick={() => setIsCustomerDropdownOpen(false)}
-                    />
-                    <div className="absolute right-0 mt-2 w-72 bg-white rounded-[20px] border border-[#ececec] shadow-xl py-2 z-40 animate-in fade-in zoom-in-95 duration-150">
-                      <div className="px-3.5 py-1.5 border-b border-[#f2f2f3] flex items-center justify-between">
-                        <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider">
-                          Select Client Account
-                        </span>
-                        {clientFilter !== 'ALL' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setClientFilter('ALL');
-                              setIsCustomerDropdownOpen(false);
-                            }}
-                            className="text-[10px] text-[#c09748] hover:underline font-semibold cursor-pointer"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="max-h-60 overflow-y-auto p-1.5 space-y-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setClientFilter('ALL');
-                            setIsCustomerDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-[12px] text-xs font-medium flex items-center justify-between cursor-pointer transition ${
-                            clientFilter === 'ALL' 
-                              ? 'bg-[#faf7ed] text-[#8a6521] font-bold' 
-                              : 'text-[#17191c] hover:bg-[#fafafb]'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Building2 className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>All Customers</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-white border border-[#f4e5be]">
-                            {uniqueClients.length}
-                          </span>
-                        </button>
-
-                        {uniqueClients.map(c => {
-                          const clientItemsCount = materialTrackerList.filter(m => m.customer === c).length;
-                          const isSelected = clientFilter === c;
-
-                          return (
-                            <button
-                              key={c}
-                              type="button"
-                              onClick={() => {
-                                setClientFilter(c);
-                                setIsCustomerDropdownOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-[12px] text-xs font-medium flex items-center justify-between cursor-pointer transition ${
-                                isSelected 
-                                  ? 'bg-[#faf7ed] text-[#8a6521] font-bold border border-[#f4e5be]' 
-                                  : 'text-[#17191c] hover:bg-[#fafafb]'
-                              }`}
-                            >
-                              <span className="truncate pr-2">{c}</span>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono shrink-0 ${
-                                isSelected ? 'bg-[#c09748] text-white' : 'bg-[#f2f2f3] text-[#777b86]'
-                              }`}>
-                                {clientItemsCount} parts
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* Desktop Table View (Hidden on mobile) */}
-            <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#fafafb] text-[#777b86] font-bold uppercase text-[11px] tracking-wider border-b border-[#ececec]">
-                    <th className="py-2 px-3 whitespace-nowrap">Customer / Party Name</th>
-                    <th className="py-2 px-3 whitespace-nowrap">Part Code & Lot Details</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Total Inward</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Issued to Floor</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Store Balance</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Priority & Alerts</th>
-                    <th className="py-2 px-3 text-right whitespace-nowrap">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                  {filteredTracker.map((item, idx) => {
-                    const isFifoFirst = fifoPriorityGrnSet.has(item.grnNo) && item.balanceAvailable > 0;
-                    return (
-                      <tr key={idx} className="hover:bg-[#fafafb] transition">
-                        <td className="py-2.5 px-3">
-                          <div className="font-semibold text-xs sm:text-[13px] text-[#17191c]">{item.customer}</div>
-                          <div className="text-[11px] text-[#777b86] font-mono mt-0.5">GRN: {item.grnNo}</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748]">{item.partCode}</div>
-                          <div className="text-[11px] text-[#777b86] line-clamp-1">{item.partDesc}</div>
-                          <div className="text-[11px] text-[#a3a6af]">Inward: {formatDateDDMMYYYY(item.receivedDate)} ({item.daysInStore}d ago)</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-xs sm:text-[13px] text-[#17191c] whitespace-nowrap">
-                          {item.totalInward.toLocaleString('en-IN')} {item.uom}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-semibold text-xs sm:text-[13px] text-blue-800 bg-blue-50/20 whitespace-nowrap">
-                          <div>{item.totalIssuedToFloor.toLocaleString('en-IN')} {item.uom}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-xs sm:text-[13px] bg-[#faf7ed]/60 text-[#8a6521] whitespace-nowrap">
-                          {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <div className="flex flex-col items-center gap-1">
-                            {isFifoFirst && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-2xs">
-                                <Sparkles className="w-3 h-3 text-emerald-700 shrink-0" />
-                                <span>FIFO 1st Priority</span>
-                              </span>
-                            )}
-                            {item.isReorderAlert && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">
-                                <ShieldAlert className="w-3 h-3 text-rose-600 shrink-0" />
-                                <span>Low Stock (Re-order)</span>
-                              </span>
-                            )}
-                            {!isFifoFirst && !item.isReorderAlert && item.balanceAvailable > 0 && (
-                              <span className="text-[11px] text-gray-500 font-mono">Standard Queue</span>
-                            )}
-                            {item.balanceAvailable === 0 && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-gray-100 text-gray-500">Fully Consumed</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedGrnForView(item.rawGrn)}
-                              className="px-3 py-1.5 rounded-full border border-[#ececec] bg-white text-[#17191c] hover:border-[#c09748] text-xs font-semibold hover:bg-gray-50 transition inline-flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95 shrink-0"
-                              title="View Raw GRN Document"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View GRN</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {filteredTracker.length === 0 && (
-                    <tr>
-                      <td colSpan={7} className="p-8 text-center text-[#777b86]">
-                        Koi material stock record nahi mila.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Responsive Cards (Visible on mobile/tablet) */}
-            <div className="grid grid-cols-1 gap-3 md:hidden">
-              {filteredTracker.map((item, idx) => {
-                const isFifoFirst = fifoPriorityGrnSet.has(item.grnNo) && item.balanceAvailable > 0;
-                return (
-                  <div key={idx} className="p-4 rounded-[18px] border border-[#ececec] bg-white shadow-2xs space-y-3">
-                    <div className="flex items-start justify-between gap-2 border-b border-[#f2f2f3] pb-2">
-                      <div>
-                        <div className="font-bold text-sm text-[#17191c]">{item.customer}</div>
-                        <div className="font-mono text-xs font-bold text-[#c09748]">{item.partCode}</div>
-                        <div className="text-[11px] text-[#777b86]">{item.partDesc}</div>
-                      </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
-                        {isFifoFirst && (
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                            ★ FIFO 1st Priority
-                          </span>
-                        )}
-                        {item.isReorderAlert && (
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                            ⚠ Re-order Stock
-                          </span>
-                        )}
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          item.balanceAvailable > 0
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-gray-100 text-gray-700 border border-gray-200'
-                        }`}>
-                          {item.balanceAvailable > 0 ? `${item.balanceAvailable} ${item.uom} In Store` : 'Stock Exhausted'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-2 text-center py-1 bg-[#fafafb] rounded-[12px] p-2">
-                      <div>
-                        <span className="text-[9px] uppercase font-mono text-[#777b86] block">Inward</span>
-                        <span className="font-mono font-bold text-xs text-[#17191c]">{item.totalInward} {item.uom}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] uppercase font-mono text-blue-700 block">Issued</span>
-                        <span className="font-mono font-bold text-xs text-blue-800">{item.totalIssuedToFloor} {item.uom}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] uppercase font-mono text-[#8a6521] block">Balance</span>
-                        <span className="font-mono font-bold text-xs text-[#8a6521]">{item.balanceAvailable} {item.uom}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-[#777b86] pt-1">
-                      <span className="font-mono text-[10px] truncate max-w-[120px]">GRN: {item.grnNo}</span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedGrnForView(item.rawGrn)}
-                          className="px-3 py-1 rounded-full border border-[#ececec] bg-white text-[#17191c] font-semibold flex items-center gap-1 text-[10px] shadow-2xs"
-                        >
-                          <Eye className="w-2.5 h-2.5 text-[#c09748]" />
-                          <span>View GRN</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Dead legacy tracker block removed */}
 
       {/* ====================================================================== */}
       {/* TAB 2: PRODUCTION MATERIAL REQUISITIONS (MRN DEMANDS AWAITING ISSUE)   */}
       {/* ====================================================================== */}
       {activeTab === 'REQUISITIONS' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
+        <div className="p-3 sm:p-4 space-y-3">
+          {filteredRequisitions.length === 0 ? (
+            <div className="bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] p-8 text-center text-xs text-[#777b86] space-y-2">
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
-                    Production Floor Material Requisitions (MRN)
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                    Production Demands
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-0.5">
-                  Production Manager aur Line Supervisors ne store se jin materials ki demand raise ki hai.
-                </p>
+                {plantMaterialRequisitions.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                  ? 'Active search/filters se koi floor demand match nahi hui.'
+                  : 'Koi material requisition nahi hai.'}
               </div>
-
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#777b86] font-mono">
-                  Pending Issues: <strong className="text-amber-700">{plantMaterialRequisitions.filter(r => r.status === 'Pending Store Issue').length}</strong>
-                </span>
-              </div>
+              {plantMaterialRequisitions.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
             </div>
+          ) : (
+            <>
+              {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + Actions */}
+              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[19%]">MRN NO</th>
+                      <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[27%]">PARTY NAME</th>
+                      <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredRequisitions.map((req, idx) => {
+                      const canIssue = req.status === 'Pending Store Issue' || req.status === 'Partially Issued';
+                      const isUnread = Boolean(req.mrnNo) && isStoreRecordUnread(`MRN:${req.mrnNo}`);
+                      const displayQty =
+                        req.status === 'Partially Issued'
+                          ? Math.max(0, Number(req.pendingQty ?? (Number(req.requestedQty || 0) - Number(req.issuedQty || 0))))
+                          : Number(req.requestedQty || 0);
 
-            {/* Executive Card Strips Architecture (Modern PK-OS Standard) */}
-            <div className="space-y-3">
-              {plantMaterialRequisitions.map((req, idx) => {
-                const isPending = req.status === 'Pending Store Issue';
-                const isDispatched = req.status === 'Dispatched by Store';
-                const isReceived = req.status === 'Received by Production';
-                const isDiscrepant = req.status === 'Discrepancy Flagged';
-                const isAutoGeneratedRemarks = req.productionRemarks?.startsWith('Auto-generated from Job Card creation');
-
-                return (
-                  <div
-                    key={idx}
-                    className={`rounded-[22px] border border-[#ececec] p-4 sm:p-5 shadow-2xs transition space-y-3 hover:border-[#c09748] ${
-                      isReceived ? 'bg-[#fafafb]/60' : 'bg-white'
-                    }`}
-                  >
-                    {/* Top Bar: MRN Ref + Job Card + Customer + Timestamp + Status */}
-                    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#f2f2f3] pb-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-3 py-1 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono font-bold text-xs shadow-2xs">
-                          {req.mrnNo}
-                        </span>
-                        <span className="px-2.5 py-1 rounded-full bg-[#fafafb] text-[#17191c] border border-[#ececec] font-mono font-bold text-xs">
-                          {req.jobCardNo}
-                        </span>
-                        <span className="font-bold text-sm text-[#17191c]">
-                          {req.customer}
-                        </span>
-                        {req.partCode && (
-                          <span className="text-xs text-[#777b86] inline-flex items-center gap-1.5">
-                            <span className="inline-block w-1 h-1 rounded-full bg-gray-400 shrink-0" />
-                            <span>Part: <strong className="font-mono text-[#8a6521]">{req.partCode}</strong></span>
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Timestamp & Status Badge */}
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono text-[#a3a6af] hidden sm:inline-flex items-center gap-1.5">
-                          <span>{req.date}</span>
-                          <span className="inline-block w-1 h-1 rounded-full bg-gray-300 shrink-0" />
-                          <span>{req.time} ({req.plant})</span>
-                        </span>
-                        <span
-                          className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs border ${
-                            isPending || req.status === 'Partially Issued'
-                              ? 'bg-amber-50 text-amber-900 border-amber-300'
-                              : isDispatched
-                                ? 'bg-blue-50 text-blue-900 border-blue-200'
-                                : isReceived
-                                  ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                                  : isDiscrepant
-                                    ? 'bg-rose-50 text-rose-900 border-rose-300'
-                                    : 'bg-gray-100 text-gray-700 border-gray-200'
-                          }`}
-                        >
-                          {isPending && <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />}
-                          {isReceived && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
-                          <span>{req.status}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Middle Section: Material Details & Requisition Items vs Action Area */}
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-                      <div className="lg:col-span-8 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h4 className="font-semibold text-sm text-[#17191c]">{req.partDescription}</h4>
-                          {req.colorName && (
-                            <span className="text-xs text-[#777b86] font-medium inline-flex items-center gap-1.5">
-                              <span className="inline-block w-1 h-1 rounded-full bg-gray-400 shrink-0" />
-                              <span>Shade: <strong className="text-[#17191c]">{req.colorName}</strong></span>
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Breakdown Chips */}
-                        {req.requisitionLines && req.requisitionLines.length > 0 && (() => {
-                          const mergedDisplayLines: Array<{ itemName: string; category: string; requestedQty: number; uom: string }> = [];
-                          req.requisitionLines.forEach((l: RequisitionLineItem) => {
-                            if (l.category === 'COMPANY_CONSUMABLE') {
-                              const existing = mergedDisplayLines.find(x => x.category === 'COMPANY_CONSUMABLE' && x.itemName.trim().toLowerCase() === String(l.itemName || '').trim().toLowerCase() && x.uom === l.uom);
-                              if (existing) {
-                                existing.requestedQty = Number((existing.requestedQty + Number(l.requestedQty || 0)).toFixed(2));
-                                return;
-                              }
-                            }
-                            mergedDisplayLines.push({ itemName: l.itemName, category: l.category, requestedQty: Number(l.requestedQty || 0), uom: l.uom });
-                          });
-                          return (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider">Store Release Total:</span>
-                              {mergedDisplayLines.map((l, i) => (
-                                <span
-                                  key={i}
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-mono border shadow-2xs ${
-                                    l.category === 'COMPANY_CONSUMABLE'
-                                      ? 'bg-blue-50/50 border-blue-100 text-blue-900'
-                                      : 'bg-[#faf7ed] border-[#f4e5be] text-[#8a6521]'
-                                  }`}
+                      return (
+                        <tr key={req.mrnNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={req.mrnNo}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <UnreadRecordDot show={isUnread} />
+                              <span className="truncate">{req.mrnNo}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(req.date)}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={req.customer}>
+                            {req.customer}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                            {displayQty.toLocaleString('en-IN')} {req.uom}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {canIssue && (
+                                <button
+                                  type="button"
+                                  disabled={!isStoreIncharge}
+                                  onClick={() => {
+                                    markStoreRecordSeen(`MRN:${req.mrnNo}`);
+                                    setSelectedMrnForWizard(req);
+                                    setShowIssueWizard(true);
+                                  }}
+                                  className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                                  title={!isStoreIncharge ? 'Store Incharge persona required to issue stock' : req.status === 'Partially Issued' ? 'Transfer Balance to Floor' : 'Review & Transfer to Floor'}
                                 >
-                                  {l.itemName}: <strong className={l.category === 'COMPANY_CONSUMABLE' ? 'text-blue-900' : 'text-[#8a6521]'}>{l.requestedQty} {l.uom}</strong>
-                                </span>
-                              ))}
+                                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
+                                  <span>{req.status === 'Partially Issued' ? 'Issue Bal' : 'Issue'}</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markStoreRecordSeen(`MRN:${req.mrnNo}`);
+                                  setSelectedMrnForView(req);
+                                }}
+                                className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                title="View full floor demand, painter breakdown & status"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
                             </div>
-                          );
-                        })()}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-                        {/* Painter-Wise Allocation Report (Consolidated by Unique Painter Name) */}
-                        {req.painterDemands && req.painterDemands.length > 0 && (() => {
-                          const groupedPainters = groupPainterDemandsByPainter(req.painterDemands);
-                          return (
-                            <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1.5">
-                              <div className="text-[10px] font-mono font-bold text-[#8a6521] uppercase tracking-wider">
-                                Painter-Wise Floor Report ({groupedPainters.length} Painter{groupedPainters.length > 1 ? 's' : ''} Assigned):
-                              </div>
-                              <div className="space-y-1">
-                                {groupedPainters.map(gp => (
-                                  <div key={gp.painterKey} className="flex flex-wrap items-center justify-between gap-2 text-[11px] py-1 border-b border-[#ececec] last:border-b-0">
-                                    <div className="text-[#17191c]">
-                                      <strong>{gp.painterName}</strong>
-                                      <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
-                                      {gp.partyBreakdownLabel && (
-                                        <span className="text-[#777b86] ml-2">
-                                          • Party: <strong className="text-[#8a6521]">{gp.partyBreakdownLabel}</strong>
-                                        </span>
-                                      )}
-                                    </div>
-                                    {gp.companyMaterials.length > 0 && (
-                                      <div className="flex flex-wrap gap-1">
-                                        {gp.companyMaterials.map((cm, cmi) => (
-                                          <span key={cmi} className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10px] font-mono text-[#17191c]">
-                                            {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
-                                          </span>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          );
-                        })()}
+              {/* MOBILE VIEW (<640px): Clean 4-Key Card Layout */}
+              <div className="sm:hidden space-y-2.5">
+                {filteredRequisitions.map((req, idx) => {
+                  const canIssue = req.status === 'Pending Store Issue' || req.status === 'Partially Issued';
+                  const isUnread = Boolean(req.mrnNo) && isStoreRecordUnread(`MRN:${req.mrnNo}`);
+                  const displayQty =
+                    req.status === 'Partially Issued'
+                      ? Math.max(0, Number(req.pendingQty ?? (Number(req.requestedQty || 0) - Number(req.issuedQty || 0))))
+                      : Number(req.requestedQty || 0);
 
-                        {/* Store Issue Verification or Floor Status */}
-                        {req.issuedSlipNo && (
-                          <div className="text-[11px] font-mono text-emerald-800 bg-emerald-50/60 border border-emerald-100 px-2.5 py-1 rounded-lg w-fit flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Store MIN Slip: <strong>{req.issuedSlipNo}</strong> ({req.issuedQty || req.requestedQty} {req.uom})</span>
-                          </div>
-                        )}
-
-                        {!isAutoGeneratedRemarks && req.productionRemarks && (
-                          <div className="text-[11px] text-[#8a6521] italic bg-[#faf7ed] border border-[#f4e5be] px-2.5 py-1 rounded-lg w-fit">
-                            {req.productionRemarks}
-                          </div>
-                        )}
+                  return (
+                    <div key={req.mrnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} />
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                            {req.mrnNo}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(req.date)}
+                        </span>
                       </div>
 
-                      {/* Right Area: Demanded Stat & Store Action Button */}
-                      <div className="lg:col-span-4 flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#f2f2f3]">
-                        <div className="text-left lg:text-right">
-                          <div className="text-[10px] font-mono uppercase text-[#777b86]">
-                            {req.status === 'Partially Issued' ? 'Pending Balance' : 'Demanded Qty'}
-                          </div>
-                          <div className="font-mono font-bold text-base text-[#17191c]">
-                            {req.status === 'Partially Issued'
-                              ? `${Math.max(0, Number(req.pendingQty ?? (req.requestedQty - Number(req.issuedQty || 0)))).toLocaleString('en-IN')} ${req.uom}`
-                              : `${req.requestedQty.toLocaleString('en-IN')} ${req.uom}`}
-                          </div>
-                          {req.status === 'Partially Issued' && (
-                            <div className="text-[10px] font-mono text-[#8a6521]">
-                              Issued: {Number(req.issuedQty || 0).toLocaleString('en-IN')} / {req.requestedQty.toLocaleString('en-IN')} {req.uom}
-                            </div>
-                          )}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-sm text-[#17191c] leading-snug truncate">
+                          {req.customer}
                         </div>
+                        <div className="font-mono font-bold text-sm text-[#17191c] shrink-0">
+                          {displayQty.toLocaleString('en-IN')} {req.uom}
+                        </div>
+                      </div>
 
-                        {(isPending || req.status === 'Partially Issued') ? (
+                      <div className="pt-1 flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markStoreRecordSeen(`MRN:${req.mrnNo}`);
+                            setSelectedMrnForView(req);
+                          }}
+                          className="px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>View Details</span>
+                        </button>
+                        {canIssue && (
                           <button
                             type="button"
                             disabled={!isStoreIncharge}
-                            title={!isStoreIncharge ? "Store Incharge persona required to issue stock" : undefined}
                             onClick={() => {
+                              markStoreRecordSeen(`MRN:${req.mrnNo}`);
                               setSelectedMrnForWizard(req);
                               setShowIssueWizard(true);
                             }}
-                            className={`px-5 py-2.5 rounded-full text-xs font-bold transition inline-flex items-center gap-2 shadow-2xs whitespace-nowrap active:scale-95 border ${
-                              isStoreIncharge
-                                ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer'
-                                : 'bg-gray-100 text-gray-400 cursor-not-allowed border-gray-200'
-                            }`}
+                            className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
                           >
-                            <ArrowRightLeft className="w-4 h-4 text-[#c09748]" />
-                            <span>{req.status === 'Partially Issued' ? 'Transfer Balance to Floor' : 'Review & Transfer to Floor'}</span>
+                            <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
+                            <span>{req.status === 'Partially Issued' ? 'Issue Bal' : 'Issue'}</span>
                           </button>
-                        ) : (
-                          <span className="px-4 py-2 rounded-full text-xs font-mono font-semibold bg-[#f2f2f3] text-[#777b86] border border-[#dcdfe4] inline-flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Transferred to Floor ({req.issuedQty || req.requestedQty} {req.uom})</span>
-                          </span>
                         )}
                       </div>
                     </div>
-
-                    {/* Footer Info Strip: Urgency + Supervisor Handshake */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#777b86] pt-2 border-t border-[#f8f8f9]">
-                      <div className="flex items-center gap-2">
-                        <span>Raised By: <strong className="text-[#17191c]">{req.requestedBy}</strong></span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          req.urgency.includes('High') || req.urgency.includes('Urgent')
-                            ? 'bg-rose-50 text-rose-800 border border-rose-200'
-                            : 'bg-gray-100 text-gray-700'
-                        }`}>
-                          {req.urgency}
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-mono text-[#a3a6af] inline-flex items-center gap-1.5">
-                        <span>Plant: {req.plant}</span>
-                        <span className="inline-block w-1 h-1 rounded-full bg-gray-300 shrink-0" />
-                        <span>{req.date}</span>
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {plantMaterialRequisitions.length === 0 && (
-                <div className="bg-white rounded-[22px] border border-[#ececec] p-12 text-center text-[#777b86]">
-                  Koi pending material requisition nahi hai.
-                </div>
-              )}
-            </div>
-          </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1567,256 +1516,153 @@ export const StoresView: React.FC = () => {
       {/* TAB 3: MATERIAL ISSUE SLIPS (MIN) & FLOOR DISPATCH REGISTER            */}
       {/* ====================================================================== */}
       {activeTab === 'ISSUED_SLIPS' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
-                    Material Issue Notes (MIN) & Floor Dispatch History
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                    Floor Custody Transferred
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-0.5">
-                  Store se shop floor / painters / lines par issue huye saare materials ke official MIN slips ka complete record.
-                </p>
-              </div>
-            </div>
-
-            {/* Desktop Table View of Issued Slips - 4 Column Standard */}
-            <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#fafafb] text-[#777b86] font-bold uppercase text-[11px] tracking-wider border-b border-[#ececec]">
-                    <th className="py-2 px-3 whitespace-nowrap">MIN Slip No & Date</th>
-                    <th className="py-2 px-3 whitespace-nowrap">Customer & Part Details</th>
-                    <th className="py-2 px-3">Material & Qty (Batch Summary)</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">FIFO / FEFO Status</th>
-                    <th className="py-2 px-3 text-right whitespace-nowrap">Actions</th>
+        <div className="p-3 sm:p-4 space-y-3">
+          {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
+          <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+            <table className="w-full table-fixed text-left text-xs">
+              <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                <tr>
+                  <th className="py-2.5 px-3 w-[20%]">MIN SLIP NO</th>
+                  <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
+                  <th className="py-2.5 px-3 w-[31%]">PARTY NAME</th>
+                  <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
+                  <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                {filteredIssuedSlips.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="p-8 text-center text-[#777b86]">
+                      {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
+                        <div className="space-y-2">
+                          <div>Active search/filters se koi MIN slip match nahi hui.</div>
+                          <button
+                            type="button"
+                            onClick={clearCurrentSearchAndFilters}
+                            className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                          >
+                            Clear Search &amp; Filters
+                          </button>
+                        </div>
+                      ) : (
+                        'Abhi tak koi material floor par issue nahi kiya gaya hai.'
+                      )}
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                  {allIssuedSlips.map((slip, idx) => {
-                    const batchSummaryStr = slip.batchLines && slip.batchLines.length > 0
-                      ? slip.batchLines.map(b => `${b.supplierBatchNo || b.batchId} (${b.issuedQty} ${slip.uom})`).join(', ')
-                      : slip.remarks || `Lot-${slip.grnNo?.slice(-4) || '2026'}`;
-
+                ) : (
+                  filteredIssuedSlips.map((slip, idx) => {
+                    const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`MIN:${slip.slipNo}`);
                     return (
-                      <tr key={idx} className="hover:bg-[#fafafb] transition">
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748]">{slip.slipNo}</div>
-                          <div className="text-[11px] text-[#777b86]">{slip.date}</div>
-                          <div className="text-[11px] text-[#a3a6af] font-mono mt-0.5 flex items-center gap-1.5">
-                            <span>GRN: {slip.grnNo}</span>
-                            <span className="inline-block w-1 h-1 rounded-full bg-gray-300 shrink-0" />
-                            <span>{slip.jobCardId}</span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-semibold text-xs sm:text-[13px] text-[#17191c]">{slip.customer}</div>
-                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#8a6521]">{slip.partCode}</div>
-                          <div className="text-[11px] text-[#777b86]">To: {slip.issuedTo}</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-bold text-xs sm:text-[13px] bg-blue-50/50 text-blue-900 px-2 py-0.5 rounded-md border border-blue-100">
-                              {slip.qty.toLocaleString('en-IN')} {slip.uom}
-                            </span>
-                            <span className="text-xs sm:text-[13px] text-[#17191c] font-medium">{slip.partDescription}</span>
-                          </div>
-                          <div className="mt-1">
-                            <span className="inline-block px-2.5 py-0.5 rounded text-[11px] font-mono bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
-                              Batches: {batchSummaryStr}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          {slip.hasOverride ? (
-                            <div>
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-50 text-amber-900 border border-amber-300 inline-flex items-center gap-1">
-                                <AlertTriangle className="w-3 h-3 text-amber-600" />
-                                <span>FIFO Override</span>
-                              </span>
-                              {slip.overrideReasonCode && (
-                                <div className="text-[11px] font-mono text-amber-800 mt-0.5">
-                                  {slip.overrideReasonCode}
-                                </div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-emerald-50 text-emerald-900 border border-emerald-300 inline-flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>FIFO OK</span>
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setSelectedIssueSlipForPrint(slip)}
-                              className="px-3 py-1.5 rounded-full border border-[#ececec] bg-white text-[#17191c] hover:bg-gray-50 text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                              title="View & Print MIN Document"
-                            >
-                              <Printer className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>Print</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const mrnForPdf: MaterialRequisitionNote = slip.rawMrn || {
-                                  mrnNo: `MRN-${slip.slipNo.replace('MIN-', '')}`,
-                                  jobCardNo: slip.jobCardId,
-                                  date: slip.date,
-                                  plant: activePlant,
-                                  customer: slip.customer,
-                                  partCode: slip.partCode,
-                                  partDescription: slip.partDescription || slip.partCode,
-                                  requestedQty: slip.qty,
-                                  issuedQty: slip.qty,
-                                  uom: slip.uom,
-                                  status: 'Dispatched by Store',
-                                  urgency: 'Normal',
-                                  requestedBy: slip.issuedTo,
-                                  issuedSlipNo: slip.slipNo,
-                                  sourceGrnNo: slip.grnNo,
-                                  fifoStatus: slip.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
-                                  issuedBatchLines: slip.batchLines || [],
-                                  issuedMaterials: slip.materials || []
-                                };
-                                downloadStandardMINPdf(mrnForPdf);
-                              }}
-                              className="px-3 py-1.5 rounded-full border border-[#ececec] bg-[#faf7ed] text-[#8a6521] hover:bg-[#f4e5be] text-[11px] font-semibold transition inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                              title="Download Universal Standard MIN PDF"
-                            >
-                              <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>PDF</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {allIssuedSlips.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-[#777b86]">
-                        Abhi tak koi material floor par issue nahi kiya gaya hai.
+                    <tr key={slip.slipNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UnreadRecordDot show={isUnread} />
+                          <span className="truncate">{slip.slipNo}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                        {formatDateDDMMYYYY(slip.filterDate || slip.date)}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={slip.customer}>
+                        {slip.customer}
+                      </td>
+                      <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                        {Number(slip.qty || 0).toLocaleString('en-IN')} {slip.uom}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markStoreRecordSeen(`MIN:${slip.slipNo}`);
+                            setSelectedIssueSlipForPrint(slip);
+                          }}
+                          className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                          title="View MIN Slip & Download PDF"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>View Details</span>
+                        </button>
                       </td>
                     </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-            {/* Mobile Responsive Cards of Issued Slips - 3 Row Standard */}
-            <div className="grid grid-cols-1 gap-3 md:hidden">
-              {allIssuedSlips.map((slip, idx) => (
-                <div key={idx} className="p-4 rounded-[18px] border border-[#ececec] bg-white shadow-2xs space-y-2.5">
-                  <div className="flex items-start justify-between gap-2 border-b border-[#f2f2f3] pb-2">
-                    <div>
-                      <div className="font-mono font-bold text-xs text-[#c09748]">{slip.slipNo}</div>
-                      <div className="font-bold text-sm text-[#17191c]">{slip.customer}</div>
-                      <div className="font-mono text-xs text-[#8a6521]">{slip.partCode}</div>
+          {/* MOBILE VIEW (<640px): Ultra-Clean 4-Key Cards */}
+          <div className="sm:hidden space-y-2.5">
+            {filteredIssuedSlips.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+                <div>
+                  {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                    ? 'Active search/filters se koi MIN slip match nahi hui.'
+                    : 'Abhi tak koi material floor par issue nahi kiya gaya hai.'}
+                </div>
+                {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              filteredIssuedSlips.map((slip, idx) => {
+                const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`MIN:${slip.slipNo}`);
+                return (
+                <div key={slip.slipNo || idx} className="bg-[#fafafb] p-3 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <UnreadRecordDot show={isUnread} />
+                      <span className="font-mono font-bold text-xs text-[#c09748] tracking-tight truncate">
+                        {slip.slipNo}
+                      </span>
                     </div>
-                    <span className="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-blue-50 text-blue-900 border border-blue-200">
-                      {slip.qty} {slip.uom}
+                    <span className="text-[11px] font-mono text-[#777b86] shrink-0">
+                      {formatDateDDMMYYYY(slip.filterDate || slip.date)}
                     </span>
                   </div>
 
-                  <div className="text-xs space-y-1 bg-[#fafafb] p-2.5 rounded-[12px]">
-                    <div className="flex justify-between">
-                      <span className="text-[#777b86]">Target Job Card:</span>
-                      <span className="font-mono font-bold text-[#17191c]">{slip.jobCardId}</span>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="font-semibold text-[13px] text-[#17191c] truncate" title={slip.customer}>
+                      {slip.customer}
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#777b86]">Issued To:</span>
-                      <span className="font-medium text-[#17191c]">{slip.issuedTo}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-[#777b86]">FIFO Status:</span>
-                      {slip.hasOverride ? (
-                        <span className="px-2 py-0.2 rounded-full text-[9px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                          ⚠ Override
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.2 rounded-full text-[9px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                          ✓ FIFO OK
-                        </span>
-                      )}
+                    <div className="font-mono font-bold text-[13px] text-[#17191c] shrink-0">
+                      {Number(slip.qty || 0).toLocaleString('en-IN')} {slip.uom}
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 gap-2">
-                    <span className="text-[10px] font-mono text-[#a3a6af] truncate max-w-[120px]">
-                      GRN: {slip.grnNo}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedIssueSlipForPrint(slip)}
-                        className="px-3 py-1 rounded-full bg-[#17191c] text-[#c09748] text-xs font-bold flex items-center gap-1 shadow-2xs"
-                      >
-                        <Printer className="w-3 h-3 text-[#c09748]" />
-                        <span>Print</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const mrnForPdf: MaterialRequisitionNote = slip.rawMrn || {
-                            mrnNo: `MRN-${slip.slipNo.replace('MIN-', '')}`,
-                            jobCardNo: slip.jobCardId,
-                            date: slip.date,
-                            plant: activePlant,
-                            customer: slip.customer,
-                            partCode: slip.partCode,
-                            partDescription: slip.partDescription || slip.partCode,
-                            requestedQty: slip.qty,
-                            issuedQty: slip.qty,
-                            uom: slip.uom,
-                            status: 'Dispatched by Store',
-                            urgency: 'Normal',
-                            requestedBy: slip.issuedTo,
-                            issuedSlipNo: slip.slipNo,
-                            sourceGrnNo: slip.grnNo,
-                            fifoStatus: slip.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
-                            issuedBatchLines: slip.batchLines || [],
-                            issuedMaterials: slip.materials || []
-                          };
-                          downloadStandardMINPdf(mrnForPdf);
-                        }}
-                        className="px-3 py-1 rounded-full bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center gap-1 shadow-2xs"
-                      >
-                        <Download className="w-3 h-3 text-[#c09748]" />
-                        <span>PDF</span>
-                      </button>
-                    </div>
+                  <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markStoreRecordSeen(`MIN:${slip.slipNo}`);
+                        setSelectedIssueSlipForPrint(slip);
+                      }}
+                      className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                      <span>View Details</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadMinPdf(slip)}
+                      className="h-8.5 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
+                      title="Download Standard MIN PDF"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>PDF</span>
+                    </button>
                   </div>
                 </div>
-              ))}
-            </div>
+              );
+              })
+            )}
           </div>
-        </div>
-      )}
-
-      {/* Email Trigger Toast Notification */}
-      {emailSentToast && (
-        <div className="fixed top-6 right-6 z-50 p-4 rounded-[20px] bg-[#17191c] text-white shadow-xl border border-[#c09748] flex items-center gap-3 animate-bounce">
-          <div className="w-8 h-8 rounded-full bg-[#c09748]/20 flex items-center justify-center shrink-0">
-            <Mail className="w-4 h-4 text-[#c09748]" />
-          </div>
-          <div>
-            <div className="text-xs font-bold text-[#c09748]">Email Trigger Dispatched</div>
-            <div className="text-[11px] text-gray-300">{emailSentToast}</div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setEmailSentToast(null)}
-            className="text-gray-400 hover:text-white text-xs ml-2 cursor-pointer font-bold"
-          >
-            ✕
-          </button>
         </div>
       )}
 
@@ -1824,362 +1670,346 @@ export const StoresView: React.FC = () => {
       {/* TAB 2: PENDING INWARDS (IQC PASSED • AWAITING STORE INTAKE & GRN)       */}
       {/* ====================================================================== */}
       {activeTab === 'PENDING' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase font-bold tracking-wider flex items-center gap-1.5">
-                    <span>IQC PASSED</span>
-                    <span className="inline-block w-1 h-1 rounded-full bg-[#c09748] shrink-0" />
-                    <span>AWAITING STORE INTAKE</span>
-                  </span>
-                  <span className="text-xs text-[#777b86]">
-                    Quality passed lots ready for official store intake & GRN generation
-                  </span>
-                </div>
-                <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                  Pending IQC Inwards ({filteredPending.length})
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                  {filteredPending.length} Lots Ready For GRN
-                </span>
-              </div>
-            </div>
-
+        <div className="p-3 sm:p-4 space-y-3">
             {filteredPending.length === 0 ? (
-              <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                  <CheckCircle2 className="w-6 h-6" />
+              <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
+                  <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <h4 className="font-serif text-base font-normal text-[#17191c]">
-                  Sabhi IQC Material Process Ho Chuke Hain!
+                  {pendingJobs.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                    ? 'No Matching Pending IQC Lots'
+                    : 'Sabhi IQC Material Process Ho Chuke Hain!'}
                 </h4>
-                <p className="text-xs text-[#777b86] max-w-md mx-auto">
-                  IQC se pass huye saare materials ke official GRN ban chuke hain. Gate Security aur IQC me naya inward test hone par yaha pending jobs turant dikhenge.
-                </p>
+                {pendingJobs.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                ) : (
+                  <p className="text-xs text-[#777b86] max-w-md mx-auto">
+                    IQC se pass huye saare materials ke official GRN ban chuke hain. Gate Security aur IQC me naya inward test hone par yaha pending jobs turant dikhenge.
+                  </p>
+                )}
               </div>
             ) : (
               <>
-                {/* DESKTOP TABLE VIEW (>= 640px): Standard Clean 4-Column Table */}
-                <div className="hidden sm:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 text-[11px] uppercase tracking-wider">
+                {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + Actions */}
+                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                       <tr>
-                        <th className="py-2 px-3 whitespace-nowrap">1. IQC REPORT REF & DATE</th>
-                        <th className="py-2 px-3">2. SUPPLIER / PARTY</th>
-                        <th className="py-2 px-3">3. MATERIAL & QUANTITY</th>
-                        <th className="py-2 px-3 text-right whitespace-nowrap">ACTION</th>
+                        <th className="py-2.5 px-3 w-[19%]">IQC REF</th>
+                        <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                        <th className="py-2.5 px-3 w-[27%]">PARTY NAME</th>
+                        <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
+                        <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                      {filteredPending.map((job, idx) => (
-                        <tr key={job.reportNo || idx} className="hover:bg-[#fafafb] transition">
-                          {/* 1. IQC Report Ref & Date */}
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            <div className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748]">{job.reportNo}</div>
-                            <div className="text-[11px] text-[#777b86] mt-0.5 font-medium">
-                              {formatDateDDMMYYYY(job.receivedDate || job.invoiceChallanDate)}
+                      {filteredPending.map((job, idx) => {
+                        const isUnread = Boolean(job.reportNo) && isStoreRecordUnread(`IQC:${job.reportNo}`);
+                        return (
+                        <tr key={job.reportNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <UnreadRecordDot show={isUnread} />
+                              <span className="truncate">{job.reportNo}</span>
                             </div>
                           </td>
-
-                          {/* 2. Supplier / Party & Challan */}
-                          <td className="py-2.5 px-3">
-                            <div className="font-semibold text-xs sm:text-[13px] text-[#17191c] line-clamp-1" title={job.vendorCustomer}>
-                              {job.vendorCustomer}
-                            </div>
-                            <div className="text-[11px] text-[#777b86] mt-0.5 font-mono">
-                              Ch: <span className="font-semibold text-[#17191c]">{job.invoiceChallanNo}</span>
-                            </div>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(job.receivedDate || job.invoiceChallanDate)}
                           </td>
-
-                          {/* 3. Material Description & Verified Quantity */}
-                          <td className="py-2.5 px-3">
-                            <div className="font-normal text-xs sm:text-[13px] text-[#17191c] max-w-xs truncate" title={job.partDescription}>
-                              {job.partDescription || 'Raw Substrate'}
-                            </div>
-                            <div className="font-mono font-bold text-xs sm:text-[13px] text-emerald-800 mt-0.5">
-                              {Number(job.totalQty).toLocaleString('en-IN')} {job.uom || 'Pcs'}
-                            </div>
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={job.vendorCustomer}>
+                            {job.vendorCustomer}
                           </td>
-
-                          {/* 4. Actions: Accept & Create GRN + View Details */}
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-2">
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                            {Number(job.totalQty).toLocaleString('en-IN')} {job.uom || 'Pcs'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 disabled={!isStoreIncharge}
-                                onClick={() => handleOpenGrnForPending(job)}
-                                className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95 shrink-0"
-                                title={isStoreIncharge ? "Accept Lot into Store & Generate Official GRN (DOC NO: 00)" : "Stores Incharge / Plant Head role required"}
+                                onClick={() => {
+                                  markStoreRecordSeen(`IQC:${job.reportNo}`);
+                                  handleOpenGrnForPending(job);
+                                }}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                                title={isStoreIncharge ? 'Accept Lot & Create Official GRN' : 'Stores Incharge role required'}
                               >
                                 <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                                <span>Accept & Create GRN</span>
+                                <span>Accept &amp; GRN</span>
                               </button>
 
                               <button
                                 type="button"
-                                onClick={() => setSelectedPendingJobForView(job)}
-                                className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-[#17191c] hover:text-white text-xs font-medium text-[#17191c] transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                                title="View Lot & IQC Inspection Details"
+                                onClick={() => {
+                                  markStoreRecordSeen(`IQC:${job.reportNo}`);
+                                  setSelectedPendingJobForView(job);
+                                }}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                                title="View IQC Inspection Details"
                               >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>View Details</span>
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span className="hidden lg:inline">View Details</span>
                               </button>
                             </div>
                           </td>
                         </tr>
-                      ))}
+                      );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
-                {/* MOBILE VIEW (< 640px): Clean 3-Row Responsive Cards */}
+                {/* MOBILE VIEW (<640px): Clean 4-Key Responsive Cards */}
                 <div className="sm:hidden space-y-2.5">
-                  {filteredPending.map((job, idx) => (
-                    <div key={job.reportNo || idx} className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
-                      {/* Row 1: IQC Report Ref + Inward Ref */}
+                  {filteredPending.map((job, idx) => {
+                    const isUnread = Boolean(job.reportNo) && isStoreRecordUnread(`IQC:${job.reportNo}`);
+                    return (
+                    <div key={job.reportNo || idx} className="bg-[#fafafb] p-3 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-xs text-[#c09748]">
-                          {job.reportNo}
-                        </span>
-                        <span className="text-[10.5px] font-mono text-[#777b86]">
-                          {job.inwardSrNo}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} />
+                          <span className="font-mono font-bold text-xs text-[#c09748] tracking-tight truncate">
+                            {job.reportNo}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(job.receivedDate || job.invoiceChallanDate)}
                         </span>
                       </div>
 
-                      {/* Row 2: Party Name + Date */}
                       <div className="flex items-baseline justify-between gap-2">
-                        <div className="font-semibold text-xs text-[#17191c] truncate">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate" title={job.vendorCustomer}>
                           {job.vendorCustomer}
                         </div>
-                        <div className="text-[10.5px] text-[#777b86] shrink-0 font-medium">
-                          {formatDateDDMMYYYY(job.receivedDate || job.invoiceChallanDate)}
-                        </div>
-                      </div>
-
-                      {/* Row 3: Material + Verified Qty */}
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <div className="text-[#777b86] truncate max-w-[60%]" title={job.partDescription}>
-                          {job.partDescription || 'Raw Substrate'}
-                        </div>
-                        <div className="font-mono font-bold text-xs text-emerald-800 shrink-0">
+                        <div className="font-mono font-bold text-[13px] text-[#17191c] shrink-0">
                           {Number(job.totalQty).toLocaleString('en-IN')} {job.uom || 'Pcs'}
                         </div>
                       </div>
 
-                      {/* Row 4: Action Buttons Bar */}
-                      <div className="pt-2 border-t border-[#ececec] grid grid-cols-2 gap-2">
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                         <button
                           type="button"
                           disabled={!isStoreIncharge}
-                          onClick={() => handleOpenGrnForPending(job)}
-                          className="h-8.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs active:scale-95"
+                          onClick={() => {
+                            markStoreRecordSeen(`IQC:${job.reportNo}`);
+                            handleOpenGrnForPending(job);
+                          }}
+                          className="flex-1 h-8.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs active:scale-95"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                          <span>Accept & GRN</span>
+                          <span>Accept &amp; GRN</span>
                         </button>
 
                         <button
                           type="button"
-                          onClick={() => setSelectedPendingJobForView(job)}
-                          className="h-8.5 rounded-full bg-white hover:bg-gray-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs"
+                          onClick={() => {
+                            markStoreRecordSeen(`IQC:${job.reportNo}`);
+                            setSelectedPendingJobForView(job);
+                          }}
+                          className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs active:scale-95"
                         >
-                          <Eye className="w-3.5 h-3.5 text-[#777b86]" />
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                           <span>View Details</span>
                         </button>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </>
             )}
-          </div>
         </div>
       )}
 
       {/* ====================================================================== */}
-      {/* TAB 3: OFFICIAL GRN REGISTER (DOC NO: 00 & STORE INVENTORY)             */}
+      {/* TAB 3: OFFICIAL GRN REGISTER (4 KEY COLUMNS + VIEW DETAILS)            */}
       {/* ====================================================================== */}
       {activeTab === 'GRN_REGISTER' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-serif text-lg text-[#17191c]">
-              Official Goods Received Notes (DOC NO: 00) & Stored Lots
-            </h3>
-            <span className="text-xs text-[#777b86] font-mono">
-              Total: {filteredGrnList.length} Official GRNs
-            </span>
-          </div>
+        <div className="p-3 sm:p-4 space-y-3">
+          {filteredGrnList.length === 0 ? (
+            <div className="bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] p-8 text-center text-xs text-[#777b86] space-y-2">
+              <div>
+                {plantGrnList.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                  ? 'Active search/filters se koi GRN match nahi hua.'
+                  : 'Koi completed GRN record nahi mila.'}
+              </div>
+              {plantGrnList.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* TABLET & DESKTOP VIEW (>=640px): Zero-Scroll 4 Key Details + View Details */}
+              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[21%]">GRN NO</th>
+                      <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[30%]">PARTY NAME</th>
+                      <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[20%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredGrnList.map(grn => {
+                      const totalReceivedQty =
+                        grn.items && grn.items.length > 0
+                          ? grn.items.reduce((acc, row) => acc + Number(row.actualReceivedQty || 0), 0)
+                          : Number(grn.actualReceivedQty || grn.totalQty || 0);
+                      const canDeleteUnlinked =
+                        isStoreIncharge &&
+                        !jobCards.some(j => j.sourceGrnNo === grn.grnNo) &&
+                        !plantHeadPriorities.some(p => p.grnNo === grn.grnNo);
+                      const isUnread = Boolean(grn.grnNo) && isStoreRecordUnread(`GRN:${grn.grnNo}`);
 
-          <div className="space-y-5">
-            {filteredGrnList.map(grn => (
-              <div 
-                key={grn.grnNo} 
-                className="bg-white rounded-[24px] border border-[#ececec] p-5 sm:p-6 shadow-sm space-y-4 hover:border-[#c09748]/50 transition"
-              >
-                {/* Header: Identification & Badges */}
-                <div className="pb-3 border-b border-[#f2f2f3] space-y-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-                      <span className="font-mono text-xs font-bold text-[#c09748] px-3 py-1 rounded-full bg-[#faf7ed] border border-[#f4e5be] whitespace-nowrap shadow-xs">
-                        {grn.grnNo}
-                      </span>
-                      <span className="text-xs text-[#777b86] font-mono whitespace-nowrap px-2.5 py-0.5 rounded-full bg-[#f2f2f3]">
-                        Challan: <strong className="text-[#17191c] font-semibold">{grn.invoiceChallanNo}</strong>
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                        {grn.docNo || 'DOC NO: 00'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2 self-start sm:self-auto">
-                      <span className="text-xs text-[#777b86] font-mono whitespace-nowrap flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-[#a3a6af]" />
-                        Recd Date: {grn.receivedDate || grn.date}
-                      </span>
-                      <span className={`px-3 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap flex items-center gap-1 ${
-                        grn.iqcStatus === 'Accepted' 
-                          ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' 
-                          : 'bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]'
-                      }`}>
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        IQC: {grn.iqcStatus || 'Accepted'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Customer / Supplier Title */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <h3 className="font-serif font-normal text-xl text-[#17191c] tracking-tight pt-0.5">
-                      {grn.supplierCustomer}
-                    </h3>
-                    <span className="text-xs text-[#777b86] font-mono">
-                      Transporter: <strong className="text-[#17191c]">{grn.transporter || 'Direct'}</strong> ({grn.vehicleNo || 'Factory Gate'})
-                    </span>
-                  </div>
-                </div>
-
-                {/* Line Items Table */}
-                {grn.items && grn.items.length > 0 ? (
-                  <div className="overflow-x-auto border border-[#ececec] rounded-[16px]">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="bg-[#fafafb] text-[#777b86] font-semibold uppercase text-[10px] tracking-wider border-b border-[#ececec]">
-                          <th className="p-2.5">Part Code</th>
-                          <th className="p-2.5">Part Description</th>
-                          <th className="p-2.5 text-center">Invoiced Qty</th>
-                          <th className="p-2.5 text-center">Actual Received</th>
-                          <th className="p-2.5 text-center">Short / Excess</th>
-                          <th className="p-2.5 text-center">Ok By IQC</th>
-                          <th className="p-2.5 text-center">Rej Qty</th>
-                          <th className="p-2.5">Remark</th>
+                      return (
+                        <tr key={grn.grnNo} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <UnreadRecordDot show={isUnread} />
+                              <span className="truncate">{grn.grnNo}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(grn.receivedDate || grn.date)}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={grn.supplierCustomer}>
+                            {grn.supplierCustomer}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                            {totalReceivedQty.toLocaleString('en-IN')} {grn.uom || 'Pcs'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markStoreRecordSeen(`GRN:${grn.grnNo}`);
+                                  setSelectedGrnForView(grn);
+                                }}
+                                className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                title="View Official GRN Document"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                              {canDeleteUnlinked && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (window.confirm(`Delete unlinked duplicate GRN ${grn.grnNo} (${grn.supplierCustomer})?`)) {
+                                      const res = deleteGRN(grn.grnNo);
+                                      if (!res.success && res.error) alert(res.error);
+                                    }
+                                  }}
+                                  className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition"
+                                  title="Delete unlinked duplicate GRN"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                        {grn.items.map((row, idx) => (
-                          <tr key={idx} className="hover:bg-[#fafafb]">
-                            <td className="p-2.5 font-mono font-bold text-[#c09748]">{row.partCode}</td>
-                            <td className="p-2.5 font-medium">{row.partDescription}</td>
-                            <td className="p-2.5 text-center font-mono">{row.invoicedQty}</td>
-                            <td className="p-2.5 text-center font-mono font-bold text-emerald-800 bg-emerald-50/40">
-                              {row.actualReceivedQty}
-                            </td>
-                            <td className="p-2.5 text-center font-mono font-bold">
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] ${
-                                row.shortExcessQty < 0 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-700'
-                              }`}>
-                                {row.shortExcessQty}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-center font-mono text-emerald-700 font-semibold">{row.okByIqcQty}</td>
-                            <td className="p-2.5 text-center font-mono text-red-600 font-semibold">{row.rejectionQty}</td>
-                            <td className="p-2.5 text-gray-500 text-[11px]">{row.remark || '-'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs">
-                    <div>
-                      <span className="text-[10px] font-bold text-[#777b86] uppercase">Part Code & Description</span>
-                      <div className="font-semibold text-[#17191c]">{grn.description || grn.partCode}</div>
-                      <div className="font-mono text-[11px] text-[#c09748]">{grn.partCode}</div>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-[#777b86] uppercase">Received Count</span>
-                      <div className="font-serif font-bold text-lg text-[#17191c]">{grn.actualReceivedQty || grn.totalQty} pcs</div>
-                      <div className="text-[11px] text-[#777b86]">Invoiced: {grn.invoicedQty}</div>
-                    </div>
-                    <div>
-                      <span className="text-[10px] font-bold text-[#777b86] uppercase">Store Incharge</span>
-                      <div className="font-semibold text-[#17191c]">{grn.storeIncharge}</div>
-                    </div>
-                  </div>
-                )}
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-                {/* Action Bar: View GRN & Download PDF */}
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-2 border-t border-[#ececec]">
-                  <div className="flex items-center gap-2 text-xs text-[#777b86] flex-wrap">
-                    <span>Store Incharge: <strong className="text-[#17191c]">{grn.storeIncharge}</strong></span>
-                    <span className="inline-block w-1 h-1 rounded-full bg-gray-300 shrink-0" />
-                    <span>Quality Approved: <strong className="text-emerald-800">{grn.qualityApprovedBy || 'Amit Verma (QA)'}</strong></span>
-                  </div>
+              {/* MOBILE VIEW (<640px): Ultra-Clean 4-Key Cards */}
+              <div className="sm:hidden space-y-2.5">
+                {filteredGrnList.map(grn => {
+                  const totalReceivedQty =
+                    grn.items && grn.items.length > 0
+                      ? grn.items.reduce((acc, row) => acc + Number(row.actualReceivedQty || 0), 0)
+                      : Number(grn.actualReceivedQty || grn.totalQty || 0);
+                  const canDeleteUnlinked =
+                    isStoreIncharge &&
+                    !jobCards.some(j => j.sourceGrnNo === grn.grnNo) &&
+                    !plantHeadPriorities.some(p => p.grnNo === grn.grnNo);
+                  const isUnread = Boolean(grn.grnNo) && isStoreRecordUnread(`GRN:${grn.grnNo}`);
 
-                  <div className="flex items-center gap-2 self-end sm:self-auto flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedGrnForView(grn)}
-                      className="px-4 py-2 rounded-full border border-[#ececec] bg-white text-[#17191c] text-xs font-semibold hover:bg-gray-50 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>View Official GRN (DOC NO: 00)</span>
-                    </button>
+                  return (
+                    <div key={grn.grnNo} className="bg-[#fafafb] p-3 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} />
+                          <span className="font-mono font-bold text-xs text-[#c09748] tracking-tight truncate">
+                            {grn.grnNo}
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(grn.receivedDate || grn.date)}
+                        </span>
+                      </div>
 
-                    <button
-                      type="button"
-                      onClick={() => downloadStandardGRNPdf(grn)}
-                      className="px-4 py-2 rounded-full border border-[#ececec] bg-white text-[#17191c] text-xs font-semibold hover:bg-gray-50 transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                      title="Download Official GRN PDF (DOC NO: 00)"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>Download PDF</span>
-                    </button>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate" title={grn.supplierCustomer}>
+                          {grn.supplierCustomer}
+                        </div>
+                        <div className="font-mono font-bold text-[13px] text-[#17191c] shrink-0">
+                          {totalReceivedQty.toLocaleString('en-IN')} {grn.uom || 'Pcs'}
+                        </div>
+                      </div>
 
-                    {isStoreIncharge &&
-                      !jobCards.some(j => j.sourceGrnNo === grn.grnNo) &&
-                      !plantHeadPriorities.some(p => p.grnNo === grn.grnNo) && (
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => {
-                            if (window.confirm(`Delete unlinked duplicate GRN ${grn.grnNo} (${grn.supplierCustomer})?`)) {
-                              const res = deleteGRN(grn.grnNo);
-                              if (!res.success && res.error) {
-                                alert(res.error);
-                              }
-                            }
+                            markStoreRecordSeen(`GRN:${grn.grnNo}`);
+                            setSelectedGrnForView(grn);
                           }}
-                          className="px-3.5 py-2 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs"
-                          title="Delete unlinked duplicate GRN"
+                          className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete</span>
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>View Details</span>
                         </button>
-                      )}
-                  </div>
-                </div>
+                        <button
+                          type="button"
+                          onClick={() => downloadStandardGRNPdf(grn)}
+                          className="h-8.5 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
+                          title="Download Official GRN PDF"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>PDF</span>
+                        </button>
+                        {canDeleteUnlinked && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`Delete unlinked duplicate GRN ${grn.grnNo} (${grn.supplierCustomer})?`)) {
+                                const res = deleteGRN(grn.grnNo);
+                                if (!res.success && res.error) alert(res.error);
+                              }
+                            }}
+                            className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition"
+                            title="Delete unlinked duplicate GRN"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-
-            {filteredGrnList.length === 0 && (
-              <div className="bg-white rounded-[24px] border border-[#ececec] p-12 text-center text-[#777b86]">
-                Koi completed GRN record nahi mila.
-              </div>
-            )}
-          </div>
+            </>
+          )}
         </div>
       )}
 
@@ -2187,107 +2017,65 @@ export const StoresView: React.FC = () => {
       {/* TAB 7: PRODUCTION BALANCE RETURN SLIPS (RTN) & RECONCILIATION          */}
       {/* ====================================================================== */}
       {activeTab === 'RETURNS' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
-                    Production Balance Return Slips (RTN) & Floor Restock
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
-                    Exact Batch Restock
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-0.5">
-                  Job card complete hone ke baad bacha hua unused chemical/parts physical count verify karke original batch me wapas credit karein.
-                </p>
+        <div className="p-3 sm:p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-[#ececec]">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
+                  Floor Cutoff: 20:45 (8:45 PM)
+                </span>
+                <span className="text-xs text-[#777b86]">
+                  15-min floor transit window • Closing 21:00
+                </span>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const res = executePlantClosingReconciliation();
-                    if (res.reconciledCount > 0) {
-                      setEmailSentToast(`✓ 20:45 Cutoff: Generated ${res.reconciledCount} Auto-Return Slips for unconsumed floor materials!`);
-                    } else {
-                      setEmailSentToast(`All active Job Cards are fully balanced or already have return slips generated.`);
-                    }
-                    setTimeout(() => setEmailSentToast(null), 5000);
-                  }}
-                  className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Reconcile 20:45 Cutoff Now</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!isStoreIncharge}
-                  onClick={() => setShowReturnModal(true)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border flex items-center gap-1.5 shadow-2xs transition active:scale-95 ${
-                    isStoreIncharge
-                      ? 'bg-white hover:bg-gray-50 text-[#17191c] border-[#dcdfe4] cursor-pointer'
-                      : 'bg-gray-100 text-gray-400 cursor-not-allowed border-gray-200'
-                  }`}
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                  <span>Manual Return (RTN)</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = executePlantClosingReconciliation();
+                  if (res.reconciledCount > 0) {
+                    setEmailSentToast(`✓ 20:45 Cutoff: Generated ${res.reconciledCount} Auto-Return Slips for unconsumed floor materials!`);
+                  } else {
+                    setEmailSentToast(`All active Job Cards are fully balanced or already have return slips generated.`);
+                  }
+                  setTimeout(() => setEmailSentToast(null), 5000);
+                }}
+                className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-[#c09748]" />
+                <span>Reconcile 20:45 Cutoff Now</span>
+              </button>
             </div>
 
-            {/* Shift Cutoff & 15-Minute Floor Transit Notification Strip */}
-            <div className="bg-[#faf7ed] border border-[#f4e5be] rounded-[18px] p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-2xs">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-full bg-white border border-[#f4e5be] flex items-center justify-center shrink-0 text-[#8a6521]">
-                  <Clock className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-xs sm:text-sm text-[#17191c]">Factory Closing: 21:00 (9:00 PM)</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                      Floor Cutoff: 20:45 (8:45 PM)
-                    </span>
-                    <span className="text-[11px] text-[#777b86] flex items-center gap-1">
-                      <span className="inline-block w-1 h-1 rounded-full bg-gray-400 shrink-0" />
-                      <span>15-Minute Floor Transit Window</span>
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#777b86] mt-0.5">
-                    Job card me bache hue unconsumed pieces ka return slip 8:45 PM ko auto-generate hota hai taaki 15 min me material physically store me utar kar restock ho sake.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Sub-Filter Tabs */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            {/* Sub-Filter Tabs (Calm Champagne Pill Standard) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
                 type="button"
                 onClick={() => setReturnSubFilter('ALL')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
                   returnSubFilter === 'ALL'
-                    ? 'bg-[#17191c] text-white shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
                 }`}
               >
-                <span>All Return Slips</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 font-mono">{plantBalanceReturnSlips.length}</span>
+                <span>All Slips</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  returnSubFilter === 'ALL' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                }`}>{plantBalanceReturnSlips.length}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setReturnSubFilter('AUTO_CUTOFF')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
                   returnSubFilter === 'AUTO_CUTOFF'
-                    ? 'bg-[#8a6521] text-white shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
                 }`}
               >
                 <span>Auto 20:45 Cutoff</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-mono font-bold">
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  returnSubFilter === 'AUTO_CUTOFF' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                }`}>
                   {plantBalanceReturnSlips.filter(s => s.isAutoGenerated || s.generationType === 'PLANT_CLOSING_AUTO').length}
                 </span>
               </button>
@@ -2295,14 +2083,16 @@ export const StoresView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setReturnSubFilter('PENDING')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
                   returnSubFilter === 'PENDING'
-                    ? 'bg-amber-700 text-white shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
                 }`}
               >
                 <span>Pending Verification</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-mono font-bold">
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  returnSubFilter === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                }`}>
                   {plantBalanceReturnSlips.filter(s => s.status === 'Pending Store Verification').length}
                 </span>
               </button>
@@ -2310,14 +2100,16 @@ export const StoresView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setReturnSubFilter('ACCEPTED')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 ${
+                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
                   returnSubFilter === 'ACCEPTED'
-                    ? 'bg-emerald-700 text-white shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
                 }`}
               >
                 <span>Restocked to Batch</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-mono font-bold">
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  returnSubFilter === 'ACCEPTED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                }`}>
                   {plantBalanceReturnSlips.filter(s => s.status === 'Accepted' || s.status === 'Closed with Supervisor Sign-off').length}
                 </span>
               </button>
@@ -2336,7 +2128,7 @@ export const StoresView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                  {plantBalanceReturnSlips
+                  {filteredReturnSlips
                     .filter(slip => {
                       if (returnSubFilter === 'AUTO_CUTOFF') return slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
                       if (returnSubFilter === 'PENDING') return slip.status === 'Pending Store Verification';
@@ -2348,11 +2140,15 @@ export const StoresView: React.FC = () => {
                     const isDiscrepant = slip.status === 'Discrepancy Flagged';
                     const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
                     const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
+                    const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
 
                     return (
                       <tr key={idx} className="hover:bg-[#fafafb] transition">
                         <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748]">{slip.rtnNo}</div>
+                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748] flex items-center gap-1.5">
+                            <UnreadRecordDot show={isUnread} title="Pending return slip" />
+                            <span>{slip.rtnNo}</span>
+                          </div>
                           <div className="text-[11px] text-[#777b86]">{slip.date} {slip.time}</div>
                           <div className="text-[11px] font-mono text-gray-400">{slip.plant} Plant</div>
                           {isAuto && (
@@ -2427,6 +2223,7 @@ export const StoresView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
+                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
                                 acceptBalanceReturnSlip(slip.rtnNo, currentUser.name, 'Store counted and restocked to batch');
                                 setEmailSentToast(`✓ RTN ${slip.rtnNo} verified & restocked into exact batch balances!`);
                                 setTimeout(() => setEmailSentToast(null), 5000);
@@ -2441,6 +2238,7 @@ export const StoresView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => {
+                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
                                 supervisorSignOffBalanceReturn(slip.rtnNo, currentUser.name, 'Discrepancy reconciled and approved by supervisor');
                                 setEmailSentToast(`✓ RTN ${slip.rtnNo} discrepancy signed off!`);
                                 setTimeout(() => setEmailSentToast(null), 5000);
@@ -2473,7 +2271,7 @@ export const StoresView: React.FC = () => {
 
             {/* Mobile View for Balance Return Slips */}
             <div className="grid grid-cols-1 gap-3 md:hidden">
-              {plantBalanceReturnSlips
+              {filteredReturnSlips
                 .filter(slip => {
                   if (returnSubFilter === 'AUTO_CUTOFF') return slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
                   if (returnSubFilter === 'PENDING') return slip.status === 'Pending Store Verification';
@@ -2482,12 +2280,17 @@ export const StoresView: React.FC = () => {
                 })
                 .map((slip, idx) => {
                 const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
+                const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
+                const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
 
                 return (
                   <div key={idx} className="p-4 rounded-[18px] border border-[#ececec] bg-white shadow-2xs space-y-2.5">
                     <div className="flex items-start justify-between gap-2 border-b border-[#f2f2f3] pb-2">
                       <div>
-                        <div className="font-mono font-bold text-xs text-[#c09748]">{slip.rtnNo}</div>
+                        <div className="font-mono font-bold text-xs text-[#c09748] flex items-center gap-1.5">
+                          <UnreadRecordDot show={isUnread} title="Pending return slip" />
+                          <span>{slip.rtnNo}</span>
+                        </div>
                         <div className="font-bold text-sm text-[#17191c]">{slip.jobCardNo}</div>
                         <div className="text-[11px] text-[#777b86]">MIN: {slip.minNo}</div>
                         {isAuto && (
@@ -2539,6 +2342,7 @@ export const StoresView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => {
+                          markStoreRecordSeen(`RTN:${slip.rtnNo}`);
                           acceptBalanceReturnSlip(slip.rtnNo, currentUser.name, 'Store counted and restocked to batch');
                           setEmailSentToast(`✓ RTN ${slip.rtnNo} verified & restocked!`);
                           setTimeout(() => setEmailSentToast(null), 5000);
@@ -2553,7 +2357,6 @@ export const StoresView: React.FC = () => {
                 );
               })}
             </div>
-          </div>
         </div>
       )}
 
@@ -2561,358 +2364,108 @@ export const StoresView: React.FC = () => {
       {/* TAB 8: FIFO / FEFO COMPLIANCE DASHBOARD & AUDIT OVERRIDE LOGS          */}
       {/* ====================================================================== */}
       {activeTab === 'FIFO_COMPLIANCE' && (
-        <FifoCompliancePanel />
+        <div className="p-3 sm:p-4">
+          <FifoCompliancePanel />
+        </div>
       )}
 
       {/* ====================================================================== */}
       {/* TAB 9: FINISHED GOODS (FG) STORE CUSTODY & DISPATCH RELEASE            */}
       {/* ====================================================================== */}
       {activeTab === 'FG_DISPATCH' && (() => {
-        const q = searchQuery.trim().toLowerCase();
-        const filteredFgSlips = plantFgSlips.filter(s => {
-          const okQty = s.packedOkQty ?? s.packedQty ?? 0;
-          const dispQty = s.dispatchedQty || 0;
-          const bal = Math.max(0, okQty - dispQty);
-          if (fgStatusFilter === 'IN_FG' && bal <= 0) return false;
-          if (fgStatusFilter === 'DISPATCHED' && dispQty <= 0) return false;
-          if (!q) return true;
-          return (
-            s.customer.toLowerCase().includes(q) ||
-            (s.jobCardNo || s.woNo).toLowerCase().includes(q) ||
-            s.model.toLowerCase().includes(q) ||
-            s.color.toLowerCase().includes(q) ||
-            s.slipNo.toLowerCase().includes(q)
-          );
-        });
-        const totalFgPacked = plantFgSlips.reduce((acc, s) => acc + (s.packedOkQty ?? s.packedQty ?? 0), 0);
-        const totalFgDispatched = plantFgSlips.reduce((acc, s) => acc + (s.dispatchedQty || 0), 0);
-        const totalFgBalance = Math.max(0, totalFgPacked - totalFgDispatched);
-        const totalFgBoxes = plantFgSlips.reduce((acc, s) => acc + (s.totalBoxes || 0), 0);
-        const selectedSlipsList = filteredFgSlips.filter(s => Boolean(selectedFgSlips[s.slipNo]));
         const allFilteredSelected =
           filteredFgSlips.length > 0 && filteredFgSlips.every(s => Boolean(selectedFgSlips[s.slipNo]));
         const lastDispatchedSlipObj = lastDispatchedSlipNo
           ? plantFgSlips.find(s => s.slipNo === lastDispatchedSlipNo) || null
           : null;
 
-        const triggerBillingInfoSlipDownload = (targetSlips: typeof plantFgSlips) => {
-          if (targetSlips.length === 0) return;
-          const pdiRefs: string[] = Array.from(
-            new Set<string>(
-              targetSlips
-                .map(sl => {
-                  const rel = qualityReleases.find(
-                    r =>
-                      (sl.oqcReleaseId && r.releaseId === sl.oqcReleaseId) ||
-                      (sl.jobCardNo && r.jobCardNo === sl.jobCardNo) ||
-                      r.woNo === sl.woNo
-                  );
-                  return rel?.pdiReportNo || rel?.releaseId || '';
-                })
-                .filter(v => v.length > 0)
-            )
-          );
-          downloadStandardBillingInfoSlipPdf({
-            slips: targetSlips,
-            plant: activePlant === 'ALL' ? (targetSlips[0]?.plant || 'Haridwar') : activePlant,
-            preparedBy: currentUser?.name || 'Stores Incharge',
-            pdiRefs
-          });
-        };
-
         return (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="bg-white p-4 rounded-[20px] border border-[#ececec] shadow-2xs">
-                <span className="text-[10px] font-mono uppercase text-[#777b86] font-bold block">Total Packed From Packing</span>
-                <span className="font-serif text-2xl text-[#17191c] block mt-1">
-                  {totalFgPacked.toLocaleString('en-IN')} <span className="text-xs text-[#777b86]">Pcs</span>
-                </span>
-              </div>
-              <div className="bg-emerald-50/70 p-4 rounded-[20px] border border-emerald-200 shadow-2xs">
-                <span className="text-[10px] font-mono uppercase text-emerald-800 font-bold block">FG Balance In Store</span>
-                <span className="font-serif text-2xl text-emerald-700 block mt-1">
-                  {totalFgBalance.toLocaleString('en-IN')} <span className="text-xs text-emerald-800">Pcs</span>
-                </span>
-              </div>
-              <div className="bg-blue-50/70 p-4 rounded-[20px] border border-blue-200 shadow-2xs">
-                <span className="text-[10px] font-mono uppercase text-blue-800 font-bold block">Dispatched By Store</span>
-                <span className="font-serif text-2xl text-blue-800 block mt-1">
-                  {totalFgDispatched.toLocaleString('en-IN')} <span className="text-xs text-blue-700">Pcs</span>
-                </span>
-              </div>
-              <div className="bg-[#faf7ed] p-4 rounded-[20px] border border-[#f4e5be] shadow-2xs">
-                <span className="text-[10px] font-mono uppercase text-[#8a6521] font-bold block">FG Boxes Handed Over</span>
-                <span className="font-serif text-2xl text-[#8a6521] block mt-1">
-                  {totalFgBoxes.toLocaleString('en-IN')} <span className="text-xs text-[#8a6521]">Boxes</span>
-                </span>
-              </div>
-            </div>
-
+          <div className="p-3 sm:p-4 space-y-3">
             {lastDispatchedSlipObj && (
-              <div className="p-4 rounded-[18px] bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="px-4 py-2.5 rounded-[16px] bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 text-xs text-emerald-900 font-semibold">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>
-                    Dispatch complete for <strong>{lastDispatchedSlipObj.customer}</strong> ({lastDispatchedSlipObj.model || lastDispatchedSlipObj.partCode}) — Accounts Tally me bill banane ke liye Billing Information Slip download karein.
+                    Dispatch complete for <strong>{lastDispatchedSlipObj.customer}</strong> ({lastDispatchedSlipObj.model || lastDispatchedSlipObj.partCode}) — download Tally Billing Slip:
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => triggerBillingInfoSlipDownload([lastDispatchedSlipObj])}
-                  className="px-4 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] text-xs font-bold shadow-xs transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 active:scale-95"
+                  className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 active:scale-95"
                 >
-                  <Download size={14} />
-                  <span>Download Billing Information</span>
+                  <Download className="w-3.5 h-3.5 text-[#8a6521]" />
+                  <span>Billing Info PDF</span>
                 </button>
               </div>
             )}
 
-            <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-2xs space-y-4">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-                <div>
-                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase tracking-wider font-bold">
-                    FG STORE CUSTODY, DISPATCH &amp; TALLY BILLING SLIPS
-                  </span>
-                  <p className="text-xs text-[#777b86] mt-1">
-                    Stores Incharge dispatch ke baad 1 ya multi-model rows select karke Accounts ke liye Billing Information Slip download karega.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  {(
-                    [
-                      { key: 'ALL', label: 'All Lots' },
-                      { key: 'IN_FG', label: 'In FG Store' },
-                      { key: 'DISPATCHED', label: 'Dispatched' }
-                    ] as const
-                  ).map(tab => (
-                    <button
-                      key={tab.key}
-                      type="button"
-                      onClick={() => setFgStatusFilter(tab.key)}
-                      className={`px-3 py-1.5 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                        fgStatusFilter === tab.key
-                          ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold'
-                          : 'bg-[#fafafb] text-[#777b86] border border-[#ececec] hover:text-[#17191c]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-
-                  {selectedSlipsList.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => triggerBillingInfoSlipDownload(selectedSlipsList)}
-                      className="px-4 py-1.5 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] text-xs font-bold shadow-xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                    >
-                      <Download size={13} />
-                      <span>Download Billing Information ({selectedSlipsList.length})</span>
-                    </button>
-                  )}
-                </div>
+            {filteredFgSlips.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
+                <Boxes className="w-8 h-8 text-[#979799] mx-auto" />
+                <p className="font-serif text-base text-[#17191c]">
+                  {plantFgSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                    ? 'No Matching FG Lots'
+                    : 'Koi FG Boxes Record Nahi Hai'}
+                </p>
+                {plantFgSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                ) : (
+                  <p>Packing team jab OQC-passed pieces pack karegi, stock automatic yahan FG custody me aa jayega.</p>
+                )}
               </div>
-
-              {filteredFgSlips.length === 0 ? (
-                <div className="p-10 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
-                  <Boxes className="w-8 h-8 text-[#979799] mx-auto" />
-                  <p className="font-serif text-base text-[#17191c]">Is filter me koi FG boxes record nahi hai</p>
-                  <p>Packing team jab OQC-passed pieces pack karke box labels print karegi, stock automatic yahan FG custody me aa jayega.</p>
-                </div>
-              ) : (
-                <>
-                  <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-[#ececec] text-[10px] font-semibold uppercase text-[#777b86]">
-                          <th className="py-3 px-2 w-9 text-center">
-                            <input
-                              type="checkbox"
-                              checked={allFilteredSelected}
-                              onChange={e => {
-                                const checked = e.target.checked;
-                                setSelectedFgSlips(prev => {
-                                  const next = { ...prev };
-                                  filteredFgSlips.forEach(s => {
-                                    next[s.slipNo] = checked;
-                                  });
-                                  return next;
+            ) : (
+              <>
+                {/* TABLET & DESKTOP VIEW (>=640px): Zero-Scroll Checkbox + 4 Key Details + Actions */}
+                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-2 w-[5%] text-center">
+                          <input
+                            type="checkbox"
+                            checked={allFilteredSelected}
+                            onChange={e => {
+                              const checked = e.target.checked;
+                              setSelectedFgSlips(prev => {
+                                const next = { ...prev };
+                                filteredFgSlips.forEach(s => {
+                                  next[s.slipNo] = checked;
                                 });
-                              }}
-                              title="Select all rows for consolidated Billing Information Slip"
-                              className="w-3.5 h-3.5 rounded accent-[#c09748] cursor-pointer"
-                            />
-                          </th>
-                          <th className="py-3 px-3">Slip &amp; Job Card</th>
-                          <th className="py-3 px-3">Customer &amp; Model</th>
-                          <th className="py-3 px-3">FG Stock &amp; Boxes</th>
-                          <th className="py-3 px-3">PDI &amp; Tally Status</th>
-                          <th className="py-3 px-3 text-right">Dispatch / Billing Info</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ececec]/70">
-                        {filteredFgSlips.map(slip => {
-                          const okQty = slip.packedOkQty ?? slip.packedQty ?? 0;
-                          const dispQty = slip.dispatchedQty || 0;
-                          const fgBal = Math.max(0, okQty - dispQty);
-                          const linkedRel = qualityReleases.find(
-                            r =>
-                              (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
-                              (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
-                              r.woNo === slip.woNo
-                          );
-                          const pdiCleared = linkedRel?.pdiStatus === 'Cleared for Invoicing';
-                          const linkedInv = billingInvoices.find(
-                            inv => (slip.woNo && inv.woNo === slip.woNo) || (slip.jobCardNo && inv.woNo === slip.jobCardNo)
-                          );
+                                return next;
+                              });
+                            }}
+                            title="Select all rows for consolidated Billing Information Slip"
+                            className="w-3.5 h-3.5 rounded accent-[#c09748] cursor-pointer align-middle"
+                          />
+                        </th>
+                        <th className="py-2.5 px-3 w-[17%]">SLIP NO</th>
+                        <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                        <th className="py-2.5 px-3 w-[26%]">PARTY NAME</th>
+                        <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
+                        <th className="py-2.5 px-3 w-[26%] text-right">ACTION</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                      {filteredFgSlips.map(slip => {
+                        const okQty = slip.packedOkQty ?? slip.packedQty ?? 0;
+                        const dispQty = slip.dispatchedQty || 0;
+                        const fgBal = Math.max(0, okQty - dispQty);
+                        const displayQty = fgBal > 0 ? fgBal : okQty;
+                        const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`FG:${slip.slipNo}`);
 
-                          return (
-                            <tr key={slip.slipNo} className={`hover:bg-[#fafafb] ${selectedFgSlips[slip.slipNo] ? 'bg-[#faf7ed]/60' : ''}`}>
-                              <td className="py-3 px-2 text-center">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(selectedFgSlips[slip.slipNo])}
-                                  onChange={e =>
-                                    setSelectedFgSlips(prev => ({
-                                      ...prev,
-                                      [slip.slipNo]: e.target.checked
-                                    }))
-                                  }
-                                  className="w-3.5 h-3.5 rounded accent-[#c09748] cursor-pointer"
-                                />
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="font-mono font-bold text-[#8a6521]">{slip.slipNo}</div>
-                                <div className="text-[11px] text-[#777b86] font-mono">
-                                  {slip.date} • {slip.jobCardNo || slip.woNo}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="font-semibold text-[#17191c]">{slip.customer}</div>
-                                <div className="text-[11px] text-[#777b86]">
-                                  {slip.model || slip.partCode} ({slip.color})
-                                </div>
-                              </td>
-                              <td className="py-3 px-3 font-mono">
-                                <div className={`font-bold ${fgBal > 0 ? 'text-emerald-700' : 'text-[#777b86]'}`}>
-                                  {fgBal.toLocaleString('en-IN')} / {okQty.toLocaleString('en-IN')} Pcs FG
-                                </div>
-                                <div className="text-[11px] text-[#777b86]">
-                                  {slip.totalBoxes ? `${slip.totalBoxes} Boxes • ` : ''}
-                                  {slip.boxNo}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                      pdiCleared
-                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                        : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                                    }`}
-                                  >
-                                    {pdiCleared ? 'PDI Cleared' : 'Awaiting PDI'}
-                                  </span>
-                                  {dispQty > 0 ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-semibold">
-                                      {linkedInv ? linkedInv.invoiceNo : 'Tally Slip Ready'}
-                                    </span>
-                                  ) : (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#f2f2f3] text-[#777b86] border border-[#dcdfe4] text-[10px] font-semibold">
-                                      In FG Store
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="py-3 px-3">
-                                <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                                  {linkedRel && (
-                                    <button
-                                      type="button"
-                                      onClick={() => downloadStandardOqcPdf(linkedRel)}
-                                      className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1"
-                                    >
-                                      <Download size={12} className="text-[#c09748]" />
-                                      <span>OQC</span>
-                                    </button>
-                                  )}
-                                  {linkedRel && pdiCleared && (
-                                    <button
-                                      type="button"
-                                      onClick={() => downloadStandardPdiPdf(linkedRel)}
-                                      className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1"
-                                    >
-                                      <Printer size={12} className="text-[#c09748]" />
-                                      <span>PDI</span>
-                                    </button>
-                                  )}
-                                  {dispQty > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => triggerBillingInfoSlipDownload([slip])}
-                                      className="px-3 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                                    >
-                                      <FileText size={12} className="text-[#c09748]" />
-                                      <span>Download Billing Info</span>
-                                    </button>
-                                  )}
-                                  {fgBal > 0 ? (
-                                    isStoreIncharge ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          dispatchFgStockFromPacking(slip.slipNo, fgBal);
-                                          setLastDispatchedSlipNo(slip.slipNo);
-                                          setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Queued for Security Outward & Tally Billing Slip ready!`);
-                                          setTimeout(() => setEmailSentToast(null), 5000);
-                                        }}
-                                        className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                                      >
-                                        <Truck size={12} />
-                                        <span>Dispatch FG</span>
-                                      </button>
-                                    ) : (
-                                      <span className="px-2.5 py-1 rounded-full bg-[#f2f2f3] text-[#777b86] border border-[#dcdfe4] text-[10px] font-semibold">
-                                        Store Custody Only
-                                      </span>
-                                    )
-                                  ) : slip.gateOutwardPassNo ? (
-                                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-bold">
-                                      Gate Out: {slip.gateOutwardPassNo}
-                                    </span>
-                                  ) : (
-                                    <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
-                                      Dispatched ({dispQty} Pcs) • Awaiting Gate Out
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Mobile Cards (<640px) */}
-                  <div className="sm:hidden space-y-3">
-                    {filteredFgSlips.map(slip => {
-                      const okQty = slip.packedOkQty ?? slip.packedQty ?? 0;
-                      const dispQty = slip.dispatchedQty || 0;
-                      const fgBal = Math.max(0, okQty - dispQty);
-                      const linkedRel = qualityReleases.find(
-                        r =>
-                          (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
-                          (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
-                          r.woNo === slip.woNo
-                      );
-                      const pdiCleared = linkedRel?.pdiStatus === 'Cleared for Invoicing';
-
-                      return (
-                        <div key={slip.slipNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <label className="inline-flex items-center gap-2 cursor-pointer">
+                        return (
+                          <tr
+                            key={slip.slipNo}
+                            className={`hover:bg-[#fafafb] transition-colors ${selectedFgSlips[slip.slipNo] ? 'bg-[#faf7ed]/60' : ''}`}
+                          >
+                            <td className="py-2.5 px-2 text-center">
                               <input
                                 type="checkbox"
                                 checked={Boolean(selectedFgSlips[slip.slipNo])}
@@ -2922,62 +2475,153 @@ export const StoresView: React.FC = () => {
                                     [slip.slipNo]: e.target.checked
                                   }))
                                 }
-                                className="w-3.5 h-3.5 rounded accent-[#c09748]"
+                                className="w-3.5 h-3.5 rounded accent-[#c09748] cursor-pointer align-middle"
                               />
-                              <span className="font-mono font-bold text-[#8a6521]">{slip.slipNo}</span>
-                            </label>
-                            <span className="font-mono font-bold text-emerald-700">{fgBal} / {okQty} Pcs FG</span>
-                          </div>
-                          <div>
-                            <div className="font-semibold text-[#17191c]">{slip.customer}</div>
-                            <div className="text-[11px] text-[#777b86]">{slip.model || slip.partCode} ({slip.color}) • {slip.boxNo}</div>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${pdiCleared ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'}`}>
-                              {pdiCleared ? 'PDI Cleared' : 'Awaiting PDI'}
-                            </span>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {dispQty > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => triggerBillingInfoSlipDownload([slip])}
-                                  className="px-3 py-1 rounded-full bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  <FileText size={12} className="text-[#c09748]" />
-                                  <span>Billing Info</span>
-                                </button>
-                              )}
-                              {fgBal > 0 && isStoreIncharge ? (
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={slip.slipNo}>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <UnreadRecordDot show={isUnread} />
+                                <span className="truncate">{slip.slipNo}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                              {formatDateDDMMYYYY(slip.date)}
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={slip.customer}>
+                              {slip.customer}
+                            </td>
+                            <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                              {displayQty.toLocaleString('en-IN')} Pcs
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                {fgBal > 0 && isStoreIncharge && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markStoreRecordSeen(`FG:${slip.slipNo}`);
+                                      dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                                      setLastDispatchedSlipNo(slip.slipNo);
+                                      setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Queued for Security Outward & Tally Billing Slip ready!`);
+                                      setTimeout(() => setEmailSentToast(null), 5000);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                                    title="Dispatch FG from Store & Ready for Gate Out"
+                                  >
+                                    <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                    <span>Dispatch</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    dispatchFgStockFromPacking(slip.slipNo, fgBal);
-                                    setLastDispatchedSlipNo(slip.slipNo);
-                                    setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched by Store (${slip.model}).`);
-                                    setTimeout(() => setEmailSentToast(null), 5000);
+                                    markStoreRecordSeen(`FG:${slip.slipNo}`);
+                                    setSelectedFgSlipForView(slip);
                                   }}
-                                  className="px-3 py-1 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                  className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                  title="View FG boxes, PDI/OQC PDF & Tally Billing Info"
                                 >
-                                  <Truck size={12} />
-                                  <span>Dispatch FG</span>
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
                                 </button>
-                              ) : fgBal === 0 ? (
-                                <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${slip.gateOutwardPassNo ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-mono' : 'bg-blue-50 text-blue-800 border-blue-200'}`}>
-                                  {slip.gateOutwardPassNo ? `Gate Out: ${slip.gateOutwardPassNo}` : 'Awaiting Gate Out'}
-                                </span>
-                              ) : null}
-                            </div>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* MOBILE VIEW (<640px): Clean 4-Key Card Layout */}
+                <div className="sm:hidden space-y-2.5">
+                  {filteredFgSlips.map(slip => {
+                    const okQty = slip.packedOkQty ?? slip.packedQty ?? 0;
+                    const dispQty = slip.dispatchedQty || 0;
+                    const fgBal = Math.max(0, okQty - dispQty);
+                    const displayQty = fgBal > 0 ? fgBal : okQty;
+                    const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`FG:${slip.slipNo}`);
+
+                    return (
+                      <div key={slip.slipNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="inline-flex items-center gap-2 cursor-pointer min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(selectedFgSlips[slip.slipNo])}
+                              onChange={e =>
+                                setSelectedFgSlips(prev => ({
+                                  ...prev,
+                                  [slip.slipNo]: e.target.checked
+                                }))
+                              }
+                              className="w-3.5 h-3.5 rounded accent-[#c09748] shrink-0"
+                            />
+                            <UnreadRecordDot show={isUnread} />
+                            <span className="font-mono font-bold text-xs text-[#c09748] truncate">{slip.slipNo}</span>
+                          </label>
+                          <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                            {formatDateDDMMYYYY(slip.date)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div className="font-semibold text-sm text-[#17191c] leading-snug truncate">
+                            {slip.customer}
+                          </div>
+                          <div className="font-mono font-bold text-sm text-[#17191c] shrink-0">
+                            {displayQty.toLocaleString('en-IN')} Pcs
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+
+                        <div className="pt-1 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markStoreRecordSeen(`FG:${slip.slipNo}`);
+                              setSelectedFgSlipForView(slip);
+                            }}
+                            className="px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                          {fgBal > 0 && isStoreIncharge ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markStoreRecordSeen(`FG:${slip.slipNo}`);
+                                dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                                setLastDispatchedSlipNo(slip.slipNo);
+                                setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched by Store (${slip.model}).`);
+                                setTimeout(() => setEmailSentToast(null), 5000);
+                              }}
+                              className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                            >
+                              <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>Dispatch</span>
+                            </button>
+                          ) : dispQty > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => triggerBillingInfoSlipDownload([slip])}
+                              className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                            >
+                              <FileText className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>Billing Info</span>
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         );
       })()}
+      </div>
 
       {/* Modals */}
       <CreateGRNModal
@@ -3368,416 +3012,556 @@ export const StoresView: React.FC = () => {
           setTimeout(() => setEmailSentToast(null), 5000);
         }}
       />
-      {/* MODAL 3: OFFICIAL PRINTABLE MATERIAL ISSUE NOTE (MIN SLIP)              */}
-      {/* ====================================================================== */}
-      {selectedIssueSlipForPrint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-          <div className="bg-white rounded-[24px] border border-[#ececec] shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            {/* Header */}
-            <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-[#c09748]" />
-                <span className="font-bold text-sm text-[#17191c]">
-                  Official Material Issue Note (MIN Slip)
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const mrnForPdf: MaterialRequisitionNote = selectedIssueSlipForPrint.rawMrn || {
-                      mrnNo: `MRN-${selectedIssueSlipForPrint.slipNo.replace('MIN-', '')}`,
-                      jobCardNo: selectedIssueSlipForPrint.jobCardId,
-                      date: selectedIssueSlipForPrint.date,
-                      plant: activePlant,
-                      customer: selectedIssueSlipForPrint.customer,
-                      partCode: selectedIssueSlipForPrint.partCode,
-                      partDescription: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
-                      requestedQty: selectedIssueSlipForPrint.qty,
-                      issuedQty: selectedIssueSlipForPrint.qty,
-                      uom: selectedIssueSlipForPrint.uom,
-                      status: 'Dispatched by Store',
-                      urgency: 'Normal',
-                      requestedBy: selectedIssueSlipForPrint.issuedTo,
-                      issuedSlipNo: selectedIssueSlipForPrint.slipNo,
-                      sourceGrnNo: selectedIssueSlipForPrint.grnNo,
-                      fifoStatus: selectedIssueSlipForPrint.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
-                      issuedBatchLines: selectedIssueSlipForPrint.batchLines || [],
-                      issuedMaterials: selectedIssueSlipForPrint.materials || []
-                    };
-                    downloadStandardMINPdf(mrnForPdf);
-                  }}
-                  className="px-3 py-1 rounded-full bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs hover:bg-[#f4e5be]"
-                  title="Download Universal Standard MIN PDF"
-                >
-                  <Download className="w-3 h-3 text-[#c09748]" />
-                  <span>Download PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-3 py-1 rounded-full bg-[#17191c] text-[#c09748] text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Printer className="w-3 h-3 text-[#c09748]" />
-                  <span>Print Slip</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIssueSlipForPrint(null)}
-                  className="text-gray-400 hover:text-black font-bold text-sm px-2 cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
+      {/* MODAL 3: MATERIAL ISSUE NOTE (MIN) — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedIssueSlipForPrint && (() => {
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
+          { key: 'desc', label: 'ITEM DESCRIPTION', align: 'left' },
+          { key: 'batch', label: 'BATCH NO.', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'qty', label: 'ISSUED QTY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
 
-            {/* Printable Document Sheet */}
-            <div className="p-6 space-y-5 text-[#17191c] text-xs bg-white">
-              {/* Plant Header */}
-              <div className="border-b-2 border-[#17191c] pb-3 text-center">
-                <div className="font-serif font-bold text-xl tracking-tight text-[#17191c]">PAINTKING SURFACE SOLUTIONS</div>
-                <div className="text-[11px] text-[#777b86]">Specialized Liquid Coating, Hydrographic Dipping & UV Printing</div>
-                <div className="text-[10px] font-mono font-bold text-[#c09748] mt-1 uppercase tracking-widest">
-                  INTERNAL STORE MATERIAL ISSUE NOTE (MIN)
-                </div>
-              </div>
+        const rawReqLines = selectedIssueSlipForPrint.requisitionLines || [];
+        const rawBatchLines = selectedIssueSlipForPrint.batchLines || [];
 
-              {/* Slip Meta */}
-              <div className="grid grid-cols-2 gap-4 p-3 bg-[#fafafb] border border-[#ececec] rounded-[14px]">
-                <div>
-                  <div className="text-[10px] text-[#777b86]">MIN Slip Number:</div>
-                  <div className="font-mono font-bold text-sm text-[#c09748]">{selectedIssueSlipForPrint.slipNo}</div>
-                  <div className="text-[10px] text-[#777b86] mt-1">Issue Date & Time:</div>
-                  <div className="font-mono">{selectedIssueSlipForPrint.date}</div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[10px] text-[#777b86]">Job Card Reference:</div>
-                  <div className="font-mono font-bold text-[#17191c]">{selectedIssueSlipForPrint.jobCardId}</div>
-                  <div className="text-[10px] text-[#777b86] mt-1">Source GRN:</div>
-                  <div className="font-mono">{selectedIssueSlipForPrint.grnNo}</div>
-                </div>
+        const rows: RecordDetailTableRow[] =
+          rawReqLines.length > 0
+            ? rawReqLines.map((rl: any, idx: number) => ({
+                id: rl.id || String(idx + 1),
+                cells: {
+                  sr: idx + 1,
+                  desc: rl.itemName,
+                  batch:
+                    rl.issuedLines && rl.issuedLines.length > 0
+                      ? rl.issuedLines.map((il: any) => il.supplierBatchNo || il.batchId).join(', ')
+                      : 'Direct Issue',
+                  qty: Number(rl.issuedQty ?? rl.requestedQty ?? 0).toLocaleString('en-IN'),
+                  unit: rl.uom || selectedIssueSlipForPrint.uom
+                }
+              }))
+            : rawBatchLines.length > 0
+              ? rawBatchLines.map((line: any, idx: number) => ({
+                  id: String(idx + 1),
+                  cells: {
+                    sr: idx + 1,
+                    desc: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
+                    batch: line.supplierBatchNo || line.batchId || '-',
+                    qty: Number(line.issuedQty || 0).toLocaleString('en-IN'),
+                    unit: line.uom || selectedIssueSlipForPrint.uom
+                  }
+                }))
+              : [
+                  {
+                    id: '1',
+                    cells: {
+                      sr: 1,
+                      desc: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
+                      batch: selectedIssueSlipForPrint.grnNo,
+                      qty: Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN'),
+                      unit: selectedIssueSlipForPrint.uom
+                    }
+                  }
+                ];
 
-                <div className="col-span-2 pt-2 border-t border-[#ececec] flex items-center justify-between">
-                  <span className="text-[10px] text-[#777b86]">FIFO / FEFO Enforcement:</span>
-                  {selectedIssueSlipForPrint.hasOverride ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                      ⚠ Override ({selectedIssueSlipForPrint.overrideReasonCode || 'Authorized Floor Deviation'})
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                      ✓ FIFO / FEFO Compliant
-                    </span>
-                  )}
-                </div>
-              </div>
+        const footerSummaryRows: RecordDetailFooterRow[] = [
+          {
+            label: 'Total Issued Quantity',
+            qty: Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN'),
+            unit: selectedIssueSlipForPrint.uom,
+            highlighted: true
+          }
+        ];
 
-              {/* Table of Issued Materials */}
-              <div className="border border-[#ececec] rounded-[14px] overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#fafafb] text-[#777b86] border-b border-[#ececec] font-mono text-[10px]">
-                    <tr>
-                      <th className="p-2.5">Item Description</th>
-                      <th className="p-2.5">Batch / Supplier No</th>
-                      <th className="p-2.5">Source GRN</th>
-                      <th className="p-2.5">Expiry Date</th>
-                      <th className="p-2.5 text-center">Issued Qty</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ececec]">
-                    {selectedIssueSlipForPrint.requisitionLines && selectedIssueSlipForPrint.requisitionLines.length > 0 ? (
-                      selectedIssueSlipForPrint.requisitionLines.map((rl: any, rIdx: number) => {
-                        const firstBatch = rl.issuedLines?.[0];
-                        return (
-                          <tr key={rl.id || rIdx}>
-                            <td className="p-2.5 font-semibold text-[#17191c]">
-                              {rl.itemName}
-                              <span className="block text-[10px] font-mono text-[#777b86]">
-                                {rl.category === 'COMPANY_CONSUMABLE' ? 'Company Consumable' : 'Party Substrate'}
-                              </span>
-                            </td>
-                            <td className="p-2.5 font-mono font-bold text-[#c09748]">
-                              {rl.issuedLines && rl.issuedLines.length > 0
-                                ? rl.issuedLines.map((il: any) => il.supplierBatchNo || il.batchId).join(', ')
-                                : 'Direct Floor Issue'}
-                            </td>
-                            <td className="p-2.5 font-mono text-[#777b86]">
-                              {firstBatch?.grnNo || selectedIssueSlipForPrint.grnNo}
-                            </td>
-                            <td className="p-2.5 font-mono text-[#777b86]">
-                              {firstBatch?.expiryDate || (rl.category === 'COMPANY_CONSUMABLE' ? 'N/A' : 'N/A (Substrate)')}
-                            </td>
-                            <td className="p-2.5 text-center font-mono font-bold text-sm text-[#17191c] bg-[#faf7ed]">
-                              {rl.issuedQty ?? rl.requestedQty} {rl.uom}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    ) : selectedIssueSlipForPrint.batchLines && selectedIssueSlipForPrint.batchLines.length > 0 ? (
-                      selectedIssueSlipForPrint.batchLines.map((line: any, bIdx: number) => (
-                        <tr key={bIdx}>
-                          <td className="p-2.5 font-semibold text-[#17191c]">{selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode}</td>
-                          <td className="p-2.5 font-mono font-bold text-[#c09748]">{line.supplierBatchNo || line.batchId}</td>
-                          <td className="p-2.5 font-mono text-[#777b86]">{line.grnNo || selectedIssueSlipForPrint.grnNo}</td>
-                          <td className="p-2.5 font-mono text-[#777b86]">{line.expiryDate || 'N/A (Substrate)'}</td>
-                          <td className="p-2.5 text-center font-mono font-bold text-sm text-[#17191c] bg-[#faf7ed]">
-                            {line.issuedQty} {line.uom || selectedIssueSlipForPrint.uom}
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td className="p-2.5 font-mono font-bold text-[#c09748]">{selectedIssueSlipForPrint.partCode}</td>
-                        <td className="p-2.5 font-semibold text-[#17191c]">{selectedIssueSlipForPrint.customer}</td>
-                        <td className="p-2.5 font-mono text-[#777b86]">{selectedIssueSlipForPrint.grnNo}</td>
-                        <td className="p-2.5 font-mono text-[#777b86]">Standard Batch</td>
-                        <td className="p-2.5 text-center font-mono font-bold text-sm text-[#17191c] bg-[#faf7ed]">
-                          {selectedIssueSlipForPrint.qty} {selectedIssueSlipForPrint.uom}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedIssueSlipForPrint(null)}
+            title="Material Issue Note (MIN)"
+            refNo={selectedIssueSlipForPrint.slipNo}
+            statusBadge={{
+              label: selectedIssueSlipForPrint.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
+              tone: selectedIssueSlipForPrint.hasOverride ? 'amber' : 'emerald'
+            }}
+            heroSlots={[
+              { label: 'Issue Date', value: formatDateDDMMYYYY(selectedIssueSlipForPrint.filterDate || selectedIssueSlipForPrint.date), mono: true },
+              { label: 'Job Card', value: selectedIssueSlipForPrint.jobCardId, mono: true },
+              { label: 'Source GRN', value: selectedIssueSlipForPrint.grnNo, mono: true },
+              { label: 'Issued To', value: selectedIssueSlipForPrint.issuedTo }
+            ]}
+            metadataFields={[
+              { label: 'Customer / Party', value: selectedIssueSlipForPrint.customer },
+              { label: 'Part Code', value: selectedIssueSlipForPrint.partCode || '-', mono: true },
+              { label: 'Part Description', value: selectedIssueSlipForPrint.partDescription || '-' }
+            ]}
+            tableTitle={`Issued Items Breakdown (${rows.length})`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={footerSummaryRows}
+            signoffs={[
+              { label: 'Store Incharge', value: currentUser.name },
+              { label: 'Received By (Floor)', value: selectedIssueSlipForPrint.issuedTo }
+            ]}
+            remarks={selectedIssueSlipForPrint.overrideRemark || selectedIssueSlipForPrint.remarks}
+            actions={[
+              {
+                label: 'Download PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => handleDownloadMinPdf(selectedIssueSlipForPrint)
+              },
+              {
+                label: 'Print Slip',
+                icon: <Printer className="w-3.5 h-3.5" />,
+                variant: 'primary',
+                onClick: () => window.print()
+              }
+            ]}
+          />
+        );
+      })()}
 
-              {/* Custody Signature Signoffs */}
-              <div className="pt-6 grid grid-cols-2 gap-8 text-center text-xs">
-                <div className="border-t border-[#ececec] pt-2">
-                  <div className="font-bold text-[#17191c]">Store Incharge Sign</div>
-                  <div className="text-[10px] text-[#777b86]">PK Stores Team</div>
-                </div>
-                <div className="border-t border-[#ececec] pt-2">
-                  <div className="font-bold text-[#17191c]">Received By (Floor Incharge)</div>
-                  <div className="text-[10px] text-[#777b86]">{selectedIssueSlipForPrint.issuedTo}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* PENDING IQC LOT VIEW DETAILS MODAL */}
-      {selectedPendingJobForView && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-4xl w-full border border-[#ececec] shadow-2xl p-4 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="space-y-2 border-b border-[#f2f2f3] pb-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-4 h-4 text-[#8a6521]" />
-                  </div>
-                  <div>
-                    <h3 className="font-serif font-normal text-base sm:text-xl text-[#17191c] leading-tight">
-                      IQC Cleared Inward Lot Inspection Details
-                    </h3>
-                    <p className="text-[11px] text-[#777b86]">
-                      Physical Verification, 20% Sampling, & Store Intake Clearance
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPendingJobForView(null)}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] hover:text-[#17191c] hover:bg-gray-100 flex items-center justify-center font-bold text-sm cursor-pointer shrink-0 transition"
-                >
-                  ✕
-                </button>
-              </div>
+      {/* PENDING IQC LOT VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedPendingJobForView && (() => {
+        const rawItems = selectedPendingJobForView.items || [];
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
+          { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
+          { key: 'challan', label: 'CHALLAN QTY', align: 'center', widthClass: 'w-28', mono: true },
+          { key: 'verified', label: 'IQC VERIFIED', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
 
-              {/* Metadata Badges Strip */}
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[10.5px] sm:text-[11px]">
-                <span className="font-mono font-bold text-[#c09748] bg-[#faf7ed] px-2.5 py-0.5 rounded-full border border-[#f4e5be]">
-                  {selectedPendingJobForView.inwardSrNo}
-                </span>
-                <span className="font-mono font-bold text-[#17191c] bg-[#fafafb] px-2.5 py-0.5 rounded-full border border-[#ececec]">
-                  IQC: {selectedPendingJobForView.reportNo}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                  <span>IQC Approved (Passed)</span>
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full font-mono bg-gray-100 text-[#777b86] border border-gray-200 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#777b86]" />
-                  <span>{selectedPendingJobForView.generatedTimestamp || formatDateDDMMYYYY(selectedPendingJobForView.receivedDate)}</span>
-                </span>
-              </div>
-            </div>
+        const rows: RecordDetailTableRow[] =
+          rawItems.length > 0
+            ? rawItems.map((item: any, idx: number) => {
+                const itQty = item.actualQty || item.quantity || selectedPendingJobForView.totalQty;
+                return {
+                  id: item.id || String(idx + 1),
+                  cells: {
+                    sr: idx + 1,
+                    desc: item.materialName || selectedPendingJobForView.partDescription,
+                    challan: Number(item.challanQty || itQty).toLocaleString('en-IN'),
+                    verified: Number(itQty).toLocaleString('en-IN'),
+                    unit: item.unit || selectedPendingJobForView.uom || 'Pcs'
+                  }
+                };
+              })
+            : [
+                {
+                  id: '1',
+                  cells: {
+                    sr: 1,
+                    desc: selectedPendingJobForView.partDescription || 'Raw Substrate',
+                    challan: Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN'),
+                    verified: Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN'),
+                    unit: selectedPendingJobForView.uom || 'Pcs'
+                  }
+                }
+              ];
 
-            {/* 8 Structured Summary Cards Matrix */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-              {/* Card 1 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Inward & IQC Ref</span>
-                <div className="font-mono font-bold text-xs sm:text-sm text-[#c09748]">{selectedPendingJobForView.inwardSrNo}</div>
-                <div className="text-[11px] text-[#777b86] font-mono">IQC: {selectedPendingJobForView.reportNo}</div>
-              </div>
+        const footerSummaryRows: RecordDetailFooterRow[] = [
+          {
+            label: 'Verified Total Quantity',
+            qty: Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN'),
+            unit: selectedPendingJobForView.uom || 'Pcs',
+            highlighted: true
+          }
+        ];
 
-              {/* Card 2 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Supplier / Customer</span>
-                <div className="font-semibold text-xs text-[#17191c] truncate" title={selectedPendingJobForView.vendorCustomer}>
-                  {selectedPendingJobForView.vendorCustomer}
-                </div>
-                <div className="text-[11px] font-mono text-[#777b86]">
-                  Challan: <strong className="text-[#17191c]">{selectedPendingJobForView.invoiceChallanNo}</strong>
-                </div>
-              </div>
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedPendingJobForView(null)}
+            title="IQC Cleared Lot Details"
+            refNo={selectedPendingJobForView.reportNo}
+            statusBadge={{ label: 'IQC Passed', tone: 'emerald' }}
+            heroSlots={[
+              { label: 'Inward Ref', value: selectedPendingJobForView.inwardSrNo, mono: true },
+              { label: 'Challan No.', value: selectedPendingJobForView.invoiceChallanNo, mono: true },
+              { label: 'Challan Date', value: formatDateDDMMYYYY(selectedPendingJobForView.invoiceChallanDate), mono: true },
+              { label: 'Received Date', value: formatDateDDMMYYYY(selectedPendingJobForView.receivedDate), mono: true }
+            ]}
+            metadataFields={[
+              { label: 'Supplier / Party', value: selectedPendingJobForView.vendorCustomer },
+              { label: 'Vehicle No.', value: selectedPendingJobForView.vehicleNo || '-', mono: true },
+              { label: '20% AQL Sample', value: `${selectedPendingJobForView.aqlSampleChecked || 50} Sampled • ${selectedPendingJobForView.aqlRejectQty || 0} Defect`, mono: true },
+              { label: 'Material Summary', value: selectedPendingJobForView.partDescription || 'Raw Substrate' }
+            ]}
+            tableTitle={`Physical Verification (${rows.length} Item${rows.length === 1 ? '' : 's'})`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={footerSummaryRows}
+            signoffs={[
+              { label: 'IQC Inspector', value: selectedPendingJobForView.preparedBy },
+              { label: 'Production Approval', value: selectedPendingJobForView.verifiedBy }
+            ]}
+            actions={[
+              ...(isStoreIncharge
+                ? [
+                    {
+                      label: 'Accept & Create GRN',
+                      icon: <Plus className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        const job = selectedPendingJobForView;
+                        setSelectedPendingJobForView(null);
+                        handleOpenGrnForPending(job);
+                      }
+                    }
+                  ]
+                : []),
+              ...(selectedPendingJobForView.iqcRecord
+                ? [
+                    {
+                      label: 'IQC PDF',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      variant: 'primary' as const,
+                      onClick: () => downloadStandardIQCPdf(selectedPendingJobForView.iqcRecord)
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        );
+      })()}
 
-              {/* Card 3 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Vehicle & Transport</span>
-                <div className="font-mono font-bold text-xs text-[#17191c]">{selectedPendingJobForView.vehicleNo}</div>
-                <div className="text-[11px] text-[#777b86]">Gate Security Verified</div>
-              </div>
+      {/* FLOOR DEMAND (MRN) VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedMrnForView && (() => {
+        const req = selectedMrnForView;
+        const canIssue = req.status === 'Pending Store Issue' || req.status === 'Partially Issued';
+        const isAutoGeneratedRemarks = req.productionRemarks?.startsWith('Auto-generated from Job Card creation');
 
-              {/* Card 4 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Verified Total Qty</span>
-                <div className="font-mono font-bold text-sm text-emerald-800">
-                  {Number(selectedPendingJobForView.totalQty).toLocaleString('en-IN')} {selectedPendingJobForView.uom}
-                </div>
-                <div className="text-[11px] text-emerald-700 font-medium">100% Cleared for Store Intake</div>
-              </div>
+        const statusBadge = req.status === 'Discrepancy Flagged'
+          ? { label: req.status, tone: 'rose' as const }
+          : req.status === 'Received by Production'
+          ? { label: req.status, tone: 'emerald' as const }
+          : req.status === 'Dispatched by Store'
+          ? { label: req.status, tone: 'blue' as const }
+          : { label: req.status, tone: 'amber' as const };
 
-              {/* Card 5 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Material Description</span>
-                <div className="font-medium text-xs text-[#17191c] truncate" title={selectedPendingJobForView.partDescription}>
-                  {selectedPendingJobForView.partDescription}
-                </div>
-                <div className="text-[11px] text-[#777b86]">{selectedPendingJobForView.items?.length || 1} Line Item(s)</div>
-              </div>
+        const mergedLines: Array<{
+          itemName: string;
+          rawCategory: RequisitionLineItem['category'];
+          partCode: string;
+          requestedQty: number;
+          issuedQty: number;
+          uom: string;
+        }> = [];
+        (req.requisitionLines || []).forEach((l: RequisitionLineItem) => {
+          if (l.category === 'COMPANY_CONSUMABLE') {
+            const existing = mergedLines.find(
+              x =>
+                x.rawCategory === 'COMPANY_CONSUMABLE' &&
+                x.itemName.trim().toLowerCase() === String(l.itemName || '').trim().toLowerCase() &&
+                x.uom === l.uom
+            );
+            if (existing) {
+              existing.requestedQty = Number((existing.requestedQty + Number(l.requestedQty || 0)).toFixed(2));
+              existing.issuedQty = Number((existing.issuedQty + Number(l.issuedQty || 0)).toFixed(2));
+              return;
+            }
+          }
+          mergedLines.push({
+            itemName: l.itemName,
+            rawCategory: l.category,
+            partCode: (l.partCode || l.itemCode || '').trim(),
+            requestedQty: Number(l.requestedQty || 0),
+            issuedQty: Number(l.issuedQty || 0),
+            uom: l.uom || req.uom
+          });
+        });
 
-              {/* Card 6 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">20% AQL Sampling</span>
-                <div className="font-mono font-bold text-xs text-emerald-800 flex items-center gap-1.5">
-                  <span>{selectedPendingJobForView.aqlSampleChecked || 50} Sampled</span>
-                  <span className="inline-block w-1 h-1 rounded-full bg-emerald-600 shrink-0" />
-                  <span>0 Defect</span>
-                </div>
-                <div className="text-[11px] text-emerald-700 font-medium">Within IATF Standard Norms</div>
-              </div>
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'item', label: 'MATERIAL DESCRIPTION', align: 'left' },
+          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'req', label: 'DEMANDED', align: 'right', widthClass: 'w-24', mono: true },
+          { key: 'iss', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'emerald' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
 
-              {/* Card 7 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">IQC Inspector</span>
-                <div className="font-semibold text-xs text-[#17191c] truncate">{selectedPendingJobForView.preparedBy}</div>
-                <div className="text-[11px] text-emerald-700 font-medium">Quality Clearance Signed</div>
-              </div>
+        const rows: RecordDetailTableRow[] =
+          mergedLines.length > 0
+            ? mergedLines.map((line, i) => ({
+                id: String(i + 1),
+                cells: {
+                  sr: i + 1,
+                  item: line.itemName,
+                  code: line.partCode || '-',
+                  req: line.requestedQty.toLocaleString('en-IN'),
+                  iss: line.issuedQty.toLocaleString('en-IN'),
+                  unit: line.uom
+                },
+                mobileTitle: line.itemName,
+                mobileSubcode: `${line.partCode ? `${line.partCode} • ` : ''}Issued: ${line.issuedQty.toLocaleString('en-IN')} ${line.uom}`,
+                mobileQty: `${line.requestedQty.toLocaleString('en-IN')} ${line.uom}`
+              }))
+            : [
+                {
+                  id: '1',
+                  cells: {
+                    sr: 1,
+                    item: req.partDescription || 'Coating Line Material',
+                    code: req.partCode || '-',
+                    req: Number(req.requestedQty || 0).toLocaleString('en-IN'),
+                    iss: Number(req.issuedQty || 0).toLocaleString('en-IN'),
+                    unit: req.uom
+                  },
+                  mobileTitle: req.partDescription || 'Coating Line Material',
+                  mobileSubcode: `${req.partCode ? `${req.partCode} • ` : ''}Issued: ${Number(req.issuedQty || 0).toLocaleString('en-IN')} ${req.uom}`,
+                  mobileQty: `${Number(req.requestedQty || 0).toLocaleString('en-IN')} ${req.uom}`
+                }
+              ];
 
-              {/* Card 8 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block">Production Approval</span>
-                <div className="font-semibold text-xs text-emerald-800 truncate">{selectedPendingJobForView.verifiedBy}</div>
-                <div className="text-[11px] text-[#777b86]">Sign-off Verified</div>
-              </div>
-            </div>
+        const displayTotalQty =
+          req.status === 'Partially Issued'
+            ? Math.max(0, Number(req.pendingQty ?? (Number(req.requestedQty || 0) - Number(req.issuedQty || 0))))
+            : Number(req.requestedQty || 0);
 
-            {/* Line Items Breakdown Table */}
-            {selectedPendingJobForView.items && selectedPendingJobForView.items.length > 0 && (
+        const groupedPainters =
+          req.painterDemands && req.painterDemands.length > 0
+            ? groupPainterDemandsByPainter(req.painterDemands)
+            : [];
+
+        const shortPriority = req.urgency?.includes('High')
+          ? 'High'
+          : req.urgency?.includes('Urgent')
+            ? 'Urgent'
+            : 'Normal';
+        const priorityTone = req.urgency?.includes('High')
+          ? ('rose' as const)
+          : req.urgency?.includes('Urgent')
+            ? ('amber' as const)
+            : ('default' as const);
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedMrnForView(null)}
+            title="Floor Material Demand (MRN)"
+            refNo={req.mrnNo}
+            statusBadge={statusBadge}
+            heroSlots={[
+              { label: 'Job Card No.', value: req.jobCardNo, mono: true, tone: 'gold' },
+              { label: 'Store MIN Slip', value: req.issuedSlipNo || 'Pending Issue', mono: true, tone: req.issuedSlipNo ? 'default' : 'amber' },
+              { label: 'Demand Date', value: formatDateDDMMYYYY(req.date), mono: true },
+              { label: 'Demand Time', value: req.time || '-', mono: true }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: req.customer },
+              { label: 'Priority', value: shortPriority, tone: priorityTone },
+              { label: 'Plant Unit', value: req.plant }
+            ]}
+            tableTitle={`Demanded Materials (${rows.length})`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={[
+              {
+                label: req.status === 'Partially Issued' ? 'Pending Floor Balance' : 'Total Demanded Quantity',
+                qty: displayTotalQty.toLocaleString('en-IN'),
+                unit: req.uom,
+                highlighted: true
+              }
+            ]}
+            signoffs={[
+              { label: 'Raised By (Production)', value: req.requestedBy },
+              ...(req.storeInchargeName ? [{ label: 'Issued By (Store)', value: req.storeInchargeName }] : [])
+            ]}
+            remarks={!isAutoGeneratedRemarks ? req.productionRemarks : undefined}
+            actions={
+              canIssue && isStoreIncharge
+                ? [
+                    {
+                      label: req.status === 'Partially Issued' ? 'Transfer Balance to Floor' : 'Review & Transfer to Floor',
+                      icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                      variant: 'gold',
+                      onClick: () => {
+                        setSelectedMrnForView(null);
+                        setSelectedMrnForWizard(req);
+                        setShowIssueWizard(true);
+                      }
+                    }
+                  ]
+                : []
+            }
+          >
+            {groupedPainters.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                    Material Line Items Physical Verification ({selectedPendingJobForView.items.length} Items)
-                  </span>
-                  <span className="text-[11px] font-mono text-[#777b86]">
-                    Challan vs IQC Count
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+                    Painter-Wise Allocation ({groupedPainters.length} Painter{groupedPainters.length > 1 ? 's' : ''})
                   </span>
                 </div>
-
-                <div className="border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-[#f2f2f3] text-[#17191c] font-semibold border-b border-[#ececec]">
-                        <tr>
-                          <th className="p-3 w-10 text-center">#</th>
-                          <th className="p-3 min-w-[180px]">Material Description</th>
-                          <th className="p-3 text-center whitespace-nowrap">Challan Inward Qty</th>
-                          <th className="p-3 text-center whitespace-nowrap">IQC Verified Qty</th>
-                          <th className="p-3 text-center whitespace-nowrap">AQL Sample Status</th>
-                          <th className="p-3 text-right min-w-[140px]">Remarks</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                        {selectedPendingJobForView.items.map((item: any, itIdx: number) => {
-                          const itName = item.materialName || selectedPendingJobForView.partDescription;
-                          const itQty = item.actualQty || item.quantity || selectedPendingJobForView.totalQty;
-                          const sSize = item.sampleSize || selectedPendingJobForView.aqlSampleChecked || 50;
-                          const rQty = item.rejectQty !== undefined ? item.rejectQty : (selectedPendingJobForView.aqlRejectQty || 0);
-
-                          return (
-                            <tr key={itIdx} className="hover:bg-[#fafafb] transition">
-                              <td className="p-3 text-center font-mono text-[#777b86]">{itIdx + 1}</td>
-                              <td className="p-3 font-medium text-[#17191c]">{itName}</td>
-                              <td className="p-3 text-center font-mono">{item.challanQty || itQty} {item.unit || selectedPendingJobForView.uom}</td>
-                              <td className="p-3 text-center font-mono font-bold text-emerald-800 bg-emerald-50/40">
-                                {itQty} {item.unit || selectedPendingJobForView.uom}
-                              </td>
-                              <td className="p-3 text-center">
-                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1.5">
-                                  <span>{sSize} Sampled</span>
-                                  <span className="inline-block w-1 h-1 rounded-full bg-emerald-600 shrink-0" />
-                                  <span>{rQty} Defect</span>
-                                  <span className="inline-block w-1 h-1 rounded-full bg-emerald-600 shrink-0" />
-                                  <span>Pass</span>
-                                </span>
-                              </td>
-                              <td className="p-3 text-right text-[11px] text-[#777b86]">
-                                {item.defectDetail || 'Clean Intact Substrates'}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                <div className="border border-[#ececec] rounded-[16px] divide-y divide-[#ececec] bg-[#fafafb]">
+                  {groupedPainters.map(gp => (
+                    <div key={gp.painterKey} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="text-[#17191c]">
+                        <strong>{gp.painterName}</strong>
+                        <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
+                        {gp.partyBreakdownLabel && (
+                          <span className="text-[#777b86] ml-2">
+                            • <strong className="text-[#8a6521]">{gp.partyBreakdownLabel}</strong>
+                          </span>
+                        )}
+                      </div>
+                      {gp.companyMaterials.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {gp.companyMaterials.map((cm, cmi) => (
+                            <span key={cmi} className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10px] font-mono text-[#17191c]">
+                              {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
+          </RecordDetailsModal>
+        );
+      })()}
 
-            {/* Modal Actions Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-[#ececec]">
-              <div className="text-[11px] text-[#777b86] font-mono text-center sm:text-left hidden lg:block">
-                ISO 9001:2015 & IATF 16949 Verified Quality Clearance Record
-              </div>
+      {/* FG DISPATCH LOT VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedFgSlipForView && (() => {
+        const slip = selectedFgSlipForView;
+        const okQty = slip.packedOkQty ?? slip.packedQty ?? 0;
+        const dispQty = slip.dispatchedQty || 0;
+        const fgBal = Math.max(0, okQty - dispQty);
+        const linkedRel = qualityReleases.find(
+          r =>
+            (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
+            (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
+            r.woNo === slip.woNo
+        );
+        const pdiCleared = linkedRel?.pdiStatus === 'Cleared for Invoicing';
+        const linkedInv = billingInvoices.find(
+          inv => (slip.woNo && inv.woNo === slip.woNo) || (slip.jobCardNo && inv.woNo === slip.jobCardNo)
+        );
 
-              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const job = selectedPendingJobForView;
-                    setSelectedPendingJobForView(null);
-                    handleOpenGrnForPending(job);
-                  }}
-                  className="flex items-center justify-center gap-1.5 px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                  <span>Accept & Create GRN</span>
-                </button>
+        const statusBadge =
+          fgBal > 0
+            ? { label: dispQty > 0 ? 'Partial FG' : 'In FG Store', tone: 'gold' as const }
+            : slip.gateOutwardPassNo
+              ? { label: 'Gate Cleared', tone: 'emerald' as const }
+              : { label: 'Dispatched', tone: 'blue' as const };
 
-                {selectedPendingJobForView.iqcRecord && (
-                  <button
-                    type="button"
-                    onClick={() => downloadStandardIQCPdf(selectedPendingJobForView.iqcRecord)}
-                    className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span>Download IQC PDF</span>
-                  </button>
-                )}
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'model', label: 'MODEL / PART NAME', align: 'left' },
+          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-28', mono: true },
+          { key: 'boxes', label: 'BOX NO.', align: 'left', widthClass: 'w-28', mono: true },
+          { key: 'packed', label: 'PACKED OK', align: 'right', widthClass: 'w-24', mono: true },
+          { key: 'dispatched', label: 'DISPATCHED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
+          { key: 'balance', label: 'FG BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'emerald' }
+        ];
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedPendingJobForView(null)}
-                  className="flex items-center justify-center px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+        const rows: RecordDetailTableRow[] = [
+          {
+            id: slip.slipNo,
+            cells: {
+              sr: 1,
+              model: slip.model || slip.partDescription || slip.partCode,
+              code: slip.partCode || '-',
+              boxes: slip.boxNo || '-',
+              packed: okQty.toLocaleString('en-IN'),
+              dispatched: dispQty.toLocaleString('en-IN'),
+              balance: fgBal.toLocaleString('en-IN')
+            },
+            mobileTitle: slip.model || slip.partDescription || slip.partCode,
+            mobileSubcode: `${slip.partCode || '-'} • Box: ${slip.boxNo || '-'} • Packed: ${okQty.toLocaleString('en-IN')} Pcs`,
+            mobileQty: `${fgBal.toLocaleString('en-IN')} Pcs FG`
+          }
+        ];
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedFgSlipForView(null)}
+            title="FG Dispatch Lot Details"
+            refNo={slip.slipNo}
+            statusBadge={statusBadge}
+            heroSlots={[
+              { label: 'Job Card / WO', value: slip.jobCardNo || slip.woNo || '-', mono: true, tone: 'gold' },
+              { label: 'Packing Date', value: formatDateDDMMYYYY(slip.date), mono: true },
+              { label: 'PDI Status', value: pdiCleared ? 'Cleared' : 'Awaiting PDI', tone: pdiCleared ? 'emerald' : 'amber' },
+              { label: 'Gate Out Pass', value: slip.gateOutwardPassNo || (dispQty > 0 ? 'Pending Gate' : 'In FG Store'), mono: Boolean(slip.gateOutwardPassNo) }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: slip.customer },
+              { label: 'Total Boxes', value: slip.totalBoxes ? `${slip.totalBoxes} Boxes` : '-' },
+              { label: 'Tally / Invoice', value: linkedInv ? linkedInv.invoiceNo : dispQty > 0 ? 'Billing Ready' : 'Not Billed', mono: Boolean(linkedInv) }
+            ]}
+            tableTitle="Packed FG Lot Breakdown (1)"
+            tableTotalLabel={`Packed: ${okQty.toLocaleString('en-IN')} Pcs`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={[
+              {
+                label: 'Available FG Balance',
+                qty: fgBal.toLocaleString('en-IN'),
+                unit: 'Pcs',
+                highlighted: true
+              }
+            ]}
+            signoffs={[
+              { label: 'Packed By', value: slip.packedBy || 'Packing Desk' },
+              { label: 'OQC Verification', value: slip.qcVerified ? 'Approved' : 'Pending QC' }
+            ]}
+            actions={[
+              ...(fgBal > 0 && isStoreIncharge
+                ? [
+                    {
+                      label: 'Dispatch FG',
+                      icon: <Truck className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                        setLastDispatchedSlipNo(slip.slipNo);
+                        setSelectedFgSlipForView(null);
+                        setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Queued for Security Outward & Tally Billing Slip ready!`);
+                        setTimeout(() => setEmailSentToast(null), 5000);
+                      }
+                    }
+                  ]
+                : []),
+              ...(dispQty > 0
+                ? [
+                    {
+                      label: 'Billing Info PDF',
+                      icon: <FileText className="w-3.5 h-3.5" />,
+                      variant: fgBal === 0 ? ('gold' as const) : ('primary' as const),
+                      onClick: () => triggerBillingInfoSlipDownload([slip])
+                    }
+                  ]
+                : []),
+              ...(linkedRel
+                ? [
+                    {
+                      label: 'OQC PDF',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      variant: 'primary' as const,
+                      onClick: () => downloadStandardOqcPdf(linkedRel)
+                    }
+                  ]
+                : []),
+              ...(linkedRel && pdiCleared
+                ? [
+                    {
+                      label: 'PDI PDF',
+                      icon: <Printer className="w-3.5 h-3.5" />,
+                      variant: 'primary' as const,
+                      onClick: () => downloadStandardPdiPdf(linkedRel)
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        );
+      })()}
     </div>
   );
 };

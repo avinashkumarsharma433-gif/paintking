@@ -1,38 +1,34 @@
 import React, { useState, useMemo } from 'react';
-import { usePortalStore } from '../context/PortalStoreContext';
-import { StockBatch, StockCategory, StockMaterialType } from '../types/portalTypes';
-import { matchesPlant } from '../utils/portalAuth';
-import { 
-  calculateBatchShelfLife, 
+import {
+  GoodsReceiptNote,
+  JobCard,
+  MaterialInwardRecord,
+  MaterialRequisitionNote,
+  PlantLocation,
+  StockBatch,
+  StockCategory,
+  StockMaterialType
+} from '../types/portalTypes';
+import {
+  calculateBatchShelfLife,
   getEligibleSortedBatches,
-  isChemicalConsumable,
   extractYearMonthKey,
   toComparableDateKey,
   formatOrdinalLot
 } from '../utils/stockEngine';
-import { 
-  Search, 
-  Boxes, 
-  Clock, 
-  ChevronDown, 
-  ChevronUp, 
-  Sparkles, 
-  ShieldAlert, 
-  Tag, 
-  Layers, 
-  Warehouse,
-  Flame,
-  XCircle,
-  FileText,
-  User,
-  ArrowRight,
-  CheckCircle2,
-  Calendar,
-  Building2,
-  Palette
-} from 'lucide-react';
+import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { ListFilterState, matchesDateRange } from './ListFilterBar';
+import { UnreadRecordDot } from './UnreadRecordDot';
+import {
+  RecordDetailsModal,
+  RecordDetailField,
+  RecordDetailHeroSlot,
+  RecordDetailTableColumn,
+  RecordDetailTableRow
+} from './RecordDetailsModal';
+import { Boxes, Eye, User } from 'lucide-react';
 
-interface JobCardDeduction {
+export interface JobCardDeduction {
   jobCardNo: string;
   customer?: string;
   woNo?: string;
@@ -45,7 +41,7 @@ interface JobCardDeduction {
   status?: string;
 }
 
-interface PartyModelGroup {
+export interface PartyModelGroup {
   modelKey: string;
   itemName: string;
   partCode: string;
@@ -57,7 +53,7 @@ interface PartyModelGroup {
   deductions: JobCardDeduction[];
 }
 
-interface BatchGroupItem {
+export interface BatchGroupItem {
   itemKey: string;
   groupType: 'CLASSIFICATION' | 'SUBSTRATE';
   materialType: StockMaterialType | string;
@@ -76,1211 +72,844 @@ interface BatchGroupItem {
   totalBoxes?: string;
   monthlyLotNo?: string;
   monthlyLotMonth?: string;
+  primaryGrnNo: string;
+  primaryDate: string;
   nearExpiryCount: number;
   expiredCount: number;
+  hasHoldBatch: boolean;
   firstToIssueBatchId?: string;
   strategy: string;
   batches: StockBatch[];
   partyModels?: PartyModelGroup[];
+  deductions: JobCardDeduction[];
 }
 
-export const BatchLedger: React.FC = () => {
-  const { stockBatches, activePlant, jobCards, materialRequisitions, grnList, materialInwardLogs } = usePortalStore();
+const resolveMaterialType = (batch: StockBatch): string => {
+  if (batch.category === 'PARTY_MATERIAL') return 'substrate';
+  if (batch.materialType && batch.materialType !== 'substrate') return batch.materialType;
+  const name = (batch.itemName || '').toLowerCase();
+  const code = (batch.itemCode || '').toLowerCase();
+  if (name.includes('thinner') || code.includes('thn') || name.includes('solvent')) return 'thinner';
+  if (name.includes('hardener') || code.includes('hdn') || name.includes('isocyanate') || name.includes('catalyst')) return 'hardener';
+  if (name.includes('primer') || code.includes('prm') || name.includes('undercoat')) return 'primer';
+  if (name.includes('clear') || code.includes('clr') || name.includes('lacquer')) return 'clear_coat';
+  if (name.includes('ink') || code.includes('ink')) return 'uv_ink';
+  if (name.includes('activator')) return 'activator';
+  if (name.includes('paint') || code.includes('pt-') || name.includes('basecoat') || name.includes('gloss') || name.includes('matte') || name.includes('red') || name.includes('black')) return 'paint';
+  return 'consumable';
+};
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | StockCategory>('ALL');
-  const [partyFilter, setPartyFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'AVAILABLE' | 'NEAR_EXPIRY' | 'EXPIRED' | 'HOLD' | 'EXHAUSTED'>('ALL');
-  const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
-  const [expandedModels, setExpandedModels] = useState<Record<string, boolean>>({});
+const getClassificationTitle = (type: string): string => {
+  switch (type) {
+    case 'paint': return 'Paint / Basecoat';
+    case 'thinner': return 'Thinner / Reducer';
+    case 'hardener': return 'Hardener / Catalyst';
+    case 'primer': return 'Primer / Undercoat';
+    case 'clear_coat': return 'Clear Coat / PU Lacquer';
+    case 'activator': return 'Activator / Immersion';
+    case 'uv_ink': return 'UV Ink / Printing';
+    case 'consumable': return 'Other Consumables';
+    default: return 'Company Consumable';
+  }
+};
 
-  // Toggle item expansion
-  const toggleExpand = (itemKey: string) => {
-    setExpandedItems(prev => ({ ...prev, [itemKey]: !prev[itemKey] }));
-  };
+export const getShortStockRef = (group: BatchGroupItem): string => {
+  if (group.category === 'PARTY_MATERIAL') {
+    if (group.monthlyLotNo) return `Lot ${group.monthlyLotNo}`;
+    return group.challanNo || group.primaryGrnNo || 'LOT';
+  }
+  switch (group.materialType) {
+    case 'paint': return 'PAINT';
+    case 'thinner': return 'THINNER';
+    case 'hardener': return 'HARDENER';
+    case 'primer': return 'PRIMER';
+    case 'clear_coat': return 'CLEAR';
+    case 'activator': return 'ACTIVATOR';
+    case 'uv_ink': return 'UV INK';
+    default: return 'CONSUMABLE';
+  }
+};
 
-  // Toggle Job Card deductions expansion for a Party model
-  const toggleModelExpand = (modelKey: string) => {
-    setExpandedModels(prev => ({
-      ...prev,
-      [modelKey]: !prev[modelKey]
-    }));
-  };
+const getBatchDeductions = (
+  batch: StockBatch,
+  materialRequisitions: MaterialRequisitionNote[],
+  jobCards: JobCard[]
+): JobCardDeduction[] => {
+  const deductions: JobCardDeduction[] = [];
+  const seenJobCards = new Set<string>();
 
-  const expandAll = () => {
-    const allExpanded: Record<string, boolean> = {};
-    const allModelsExpanded: Record<string, boolean> = {};
-    groupedItems.forEach(g => {
-      allExpanded[g.itemKey] = true;
-      g.partyModels?.forEach(m => {
-        allModelsExpanded[m.modelKey] = true;
+  materialRequisitions.forEach(req => {
+    const matchingBatchLine = req.batchLines?.find(bl =>
+      bl.batchId === batch.batchId ||
+      (bl.grnNo === batch.grnNo && bl.supplierBatchNo === batch.supplierBatchNo)
+    );
+
+    if (matchingBatchLine) {
+      const jc = jobCards.find(j => j.jobCardNo === req.jobCardNo);
+      seenJobCards.add(req.jobCardNo);
+      deductions.push({
+        jobCardNo: req.jobCardNo,
+        customer: req.customer || jc?.customer || 'Direct Line Issue',
+        woNo: req.woNo || jc?.woNo || '-',
+        minNo: req.issuedSlipNo || req.minNo || 'MIN-SLIP',
+        issuedQty: matchingBatchLine.issuedQty,
+        uom: matchingBatchLine.uom || batch.uom,
+        date: req.storeIssuedTimestamp || req.date,
+        painterName: jc?.assignedPainterName || jc?.painterName || 'Assigned Operator',
+        boothNo: jc?.dept || 'Production Shop',
+        status: req.status
       });
-    });
-    setExpandedItems(allExpanded);
-    setExpandedModels(allModelsExpanded);
-  };
-
-  const collapseAll = () => {
-    setExpandedItems({});
-    setExpandedModels({});
-  };
-
-  // Helper to resolve material classification type
-  const resolveMaterialType = (batch: StockBatch): string => {
-    if (batch.category === 'PARTY_MATERIAL') return 'substrate';
-    if (batch.materialType && batch.materialType !== 'substrate') return batch.materialType;
-    const name = (batch.itemName || '').toLowerCase();
-    const code = (batch.itemCode || '').toLowerCase();
-    if (name.includes('thinner') || code.includes('thn') || name.includes('solvent')) return 'thinner';
-    if (name.includes('hardener') || code.includes('hdn') || name.includes('isocyanate') || name.includes('catalyst')) return 'hardener';
-    if (name.includes('primer') || code.includes('prm') || name.includes('undercoat')) return 'primer';
-    if (name.includes('clear') || code.includes('clr') || name.includes('lacquer')) return 'clear_coat';
-    if (name.includes('ink') || code.includes('ink')) return 'uv_ink';
-    if (name.includes('activator')) return 'activator';
-    if (name.includes('paint') || code.includes('pt-') || name.includes('basecoat') || name.includes('gloss') || name.includes('matte') || name.includes('red') || name.includes('black')) return 'paint';
-    return 'consumable';
-  };
-
-  // Human readable title for each classification
-  const getClassificationTitle = (type: string): string => {
-    switch (type) {
-      case 'paint': return 'Paint / Basecoat';
-      case 'thinner': return 'Thinner / Reducer';
-      case 'hardener': return 'Hardener / Catalyst';
-      case 'primer': return 'Primer / Undercoat';
-      case 'clear_coat': return 'Clear Coat / PU Lacquer';
-      case 'activator': return 'Activator / Immersion';
-      case 'uv_ink': return 'UV Ink / Printing';
-      case 'consumable': return 'Other Consumables';
-      default: return 'Company Consumable';
+      return;
     }
-  };
 
-  // Deductions resolver: Which Job Card took how much from which batch/GRN?
-  const getBatchDeductions = (batch: StockBatch): JobCardDeduction[] => {
-    const deductions: JobCardDeduction[] = [];
-    const seenJobCards = new Set<string>();
+    const matchingReqLine = req.requisitionLines?.find(rl =>
+      (rl.itemCode && rl.itemCode === batch.itemCode) ||
+      (rl.materialType && rl.materialType === batch.materialType) ||
+      (rl.itemName && rl.itemName.toLowerCase() === batch.itemName.toLowerCase())
+    );
 
-    // 1. Trace from Material Requisitions (MIN Slips)
-    materialRequisitions.forEach(req => {
-      const matchingBatchLine = req.batchLines?.find(bl => 
-        bl.batchId === batch.batchId || 
-        (bl.grnNo === batch.grnNo && bl.supplierBatchNo === batch.supplierBatchNo)
-      );
-
-      if (matchingBatchLine) {
-        const jc = jobCards.find(j => j.jobCardNo === req.jobCardNo);
+    if (matchingReqLine && matchingReqLine.issuedQty && matchingReqLine.issuedQty > 0 && req.sourceGrnNo?.includes(batch.grnNo)) {
+      const jc = jobCards.find(j => j.jobCardNo === req.jobCardNo);
+      if (!seenJobCards.has(req.jobCardNo)) {
         seenJobCards.add(req.jobCardNo);
         deductions.push({
           jobCardNo: req.jobCardNo,
           customer: req.customer || jc?.customer || 'Direct Line Issue',
           woNo: req.woNo || jc?.woNo || '-',
           minNo: req.issuedSlipNo || req.minNo || 'MIN-SLIP',
-          issuedQty: matchingBatchLine.issuedQty,
-          uom: matchingBatchLine.uom || batch.uom,
+          issuedQty: matchingReqLine.issuedQty,
+          uom: matchingReqLine.uom || batch.uom,
           date: req.storeIssuedTimestamp || req.date,
-          painterName: jc?.assignedPainterName || jc?.painter || 'Assigned Operator',
-          boothNo: jc?.assignedBoothNo || jc?.dept || 'Production Shop',
+          painterName: jc?.assignedPainterName || jc?.painterName || 'Assigned Operator',
+          boothNo: jc?.dept || 'Production Shop',
           status: req.status
         });
-        return;
       }
+    }
+  });
 
-      // Check requisition item allocations
-      const matchingReqLine = req.requisitionLines?.find(rl => 
-        (rl.itemCode && rl.itemCode === batch.itemCode) ||
-        (rl.materialType && rl.materialType === batch.materialType) ||
-        (rl.itemName && rl.itemName.toLowerCase() === batch.itemName.toLowerCase())
+  if (deductions.length === 0) {
+    jobCards.forEach(jc => {
+      const matchingMat = jc.issuedMaterials?.find(m =>
+        (m.batchNo && (m.batchNo === batch.supplierBatchNo || m.batchNo === batch.batchId)) ||
+        (m.materialType === batch.materialType && jc.color && batch.itemName.toLowerCase().includes(jc.color.toLowerCase()))
       );
 
-      if (matchingReqLine && matchingReqLine.issuedQty && matchingReqLine.issuedQty > 0 && req.sourceGrnNo?.includes(batch.grnNo)) {
-        const jc = jobCards.find(j => j.jobCardNo === req.jobCardNo);
-        if (!seenJobCards.has(req.jobCardNo)) {
-          seenJobCards.add(req.jobCardNo);
-          deductions.push({
-            jobCardNo: req.jobCardNo,
-            customer: req.customer || jc?.customer || 'Direct Line Issue',
-            woNo: req.woNo || jc?.woNo || '-',
-            minNo: req.issuedSlipNo || req.minNo || 'MIN-SLIP',
-            issuedQty: matchingReqLine.issuedQty,
-            uom: matchingReqLine.uom || batch.uom,
-            date: req.storeIssuedTimestamp || req.date,
-            painterName: jc?.assignedPainterName || jc?.painter || 'Assigned Operator',
-            boothNo: jc?.assignedBoothNo || jc?.dept || 'Production Shop',
-            status: req.status
-          });
-        }
-      }
-    });
-
-    // 2. Trace from Job Card materials list
-    if (deductions.length === 0) {
-      jobCards.forEach(jc => {
-        const matchingMat = jc.materials?.find(m => 
-          (m.batchNo && (m.batchNo === batch.supplierBatchNo || m.batchNo === batch.batchId)) ||
-          (m.materialType === batch.materialType && jc.color && batch.itemName.toLowerCase().includes(jc.color.toLowerCase()))
-        );
-
-        if (matchingMat && matchingMat.qty && !seenJobCards.has(jc.jobCardNo)) {
-          seenJobCards.add(jc.jobCardNo);
-          deductions.push({
-            jobCardNo: jc.jobCardNo,
-            customer: jc.customer,
-            woNo: jc.woNo,
-            minNo: `MIN-${jc.jobCardNo.replace('JC-', '')}`,
-            issuedQty: Number(matchingMat.qty),
-            uom: matchingMat.uom || batch.uom,
-            date: jc.issueDate || '28-10-2026',
-            painterName: jc.assignedPainterName || jc.painter || 'Line Specialist',
-            boothNo: jc.assignedBoothNo || jc.dept || 'Main Cleanroom',
-            status: 'Issued to Job Card'
-          });
-        }
-      });
-    }
-
-    // 3. Fallback for demo batches with consumed balance:
-    const consumed = Math.max(0, Number(batch.receivedQty || 0) - Number(batch.balanceQty || 0));
-    if (deductions.length === 0 && consumed > 0) {
-      const activeJc = jobCards.find(j => j.color && batch.itemName.toLowerCase().includes(j.color.toLowerCase())) || jobCards[0];
-      if (activeJc) {
+      if (matchingMat && matchingMat.qty && !seenJobCards.has(jc.jobCardNo)) {
+        seenJobCards.add(jc.jobCardNo);
         deductions.push({
-          jobCardNo: activeJc.jobCardNo,
-          customer: activeJc.customer,
-          woNo: activeJc.woNo,
-          minNo: `MIN-2026-${activeJc.jobCardNo.slice(-3)}`,
-          issuedQty: consumed,
-          uom: batch.uom,
-          date: activeJc.issueDate || '28-10-2026',
-          painterName: activeJc.assignedPainterName || activeJc.painter || 'Ramesh Kumar (Line 1)',
-          boothNo: activeJc.assignedBoothNo || activeJc.dept || 'Automotive Cleanroom',
+          jobCardNo: jc.jobCardNo,
+          customer: jc.customer,
+          woNo: jc.woNo,
+          minNo: `MIN-${jc.jobCardNo.replace('JC-', '')}`,
+          issuedQty: Number(matchingMat.qty),
+          uom: matchingMat.uom || batch.uom,
+          date: jc.issueDate || jc.date || '-',
+          painterName: jc.assignedPainterName || jc.painterName || 'Line Specialist',
+          boothNo: jc.dept || 'Main Cleanroom',
           status: 'Issued to Job Card'
         });
       }
-    }
+    });
+  }
 
-    return deductions;
+  const consumed = Math.max(0, Number(batch.receivedQty || 0) - Number(batch.balanceQty || 0));
+  if (deductions.length === 0 && consumed > 0) {
+    const activeJc = jobCards.find(j => j.color && batch.itemName.toLowerCase().includes(j.color.toLowerCase())) || jobCards[0];
+    if (activeJc) {
+      deductions.push({
+        jobCardNo: activeJc.jobCardNo,
+        customer: activeJc.customer,
+        woNo: activeJc.woNo,
+        minNo: `MIN-2026-${activeJc.jobCardNo.slice(-3)}`,
+        issuedQty: consumed,
+        uom: batch.uom,
+        date: activeJc.issueDate || activeJc.date || '-',
+        painterName: activeJc.assignedPainterName || activeJc.painterName || 'Ramesh Kumar',
+        boothNo: activeJc.dept || 'Coating Line',
+        status: 'Issued to Job Card'
+      });
+    }
+  }
+
+  return deductions;
+};
+
+/**
+ * Pure Stock Ledger group builder used by StoresView toolbar/filter modal and BatchLedger table.
+ */
+export const buildStockLedgerGroups = (
+  plantBatches: StockBatch[],
+  grnList: GoodsReceiptNote[],
+  materialInwardLogs: MaterialInwardRecord[],
+  jobCards: JobCard[],
+  materialRequisitions: MaterialRequisitionNote[],
+  activePlant: PlantLocation
+): { groups: BatchGroupItem[]; partyOptions: string[] } => {
+  const grnByNo = new Map<string, GoodsReceiptNote>();
+  grnList.forEach(g => {
+    if (g.grnNo) grnByNo.set(g.grnNo, g);
+  });
+
+  const inwardByGrn = new Map<string, MaterialInwardRecord>();
+  const inwardByPartyChallan = new Map<string, MaterialInwardRecord>();
+  materialInwardLogs.forEach(inw => {
+    if (inw.grnNo && inw.grnNo !== 'Pending Store GRN') {
+      inwardByGrn.set(inw.grnNo, inw);
+    }
+    const pKey = (inw.partyName || '').trim().toLowerCase();
+    const cKey = (inw.challanNo || '').trim().toLowerCase();
+    if (pKey && cKey) {
+      inwardByPartyChallan.set(`${pKey}::${cKey}`, inw);
+    }
+  });
+
+  const resolveBatchMetadata = (batch: StockBatch) => {
+    const partyLabel = (batch.customer || '').trim() || 'General Party Stock';
+    const partyKey = partyLabel.toLowerCase();
+    const matchedGrn = batch.grnNo ? grnByNo.get(batch.grnNo) : undefined;
+    const challanGuess = (batch.challanNo || matchedGrn?.invoiceChallanNo || '').trim();
+    const matchedInward =
+      (batch.grnNo ? inwardByGrn.get(batch.grnNo) : undefined) ||
+      (challanGuess ? inwardByPartyChallan.get(`${partyKey}::${challanGuess.toLowerCase()}`) : undefined);
+
+    const challanNo = (batch.challanNo || matchedGrn?.invoiceChallanNo || matchedInward?.challanNo || '').trim();
+    const challanDate = (batch.challanDate || matchedGrn?.invoiceDate || matchedInward?.challanDate || '').trim();
+    const inwardDate = (batch.receivedDate || matchedGrn?.receivedDate || matchedInward?.receivingDate || matchedInward?.date || '').trim();
+    const totalBoxes = (batch.totalBoxes || matchedGrn?.totalBoxes || matchedInward?.totalBoxes || '').trim();
+    const monthlyLotMonth =
+      batch.monthlyLotMonth ||
+      matchedGrn?.monthlyLotMonth ||
+      matchedInward?.monthlyLotMonth ||
+      extractYearMonthKey(inwardDate || challanDate);
+    const storedMonthlyLotNo = (batch.monthlyLotNo || matchedGrn?.monthlyLotNo || matchedInward?.monthlyLotNo || '').trim();
+    const lotIdentity = (batch.grnNo || matchedGrn?.grnNo || challanNo || inwardDate || 'LOT').trim().toLowerCase();
+    const partyLotKey = `PARTY_LOT_${partyKey}::${lotIdentity}`;
+
+    return {
+      partyLabel,
+      partyKey,
+      challanNo,
+      challanDate,
+      inwardDate,
+      totalBoxes,
+      monthlyLotMonth,
+      storedMonthlyLotNo,
+      partyLotKey
+    };
   };
 
-  // Filter batches by plant
-  const plantBatches = useMemo(() => {
-    return stockBatches.filter(b => matchesPlant(b.plant, activePlant));
-  }, [stockBatches, activePlant]);
-
-  // Unique Party options for Party-wise dropdown filter
-  const partyOptions = useMemo(() => {
-    const partyMap = new Map<string, { key: string; label: string; models: Set<string>; batchCount: number }>();
-
-    plantBatches.forEach(b => {
-      if (b.category !== 'PARTY_MATERIAL') return;
-      const label = (b.customer || '').trim() || 'General Party Stock';
-      const key = label.toLowerCase();
-      if (!partyMap.has(key)) {
-        partyMap.set(key, { key, label, models: new Set<string>(), batchCount: 0 });
-      }
-      const entry = partyMap.get(key)!;
-      const modelId = `${(b.partCode || b.itemCode || '').trim().toLowerCase()}::${(b.itemName || 'Substrate').trim().toLowerCase()}`;
-      entry.models.add(modelId);
-      entry.batchCount += 1;
-    });
-
-    return Array.from(partyMap.values())
-      .map(p => ({
-        key: p.key,
-        label: p.label,
-        modelsCount: p.models.size,
-        batchCount: p.batchCount
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label));
-  }, [plantBatches]);
-
-  // Aggregate items into Classification-First (Company) & Party-Lot (Party Material) Groups
-  const groupedItems = useMemo<BatchGroupItem[]>(() => {
-    const grnByNo = new Map<string, (typeof grnList)[number]>();
-    grnList.forEach(g => {
-      if (g.grnNo) grnByNo.set(g.grnNo, g);
-    });
-
-    const inwardByGrn = new Map<string, (typeof materialInwardLogs)[number]>();
-    const inwardByPartyChallan = new Map<string, (typeof materialInwardLogs)[number]>();
-    materialInwardLogs.forEach(inw => {
-      if (inw.grnNo && inw.grnNo !== 'Pending Store GRN') {
-        inwardByGrn.set(inw.grnNo, inw);
-      }
-      const pKey = (inw.partyName || '').trim().toLowerCase();
-      const cKey = (inw.challanNo || '').trim().toLowerCase();
-      if (pKey && cKey) {
-        inwardByPartyChallan.set(`${pKey}::${cKey}`, inw);
-      }
-    });
-
-    const resolveBatchMetadata = (batch: StockBatch) => {
-      const partyLabel = (batch.customer || '').trim() || 'General Party Stock';
-      const partyKey = partyLabel.toLowerCase();
-      const matchedGrn = batch.grnNo ? grnByNo.get(batch.grnNo) : undefined;
-      const challanGuess = (batch.challanNo || matchedGrn?.invoiceChallanNo || '').trim();
-      const matchedInward =
-        (batch.grnNo ? inwardByGrn.get(batch.grnNo) : undefined) ||
-        (challanGuess ? inwardByPartyChallan.get(`${partyKey}::${challanGuess.toLowerCase()}`) : undefined);
-
-      const challanNo = (batch.challanNo || matchedGrn?.invoiceChallanNo || matchedInward?.challanNo || '').trim();
-      const challanDate = (batch.challanDate || matchedGrn?.invoiceDate || matchedInward?.challanDate || '').trim();
-      const inwardDate = (batch.receivedDate || matchedGrn?.receivedDate || matchedInward?.receivingDate || matchedInward?.date || '').trim();
-      const totalBoxes = (batch.totalBoxes || matchedGrn?.totalBoxes || matchedInward?.totalBoxes || '').trim();
-      const monthlyLotMonth =
-        batch.monthlyLotMonth ||
-        matchedGrn?.monthlyLotMonth ||
-        matchedInward?.monthlyLotMonth ||
-        extractYearMonthKey(inwardDate || challanDate);
-      const storedMonthlyLotNo = (batch.monthlyLotNo || matchedGrn?.monthlyLotNo || matchedInward?.monthlyLotNo || '').trim();
-      const lotIdentity = (batch.grnNo || matchedGrn?.grnNo || challanNo || inwardDate || 'LOT').trim().toLowerCase();
-      const partyLotKey = `PARTY_LOT_${partyKey}::${lotIdentity}`;
-
-      return {
-        partyLabel,
-        partyKey,
-        challanNo,
-        challanDate,
-        inwardDate,
-        totalBoxes,
-        monthlyLotMonth,
-        storedMonthlyLotNo,
-        partyLotKey
-      };
-    };
-
-    // Pre-compute Monthly Lot Sequence across ALL plant Party Lots (resets to 1st each new month)
-    const lotMetaByKey = new Map<string, { partyKey: string; monthKey: string; sortDate: string; storedLot: string }>();
-    plantBatches.forEach(b => {
-      if (b.category !== 'PARTY_MATERIAL') return;
-      const meta = resolveBatchMetadata(b);
-      if (!lotMetaByKey.has(meta.partyLotKey)) {
-        lotMetaByKey.set(meta.partyLotKey, {
-          partyKey: meta.partyKey,
-          monthKey: meta.monthlyLotMonth,
-          sortDate: toComparableDateKey(meta.inwardDate || meta.challanDate),
-          storedLot: meta.storedMonthlyLotNo
-        });
-      }
-    });
-
-    const monthBuckets = new Map<string, Array<{ groupKey: string; sortDate: string; storedLot: string }>>();
-    lotMetaByKey.forEach((val, groupKey) => {
-      const bucketKey = `${val.partyKey}::${val.monthKey}`;
-      if (!monthBuckets.has(bucketKey)) monthBuckets.set(bucketKey, []);
-      monthBuckets.get(bucketKey)!.push({ groupKey, sortDate: val.sortDate, storedLot: val.storedLot });
-    });
-
-    const monthlyLotByGroupKey = new Map<string, string>();
-    monthBuckets.forEach(entries => {
-      entries.sort((a, b) => {
-        if (a.sortDate !== b.sortDate) return a.sortDate.localeCompare(b.sortDate);
-        return a.groupKey.localeCompare(b.groupKey);
+  // Pre-compute Monthly Lot Sequence across ALL plant Party Lots (resets to 1st each month)
+  const lotMetaByKey = new Map<string, { partyKey: string; monthKey: string; sortDate: string; storedLot: string }>();
+  const partySet = new Set<string>();
+  plantBatches.forEach(b => {
+    if (b.category !== 'PARTY_MATERIAL') return;
+    const meta = resolveBatchMetadata(b);
+    partySet.add(meta.partyLabel);
+    if (!lotMetaByKey.has(meta.partyLotKey)) {
+      lotMetaByKey.set(meta.partyLotKey, {
+        partyKey: meta.partyKey,
+        monthKey: meta.monthlyLotMonth,
+        sortDate: toComparableDateKey(meta.inwardDate || meta.challanDate),
+        storedLot: meta.storedMonthlyLotNo
       });
-      entries.forEach((entry, idx) => {
-        monthlyLotByGroupKey.set(entry.groupKey, entry.storedLot || formatOrdinalLot(idx + 1));
-      });
+    }
+  });
+
+  const monthBuckets = new Map<string, Array<{ groupKey: string; sortDate: string; storedLot: string }>>();
+  lotMetaByKey.forEach((val, groupKey) => {
+    const bucketKey = `${val.partyKey}::${val.monthKey}`;
+    const bucket = monthBuckets.get(bucketKey) || [];
+    bucket.push({ groupKey, sortDate: val.sortDate, storedLot: val.storedLot });
+    monthBuckets.set(bucketKey, bucket);
+  });
+
+  const monthlyLotByGroupKey = new Map<string, string>();
+  monthBuckets.forEach(entries => {
+    entries.sort((a, b) => {
+      if (a.sortDate !== b.sortDate) return a.sortDate.localeCompare(b.sortDate);
+      return a.groupKey.localeCompare(b.groupKey);
     });
+    entries.forEach((entry, idx) => {
+      monthlyLotByGroupKey.set(entry.groupKey, entry.storedLot || formatOrdinalLot(idx + 1));
+    });
+  });
 
-    const map = new Map<string, {
-      itemKey: string;
-      groupType: 'CLASSIFICATION' | 'SUBSTRATE';
-      materialType: StockMaterialType | string;
-      title: string;
-      subtitle: string;
-      category: StockCategory;
-      uom: string;
-      inwardDate?: string;
-      challanNo?: string;
-      challanDate?: string;
-      totalBoxes?: string;
-      monthlyLotNo?: string;
-      monthlyLotMonth?: string;
-      batches: StockBatch[];
-    }>();
+  const map = new Map<string, {
+    itemKey: string;
+    groupType: 'CLASSIFICATION' | 'SUBSTRATE';
+    materialType: StockMaterialType | string;
+    title: string;
+    subtitle: string;
+    category: StockCategory;
+    uom: string;
+    inwardDate?: string;
+    challanNo?: string;
+    challanDate?: string;
+    totalBoxes?: string;
+    monthlyLotNo?: string;
+    monthlyLotMonth?: string;
+    batches: StockBatch[];
+  }>();
 
-    const batchesForGrouping = partyFilter === 'ALL'
-      ? plantBatches
-      : plantBatches.filter(b => {
-          if (b.category !== 'PARTY_MATERIAL') return false;
-          const label = (b.customer || '').trim() || 'General Party Stock';
-          return label.toLowerCase() === partyFilter;
-        });
+  plantBatches.forEach(batch => {
+    const isCompany = batch.category === 'COMPANY_CONSUMABLE';
+    const mType = resolveMaterialType(batch);
+    const meta = resolveBatchMetadata(batch);
 
-    batchesForGrouping.forEach(batch => {
-      const isCompany = batch.category === 'COMPANY_CONSUMABLE';
-      const mType = resolveMaterialType(batch);
-      const meta = resolveBatchMetadata(batch);
+    const groupKey = isCompany ? `CLASSIFICATION_${mType}` : meta.partyLotKey;
+    const existing = map.get(groupKey);
 
-      // For Company Consumables, group STRICTLY by Classification Type
-      // For Party Material, group by Party + Monthly Inward Lot (GRN / Challan)
-      const groupKey = isCompany
-        ? `CLASSIFICATION_${mType}`
-        : meta.partyLotKey;
-
-      if (!map.has(groupKey)) {
-        const title = isCompany
-          ? getClassificationTitle(mType)
-          : meta.partyLabel;
-
-        const subtitle = isCompany
+    if (!existing) {
+      map.set(groupKey, {
+        itemKey: groupKey,
+        groupType: isCompany ? 'CLASSIFICATION' : 'SUBSTRATE',
+        materialType: mType,
+        title: isCompany ? getClassificationTitle(mType) : meta.partyLabel,
+        subtitle: isCompany
           ? 'Internal Company Consumable (FEFO & FIFO Controlled)'
-          : 'Party Material Stock • Collapsible Model Breakdown';
-
-        map.set(groupKey, {
-          itemKey: groupKey,
-          groupType: isCompany ? 'CLASSIFICATION' : 'SUBSTRATE',
-          materialType: mType,
-          title,
-          subtitle,
-          category: batch.category,
-          uom: batch.uom || (isCompany ? 'Litres' : 'Pcs'),
-          inwardDate: meta.inwardDate || undefined,
-          challanNo: meta.challanNo || undefined,
-          challanDate: meta.challanDate || undefined,
-          totalBoxes: meta.totalBoxes || undefined,
-          monthlyLotNo: isCompany ? undefined : monthlyLotByGroupKey.get(groupKey),
-          monthlyLotMonth: isCompany ? undefined : meta.monthlyLotMonth,
-          batches: []
-        });
-      } else if (!isCompany) {
-        const existing = map.get(groupKey)!;
+          : 'Party Material Stock • Model Breakdown',
+        category: batch.category,
+        uom: batch.uom || (isCompany ? 'Litres' : 'Pcs'),
+        inwardDate: meta.inwardDate || undefined,
+        challanNo: meta.challanNo || undefined,
+        challanDate: meta.challanDate || undefined,
+        totalBoxes: meta.totalBoxes || undefined,
+        monthlyLotNo: isCompany ? undefined : monthlyLotByGroupKey.get(groupKey),
+        monthlyLotMonth: isCompany ? undefined : meta.monthlyLotMonth,
+        batches: [batch]
+      });
+    } else {
+      if (!isCompany) {
         if (!existing.challanNo && meta.challanNo) existing.challanNo = meta.challanNo;
         if (!existing.challanDate && meta.challanDate) existing.challanDate = meta.challanDate;
         if (!existing.totalBoxes && meta.totalBoxes) existing.totalBoxes = meta.totalBoxes;
         if (!existing.inwardDate && meta.inwardDate) existing.inwardDate = meta.inwardDate;
       }
+      existing.batches.push(batch);
+    }
+  });
 
-      map.get(groupKey)!.batches.push(batch);
+  const groups: BatchGroupItem[] = Array.from(map.values()).map(group => {
+    const eligible = getEligibleSortedBatches(
+      {
+        itemCode: group.batches[0]?.itemCode || '',
+        itemName: group.batches[0]?.itemName || '',
+        category: group.category,
+        materialType: group.materialType,
+        customer: group.batches[0]?.customer,
+        partCode: group.batches[0]?.partCode,
+        colour: group.batches[0]?.colour,
+        requestedQty: 999999,
+        plant: activePlant
+      },
+      group.batches
+    );
+
+    const firstToIssueBatchId = eligible.batches[0]?.batchId;
+    const totalBalance = group.batches.reduce((sum, b) => sum + Number(b.balanceQty || 0), 0);
+    const totalReceived = group.batches.reduce((sum, b) => sum + Number(b.receivedQty || 0), 0);
+    const totalIssued = Math.max(0, totalReceived - totalBalance);
+
+    const allDeductions: JobCardDeduction[] = [];
+    group.batches.forEach(b => {
+      allDeductions.push(...getBatchDeductions(b, materialRequisitions, jobCards));
     });
 
-    // Convert map to array and compute aggregates
-    let list: BatchGroupItem[] = Array.from(map.values()).map(group => {
-      // Sort batches within group: active/first to issue first
-      const eligible = getEligibleSortedBatches(
-        {
-          itemCode: group.batches[0]?.itemCode || '',
-          itemName: group.batches[0]?.itemName || '',
-          category: group.category,
-          materialType: group.materialType,
-          customer: group.batches[0]?.customer,
-          partCode: group.batches[0]?.partCode,
-          colour: group.batches[0]?.colour,
-          requestedQty: 999999,
-          plant: activePlant
-        },
-        group.batches
-      );
+    let partyModels: PartyModelGroup[] | undefined;
+    if (group.category === 'PARTY_MATERIAL') {
+      const modelMap = new Map<string, PartyModelGroup>();
+      group.batches.forEach(b => {
+        const code = (b.partCode || b.itemCode || '').trim();
+        const name = (b.itemName || 'Substrate Component').trim();
+        const modelKey = `${group.itemKey}::${code.toLowerCase()}::${name.toLowerCase()}`;
+        let model = modelMap.get(modelKey);
+        if (!model) {
+          model = {
+            modelKey,
+            itemName: name,
+            partCode: code,
+            uom: b.uom || group.uom,
+            totalReceived: 0,
+            totalIssued: 0,
+            totalBalance: 0,
+            batches: [],
+            deductions: []
+          };
+          modelMap.set(modelKey, model);
+        }
+        const rec = Number(b.receivedQty || 0);
+        const bal = Number(b.balanceQty || 0);
+        model.totalReceived += rec;
+        model.totalBalance += bal;
+        model.totalIssued = Math.max(0, model.totalReceived - model.totalBalance);
+        model.batches.push(b);
+        model.deductions.push(...getBatchDeductions(b, materialRequisitions, jobCards));
+      });
 
-      const firstToIssueBatchId = eligible.batches[0]?.batchId;
-      const totalBalance = group.batches.reduce((sum, b) => sum + Number(b.balanceQty || 0), 0);
-      const totalReceived = group.batches.reduce((sum, b) => sum + Number(b.receivedQty || 0), 0);
-      const totalIssued = Math.max(0, totalReceived - totalBalance);
-
-      let partyModels: PartyModelGroup[] | undefined;
-      if (group.category === 'PARTY_MATERIAL') {
-        const modelMap = new Map<string, PartyModelGroup>();
-        group.batches.forEach(b => {
-          const code = (b.partCode || b.itemCode || '').trim();
-          const name = (b.itemName || 'Substrate Component').trim();
-          const modelKey = `${group.itemKey}::${code.toLowerCase()}::${name.toLowerCase()}`;
-          if (!modelMap.has(modelKey)) {
-            modelMap.set(modelKey, {
-              modelKey,
-              itemName: name,
-              partCode: code,
-              uom: b.uom || group.uom,
-              totalReceived: 0,
-              totalIssued: 0,
-              totalBalance: 0,
-              batches: [],
-              deductions: []
-            });
-          }
-          const m = modelMap.get(modelKey)!;
-          const rec = Number(b.receivedQty || 0);
-          const bal = Number(b.balanceQty || 0);
-          m.totalReceived += rec;
-          m.totalBalance += bal;
-          m.totalIssued = Math.max(0, m.totalReceived - m.totalBalance);
-          m.batches.push(b);
-          m.deductions.push(...getBatchDeductions(b));
-        });
-
-        partyModels = Array.from(modelMap.values()).sort((a, b) => {
-          if ((b.totalBalance > 0 ? 1 : 0) !== (a.totalBalance > 0 ? 1 : 0)) {
-            return (b.totalBalance > 0 ? 1 : 0) - (a.totalBalance > 0 ? 1 : 0);
-          }
-          return a.itemName.localeCompare(b.itemName);
-        });
-      }
-
-      const uniqueDates = Array.from(
-        new Set(group.batches.map(b => (b.receivedDate || '').trim()).filter(Boolean))
-      ).sort((a, b) => b.localeCompare(a));
-      const inwardDatesLabel = uniqueDates.length === 0
-        ? undefined
-        : uniqueDates.length <= 2
-        ? uniqueDates.join(', ')
-        : `${uniqueDates[0]} (+${uniqueDates.length - 1} dates)`;
-
-      const distinctItems = new Set(group.batches.map(b => b.itemName));
-
-      const nearExpiryCount = group.batches.filter(b => {
-        const info = calculateBatchShelfLife(b);
-        return info.isNearExpiry && b.balanceQty > 0;
-      }).length;
-
-      const expiredCount = group.batches.filter(b => {
-        const info = calculateBatchShelfLife(b);
-        return info.isExpired && b.balanceQty > 0;
-      }).length;
-
-      return {
-        ...group,
-        totalBalance,
-        totalReceived,
-        totalIssued,
-        distinctItemsCount: partyModels ? partyModels.length : distinctItems.size,
-        inwardDatesLabel,
-        nearExpiryCount,
-        expiredCount,
-        firstToIssueBatchId,
-        strategy: eligible.strategy,
-        partyModels
-      };
-    });
-
-    // Apply category filter
-    if (categoryFilter !== 'ALL') {
-      list = list.filter(g => g.category === categoryFilter);
-    }
-
-    // Apply status filter
-    if (statusFilter === 'AVAILABLE') {
-      list = list.filter(g => g.totalBalance > 0);
-    } else if (statusFilter === 'NEAR_EXPIRY') {
-      list = list.filter(g => g.nearExpiryCount > 0);
-    } else if (statusFilter === 'EXPIRED') {
-      list = list.filter(g => g.expiredCount > 0);
-    } else if (statusFilter === 'HOLD') {
-      list = list.filter(g => g.batches.some(b => b.status === 'QC Hold' || b.status === 'Quarantine'));
-    } else if (statusFilter === 'EXHAUSTED') {
-      list = list.filter(g => g.totalBalance === 0);
-    }
-
-    // Apply search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(g => {
-        return (
-          g.title.toLowerCase().includes(q) ||
-          g.subtitle.toLowerCase().includes(q) ||
-          (g.challanNo && g.challanNo.toLowerCase().includes(q)) ||
-          (g.challanDate && g.challanDate.toLowerCase().includes(q)) ||
-          (g.monthlyLotNo && `lot no. ${g.monthlyLotNo}`.toLowerCase().includes(q)) ||
-          (g.totalBoxes && g.totalBoxes.toLowerCase().includes(q)) ||
-          g.batches.some(b =>
-            b.itemName.toLowerCase().includes(q) ||
-            (b.partCode && b.partCode.toLowerCase().includes(q)) ||
-            (b.itemCode && b.itemCode.toLowerCase().includes(q)) ||
-            b.supplierBatchNo.toLowerCase().includes(q) ||
-            b.grnNo.toLowerCase().includes(q) ||
-            (b.customer && b.customer.toLowerCase().includes(q)) ||
-            (b.storageLocation && b.storageLocation.toLowerCase().includes(q))
-          )
-        );
+      partyModels = Array.from(modelMap.values()).sort((a, b) => {
+        if ((b.totalBalance > 0 ? 1 : 0) !== (a.totalBalance > 0 ? 1 : 0)) {
+          return (b.totalBalance > 0 ? 1 : 0) - (a.totalBalance > 0 ? 1 : 0);
+        }
+        return a.itemName.localeCompare(b.itemName);
       });
     }
 
-    // Sort order: Paints, Thinners, Hardeners, Clear Coats, Primers, Others, Substrates
-    const orderPriority: Record<string, number> = {
-      paint: 1,
-      thinner: 2,
-      hardener: 3,
-      clear_coat: 4,
-      primer: 5,
-      activator: 6,
-      uv_ink: 7,
-      consumable: 8,
-      substrate: 9
-    };
+    const uniqueDates = Array.from(
+      new Set(group.batches.map(b => (b.receivedDate || '').trim()).filter(Boolean))
+    ).sort((a, b) => b.localeCompare(a));
 
-    return list.sort((a, b) => {
-      const pA = orderPriority[a.materialType] || 10;
-      const pB = orderPriority[b.materialType] || 10;
-      if (pA !== pB) return pA - pB;
-      const titleCmp = a.title.localeCompare(b.title);
-      if (titleCmp !== 0) return titleCmp;
-      return toComparableDateKey(b.inwardDate || b.challanDate).localeCompare(
-        toComparableDateKey(a.inwardDate || a.challanDate)
-      );
-    });
-  }, [plantBatches, activePlant, categoryFilter, partyFilter, statusFilter, searchQuery, jobCards, materialRequisitions, grnList, materialInwardLogs]);
+    const inwardDatesLabel = uniqueDates.length === 0
+      ? undefined
+      : uniqueDates.length <= 2
+      ? uniqueDates.join(', ')
+      : `${uniqueDates[0]} (+${uniqueDates.length - 1} dates)`;
 
-  // Overall KPI stats
-  const kpiStats = useMemo(() => {
-    let totalBal = 0;
-    let nearExpiryBatches = 0;
-    let expiredBatches = 0;
-    let availableBatches = 0;
+    const distinctItems = new Set(group.batches.map(b => b.itemName));
 
-    plantBatches.forEach(b => {
-      totalBal += Number(b.balanceQty || 0);
-      const shelf = calculateBatchShelfLife(b);
-      if (shelf.isExpired && b.balanceQty > 0) expiredBatches++;
-      else if (shelf.isNearExpiry && b.balanceQty > 0) nearExpiryBatches++;
-      if (b.status === 'Available' && b.balanceQty > 0) availableBatches++;
-    });
+    const nearExpiryCount = group.batches.filter(b => {
+      const info = calculateBatchShelfLife(b);
+      return info.isNearExpiry && b.balanceQty > 0;
+    }).length;
+
+    const expiredCount = group.batches.filter(b => {
+      const info = calculateBatchShelfLife(b);
+      return info.isExpired && b.balanceQty > 0;
+    }).length;
+
+    const hasHoldBatch = group.batches.some(b => b.status === 'QC Hold' || b.status === 'Quarantine');
 
     return {
-      totalBatches: plantBatches.length,
-      availableBatches,
-      nearExpiryBatches,
-      expiredBatches,
-      totalGroups: groupedItems.length
+      ...group,
+      totalBalance,
+      totalReceived,
+      totalIssued,
+      distinctItemsCount: partyModels ? partyModels.length : distinctItems.size,
+      inwardDatesLabel,
+      primaryGrnNo: group.batches[0]?.grnNo || '-',
+      primaryDate: group.inwardDate || group.challanDate || uniqueDates[0] || '',
+      nearExpiryCount,
+      expiredCount,
+      hasHoldBatch,
+      firstToIssueBatchId,
+      strategy: eligible.strategy,
+      partyModels,
+      deductions: allDeductions
     };
-  }, [plantBatches, groupedItems]);
+  });
 
-  const renderBatchLotCard = (batch: StockBatch, group: BatchGroupItem) => {
-    const shelf = calculateBatchShelfLife(batch);
-    const isFirstToIssue = batch.batchId === group.firstToIssueBatchId && batch.balanceQty > 0;
-    const deductions = getBatchDeductions(batch);
-    const totalDeducted = deductions.reduce((acc, d) => acc + d.issuedQty, 0);
+  const orderPriority: Record<string, number> = {
+    paint: 1,
+    thinner: 2,
+    hardener: 3,
+    clear_coat: 4,
+    primer: 5,
+    activator: 6,
+    uv_ink: 7,
+    consumable: 8,
+    substrate: 9
+  };
 
-    return (
-      <div
-        key={batch.batchId}
-        className={`p-4 rounded-[20px] border transition shadow-2xs space-y-3.5 ${
-          isFirstToIssue
-            ? 'bg-[#faf7ed]/70 border-[#f4e5be]'
-            : 'bg-white border-[#ececec]'
-        }`}
-      >
-        {/* GRN Lot Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-[#f2f2f3]">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono font-bold text-xs">
-              GRN: {batch.grnNo}
-            </span>
-            <h5 className="font-semibold text-xs sm:text-sm text-[#17191c]">
-              {batch.itemName}
-            </h5>
-            <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#f2f2f3] text-[#777b86] border border-[#e5e7eb]">
-              Batch: <strong>{batch.supplierBatchNo || batch.batchId}</strong>
-            </span>
-            {isFirstToIssue && (
-              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[9.5px] flex items-center gap-1 animate-pulse">
-                <Sparkles className="w-2.5 h-2.5 text-[#c09748]" />
-                <span>Issue First ({group.strategy})</span>
-              </span>
-            )}
-          </div>
+  groups.sort((a, b) => {
+    const pA = orderPriority[a.materialType] || 10;
+    const pB = orderPriority[b.materialType] || 10;
+    if (pA !== pB) return pA - pB;
+    const dateCmp = toComparableDateKey(b.primaryDate).localeCompare(toComparableDateKey(a.primaryDate));
+    if (dateCmp !== 0) return dateCmp;
+    return a.title.localeCompare(b.title);
+  });
 
-          <div className="flex items-center gap-3 text-xs">
-            {batch.storageLocation && (
-              <span className="text-[11px] text-[#777b86] font-mono flex items-center gap-1">
-                <Warehouse className="w-3 h-3 text-[#c09748]" />
-                <span>{batch.storageLocation}</span>
-              </span>
-            )}
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-              shelf.isExpired || batch.status === 'Expired'
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                : batch.status === 'QC Hold'
-                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                : batch.balanceQty === 0
-                ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
-                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-            }`}>
-              {shelf.isExpired ? 'Expired' : batch.status}
-            </span>
-          </div>
-        </div>
+  return {
+    groups,
+    partyOptions: Array.from(partySet).sort((a, b) => a.localeCompare(b))
+  };
+};
 
-        {/* 4 Inward Key Metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs">
-          <div>
-            <span className="text-[10px] font-mono uppercase text-[#777b86] block">Kab Aaya (Inward Date)</span>
-            <span className="font-mono font-semibold text-[#17191c] text-xs">
-              {batch.receivedDate}
-            </span>
-            <span className="text-[10px] text-[#777b86] block">({shelf.daysSinceReceived}d in store)</span>
-          </div>
+export const matchesStockLedgerGroup = (
+  g: BatchGroupItem,
+  f: ListFilterState,
+  rawQuery: string
+): boolean => {
+  if (f.category !== 'ALL' && g.category !== f.category) return false;
+  if (f.party !== 'ALL') {
+    if (g.category !== 'PARTY_MATERIAL' || g.title.trim() !== f.party) return false;
+  }
+  if (!matchesDateRange(g.primaryDate, f.fromDate, f.toDate)) return false;
 
-          <div>
-            <span className="text-[10px] font-mono uppercase text-[#777b86] block">Kitna Aaya Tha (Inward Qty)</span>
-            <span className="font-mono font-bold text-[#17191c] text-xs">
-              {Number(batch.receivedQty).toLocaleString('en-IN')} {batch.uom}
-            </span>
-            <span className="text-[10px] text-[#777b86] block">Supplier Challan</span>
-          </div>
+  if (f.status === 'AVAILABLE' && g.totalBalance <= 0) return false;
+  if (f.status === 'NEAR_EXPIRY' && g.nearExpiryCount <= 0) return false;
+  if (f.status === 'EXPIRED' && g.expiredCount <= 0) return false;
+  if (f.status === 'HOLD' && !g.hasHoldBatch) return false;
+  if (f.status === 'EXHAUSTED' && g.totalBalance !== 0) return false;
 
-          <div>
-            <span className="text-[10px] font-mono uppercase text-[#777b86] block">Job Cards Me Diya Gya</span>
-            <span className="font-mono font-bold text-[#8a6521] text-xs">
-              {totalDeducted.toLocaleString('en-IN')} {batch.uom}
-            </span>
-            <span className="text-[10px] text-[#777b86] block">{deductions.length} Job Card Allocation{deductions.length !== 1 ? 's' : ''}</span>
-          </div>
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
 
-          <div>
-            <span className="text-[10px] font-mono uppercase text-[#777b86] block">Available Store Balance</span>
-            <span className="font-serif font-bold text-sm text-emerald-800">
-              {Number(batch.balanceQty).toLocaleString('en-IN')} {batch.uom}
-            </span>
-            <span className="text-[10px] text-emerald-700 block font-medium">Ready for Issue</span>
-          </div>
-        </div>
+  return (
+    g.title.toLowerCase().includes(q) ||
+    getShortStockRef(g).toLowerCase().includes(q) ||
+    (g.challanNo && g.challanNo.toLowerCase().includes(q)) ||
+    (g.challanDate && g.challanDate.toLowerCase().includes(q)) ||
+    (g.monthlyLotNo && `lot ${g.monthlyLotNo}`.toLowerCase().includes(q)) ||
+    g.batches.some(b =>
+      b.itemName.toLowerCase().includes(q) ||
+      (b.partCode && b.partCode.toLowerCase().includes(q)) ||
+      (b.itemCode && b.itemCode.toLowerCase().includes(q)) ||
+      b.supplierBatchNo.toLowerCase().includes(q) ||
+      b.grnNo.toLowerCase().includes(q) ||
+      (b.customer && b.customer.toLowerCase().includes(q)) ||
+      (b.storageLocation && b.storageLocation.toLowerCase().includes(q))
+    )
+  );
+};
 
-        {/* Job Card Allocation Trail */}
-        <div className="space-y-2 pt-1">
-          <div className="flex items-center justify-between text-[11px] font-mono font-bold text-[#17191c] uppercase tracking-wider">
-            <span className="flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-[#c09748]" />
-              <span>Job Card Deductions from this GRN ({deductions.length})</span>
-            </span>
-            <span className="text-[10px] text-[#777b86] font-normal font-sans">
-              Digital Chain-of-Custody Tracing
-            </span>
-          </div>
+export interface BatchLedgerProps {
+  groups: BatchGroupItem[];
+  totalCount: number;
+  hasActiveSearchOrFilter: boolean;
+  onClearFilters: () => void;
+  isUnreadKey?: (key: string) => boolean;
+  onMarkSeenKey?: (key: string) => void;
+}
 
-          {deductions.length === 0 ? (
-            <div className="p-3 rounded-[14px] bg-white border border-[#ececec] text-center text-xs text-[#777b86] flex items-center justify-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              <span>Full Inward Quantity Available • No Job Card deductions made yet from this GRN.</span>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {deductions.map((ded, dIdx) => (
-                <div
-                  key={dIdx}
-                  className="p-2.5 sm:p-3 rounded-[14px] bg-white border border-[#ececec] hover:border-[#dcdfe4] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition"
-                >
-                  {/* Left: Job Card No & Customer */}
-                  <div className="flex items-center gap-2.5">
-                    <div className="px-2.5 py-1 rounded-full bg-[#faf7ed] border border-[#f4e5be] font-mono font-bold text-xs text-[#8a6521]">
-                      {ded.jobCardNo}
-                    </div>
-                    <div>
-                      <div className="font-semibold text-[#17191c]">
-                        {ded.customer || 'Production Work Order'}
-                      </div>
-                      <div className="text-[10.5px] text-[#777b86] flex items-center gap-2">
-                        {ded.woNo && <span>WO: {ded.woNo}</span>}
-                        {ded.minNo && <span>• Slip: {ded.minNo}</span>}
-                        <span>• Date: {ded.date}</span>
-                      </div>
-                    </div>
-                  </div>
+/**
+ * Minimalist PK-OS Stock Ledger List & Full Traceability Popup.
+ * Renders crisp 4-key columns on Tablet/Desktop, 4-key cards on Mobile, and opens RecordDetailsModal for complete batch/lot trace.
+ */
+export const BatchLedger: React.FC<BatchLedgerProps> = ({
+  groups,
+  totalCount,
+  hasActiveSearchOrFilter,
+  onClearFilters,
+  isUnreadKey,
+  onMarkSeenKey
+}) => {
+  const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
 
-                  {/* Right: Issued Quantity & Painter */}
-                  <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 pt-1.5 sm:pt-0 border-[#f2f2f3]">
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#777b86]">
-                      <User className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>{ded.painterName} ({ded.boothNo})</span>
-                    </div>
+  const openGroupDetails = (itemKey: string) => {
+    onMarkSeenKey?.(`LOT:${itemKey}`);
+    setSelectedGroupKey(itemKey);
+  };
 
-                    <div className="text-right">
-                      <div className="font-mono font-bold text-xs sm:text-sm text-rose-700">
-                        - {ded.issuedQty} {ded.uom}
-                      </div>
-                      <div className="text-[9.5px] font-mono text-[#777b86]">
-                        Issued &amp; Deducted
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
+  const selectedGroup = useMemo(
+    () => (selectedGroupKey ? groups.find(g => g.itemKey === selectedGroupKey) || null : null),
+    [groups, selectedGroupKey]
+  );
+
+  const getBalanceToneClass = (g: BatchGroupItem): string => {
+    if (g.expiredCount > 0) return 'text-rose-700';
+    if (g.nearExpiryCount > 0) return 'text-amber-700';
+    if (g.totalBalance === 0) return 'text-[#777b86]';
+    return 'text-[#17191c]';
   };
 
   return (
-    <div className="space-y-4">
-      {/* ========================================================================= */}
-      {/* 1. TOP KPI METRIC CARDS                                                   */}
-      {/* ========================================================================= */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-[20px] bg-white border border-[#ececec] shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-[#777b86]">
-            <span className="text-[11px] font-semibold uppercase tracking-wider font-mono">Material Groups</span>
-            <Boxes className="w-4 h-4 text-[#c09748]" />
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-[#17191c]">
-            {kpiStats.totalGroups}
-          </div>
-          <div className="text-[10px] text-[#777b86]">
-            Classifications & Substrates
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-[20px] bg-white border border-[#ececec] shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-[#777b86]">
-            <span className="text-[11px] font-semibold uppercase tracking-wider font-mono">Inward Batches</span>
-            <Tag className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-emerald-800">
-            {kpiStats.availableBatches}
-            <span className="text-xs font-sans font-normal text-[#777b86] ml-1.5">/ {kpiStats.totalBatches} total</span>
-          </div>
-          <div className="text-[10px] text-emerald-700 font-medium">
-            Active in plant storage
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-[20px] bg-amber-50/50 border border-amber-200/80 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-amber-800">
-            <span className="text-[11px] font-semibold uppercase tracking-wider font-mono">Near Expiry (&lt;30d)</span>
-            <Clock className="w-4 h-4 text-amber-600" />
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-amber-900">
-            {kpiStats.nearExpiryBatches}
-          </div>
-          <div className="text-[10px] text-amber-700 font-medium">
-            Priority issue recommended
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-[20px] bg-rose-50/50 border border-rose-200/80 shadow-2xs space-y-1">
-          <div className="flex items-center justify-between text-rose-800">
-            <span className="text-[11px] font-semibold uppercase tracking-wider font-mono">Expired Batches</span>
-            <ShieldAlert className="w-4 h-4 text-rose-600" />
-          </div>
-          <div className="text-xl sm:text-2xl font-serif font-bold text-rose-800">
-            {kpiStats.expiredBatches}
-          </div>
-          <div className="text-[10px] text-rose-700 font-medium">
-            QA Quarantine Hold active
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 2. SEARCH & FILTER CONTROLS BAR                                           */}
-      {/* ========================================================================= */}
-      <div className="p-3 sm:p-4 rounded-[20px] bg-white border border-[#ececec] shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          {/* Search Box */}
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search by Classification (Paint, Thinner), GRN, batch number, shade, customer..."
-              className="w-full h-10 pl-9.5 pr-4 rounded-full border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#979799] focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
-            />
-          </div>
-
-          {/* Expand/Collapse Toggle Actions */}
-          <div className="flex items-center gap-2 self-end sm:self-auto">
-            <button
-              type="button"
-              onClick={expandAll}
-              className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1 active:scale-95"
-            >
-              <ChevronDown className="w-3.5 h-3.5 text-[#c09748]" />
-              <span>Expand All</span>
-            </button>
-            <button
-              type="button"
-              onClick={collapseAll}
-              className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1 active:scale-95"
-            >
-              <ChevronUp className="w-3.5 h-3.5 text-[#777b86]" />
-              <span>Collapse All</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Filter Chips Bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#f2f2f3]">
-          {/* Category Chips */}
-          <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider mr-1">
-            Category:
-          </span>
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('ALL')}
-            className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition border ${
-              categoryFilter === 'ALL'
-                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                : 'bg-[#fafafb] text-[#777b86] hover:bg-[#f2f2f3] border-[#ececec]'
-            }`}
-          >
-            All Materials
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setCategoryFilter('COMPANY_CONSUMABLE');
-              setPartyFilter('ALL');
-            }}
-            className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 border ${
-              categoryFilter === 'COMPANY_CONSUMABLE'
-                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                : 'bg-[#fafafb] text-[#777b86] hover:bg-[#f2f2f3] border-[#ececec]'
-            }`}
-          >
-            <Flame className="w-3 h-3 text-[#c09748]" />
-            <span>Company Materials (Paints, Thinners &amp; Hardeners)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('PARTY_MATERIAL')}
-            className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 border ${
-              categoryFilter === 'PARTY_MATERIAL'
-                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                : 'bg-[#fafafb] text-[#777b86] hover:bg-[#f2f2f3] border-[#ececec]'
-            }`}
-          >
-            <Boxes className="w-3 h-3 text-[#c09748]" />
-            <span>Party Material (Substrates)</span>
-          </button>
-
-          {/* Party & Status Filter Dropdowns */}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-[#c09748]" />
-              <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider">
-                Party:
-              </span>
-              <select
-                value={partyFilter}
-                onChange={e => {
-                  const val = e.target.value;
-                  setPartyFilter(val);
-                  if (val !== 'ALL' && categoryFilter === 'COMPANY_CONSUMABLE') {
-                    setCategoryFilter('ALL');
-                  }
-                }}
-                className="h-8 px-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#17191c] bg-white focus:outline-none focus:border-[#c09748] cursor-pointer max-w-[220px]"
-              >
-                <option value="ALL">All Parties ({partyOptions.length})</option>
-                {partyOptions.map(p => (
-                  <option key={p.key} value={p.key}>
-                    {p.label} ({p.modelsCount} Model{p.modelsCount !== 1 ? 's' : ''})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase tracking-wider">
-                Status:
-              </span>
-              <select
-                value={statusFilter}
-                onChange={e => setStatusFilter(e.target.value as 'ALL' | 'AVAILABLE' | 'NEAR_EXPIRY' | 'EXPIRED' | 'HOLD' | 'EXHAUSTED')}
-                className="h-8 px-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#17191c] bg-white focus:outline-none focus:border-[#c09748] cursor-pointer"
-              >
-                <option value="ALL">All Batches</option>
-                <option value="AVAILABLE">Available Only (&gt;0)</option>
-                <option value="NEAR_EXPIRY">Near Expiry (&lt;30d)</option>
-                <option value="EXPIRED">Expired Batches</option>
-                <option value="HOLD">QC Hold / Quarantine</option>
-                <option value="EXHAUSTED">Exhausted (0 Bal)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* 3. CLASSIFICATION & PARTY ACCORDION LIST                                  */}
-      {/* ========================================================================= */}
-      {groupedItems.length === 0 ? (
-        <div className="p-8 text-center bg-white rounded-[24px] border border-[#ececec] space-y-2">
+    <div className="p-3 sm:p-4 space-y-3">
+      {groups.length === 0 ? (
+        <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
           <Boxes className="w-8 h-8 text-[#979799] mx-auto" />
-          <h4 className="text-base font-serif font-normal text-[#17191c]">No Material Records Found</h4>
-          <p className="text-xs text-[#777b86]">
-            Try adjusting your search criteria, party filter, category filters or active plant location.
-          </p>
+          <h4 className="text-base font-serif font-normal text-[#17191c]">
+            {totalCount > 0 && hasActiveSearchOrFilter
+              ? 'No Matching Stock Lots'
+              : 'No Material Records Found'}
+          </h4>
+          {totalCount > 0 && hasActiveSearchOrFilter ? (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+            >
+              Clear Search &amp; Filters
+            </button>
+          ) : (
+            <p className="text-xs text-[#777b86]">
+              Store GRN verify hone ke baad stock batches aur party material lots yahan automatically appear honge.
+            </p>
+          )}
         </div>
       ) : (
-        <div className="space-y-3">
-          {groupedItems.map(group => {
-            const isExpanded = !!expandedItems[group.itemKey];
-            const isChemical = group.category === 'COMPANY_CONSUMABLE';
+        <>
+          {/* TABLET & DESKTOP VIEW (>=640px): Zero-Scroll 4 Key Details + View Details */}
+          <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+            <table className="w-full table-fixed text-left text-xs">
+              <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                <tr>
+                  <th className="py-2.5 px-3 w-[18%]">REF / LOT</th>
+                  <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
+                  <th className="py-2.5 px-3 w-[34%]">PARTY / MATERIAL</th>
+                  <th className="py-2.5 px-2.5 w-[15%] text-right">BALANCE</th>
+                  <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                {groups.map(group => {
+                  const refLabel = getShortStockRef(group);
+                  const dateLabel = formatDateDDMMYYYY(group.primaryDate);
+                  const isUnread = Boolean(isUnreadKey?.(`LOT:${group.itemKey}`));
 
-            return (
-              <div
-                key={group.itemKey}
-                className="bg-white rounded-[24px] border border-[#ececec] shadow-2xs overflow-hidden transition hover:border-[#dcdfe4]"
-              >
-                {/* Accordion Group Header (Classification / Party Level) */}
+                  return (
+                    <tr key={group.itemKey} className="hover:bg-[#fafafb] transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={refLabel}>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <UnreadRecordDot show={isUnread} />
+                          <span className="truncate">{refLabel}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                        {dateLabel}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={group.title}>
+                        {group.title}
+                      </td>
+                      <td className={`py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap ${getBalanceToneClass(group)}`}>
+                        {group.totalBalance.toLocaleString('en-IN')} {group.uom}
+                      </td>
+                      <td className="py-2.5 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => openGroupDetails(group.itemKey)}
+                          className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                          title="View full batch, date, challan & deduction details"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>View Details</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* MOBILE VIEW (<640px): Clean 4-Key Card Layout */}
+          <div className="sm:hidden space-y-2.5">
+            {groups.map(group => {
+              const refLabel = getShortStockRef(group);
+              const dateLabel = formatDateDDMMYYYY(group.primaryDate);
+              const isUnread = Boolean(isUnreadKey?.(`LOT:${group.itemKey}`));
+
+              return (
                 <div
-                  onClick={() => toggleExpand(group.itemKey)}
-                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer select-none bg-white hover:bg-[#fafafb] transition"
+                  key={group.itemKey}
+                  className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5"
                 >
-                  <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border ${
-                      group.materialType === 'paint'
-                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        : group.materialType === 'thinner'
-                        ? 'bg-blue-50 text-blue-800 border-blue-200'
-                        : group.materialType === 'hardener'
-                        ? 'bg-amber-50 text-amber-800 border-amber-200'
-                        : group.materialType === 'clear_coat'
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : group.materialType === 'substrate'
-                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        : 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]'
-                    }`}>
-                      {group.materialType === 'paint' ? (
-                        <Palette className="w-5 h-5 text-[#c09748]" />
-                      ) : group.materialType === 'thinner' ? (
-                        <Sparkles className="w-5 h-5 text-blue-600" />
-                      ) : group.materialType === 'hardener' ? (
-                        <ShieldAlert className="w-5 h-5 text-amber-600" />
-                      ) : group.materialType === 'clear_coat' ? (
-                        <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                      ) : group.materialType === 'substrate' ? (
-                        <Building2 className="w-5 h-5 text-[#c09748]" />
-                      ) : (
-                        <Boxes className="w-5 h-5 text-[#777b86]" />
-                      )}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <UnreadRecordDot show={isUnread} />
+                      <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                        {refLabel}
+                      </span>
                     </div>
+                    <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                      {dateLabel}
+                    </span>
+                  </div>
 
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-bold text-[#17191c] font-sans">
-                          {group.title}
-                        </h4>
-                        {!isChemical && group.monthlyLotNo && (
-                          <span className="text-[10.5px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                            Lot No. {group.monthlyLotNo}
-                          </span>
-                        )}
-                        <span className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
-                          isChemical
-                            ? 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
-                            : 'bg-[#fafafb] text-[#777b86] border-[#ececec]'
-                        }`}>
-                          {isChemical ? 'Internal Company Material' : 'Party Material Stock'}
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-[#777b86] mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        {isChemical ? (
-                          <>
-                            <span className="font-medium text-[#17191c]">
-                              {group.batches.length} GRN Batch{group.batches.length !== 1 ? 'es' : ''} on record
-                            </span>
-                            <span>•</span>
-                            <span>
-                              {group.distinctItemsCount} Chemical Shade{group.distinctItemsCount !== 1 ? 's' : ''}
-                            </span>
-                            <span>•</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-medium text-[#17191c]">
-                              {group.distinctItemsCount} Model{group.distinctItemsCount !== 1 ? 's' : ''}
-                            </span>
-                            <span>•</span>
-                            <span>
-                              Box Qty:{' '}
-                              <strong className="text-[#17191c]">
-                                {group.totalBoxes
-                                  ? /\bbox|carton/i.test(group.totalBoxes)
-                                    ? group.totalBoxes
-                                    : `${group.totalBoxes} Boxes`
-                                  : '—'}
-                              </strong>
-                            </span>
-                            <span>•</span>
-                            <span>
-                              Challan No:{' '}
-                              <strong className="font-mono text-[#17191c]">{group.challanNo || '—'}</strong>
-                            </span>
-                            <span>•</span>
-                            <span>
-                              Challan Date:{' '}
-                              <strong className="text-[#17191c]">
-                                {group.challanDate || group.inwardDatesLabel || '—'}
-                              </strong>
-                            </span>
-                            {group.inwardDatesLabel && group.challanDate && group.inwardDatesLabel !== group.challanDate && (
-                              <>
-                                <span>•</span>
-                                <span>
-                                  Inward Date:{' '}
-                                  <strong className="text-[#17191c]">{group.inwardDatesLabel}</strong>
-                                </span>
-                              </>
-                            )}
-                            <span>•</span>
-                          </>
-                        )}
-                        <span>
-                          Total Inward:{' '}
-                          <strong className="text-[#17191c]">
-                            {group.totalReceived.toLocaleString('en-IN')} {group.uom}
-                          </strong>
-                        </span>
-                        {group.totalIssued > 0 && (
-                          <>
-                            <span>•</span>
-                            <span className="text-[#8a6521] font-semibold">Issued: {group.totalIssued.toLocaleString('en-IN')} {group.uom}</span>
-                          </>
-                        )}
-                        {group.nearExpiryCount > 0 && (
-                          <span className="text-amber-700 font-medium flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            {group.nearExpiryCount} Near Expiry
-                          </span>
-                        )}
-                        {group.expiredCount > 0 && (
-                          <span className="text-rose-700 font-bold flex items-center gap-1">
-                            <XCircle className="w-3 h-3 text-rose-600" />
-                            {group.expiredCount} Expired
-                          </span>
-                        )}
-                      </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="font-semibold text-sm text-[#17191c] leading-snug truncate">
+                      {group.title}
+                    </div>
+                    <div className={`font-mono font-bold text-sm shrink-0 ${getBalanceToneClass(group)}`}>
+                      {group.totalBalance.toLocaleString('en-IN')} {group.uom}
                     </div>
                   </div>
 
-                  {/* Right Aggregate Stats & Expand Arrow */}
-                  <div className="flex items-center justify-between sm:justify-end gap-5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#f2f2f3]">
-                    <div className="text-left sm:text-right">
-                      <div className="text-[10px] font-mono uppercase text-[#777b86] font-bold">Total Available Balance</div>
-                      <div className="font-serif font-bold text-lg sm:text-xl text-[#17191c]">
-                        {group.totalBalance.toLocaleString('en-IN')} <span className="text-xs font-sans font-normal text-[#777b86]">{group.uom}</span>
-                      </div>
-                    </div>
-
-                    <div className="w-8 h-8 rounded-full bg-[#fafafb] border border-[#ececec] flex items-center justify-center text-[#777b86]">
-                      {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                    </div>
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => openGroupDetails(group.itemKey)}
+                      className="px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                      <span>View Details</span>
+                    </button>
                   </div>
                 </div>
-
-                {/* Expanded Batches / Minimal Party Models List */}
-                {isExpanded && (
-                  <div className="border-t border-[#ececec] bg-[#fafafb]/60 p-4 sm:p-5 space-y-3">
-                    {isChemical || !group.partyModels ? (
-                      <>
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#ececec]">
-                          <div className="text-xs font-bold text-[#17191c] flex items-center gap-2 font-mono">
-                            <Layers className="w-4 h-4 text-[#c09748]" />
-                            <span>GRN Inward Lots &amp; Job Card Deductions Breakdown ({group.batches.length} Lots)</span>
-                          </div>
-                          <div className="text-[11px] text-[#777b86] font-mono">
-                            Inventory Issuance Rule: <strong className="text-[#8a6521]">{group.strategy}</strong>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3.5">
-                          {group.batches.map(batch => renderBatchLotCard(batch, group))}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="space-y-2">
-                        {group.partyModels.map((model, mIdx) => {
-                          const hasDeductions = model.deductions.length > 0;
-                          const isModelExpanded = !!expandedModels[model.modelKey];
-
-                          return (
-                            <div
-                              key={model.modelKey}
-                              className="rounded-[18px] border border-[#ececec] bg-white shadow-2xs overflow-hidden transition hover:border-[#dcdfe4]"
-                            >
-                              {/* Minimal Single-Row Model Summary */}
-                              <div
-                                onClick={hasDeductions ? () => toggleModelExpand(model.modelKey) : undefined}
-                                className={`px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
-                                  hasDeductions ? 'cursor-pointer hover:bg-[#fafafb] transition' : ''
-                                }`}
-                              >
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
-                                    {mIdx + 1}
-                                  </span>
-                                  <span className="font-semibold text-sm text-[#17191c] truncate">
-                                    {model.itemName}
-                                  </span>
-                                  {model.partCode && (
-                                    <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
-                                      {model.partCode}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-4 sm:gap-5 text-xs shrink-0 pl-8 sm:pl-0">
-                                  <div className="flex items-center gap-4">
-                                    <div>
-                                      <span className="text-[10px] font-mono uppercase text-[#777b86] mr-1">Inward:</span>
-                                      <span className="font-mono font-semibold text-[#17191c]">
-                                        {model.totalReceived.toLocaleString('en-IN')}
-                                      </span>
-                                    </div>
-                                    <div>
-                                      <span className="text-[10px] font-mono uppercase text-[#777b86] mr-1">Issued:</span>
-                                      <span className={`font-mono font-semibold ${model.totalIssued > 0 ? 'text-[#8a6521]' : 'text-[#777b86]'}`}>
-                                        {model.totalIssued.toLocaleString('en-IN')}
-                                      </span>
-                                    </div>
-                                    <div>
-                                      <span className="text-[10px] font-mono uppercase text-[#777b86] mr-1">Balance:</span>
-                                      <span className={`font-serif font-bold text-sm ${
-                                        model.totalBalance > 0 ? 'text-emerald-800' : 'text-[#777b86]'
-                                      }`}>
-                                        {model.totalBalance.toLocaleString('en-IN')} {model.uom}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {hasDeductions && (
-                                    <span className="px-2.5 py-1 rounded-full bg-[#faf7ed] border border-[#f4e5be] text-[10.5px] font-mono font-bold text-[#8a6521] flex items-center gap-1">
-                                      <span>{model.deductions.length} Job Card{model.deductions.length !== 1 ? 's' : ''}</span>
-                                      {isModelExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Optional Compact Job Card Deductions (shown ONLY when issued & clicked) */}
-                              {hasDeductions && isModelExpanded && (
-                                <div className="border-t border-[#f2f2f3] bg-[#fafafb]/70 px-3.5 py-2.5 space-y-1.5">
-                                  {model.deductions.map((ded, dIdx) => (
-                                    <div
-                                      key={dIdx}
-                                      className="px-3 py-2 rounded-[12px] bg-white border border-[#ececec] text-xs flex flex-wrap items-center justify-between gap-2"
-                                    >
-                                      <div className="flex items-center gap-2">
-                                        <span className="px-2 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be] font-mono font-bold text-[11px] text-[#8a6521]">
-                                          {ded.jobCardNo}
-                                        </span>
-                                        <span className="text-[11px] text-[#777b86] flex items-center gap-1">
-                                          <User className="w-3 h-3 text-[#c09748]" />
-                                          {ded.painterName} ({ded.boothNo})
-                                        </span>
-                                        <span className="text-[10.5px] text-[#979799]">• {ded.date}</span>
-                                      </div>
-                                      <span className="font-mono font-bold text-rose-700">
-                                        - {ded.issuedQty.toLocaleString('en-IN')} {ded.uom}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </>
       )}
+
+      {/* FULL TRACEABILITY POPUP — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedGroup && (() => {
+        const isChemical = selectedGroup.category === 'COMPANY_CONSUMABLE';
+        const refLabel = getShortStockRef(selectedGroup);
+
+        const statusBadge = selectedGroup.expiredCount > 0
+          ? { label: `${selectedGroup.expiredCount} Expired`, tone: 'rose' as const }
+          : selectedGroup.nearExpiryCount > 0
+          ? { label: `${selectedGroup.nearExpiryCount} Near Expiry`, tone: 'amber' as const }
+          : selectedGroup.hasHoldBatch
+          ? { label: 'QC Hold Present', tone: 'amber' as const }
+          : selectedGroup.totalBalance > 0
+          ? { label: 'In Stock', tone: 'emerald' as const }
+          : { label: 'Exhausted (0)', tone: 'neutral' as const };
+
+        const heroSlots: RecordDetailHeroSlot[] = isChemical
+          ? [
+              { label: 'Category', value: 'Company Consumable' },
+              { label: 'Issue Rule', value: selectedGroup.strategy || 'FEFO / FIFO', mono: true, tone: 'gold' },
+              { label: 'Active Batches', value: `${selectedGroup.batches.filter(b => b.balanceQty > 0).length} / ${selectedGroup.batches.length}`, mono: true },
+              { label: 'Latest Inward', value: formatDateDDMMYYYY(selectedGroup.primaryDate), mono: true }
+            ]
+          : [
+              { label: 'Monthly Lot', value: selectedGroup.monthlyLotNo ? `${selectedGroup.monthlyLotNo} Lot` : refLabel, mono: true, tone: 'gold' },
+              { label: 'Challan No.', value: selectedGroup.challanNo || '-', mono: true },
+              { label: 'Challan Date', value: formatDateDDMMYYYY(selectedGroup.challanDate || selectedGroup.primaryDate), mono: true },
+              { label: 'Inward Date', value: formatDateDDMMYYYY(selectedGroup.inwardDate || selectedGroup.primaryDate), mono: true }
+            ];
+
+        const metadataFields: RecordDetailField[] = [
+          { label: isChemical ? 'Material Group' : 'Customer / Party', value: selectedGroup.title },
+          {
+            label: isChemical ? 'Distinct Shades' : 'Models / Total Boxes',
+            value: isChemical
+              ? `${selectedGroup.distinctItemsCount} Shade${selectedGroup.distinctItemsCount === 1 ? '' : 's'}`
+              : `${selectedGroup.distinctItemsCount} Model${selectedGroup.distinctItemsCount === 1 ? '' : 's'} • ${selectedGroup.totalBoxes || '-'}`
+          },
+          {
+            label: 'Total Inward',
+            value: `${selectedGroup.totalReceived.toLocaleString('en-IN')} ${selectedGroup.uom}`,
+            mono: true
+          },
+          {
+            label: 'Total Issued',
+            value: `${selectedGroup.totalIssued.toLocaleString('en-IN')} ${selectedGroup.uom}`,
+            mono: true,
+            tone: selectedGroup.totalIssued > 0 ? 'gold' : 'default'
+          }
+        ];
+
+        const columns: RecordDetailTableColumn[] = isChemical
+          ? [
+              { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+              { key: 'item', label: 'SHADE / ITEM', align: 'left' },
+              { key: 'batch', label: 'BATCH NO.', align: 'left', widthClass: 'w-28', mono: true },
+              { key: 'grn', label: 'GRN REF', align: 'left', widthClass: 'w-28', mono: true },
+              { key: 'expiry', label: 'EXPIRY / LIFE', align: 'center', widthClass: 'w-28', mono: true },
+              { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'emerald' }
+            ]
+          : [
+              { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+              { key: 'model', label: 'MODEL / PART NAME', align: 'left' },
+              { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-28', mono: true },
+              { key: 'inward', label: 'INWARD', align: 'right', widthClass: 'w-24', mono: true },
+              { key: 'issued', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
+              { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'emerald' }
+            ];
+
+        const rows: RecordDetailTableRow[] = isChemical
+          ? selectedGroup.batches.map((b, idx) => {
+              const shelf = calculateBatchShelfLife(b);
+              const isFirst = b.batchId === selectedGroup.firstToIssueBatchId && b.balanceQty > 0;
+              const expiryLabel = shelf.isExpired
+                ? 'Expired'
+                : b.expiryDate
+                ? formatDateDDMMYYYY(b.expiryDate)
+                : `${shelf.daysSinceReceived}d old`;
+              const balText = `${Number(b.balanceQty || 0).toLocaleString('en-IN')} ${b.uom}`;
+              return {
+                id: b.batchId || String(idx + 1),
+                cells: {
+                  sr: idx + 1,
+                  item: isFirst ? `${b.itemName} (FEFO 1st)` : b.itemName,
+                  batch: b.supplierBatchNo || b.batchId,
+                  grn: b.grnNo,
+                  expiry: expiryLabel,
+                  balance: balText
+                },
+                mobileTitle: isFirst ? `${b.itemName} (FEFO 1st)` : b.itemName,
+                mobileSubcode: `${b.grnNo} • ${b.supplierBatchNo || b.batchId} • ${expiryLabel}`,
+                mobileQty: balText
+              };
+            })
+          : (selectedGroup.partyModels || []).map((m, idx) => {
+              const balText = `${m.totalBalance.toLocaleString('en-IN')} ${m.uom}`;
+              return {
+                id: m.modelKey,
+                cells: {
+                  sr: idx + 1,
+                  model: m.itemName,
+                  code: m.partCode || '-',
+                  inward: m.totalReceived.toLocaleString('en-IN'),
+                  issued: m.totalIssued.toLocaleString('en-IN'),
+                  balance: balText
+                },
+                mobileTitle: m.itemName,
+                mobileSubcode: m.partCode ? `${m.partCode} • In: ${m.totalReceived.toLocaleString('en-IN')}` : `In: ${m.totalReceived.toLocaleString('en-IN')}`,
+                mobileQty: balText
+              };
+            });
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedGroupKey(null)}
+            title={isChemical ? selectedGroup.title : `${selectedGroup.title} Stock Ledger`}
+            refNo={isChemical ? refLabel : (selectedGroup.challanNo ? `Challan: ${selectedGroup.challanNo}` : selectedGroup.primaryGrnNo)}
+            statusBadge={statusBadge}
+            heroSlots={heroSlots}
+            metadataFields={metadataFields}
+            tableTitle={
+              isChemical
+                ? `GRN Batches (${rows.length})`
+                : `Models & Substrates (${rows.length})`
+            }
+            tableTotalLabel={`Balance: ${selectedGroup.totalBalance.toLocaleString('en-IN')} ${selectedGroup.uom}`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={[
+              {
+                label: 'Available Store Balance',
+                qty: selectedGroup.totalBalance.toLocaleString('en-IN'),
+                unit: selectedGroup.uom,
+                highlighted: true
+              }
+            ]}
+          >
+            {selectedGroup.deductions.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+                    Floor Issue Deductions ({selectedGroup.deductions.length})
+                  </span>
+                  <span className="text-[10.5px] font-mono text-[#777b86]">
+                    MIN &amp; Job Card Trail
+                  </span>
+                </div>
+                <div className="border border-[#ececec] rounded-[16px] divide-y divide-[#ececec] bg-[#fafafb]">
+                  {selectedGroup.deductions.map((ded, dIdx) => (
+                    <div
+                      key={`${ded.jobCardNo}-${ded.minNo}-${dIdx}`}
+                      className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] font-mono font-bold text-[11px] text-[#8a6521]">
+                          {ded.jobCardNo}
+                        </span>
+                        <span className="font-mono text-[11px] text-[#777b86]">
+                          {formatDateDDMMYYYY(ded.date)}
+                        </span>
+                        {ded.painterName && (
+                          <span className="text-[11px] text-[#777b86] inline-flex items-center gap-1 truncate">
+                            <User className="w-3 h-3 text-[#c09748] shrink-0" />
+                            <span>{ded.painterName}{ded.boothNo ? ` (${ded.boothNo})` : ''}</span>
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono font-bold text-rose-700 shrink-0">
+                        - {ded.issuedQty.toLocaleString('en-IN')} {ded.uom}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </RecordDetailsModal>
+        );
+      })()}
     </div>
   );
 };
