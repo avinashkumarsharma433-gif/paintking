@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Added Zero-Scroll 5-Column Tablet Tables (4 Key Details + View Details) in GatePass (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`: Moved the full 5-column rich Inward & Outward tables to `hidden lg:block` (`>=1024px`) and added dedicated `hidden sm:block lg:hidden` `table-fixed` tablet tables (`640px–1023px`) with only the 4 key details (`Inward/Pass No`, `Date`, `Party Name`, `Total Qty`) + 5th `View Details` button column so horizontal scrolling is completely eliminated on tablet.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Slimmed Mobile GatePass Inward & Outward Cards to Top 4 Key Details (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Reduced mobile Inward and Outward cards to only the 4 key details (`Inward/Gate Pass No`, `Date`, `Party Name`, `Total Qty`) in 2 compact rows + `View Details` / `PDF` action row, removing GRN badge, Vehicle/Challan, Transporter, and Material description from the mobile card (all visible in `View Details`).

@@ -968,8 +968,8 @@ export const GatePassView: React.FC = () => {
             </div>
 
             <div className="relative">
-              {/* DESKTOP VIEW: Clean 4-Column Table */}
-              <div ref={inwardTableRef} className="hidden sm:block overflow-x-auto max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+              {/* DESKTOP VIEW (>=1024px): Clean 4-Column Table */}
+              <div ref={inwardTableRef} className="hidden lg:block overflow-x-auto max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full text-left text-xs overflow-hidden">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
                     <tr>
@@ -1066,6 +1066,64 @@ export const GatePassView: React.FC = () => {
                                   <Download className="w-3.5 h-3.5" />
                                 </button>
                               </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* TABLET VIEW (640px–1023px): Zero Horizontal Scroll — 4 Key Details + View Details */}
+              <div className="hidden sm:block lg:hidden border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2 px-2.5 w-[22%]">1. INWARD NO</th>
+                      <th className="py-2 px-2 w-[17%]">2. DATE</th>
+                      <th className="py-2 px-2.5 w-[26%]">3. PARTY NAME</th>
+                      <th className="py-2 px-2 w-[16%] text-right">4. QTY</th>
+                      <th className="py-2 px-2.5 w-[19%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredInward.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-6 text-center text-[#777b86]">
+                          Koi inward record nahi mila.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredInward.map((item, idx) => {
+                        const breakdown = formatUnitBreakdown(
+                          item.items && item.items.length > 0
+                            ? item.items
+                            : [{ quantity: item.quantity || 1, unit: item.unit || 'Pcs' }]
+                        );
+                        return (
+                          <tr key={item.srNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                            <td className="py-2.5 px-2.5 font-mono font-bold text-xs text-[#c09748] truncate">
+                              {item.srNo}
+                            </td>
+                            <td className="py-2.5 px-2 font-mono text-[11px] text-[#777b86] whitespace-nowrap">
+                              {formatDateDDMMYYYY(item.date)}
+                            </td>
+                            <td className="py-2.5 px-2.5 font-semibold text-xs text-[#17191c] truncate" title={item.partyName}>
+                              {item.partyName}
+                            </td>
+                            <td className="py-2.5 px-2 font-mono font-bold text-xs text-[#17191c] text-right whitespace-nowrap">
+                              {breakdown.displayTotal}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedInward(item)}
+                                className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                              >
+                                <Eye className="w-3 h-3 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
                             </td>
                           </tr>
                         );
@@ -1383,8 +1441,8 @@ export const GatePassView: React.FC = () => {
             </div>
 
             <div className="relative">
-              {/* DESKTOP VIEW: Clean 4-Column Table */}
-              <div ref={outwardTableRef} className="hidden sm:block overflow-x-auto max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+              {/* DESKTOP VIEW (>=1024px): Clean 4-Column Table */}
+              <div ref={outwardTableRef} className="hidden lg:block overflow-x-auto max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full text-left text-xs overflow-hidden">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
                     <tr>
@@ -1463,6 +1521,57 @@ export const GatePassView: React.FC = () => {
                                 <Download className="w-3.5 h-3.5" />
                               </button>
                             </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* TABLET VIEW (640px–1023px): Zero Horizontal Scroll — 4 Key Details + View Details */}
+              <div className="hidden sm:block lg:hidden border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2 px-2.5 w-[22%]">1. PASS NO</th>
+                      <th className="py-2 px-2 w-[17%]">2. DATE</th>
+                      <th className="py-2 px-2.5 w-[26%]">3. PARTY NAME</th>
+                      <th className="py-2 px-2 w-[16%] text-right">4. QTY</th>
+                      <th className="py-2 px-2.5 w-[19%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredOutward.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-6 text-center text-[#777b86]">
+                          Koi outward record nahi mila.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredOutward.map((item, idx) => (
+                        <tr key={item.srNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs text-[#c09748] truncate">
+                            {item.gatePassNo || item.srNo}
+                          </td>
+                          <td className="py-2.5 px-2 font-mono text-[11px] text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(item.date)}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-semibold text-xs text-[#17191c] truncate" title={item.partyName}>
+                            {item.partyName}
+                          </td>
+                          <td className="py-2.5 px-2 font-mono font-bold text-xs text-[#17191c] text-right whitespace-nowrap">
+                            {item.quantity} {item.unit || 'Pcs'}
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedOutward(item)}
+                              className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                            >
+                              <Eye className="w-3 h-3 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
                           </td>
                         </tr>
                       ))
