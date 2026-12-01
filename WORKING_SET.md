@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Streamlined `RecordDetailsModal` Header (Replaced 3 Stacked Capsules with Single-Row Eyebrow + Status Pill) (`RecordDetailsModal.tsx`, `GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx` & `src/portal/views/GatePassView.tsx`: Replaced the 3 stacked header capsules (`PK-SEC-INW-001`, `INW-...`, `GRN:...`) and generic subtitle with a clean single-row Editorial header (`refNo` gold mono eyebrow above Serif title on left + single `statusBadge` pill and Close `X` on right).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Added `Challan Date` Alongside `Received Date` in 4-Slot Hero Strip (`RecordDetailsModal.tsx`, `GatePassView.tsx`)
   - Files touched:
     - `src/portal/components/RecordDetailsModal.tsx` & `src/portal/views/GatePassView.tsx`: Supported 4-slot `heroSlots` (`grid-cols-2 sm:grid-cols-4`) and added `Challan Date` right next to `Challan No.` and `Received Date` in Inward `View Details`.

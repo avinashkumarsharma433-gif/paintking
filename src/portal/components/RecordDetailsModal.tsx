@@ -64,6 +64,8 @@ export interface RecordDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
+  refNo?: string;
+  statusBadge?: RecordDetailBadge;
   subtitle?: string;
   badges?: RecordDetailBadge[];
   heroSlots?: RecordDetailHeroSlot[];
@@ -123,6 +125,8 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
   isOpen,
   onClose,
   title,
+  refNo,
+  statusBadge,
   subtitle,
   badges = [],
   heroSlots = [],
@@ -147,31 +151,56 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5">
       <div className="bg-white w-full h-[100dvh] sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
-        {/* 1. STICKY MODAL HEADER + BADGE METADATA STRIP */}
-        <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white space-y-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 space-y-0.5">
-              <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+        {/* 1. COMPACT EDITORIAL MODAL HEADER */}
+        <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              {refNo && (
+                <div className="flex items-center gap-1.5 mb-0.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
+                  <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
+                    {refNo}
+                  </span>
+                </div>
+              )}
+              <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
                 {title}
               </h3>
               {subtitle && (
-                <p className="text-[11px] font-mono text-[#777b86] truncate">
+                <p className="text-[11px] font-mono text-[#777b86] truncate mt-0.5">
                   {subtitle}
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {statusBadge && (
+                <span
+                  className={`hidden sm:inline-flex items-center px-3 py-1 rounded-full text-[11px] font-mono font-bold border ${BADGE_CLASSES[statusBadge.tone || 'neutral']}`}
+                >
+                  {statusBadge.label}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
-          {badges.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap text-[10px] sm:text-[11px]">
+          {(statusBadge || badges.length > 0) && (
+            <div className={`flex items-center gap-1.5 flex-wrap text-[10.5px] ${statusBadge && badges.length === 0 ? 'sm:hidden mt-1.5' : 'mt-2'}`}>
+              {statusBadge && (
+                <span
+                  className={`sm:hidden px-2.5 py-0.5 rounded-full font-semibold border font-mono ${BADGE_CLASSES[statusBadge.tone || 'neutral']}`}
+                >
+                  {statusBadge.label}
+                </span>
+              )}
               {badges.map((b, i) => (
                 <span
                   key={i}

@@ -2012,13 +2012,12 @@ export const GatePassView: React.FC = () => {
           <RecordDetailsModal
             isOpen={true}
             onClose={() => setSelectedInward(null)}
+            refNo={selectedInward.srNo}
             title="Gate Inward Verification Slip"
-            subtitle="Security Gate Material Intake Record • PaintKing Surface Solutions"
-            badges={[
-              { label: 'PK-SEC-INW-001', tone: 'gold' },
-              { label: selectedInward.srNo, tone: 'neutral' },
-              { label: hasGrn ? `GRN: ${selectedInward.grnNo}` : 'Pending GRN', tone: hasGrn ? 'emerald' : 'amber' },
-            ]}
+            statusBadge={{
+              label: hasGrn ? `GRN: ${selectedInward.grnNo}` : 'Pending GRN',
+              tone: hasGrn ? 'emerald' : 'amber',
+            }}
             heroSlots={[
               { label: 'Supplier / Party', value: selectedInward.partyName },
               { label: 'Challan No.', value: selectedInward.challanNo || '-', tone: 'gold', mono: true },
@@ -2118,13 +2117,9 @@ export const GatePassView: React.FC = () => {
         <RecordDetailsModal
           isOpen={true}
           onClose={() => setSelectedOutward(null)}
+          refNo={selectedOutward.gatePassNo || selectedOutward.srNo}
           title="Gate Outward Verification Slip"
-          subtitle="Finished Goods Dispatch & Exit Record • PaintKing Surface Solutions"
-          badges={[
-            { label: 'PK-SEC-OUT-001', tone: 'gold' },
-            { label: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'neutral' },
-            { label: '✓ Dispatched & Passed', tone: 'emerald' },
-          ]}
+          statusBadge={{ label: '✓ Dispatched', tone: 'emerald' }}
           heroSlots={[
             { label: 'Customer / Party', value: selectedOutward.partyName },
             { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'gold', mono: true },
