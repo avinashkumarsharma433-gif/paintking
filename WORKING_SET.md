@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Removed Numeric Prefixes from GatePass Table Headers (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`: Removed `1. / 2. / 3. / 4.` prefixes from Inward and Outward table headers (`INWARD NO`, `PASS NO`, `DATE`, `PARTY NAME`, `QTY`, `ACTION`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Removed ISO Footer Text from `RecordDetailsModal` (`RecordDetailsModal.tsx`)
   - Files touched:
     - `src/portal/components/RecordDetailsModal.tsx`: Removed `complianceNote` (`ISO 9001:2015 & IATF 16949 Certified Operational Record`) from the View Details modal footer and aligned footer actions cleanly right (`justify-end`).

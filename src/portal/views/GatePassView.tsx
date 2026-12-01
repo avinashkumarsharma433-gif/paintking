@@ -972,10 +972,10 @@ export const GatePassView: React.FC = () => {
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[21%]">1. INWARD NO</th>
-                      <th className="py-2.5 px-2.5 w-[16%]">2. DATE</th>
-                      <th className="py-2.5 px-3 w-[29%]">3. PARTY NAME</th>
-                      <th className="py-2.5 px-2.5 w-[16%] text-right">4. QTY</th>
+                      <th className="py-2.5 px-3 w-[21%]">INWARD NO</th>
+                      <th className="py-2.5 px-2.5 w-[16%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
+                      <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
                     </tr>
                   </thead>
@@ -1339,10 +1339,10 @@ export const GatePassView: React.FC = () => {
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[21%]">1. PASS NO</th>
-                      <th className="py-2.5 px-2.5 w-[16%]">2. DATE</th>
-                      <th className="py-2.5 px-3 w-[29%]">3. PARTY NAME</th>
-                      <th className="py-2.5 px-2.5 w-[16%] text-right">4. QTY</th>
+                      <th className="py-2.5 px-3 w-[21%]">PASS NO</th>
+                      <th className="py-2.5 px-2.5 w-[16%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
+                      <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
                     </tr>
                   </thead>
