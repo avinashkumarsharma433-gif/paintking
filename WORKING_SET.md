@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Simplified Painter/Master Job Card PDF Layout (`pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardJobCardPdf`): Removed `FINISHING PROCESS`, `SHIFT DATE / DEADLINE`, and `PRODUCTION SUPERVISOR` from the metadata card (now compact 3x3 grid), removed all `OK / Rework / Reject / Pending` counters from both the metadata target field and the painter breakdown table, and removed the `3-STAGE COATING PROCESS EXECUTION & INTERMEDIATE QC CHECKLIST` table.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Live Dedicated Painter & Master Job Card PDF Sync (`pdfStandardHeader.ts`, `JobCardModal.tsx`, `JobCardsView.tsx`)
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardJobCardPdf`), `src/portal/components/JobCardModal.tsx` (`handleDownloadPdf`, `Painter Job Card PDF`), & `src/portal/views/JobCardsView.tsx`: Passed live `painterAssignments`, `assignmentMaterialLogs`, and `materialRequisitions` into `downloadStandardJobCardPdf` so Dedicated Painter PDFs and Master Job Card PDFs display real painter names, booths, MIN slips, model/colour split output breakdown (`Target / OK / RW-Rej / Pending`), and consolidated real chemical totals (`10 Litres`, `5 Litres`) instead of blank/hardcoded fallback data.
