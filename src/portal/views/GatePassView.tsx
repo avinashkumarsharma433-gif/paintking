@@ -45,6 +45,15 @@ import { CenteredSelectModal } from '../components/CenteredSelectModal';
 import { ScrollRemainingToast } from '../components/ScrollRemainingToast';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
 import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
+import {
+  ActiveFilterChips,
+  countActiveFilters,
+  DEFAULT_LIST_FILTERS,
+  FilterToggleButton,
+  ListFilterModal,
+  ListFilterState,
+  matchesDateRange
+} from '../components/ListFilterBar';
 import { composeGatePassEmailDraft, composeGateOutwardEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { matchesPlant } from '../utils/portalAuth';
 
@@ -183,6 +192,24 @@ export const GatePassView: React.FC = () => {
   const [showOutwardModal, setShowOutwardModal] = useState<boolean>(false);
   const [showUniversalModal, setShowUniversalModal] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+  const [filtersByTab, setFiltersByTab] = useState<
+    Record<'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY', ListFilterState>
+  >({
+    INWARD: { ...DEFAULT_LIST_FILTERS },
+    OUTWARD: { ...DEFAULT_LIST_FILTERS },
+    GATE_PASS: { ...DEFAULT_LIST_FILTERS },
+    MASTER_DIRECTORY: { ...DEFAULT_LIST_FILTERS }
+  });
+  const activeFilters = filtersByTab[activeTab];
+  const activeFilterCount = countActiveFilters(activeFilters);
+  const setActiveFilters = (next: ListFilterState) => {
+    setFiltersByTab(prev => ({ ...prev, [activeTab]: next }));
+  };
+  const clearCurrentSearchAndFilters = () => {
+    setSearchQuery('');
+    setActiveFilters({ ...DEFAULT_LIST_FILTERS });
+  };
   const [submittedToast, setSubmittedToast] = useState<string | null>(null);
 
   // Selected Inward Record for "View Details" Popup
@@ -746,9 +773,48 @@ export const GatePassView: React.FC = () => {
     return gatePasses.filter(item => matchesPlant(item.plant, activePlant));
   }, [gatePasses, activePlant]);
 
-  const filteredInward = plantInwards.filter(item => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
+  const collectUniqueParties = (names: (string | undefined)[]) =>
+    Array.from(
+      new Set(
+        names
+          .map(n => (n || '').trim())
+          .filter(Boolean)
+      )
+    ).sort((a, b) => a.localeCompare(b));
+
+  const inwardParties = React.useMemo(
+    () => collectUniqueParties(plantInwards.map(i => i.partyName)),
+    [plantInwards]
+  );
+
+  const outwardParties = React.useMemo(
+    () => collectUniqueParties(plantOutwards.map(o => o.partyName)),
+    [plantOutwards]
+  );
+
+  const gatePassParties = React.useMemo(
+    () => collectUniqueParties(plantGatePasses.map(g => g.partyName)),
+    [plantGatePasses]
+  );
+
+  const directoryParties = React.useMemo(
+    () =>
+      collectUniqueParties([
+        ...finalisedVendors.map(v => v.vendorName),
+        ...learnedParties.map(p => p.partyName)
+      ]),
+    [finalisedVendors, learnedParties]
+  );
+
+  const matchesInwardFilters = (item: MaterialInwardRecord, f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (item.partyName || '').trim() !== f.party) return false;
+    if (!matchesDateRange(item.date, f.fromDate, f.toDate)) return false;
+    if (f.category !== 'ALL' && item.materialCategory !== f.category) return false;
+    if (f.status === 'PENDING_GRN' && item.grnNo && !item.grnNo.includes('Pending')) return false;
+    if (f.status === 'GRN_DONE' && (!item.grnNo || item.grnNo.includes('Pending'))) return false;
+
+    const q = rawQ.toLowerCase().trim();
+    if (!q) return true;
     return (
       item.srNo?.toLowerCase().includes(q) ||
       item.partyName?.toLowerCase().includes(q) ||
@@ -760,11 +826,14 @@ export const GatePassView: React.FC = () => {
       item.transporter?.toLowerCase().includes(q) ||
       item.items?.some(i => i.materialName?.toLowerCase().includes(q) || i.itemCode?.toLowerCase().includes(q))
     );
-  });
+  };
 
-  const filteredOutward = plantOutwards.filter(item => {
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
+  const matchesOutwardFilters = (item: MaterialOutwardRecord, f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (item.partyName || '').trim() !== f.party) return false;
+    if (!matchesDateRange(item.date, f.fromDate, f.toDate)) return false;
+
+    const q = rawQ.toLowerCase().trim();
+    if (!q) return true;
     return (
       item.gatePassNo?.toLowerCase().includes(q) ||
       item.partyName?.toLowerCase().includes(q) ||
@@ -773,7 +842,172 @@ export const GatePassView: React.FC = () => {
       item.descriptionOfMaterial?.toLowerCase().includes(q) ||
       item.transporter?.toLowerCase().includes(q)
     );
-  });
+  };
+
+  const matchesGatePassFilters = (gp: GatePassRecord, f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (gp.partyName || '').trim() !== f.party) return false;
+    if (!matchesDateRange(gp.date, f.fromDate, f.toDate)) return false;
+    if (f.category !== 'ALL' && gp.movementType !== f.category) return false;
+    if (f.status !== 'ALL' && gp.status !== f.status) return false;
+
+    const q = rawQ.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      gp.gatePassNo?.toLowerCase().includes(q) ||
+      gp.partyName?.toLowerCase().includes(q) ||
+      gp.vehicleNo?.toLowerCase().includes(q) ||
+      gp.itemDescription?.toLowerCase().includes(q) ||
+      gp.referenceDoc?.toLowerCase().includes(q) ||
+      gp.securityOfficer?.toLowerCase().includes(q) ||
+      gp.movementType?.toLowerCase().includes(q)
+    );
+  };
+
+  const matchesVendorFilters = (v: FinalisedVendor, f: ListFilterState, rawQ: string) => {
+    if (f.category === 'LEARNED') return false;
+    if (f.party !== 'ALL' && v.vendorName.trim() !== f.party) return false;
+    if (!matchesDateRange(v.updatedAt, f.fromDate, f.toDate)) return false;
+
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      v.vendorName.toLowerCase().includes(q) ||
+      v.materials.some(
+        m =>
+          m.materialName.toLowerCase().includes(q) ||
+          (m.itemCode && m.itemCode.toLowerCase().includes(q))
+      )
+    );
+  };
+
+  const matchesLearnedPartyFilters = (
+    p: (typeof learnedParties)[number],
+    f: ListFilterState,
+    rawQ: string
+  ) => {
+    if (f.category === 'FINALISED') return false;
+    if (f.party !== 'ALL' && p.partyName.trim() !== f.party) return false;
+    if (!matchesDateRange(p.lastInwardDate, f.fromDate, f.toDate)) return false;
+
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.partyName.toLowerCase().includes(q) ||
+      p.materials.some(
+        m =>
+          m.materialName.toLowerCase().includes(q) ||
+          (m.itemCode && m.itemCode.toLowerCase().includes(q))
+      )
+    );
+  };
+
+  const filteredInward = React.useMemo(
+    () => plantInwards.filter(item => matchesInwardFilters(item, filtersByTab.INWARD, searchQuery)),
+    [plantInwards, filtersByTab.INWARD, searchQuery]
+  );
+
+  const filteredOutward = React.useMemo(
+    () => plantOutwards.filter(item => matchesOutwardFilters(item, filtersByTab.OUTWARD, searchQuery)),
+    [plantOutwards, filtersByTab.OUTWARD, searchQuery]
+  );
+
+  const filteredGatePasses = React.useMemo(
+    () => plantGatePasses.filter(gp => matchesGatePassFilters(gp, filtersByTab.GATE_PASS, searchQuery)),
+    [plantGatePasses, filtersByTab.GATE_PASS, searchQuery]
+  );
+
+  const filteredFinalisedVendors = React.useMemo(
+    () => finalisedVendors.filter(v => matchesVendorFilters(v, filtersByTab.MASTER_DIRECTORY, searchQuery)),
+    [finalisedVendors, filtersByTab.MASTER_DIRECTORY, searchQuery]
+  );
+
+  const filteredLearnedParties = React.useMemo(
+    () => learnedParties.filter(p => matchesLearnedPartyFilters(p, filtersByTab.MASTER_DIRECTORY, searchQuery)),
+    [learnedParties, filtersByTab.MASTER_DIRECTORY, searchQuery]
+  );
+
+  const getDraftMatchCount = (draft: ListFilterState): number => {
+    if (activeTab === 'INWARD') {
+      return plantInwards.filter(item => matchesInwardFilters(item, draft, searchQuery)).length;
+    }
+    if (activeTab === 'OUTWARD') {
+      return plantOutwards.filter(item => matchesOutwardFilters(item, draft, searchQuery)).length;
+    }
+    if (activeTab === 'GATE_PASS') {
+      return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
+    }
+    return (
+      finalisedVendors.filter(v => matchesVendorFilters(v, draft, searchQuery)).length +
+      learnedParties.filter(p => matchesLearnedPartyFilters(p, draft, searchQuery)).length
+    );
+  };
+
+  const tabFilterConfig = React.useMemo(() => {
+    if (activeTab === 'INWARD') {
+      return {
+        title: 'Filter Material Inwards',
+        partyOptions: inwardParties,
+        partyLabel: 'Party / Supplier',
+        dateLabel: 'Inward Date Range',
+        categoryLabel: 'Inward Type',
+        categoryOptions: [
+          { value: 'Party Material', label: 'Party Material' },
+          { value: 'Internal Company', label: 'Internal Company' }
+        ],
+        statusLabel: 'GRN Status',
+        statusOptions: [
+          { value: 'PENDING_GRN', label: 'Pending GRN' },
+          { value: 'GRN_DONE', label: 'GRN Created' }
+        ]
+      };
+    }
+    if (activeTab === 'OUTWARD') {
+      return {
+        title: 'Filter Material Outwards',
+        partyOptions: outwardParties,
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Outward Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'Status',
+        statusOptions: []
+      };
+    }
+    if (activeTab === 'GATE_PASS') {
+      return {
+        title: 'Filter Vehicle Passes',
+        partyOptions: gatePassParties,
+        partyLabel: 'Party / Visitor',
+        dateLabel: 'Gate Pass Date Range',
+        categoryLabel: 'Movement Type',
+        categoryOptions: [
+          { value: 'Customer Material', label: 'Customer Material' },
+          { value: 'Finished Goods', label: 'Finished Goods' },
+          { value: 'Returnable', label: 'Returnable' },
+          { value: 'Scrap', label: 'Scrap' },
+          { value: 'Tool/Sample', label: 'Tool / Sample' }
+        ],
+        statusLabel: 'Pass Status',
+        statusOptions: [
+          { value: 'Open', label: 'Open' },
+          { value: 'Closed', label: 'Closed' }
+        ]
+      };
+    }
+    return {
+      title: 'Filter Vendors & Parties',
+      partyOptions: directoryParties,
+      partyLabel: 'Party / Vendor',
+      dateLabel: 'Last Inward / Updated Date',
+      categoryLabel: 'Directory Group',
+      categoryOptions: [
+        { value: 'FINALISED', label: 'Finalised Vendors' },
+        { value: 'LEARNED', label: 'Learned Parties' }
+      ],
+      statusLabel: 'Status',
+      statusOptions: []
+    };
+  }, [activeTab, inwardParties, outwardParties, gatePassParties, directoryParties]);
 
   return (
     <div className="space-y-4">
@@ -793,165 +1027,217 @@ export const GatePassView: React.FC = () => {
         </div>
       )}
 
-      {/* Direct Canvas Title + Primary CTA (Zero Outer Card Box, Zero Plant Pill) */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-0.5">
-        <h1 className="text-xl sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight truncate">
-          {activeTab === 'INWARD' && 'Material Inward'}
-          {activeTab === 'OUTWARD' && 'Material Outward'}
-          {activeTab === 'GATE_PASS' && 'Vehicle Passes'}
-          {activeTab === 'MASTER_DIRECTORY' && 'Vendors & Parties'}
-        </h1>
+      {/* Canvas Tabs Strip (Matched h-8 pill height across entire workspace) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+        <button
+          onClick={() => {
+            setActiveTab('INWARD');
+            setActiveSubTab('INWARD');
+          }}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'INWARD'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <ArrowDownLeft className={`w-3.5 h-3.5 ${activeTab === 'INWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Inwards</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'INWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantInwards.length}
+          </span>
+        </button>
 
-        {activeTab === 'INWARD' && (
-          <button
-            type="button"
-            onClick={openNewInwardModal}
-            className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-            <span>New Inward Entry</span>
-          </button>
-        )}
+        <button
+          onClick={() => {
+            setActiveTab('OUTWARD');
+            setActiveSubTab('OUTWARD');
+          }}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'OUTWARD'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <ArrowUpRight className={`w-3.5 h-3.5 ${activeTab === 'OUTWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Outwards</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'OUTWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantOutwards.length}
+          </span>
+        </button>
 
-        {activeTab === 'OUTWARD' && (
-          <button
-            type="button"
-            onClick={() => {
-              const currentYear = new Date().getFullYear();
-              setOutwardForm({
-                vehicleNo: '',
-                gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
-                partyName: '',
-                descriptionOfMaterial: '',
-                quantity: 100,
-                unit: 'Pcs',
-                transporter: 'VRL LOGISTICS',
-                invoiceRef: '',
-                woNo: '',
-                packingSlipNos: [],
-                boxRangeLabel: '',
-                totalBoxes: 0,
-                remarks: 'Outward verified at Gate. Dispatched to Customer.'
-              });
-              setShowOutwardModal(true);
-            }}
-            className="w-full sm:w-auto justify-center px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-          >
-            <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-            <span>New Outward Pass</span>
-          </button>
-        )}
+        <button
+          onClick={() => {
+            setActiveTab('GATE_PASS');
+            setActiveSubTab('GATE_PASS');
+          }}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'GATE_PASS'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <Truck className={`w-3.5 h-3.5 ${activeTab === 'GATE_PASS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Vehicles</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'GATE_PASS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantGatePasses.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('MASTER_DIRECTORY');
+            setActiveSubTab('MASTER_DIRECTORY');
+          }}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+            activeTab === 'MASTER_DIRECTORY'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+          }`}
+        >
+          <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Vendors</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {finalisedVendors.length + learnedParties.length}
+          </span>
+        </button>
       </div>
 
-      {/* Unified Single-Card Workspace: Tabs + Search Toolbar + Active Register */}
+      {/* Unified Register Card: Count + Search + Filters + Primary CTA Toolbar */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
-        {/* Top Card Toolbar: All 4 Persistent Tabs & Counts + Search */}
-        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-            <button
-              onClick={() => {
-                setActiveTab('INWARD');
-                setActiveSubTab('INWARD');
-              }}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                activeTab === 'INWARD'
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-              }`}
-            >
-              <ArrowDownLeft className={`w-3.5 h-3.5 ${activeTab === 'INWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-              <span>Inwards</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                activeTab === 'INWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-              }`}>
-                {plantInwards.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('OUTWARD');
-                setActiveSubTab('OUTWARD');
-              }}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                activeTab === 'OUTWARD'
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-              }`}
-            >
-              <ArrowUpRight className={`w-3.5 h-3.5 ${activeTab === 'OUTWARD' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-              <span>Outwards</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                activeTab === 'OUTWARD' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-              }`}>
-                {plantOutwards.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('GATE_PASS');
-                setActiveSubTab('GATE_PASS');
-              }}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                activeTab === 'GATE_PASS'
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-              }`}
-            >
-              <Truck className={`w-3.5 h-3.5 ${activeTab === 'GATE_PASS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-              <span>Vehicles</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                activeTab === 'GATE_PASS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-              }`}>
-                {plantGatePasses.length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('MASTER_DIRECTORY');
-                setActiveSubTab('MASTER_DIRECTORY');
-              }}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                activeTab === 'MASTER_DIRECTORY'
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                  : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-              }`}
-            >
-              <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-              <span>Vendors</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-              }`}>
-                {finalisedVendors.length + learnedParties.length}
-              </span>
-            </button>
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
+          {/* Left: Clear Serif Record Count */}
+          <div className="order-1 flex items-center gap-2 shrink-0">
+            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+              {activeTab === 'INWARD' &&
+                (filteredInward.length === plantInwards.length
+                  ? `${plantInwards.length} Inwards`
+                  : `${filteredInward.length} of ${plantInwards.length} Inwards`)}
+              {activeTab === 'OUTWARD' &&
+                (filteredOutward.length === plantOutwards.length
+                  ? `${plantOutwards.length} Outwards`
+                  : `${filteredOutward.length} of ${plantOutwards.length} Outwards`)}
+              {activeTab === 'GATE_PASS' &&
+                (filteredGatePasses.length === plantGatePasses.length
+                  ? `${plantGatePasses.length} Vehicle Passes`
+                  : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
+              {activeTab === 'MASTER_DIRECTORY' &&
+                (() => {
+                  const totalDir = finalisedVendors.length + learnedParties.length;
+                  const visibleDir = filteredFinalisedVendors.length + filteredLearnedParties.length;
+                  return visibleDir === totalDir
+                    ? `${totalDir} Vendors & Parties`
+                    : `${visibleDir} of ${totalDir} Vendors & Parties`;
+                })()}
+            </span>
           </div>
 
-          <div className="relative flex-1 sm:max-w-xs">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <Search className="w-3.5 h-3.5 text-[#777b86]" />
+          {/* Search + Filters (Row 2 on Mobile, Right Group on Tablet/Desktop before CTA) */}
+          <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm md:ml-auto flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <Search className="w-3.5 h-3.5 text-[#777b86]" />
+              </div>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search ref, party, vehicle..."
+                style={{ paddingLeft: '32px' }}
+                className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search ref, party, vehicle..."
-              style={{ paddingLeft: '32px' }}
-              className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
+
+            <FilterToggleButton
+              isOpen={isFilterOpen}
+              onToggle={() => setIsFilterOpen(prev => !prev)}
+              activeCount={activeFilterCount}
             />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
+
+          {/* Primary CTA (Row 1 right on Mobile beside Count, after Filters on Tablet/Desktop) */}
+          {activeTab === 'INWARD' && (
+            <button
+              type="button"
+              onClick={openNewInwardModal}
+              className="order-2 md:order-3 h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+              <span>New Inward Entry</span>
+            </button>
+          )}
+
+          {activeTab === 'OUTWARD' && (
+            <button
+              type="button"
+              onClick={() => {
+                const currentYear = new Date().getFullYear();
+                setOutwardForm({
+                  vehicleNo: '',
+                  gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
+                  partyName: '',
+                  descriptionOfMaterial: '',
+                  quantity: 100,
+                  unit: 'Pcs',
+                  transporter: 'VRL LOGISTICS',
+                  invoiceRef: '',
+                  woNo: '',
+                  packingSlipNos: [],
+                  boxRangeLabel: '',
+                  totalBoxes: 0,
+                  remarks: 'Outward verified at Gate. Dispatched to Customer.'
+                });
+                setShowOutwardModal(true);
+              }}
+              className="order-2 md:order-3 h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+              <span>New Outward Pass</span>
+            </button>
+          )}
         </div>
+
+        {/* Active Filter Summary Chips (Click chip to edit in popup, X to remove) */}
+        <ActiveFilterChips
+          filters={activeFilters}
+          onChange={setActiveFilters}
+          onOpenFilter={() => setIsFilterOpen(true)}
+          categoryOptions={tabFilterConfig.categoryOptions}
+          statusOptions={tabFilterConfig.statusOptions}
+        />
+
+        {/* Centered Filter Popup Modal (Select -> Apply) */}
+        <ListFilterModal
+          isOpen={isFilterOpen}
+          onClose={() => setIsFilterOpen(false)}
+          filters={activeFilters}
+          onApply={setActiveFilters}
+          title={tabFilterConfig.title}
+          partyOptions={tabFilterConfig.partyOptions}
+          partyLabel={tabFilterConfig.partyLabel}
+          dateLabel={tabFilterConfig.dateLabel}
+          categoryLabel={tabFilterConfig.categoryLabel}
+          categoryOptions={tabFilterConfig.categoryOptions}
+          statusLabel={tabFilterConfig.statusLabel}
+          statusOptions={tabFilterConfig.statusOptions}
+          getMatchCount={getDraftMatchCount}
+        />
 
         {/* -------------------------------------------------------------------------- */}
         {/* TAB 1: SUBMITTED INWARDS (CONCISE 4 KEY COLUMNS + VIEW DETAILS)            */}
@@ -974,7 +1260,20 @@ export const GatePassView: React.FC = () => {
                     {filteredInward.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="p-8 text-center text-[#777b86]">
-                          Koi inward record nahi mila. &quot;+ New Inward Entry&quot; button par click karke naya entry log karein.
+                          {plantInwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
+                            <div className="space-y-2">
+                              <div>Active search/filters se koi inward record match nahi hua.</div>
+                              <button
+                                type="button"
+                                onClick={clearCurrentSearchAndFilters}
+                                className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                              >
+                                Clear Search &amp; Filters
+                              </button>
+                            </div>
+                          ) : (
+                            'Koi inward record nahi mila. "+ New Inward Entry" button par click karke naya entry log karein.'
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -1020,8 +1319,21 @@ export const GatePassView: React.FC = () => {
               {/* MOBILE VIEW (<640px): Ultra-Clean Responsive Cards */}
               <div className="sm:hidden space-y-2.5">
                 {filteredInward.length === 0 ? (
-                  <div className="p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec]">
-                    Koi inward record nahi mila.
+                  <div className="p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+                    <div>
+                      {plantInwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                        ? 'Active search/filters se koi inward record match nahi hua.'
+                        : 'Koi inward record nahi mila.'}
+                    </div>
+                    {plantInwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                      <button
+                        type="button"
+                        onClick={clearCurrentSearchAndFilters}
+                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                      >
+                        Clear Search &amp; Filters
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredInward.map((item, idx) => {
@@ -1303,7 +1615,20 @@ export const GatePassView: React.FC = () => {
                     {filteredOutward.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="p-8 text-center text-[#777b86]">
-                          Koi outward record nahi mila. &quot;+ New Outward Gate Pass&quot; button par click karke naya dispatch log karein.
+                          {plantOutwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
+                            <div className="space-y-2">
+                              <div>Active search/filters se koi outward record match nahi hua.</div>
+                              <button
+                                type="button"
+                                onClick={clearCurrentSearchAndFilters}
+                                className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                              >
+                                Clear Search &amp; Filters
+                              </button>
+                            </div>
+                          ) : (
+                            'Koi outward record nahi mila. "+ New Outward Gate Pass" button par click karke naya dispatch log karein.'
+                          )}
                         </td>
                       </tr>
                     ) : (
@@ -1342,8 +1667,21 @@ export const GatePassView: React.FC = () => {
               {/* MOBILE VIEW (<640px): Ultra-Clean Responsive Cards (Identical to Inward cards) */}
               <div className="sm:hidden space-y-2.5">
                 {filteredOutward.length === 0 ? (
-                  <div className="p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec]">
-                    Koi outward record nahi mila.
+                  <div className="p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+                    <div>
+                      {plantOutwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                        ? 'Active search/filters se koi outward record match nahi hua.'
+                        : 'Koi outward record nahi mila.'}
+                    </div>
+                    {plantOutwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                      <button
+                        type="button"
+                        onClick={clearCurrentSearchAndFilters}
+                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                      >
+                        Clear Search &amp; Filters
+                      </button>
+                    )}
                   </div>
                 ) : (
                   filteredOutward.map((item, idx) => (
@@ -1431,8 +1769,26 @@ export const GatePassView: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-            {plantGatePasses.map((gp) => (
+          {filteredGatePasses.length === 0 ? (
+            <div className="p-8 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+              <div className="text-xs">
+                {plantGatePasses.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                  ? 'Active search/filters se koi vehicle gate pass match nahi hua.'
+                  : 'Is plant me abhi koi vehicle gate pass nahi hai.'}
+              </div>
+              {plantGatePasses.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+              {filteredGatePasses.map((gp) => (
               <div key={gp.gatePassNo} className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-xs space-y-3.5 sm:space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap pb-3 border-b border-[#ececec]">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1486,7 +1842,8 @@ export const GatePassView: React.FC = () => {
                 )}
               </div>
             ))}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1496,6 +1853,7 @@ export const GatePassView: React.FC = () => {
       {activeTab === 'MASTER_DIRECTORY' && (
         <div className="p-3 sm:p-4 space-y-5">
           {/* Card 1: Finalised Company Vendors & Approved Materials */}
+          {filtersByTab.MASTER_DIRECTORY.category !== 'LEARNED' && (
           <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
@@ -1525,91 +1883,85 @@ export const GatePassView: React.FC = () => {
               </button>
             </div>
 
-            {(() => {
-              const q = searchQuery.trim().toLowerCase();
-              const visibleVendors = finalisedVendors.filter(
-                v =>
-                  !q ||
-                  v.vendorName.toLowerCase().includes(q) ||
-                  v.materials.some(
-                    m =>
-                      m.materialName.toLowerCase().includes(q) ||
-                      (m.itemCode && m.itemCode.toLowerCase().includes(q))
-                  )
-              );
-
-              if (visibleVendors.length === 0) {
-                return (
-                  <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
-                    <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
-                    <p className="font-serif text-base text-[#17191c]">
-                      {finalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found'}
-                    </p>
-                    <p className="text-xs text-[#777b86]">
-                      Click <strong>&quot;+ Add Finalised Vendor&quot;</strong> to register paint/chemical vendors and their exact approved material catalog.
-                    </p>
-                  </div>
-                );
-              }
-
-              return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {visibleVendors.map(vendor => (
-                    <div key={vendor.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 hover:border-[#c09748] transition">
-                      <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-                        <div>
-                          <div className="font-serif text-base text-[#17191c]">{vendor.vendorName}</div>
-                          <div className="text-[11px] font-mono text-[#777b86] flex flex-wrap gap-2 mt-0.5">
-                            <span>{vendor.materials.length} Approved Material{vendor.materials.length === 1 ? '' : 's'}</span>
-                            {vendor.contactPerson && <span>• {vendor.contactPerson}</span>}
-                            {vendor.phone && <span>• {vendor.phone}</span>}
-                            {vendor.gstNo && <span>• GST: {vendor.gstNo}</span>}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => openEditVendorModal(vendor)}
-                            className="px-3 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <Edit className="w-3 h-3 text-[#c09748]" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (window.confirm(`Delete Finalised Vendor "${vendor.vendorName}"?`)) {
-                                deleteFinalisedVendor(vendor.id);
-                              }
-                            }}
-                            className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
-                            title="Delete Vendor"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+            {filteredFinalisedVendors.length === 0 ? (
+              <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
+                <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
+                <p className="font-serif text-base text-[#17191c]">
+                  {finalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found'}
+                </p>
+                {finalisedVendors.length === 0 ? (
+                  <p className="text-xs text-[#777b86]">
+                    Click <strong>&quot;+ Add Finalised Vendor&quot;</strong> to register paint/chemical vendors and their exact approved material catalog.
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredFinalisedVendors.map(vendor => (
+                  <div key={vendor.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 hover:border-[#c09748] transition">
+                    <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#ececec]">
+                      <div>
+                        <div className="font-serif text-base text-[#17191c]">{vendor.vendorName}</div>
+                        <div className="text-[11px] font-mono text-[#777b86] flex flex-wrap gap-2 mt-0.5">
+                          <span>{vendor.materials.length} Approved Material{vendor.materials.length === 1 ? '' : 's'}</span>
+                          {vendor.contactPerson && <span>• {vendor.contactPerson}</span>}
+                          {vendor.phone && <span>• {vendor.phone}</span>}
+                          {vendor.gstNo && <span>• GST: {vendor.gstNo}</span>}
                         </div>
                       </div>
-
-                      <div className="flex flex-wrap gap-1.5">
-                        {vendor.materials.map(mat => (
-                          <span
-                            key={mat.id}
-                            className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
-                          >
-                            <span className="font-semibold break-words">{mat.materialName}</span>
-                            {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
-                            <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
-                          </span>
-                        ))}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditVendorModal(vendor)}
+                          className="px-3 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Edit className="w-3 h-3 text-[#c09748]" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm(`Delete Finalised Vendor "${vendor.vendorName}"?`)) {
+                              deleteFinalisedVendor(vendor.id);
+                            }
+                          }}
+                          className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
+                          title="Delete Vendor"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-                  ))}
-                </div>
-              );
-            })()}
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {vendor.materials.map(mat => (
+                        <span
+                          key={mat.id}
+                          className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
+                        >
+                          <span className="font-semibold break-words">{mat.materialName}</span>
+                          {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
+                          <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
+          )}
 
           {/* Card 2: Auto-Learned Party & Material Memory (Party Material Inwards) */}
+          {filtersByTab.MASTER_DIRECTORY.category !== 'FINALISED' && (
           <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
               <div>
@@ -1630,32 +1982,26 @@ export const GatePassView: React.FC = () => {
               </div>
             </div>
 
-            {(() => {
-              const q = searchQuery.trim().toLowerCase();
-              const visibleParties = learnedParties.filter(
-                p =>
-                  !q ||
-                  p.partyName.toLowerCase().includes(q) ||
-                  p.materials.some(
-                    m =>
-                      m.materialName.toLowerCase().includes(q) ||
-                      (m.itemCode && m.itemCode.toLowerCase().includes(q))
-                  )
-              );
-
-              if (visibleParties.length === 0) {
-                return (
-                  <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] text-xs text-[#777b86]">
-                    {learnedParties.length === 0
-                      ? 'Party Material Inwards submit hone ke baad unke Party Names aur Materials yahan automatically save ho jayenge.'
-                      : 'No learned parties matching your search.'}
-                  </div>
-                );
-              }
-
-              return (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {visibleParties.map(party => (
+            {filteredLearnedParties.length === 0 ? (
+              <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] text-xs text-[#777b86] space-y-2">
+                <div>
+                  {learnedParties.length === 0
+                    ? 'Party Material Inwards submit hone ke baad unke Party Names aur Materials yahan automatically save ho jayenge.'
+                    : 'Active search/filters se koi learned party match nahi hui.'}
+                </div>
+                {learnedParties.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredLearnedParties.map(party => (
                     <div key={party.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
                       <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#ececec]">
                         <div>
@@ -1706,9 +2052,9 @@ export const GatePassView: React.FC = () => {
                     </div>
                   ))}
                 </div>
-              );
-            })()}
+              )}
           </div>
+          )}
         </div>
       )}
       </div>

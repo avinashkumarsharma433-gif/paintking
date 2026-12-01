@@ -2072,10 +2072,10 @@ export function computeAssignmentBalance(
   };
 }
 
-function normalizeComparableIsoDate(dateStr?: string): string {
+export function normalizeComparableIsoDate(dateStr?: string): string {
   if (!dateStr) return '';
   const s = dateStr.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
   if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
     const [d, m, y] = s.split('-');
     return `${y}-${m}-${d}`;

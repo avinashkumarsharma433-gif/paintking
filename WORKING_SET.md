@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-01: Headerless Canvas Tabs + Responsive Card Toolbar (`Count + Search + Filters + CTA`) & Centered `ListFilterModal` (`GatePassView.tsx`, `ListFilterBar.tsx`, `portalTypes.ts`)
+  - Files touched:
+    - `src/portal/components/ListFilterBar.tsx`: Built centered `ListFilterModal` (`z-[90000]` portal) with floating `InlineSearchSelect` (zero nested popup, overlays date range without expanding modal), quick date presets, `From`/`To` `PaintkingDatePicker` range, `Show X Records` live preview CTA, and clickable `ActiveFilterChips`.
+    - `src/portal/views/GatePassView.tsx` (`matchesInwardFilters`, `matchesOutwardFilters`, `matchesGatePassFilters`, `matchesVendorFilters`, `matchesLearnedPartyFilters`, `getDraftMatchCount`): Removed redundant top H1 header row, placed Canvas Tabs above the card, enlarged left record count (`text-base sm:text-[18px] font-serif`), and placed `[Search] [Filters] [New Inward/Outward]` inline on `md+` (and cleanly stacked 2-row on Mobile).
+    - `src/portal/types/portalTypes.ts` (`normalizeComparableIsoDate`): Exported and handled ISO timestamps safely.
+  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build`.
+
 - 2026-12-01: Single-Card GatePass Workspace, Persistent Tabs & Indian Comma Quantities (`GatePassView.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` & `src/portal/utils/pdfStandardHeader.ts` (`formatUnitBreakdown`): Placed the clean Serif title (`Material Inward`, without `Mumbai` pill) + primary CTA directly on the canvas, merged tabs + search into the top bar of one single unified workspace card (keeping all 4 tabs and counts always visible even at `0`, with zero dynamic pop-in badges), and added Indian comma formatting (`10,756 Pcs`) across tables, mobile cards, and modals.
@@ -43,9 +50,4 @@
 - 2026-12-01: Removed `Driver Contact` & Split `Boxes / Lot` into Single-Value Cells (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx`: Removed `Driver Contact` from Inward `View Details` and separated `Total Boxes` and `Monthly Lot` into dedicated single-datum cells while keeping the clean 3×2 spec grid.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
-
-- 2026-12-01: Removed Duplicate Totals & E-Way Bill from GatePass `View Details` Modal (`GatePassView.tsx`)
-  - Files touched:
-    - `src/portal/views/GatePassView.tsx`: Removed duplicate `Total Quantity` from top Champagne Hero Strip and `Total:` pill above the items table (keeping ONLY the final `tfoot` row inside the table), removed unused `E-Way Bill` field, and aligned the supporting spec grid to a balanced 3×2 desktop / 2×3 mobile grid (`grid-cols-2 sm:grid-cols-3`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
