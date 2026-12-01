@@ -964,7 +964,7 @@ export const GatePassView: React.FC = () => {
               </div>
               <button
                 onClick={openNewInwardModal}
-                className="self-start sm:self-auto px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
               >
                 <Plus className="w-3.5 h-3.5 text-[#c09748]" />
                 <span>+ New Inward Entry</span>
@@ -1110,7 +1110,7 @@ export const GatePassView: React.FC = () => {
                           )}
                         </div>
 
-                        {/* 2. Core Body: Party Name, Date, Material & Total Qty */}
+                        {/* 2. Core Body: Party Name, Date, Vehicle/Challan, Material & Total Qty */}
                         <div className="space-y-1">
                           <div className="flex items-baseline justify-between gap-2">
                             <div className="font-semibold text-xs text-[#17191c] truncate" title={item.partyName}>
@@ -1119,6 +1119,10 @@ export const GatePassView: React.FC = () => {
                             <div className="text-[10.5px] text-[#777b86] shrink-0 font-medium">
                               {formatDateDDMMYYYY(item.date)}
                             </div>
+                          </div>
+
+                          <div className="text-[10.5px] font-mono text-[#777b86] truncate">
+                            {item.vehicleNo} • Ch: {item.challanNo}
                           </div>
 
                           <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -1136,7 +1140,7 @@ export const GatePassView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setSelectedInward(item)}
-                            className="flex-1 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
+                            className="flex-1 h-9 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
                           >
                             <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                             <span>View Details</span>
@@ -1144,7 +1148,7 @@ export const GatePassView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => downloadInwardPDF(item)}
-                            className="h-8 px-3 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                            className="h-9 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
                             title="Download PDF"
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -1204,7 +1208,7 @@ export const GatePassView: React.FC = () => {
                     className="p-4 rounded-[20px] border border-[#f4e5be] bg-[#faf7ed]/60 hover:border-[#c09748] transition flex flex-col justify-between gap-3 shadow-2xs"
                   >
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
                         <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-2.5 py-0.5 rounded-full border border-[#f4e5be]">
                           {group.orderRef}
                         </span>
@@ -1332,7 +1336,7 @@ export const GatePassView: React.FC = () => {
                       {/* Card Action */}
                       <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                         {!isPaymentCleared ? (
-                          <div className="w-full flex items-center gap-2">
+                          <div className="w-full flex items-center gap-2 flex-wrap">
                             <button
                               type="button"
                               onClick={() => {
@@ -1340,13 +1344,13 @@ export const GatePassView: React.FC = () => {
                                 setPaymentRefInput('');
                                 setShowPaymentModal(true);
                               }}
-                              className="flex-1 py-1.5 px-3 rounded-full bg-[#17191c] hover:bg-black text-white text-xs font-semibold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                              className="flex-1 min-w-[140px] py-2 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                               title="Accounts or Director authorization to record payment and unlock gate pass"
                             >
                               <Unlock className="w-3.5 h-3.5 text-[#c09748]" />
                               <span>Verify Payment</span>
                             </button>
-                            <span className="text-[10px] font-mono text-rose-700 font-bold px-2 py-1 rounded-full bg-rose-50 border border-rose-200">
+                            <span className="text-[10px] font-mono text-rose-700 font-bold px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 shrink-0">
                               Gate Locked
                             </span>
                           </div>
@@ -1354,7 +1358,7 @@ export const GatePassView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleOpenOutwardForInvoice(inv)}
-                            className="w-full py-1.5 px-3 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] text-xs font-semibold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+                            className="w-full py-2 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
                           >
                             <Truck className="w-3.5 h-3.5" />
                             <span>Issue Outward Gate Pass →</span>
@@ -1397,7 +1401,7 @@ export const GatePassView: React.FC = () => {
                   });
                   setShowOutwardModal(true);
                 }}
-                className="self-start sm:self-auto px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
               >
                 <Plus className="w-3.5 h-3.5 text-[#c09748]" />
                 <span>+ New Outward Gate Pass</span>
@@ -1512,7 +1516,7 @@ export const GatePassView: React.FC = () => {
                         </span>
                       </div>
 
-                      {/* 2. Core Body: Party Name, Date, Material & Total Qty */}
+                      {/* 2. Core Body: Party Name, Date, Vehicle/Transporter, Material & Total Qty */}
                       <div className="space-y-1">
                         <div className="flex items-baseline justify-between gap-2">
                           <div className="font-semibold text-xs text-[#17191c] truncate" title={item.partyName}>
@@ -1521,6 +1525,10 @@ export const GatePassView: React.FC = () => {
                           <div className="text-[10.5px] text-[#777b86] shrink-0 font-medium">
                             {formatDateDDMMYYYY(item.date)}
                           </div>
+                        </div>
+
+                        <div className="text-[10.5px] font-mono text-[#777b86] truncate">
+                          {item.vehicleNo} • {item.transporter || 'Direct Dispatch'}
                         </div>
 
                         <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -1538,7 +1546,7 @@ export const GatePassView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSelectedOutward(item)}
-                          className="flex-1 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
+                          className="flex-1 h-9 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
                         >
                           <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                           <span>View Details</span>
@@ -1546,7 +1554,7 @@ export const GatePassView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => downloadOutwardPDF(item)}
-                          className="h-8 px-3 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
+                          className="h-9 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
                           title="Download PDF"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -1576,32 +1584,32 @@ export const GatePassView: React.FC = () => {
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'GATE_PASS' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white p-5 rounded-[20px] border border-[#ececec] shadow-xs">
-              <div className="text-xs text-[#777b86]">Active Passes</div>
-              <div className="text-2xl font-serif font-normal text-[#17191c] mt-1">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
+              <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Active Passes</div>
+              <div className="text-lg sm:text-2xl font-serif font-normal text-[#17191c] mt-1">
                 {plantGatePasses.filter(p => p.status === 'Open').length}
               </div>
             </div>
-            <div className="bg-white p-5 rounded-[20px] border border-[#ececec] shadow-xs">
-              <div className="text-xs text-[#777b86]">Closed / Exited Today</div>
-              <div className="text-2xl font-serif font-normal text-emerald-700 mt-1">
+            <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
+              <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Closed / Exited</div>
+              <div className="text-lg sm:text-2xl font-serif font-normal text-emerald-700 mt-1">
                 {plantGatePasses.filter(p => p.status === 'Closed').length}
               </div>
             </div>
-            <div className="bg-white p-5 rounded-[20px] border border-[#ececec] shadow-xs">
-              <div className="text-xs text-[#777b86]">Total Vehicles Logged</div>
-              <div className="text-2xl font-serif font-normal text-[#c09748] mt-1">
+            <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
+              <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Total Vehicles</div>
+              <div className="text-lg sm:text-2xl font-serif font-normal text-[#c09748] mt-1">
                 {plantGatePasses.length}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
             {plantGatePasses.map((gp) => (
-              <div key={gp.gatePassNo} className="bg-white rounded-[24px] border border-[#ececec] p-5 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-[#ececec]">
-                  <div className="flex items-center gap-2">
+              <div key={gp.gatePassNo} className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-xs space-y-3.5 sm:space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap pb-3 border-b border-[#ececec]">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-mono font-semibold text-xs text-[#17191c]">{gp.gatePassNo}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
                       gp.status === 'Open' 
@@ -1615,21 +1623,21 @@ export const GatePassView: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[#777b86] block text-[11px]">Vehicle No</span>
-                    <span className="font-mono font-semibold text-[#17191c]">{gp.vehicleNo}</span>
+                    <span className="font-mono font-semibold text-[#17191c] break-words">{gp.vehicleNo}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[#777b86] block text-[11px]">Party / Driver</span>
-                    <span className="font-normal text-[#17191c]">{gp.driverName ? `${gp.driverName}${gp.driverPhone ? ` (${gp.driverPhone})` : ''}` : gp.partyName}</span>
+                    <span className="font-normal text-[#17191c] break-words">{gp.driverName ? `${gp.driverName}${gp.driverPhone ? ` (${gp.driverPhone})` : ''}` : gp.partyName}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[#777b86] block text-[11px]">Purpose / Movement</span>
-                    <span className="font-normal text-[#17191c]">{gp.purpose || gp.movementType}</span>
+                    <span className="font-normal text-[#17191c] break-words">{gp.purpose || gp.movementType}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <span className="text-[#777b86] block text-[11px]">Material Item</span>
-                    <span className="font-normal text-[#17191c] line-clamp-2">{gp.materialDescription || gp.itemDescription}</span>
+                    <span className="font-normal text-[#17191c] line-clamp-2 break-words">{gp.materialDescription || gp.itemDescription}</span>
                   </div>
                 </div>
 
@@ -1684,7 +1692,7 @@ export const GatePassView: React.FC = () => {
               <button
                 type="button"
                 onClick={openNewVendorModal}
-                className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs self-start sm:self-auto shrink-0 active:scale-95"
+                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
               >
                 <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
                 <span>+ Add Finalised Vendor</span>
@@ -1760,9 +1768,9 @@ export const GatePassView: React.FC = () => {
                         {vendor.materials.map(mat => (
                           <span
                             key={mat.id}
-                            className="px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex items-center gap-1.5 shadow-2xs"
+                            className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
                           >
-                            <span className="font-semibold">{mat.materialName}</span>
+                            <span className="font-semibold break-words">{mat.materialName}</span>
                             {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
                             <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
                           </span>
@@ -1849,9 +1857,9 @@ export const GatePassView: React.FC = () => {
                         {party.materials.map((mat, mIdx) => (
                           <span
                             key={`${mat.materialName}-${mIdx}`}
-                            className="px-2.5 py-1 rounded-full bg-white border border-[#ececec] text-[11px] text-[#17191c] inline-flex items-center gap-1.5"
+                            className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#ececec] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5"
                           >
-                            <span className="font-medium">{mat.materialName}</span>
+                            <span className="font-medium break-words">{mat.materialName}</span>
                             {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
                             <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
                             <button
@@ -1882,8 +1890,8 @@ export const GatePassView: React.FC = () => {
       {/* POPUP MODAL: PROFESSIONAL VIEW DETAILS SLIP & PRINT/PDF                    */}
       {/* -------------------------------------------------------------------------- */}
       {selectedInward && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-4xl w-full p-5 sm:p-8 shadow-2xl border border-[#ececec] space-y-6 max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-6 overflow-y-auto">
+          <div className="bg-white rounded-[24px] max-w-4xl w-full p-4 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
             
             {/* Modal Header */}
             <div className="pb-4 border-b border-[#ececec] space-y-2.5">
@@ -2050,7 +2058,8 @@ export const GatePassView: React.FC = () => {
                             </span>
                           </div>
 
-                          <div className="border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+                          {/* Desktop Breakdown Table */}
+                          <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
                             <div className="overflow-x-auto">
                               <table className="w-full text-left text-xs border-collapse">
                                 <thead className="bg-[#f2f2f3] text-[#17191c] font-semibold border-b border-[#ececec]">
@@ -2135,6 +2144,39 @@ export const GatePassView: React.FC = () => {
                               </table>
                             </div>
                           </div>
+
+                          {/* Mobile (<640px) Clean Stacked Item Cards */}
+                          <div className="sm:hidden space-y-2">
+                            {(selectedInward.items && selectedInward.items.length > 0
+                              ? selectedInward.items
+                              : [{ id: '1', itemCode: '', materialName: selectedInward.descriptionOfMaterial, quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }]
+                            ).map((it, idx) => (
+                              <div key={it.id || idx} className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-start justify-between gap-2.5">
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-1.5 py-0.2 rounded-full border border-[#f4e5be]">
+                                      #{idx + 1}
+                                    </span>
+                                    {it.itemCode && (
+                                      <span className="font-mono text-[10.5px] font-semibold text-[#777b86]">
+                                        {it.itemCode}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs font-medium text-[#17191c] break-words">
+                                    {it.materialName}
+                                  </div>
+                                </div>
+                                <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right">
+                                  {it.quantity} <span className="font-normal text-[11px] text-[#777b86]">{it.unit}</span>
+                                </div>
+                              </div>
+                            ))}
+                            <div className="p-3 rounded-[14px] bg-[#f2f2f3] border border-[#ececec] flex items-center justify-between gap-2 text-xs font-bold text-[#17191c]">
+                              <span className="uppercase tracking-wider text-[10.5px]">Total Quantity Received</span>
+                              <span className="font-mono">{breakdown.displayTotal}</span>
+                            </div>
+                          </div>
                         </>
                       );
                     })()}
@@ -2145,28 +2187,28 @@ export const GatePassView: React.FC = () => {
 
             {/* Custody & Inspection Note */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
-                <div>
+              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <span className="text-[10px] font-semibold text-[#777b86] uppercase block">Received By (Store Dept)</span>
-                  <div className="font-bold text-xs text-[#17191c] mt-0.5">{selectedInward.receivedBy || 'Manoj Tiwari (Store Dept)'}</div>
+                  <div className="font-bold text-xs text-[#17191c] mt-0.5 break-words">{selectedInward.receivedBy || 'Manoj Tiwari (Store Dept)'}</div>
                   <div className="text-[10px] text-emerald-700 font-medium mt-0.5">
                     Physical Store Intake Confirmed
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
                   ✓ Store Clearance
                 </span>
               </div>
 
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
-                <div>
+              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
+                <div className="min-w-0">
                   <span className="text-[10px] font-semibold text-[#777b86] uppercase block">Security Officer Signature</span>
-                  <div className="font-bold text-xs text-[#17191c] mt-0.5">{selectedInward.securitySignature || 'Ram Singh (Gate Security)'}</div>
+                  <div className="font-bold text-xs text-[#17191c] mt-0.5 break-words">{selectedInward.securitySignature || 'Ram Singh (Gate Security)'}</div>
                   <div className="text-[10px] text-[#777b86] font-mono mt-0.5">
                     Gate Seal Verified at Intake
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
                   ✓ Gate Verified
                 </span>
               </div>
@@ -2232,8 +2274,8 @@ export const GatePassView: React.FC = () => {
       {/* POPUP MODAL: OUTWARD VIEW DETAILS SLIP & PRINT/PDF                         */}
       {/* -------------------------------------------------------------------------- */}
       {selectedOutward && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-6 sm:p-8 shadow-2xl border border-[#ececec] space-y-6 max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-6 overflow-y-auto">
+          <div className="bg-white rounded-[24px] max-w-3xl w-full p-4 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 sm:space-y-6 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-200">
             
             {/* Modal Header */}
             <div className="pb-4 border-b border-[#ececec] space-y-2.5">
@@ -2326,50 +2368,71 @@ export const GatePassView: React.FC = () => {
               </div>
             </div>
 
-            {/* Material Items Table */}
+            {/* Material Items Breakdown (Desktop Table + Mobile Card) */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider">
                   Finished Goods & Material Breakdown
                 </span>
-                <span className="text-[11px] font-mono font-semibold text-[#17191c] bg-[#fafafb] px-2.5 py-1 rounded-md border border-[#ececec]">
+                <span className="text-[11px] font-mono font-semibold text-[#17191c] bg-[#fafafb] px-2.5 py-1 rounded-full border border-[#ececec]">
                   Total: {selectedOutward.quantity} {selectedOutward.unit || 'Pcs'}
                 </span>
               </div>
 
-              <div className="border border-[#ececec] rounded-[16px] overflow-hidden">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-[#fafafb] text-[#777b86] border-b border-[#ececec] font-semibold text-[11px]">
-                    <tr className="divide-x divide-[#ececec]">
-                      <th className="p-2.5 w-14 text-center">SR NO.</th>
-                      <th className="p-2.5">Material Description</th>
-                      <th className="p-2.5 text-center w-28">Quantity</th>
-                      <th className="p-2.5 text-center w-20">Unit</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ececec] text-[#17191c] text-xs">
-                    <tr className="divide-x divide-[#ececec]">
-                      <td className="p-2.5 text-center font-mono text-[#777b86]">1</td>
-                      <td className="p-2.5 font-medium">{selectedOutward.descriptionOfMaterial}</td>
-                      <td className="p-2.5 text-center font-mono font-semibold">{selectedOutward.quantity}</td>
-                      <td className="p-2.5 text-center text-[#777b86]">{selectedOutward.unit || 'Pcs'}</td>
-                    </tr>
-                  </tbody>
-                  <tfoot className="border-t-2 border-[#ececec] bg-[#fafafb]">
-                    <tr className="divide-x divide-[#ececec] font-bold">
-                      <td className="p-2.5 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
-                        Total Quantity Dispatched
-                      </td>
-                      <td className="p-2.5 text-right text-[11px] uppercase tracking-wider text-[#777b86]"></td>
-                      <td className="p-2.5 text-center font-mono text-sm text-[#17191c]">
-                        {selectedOutward.quantity}
-                      </td>
-                      <td className="p-2.5 text-center font-medium text-[#17191c]">
-                        {selectedOutward.unit || 'Pcs'}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
+              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-semibold text-[11px]">
+                      <tr className="divide-x divide-[#ececec]">
+                        <th className="p-2.5 w-14 text-center">SR NO.</th>
+                        <th className="p-2.5">Material Description</th>
+                        <th className="p-2.5 text-center w-28">Quantity</th>
+                        <th className="p-2.5 text-center w-20">Unit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c] text-xs">
+                      <tr className="divide-x divide-[#ececec]">
+                        <td className="p-2.5 text-center font-mono text-[#777b86]">1</td>
+                        <td className="p-2.5 font-medium">{selectedOutward.descriptionOfMaterial}</td>
+                        <td className="p-2.5 text-center font-mono font-semibold">{selectedOutward.quantity}</td>
+                        <td className="p-2.5 text-center text-[#777b86]">{selectedOutward.unit || 'Pcs'}</td>
+                      </tr>
+                    </tbody>
+                    <tfoot className="border-t-2 border-[#ececec] bg-[#fafafb]">
+                      <tr className="divide-x divide-[#ececec] font-bold">
+                        <td colSpan={2} className="p-2.5 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
+                          Total Quantity Dispatched
+                        </td>
+                        <td className="p-2.5 text-center font-mono text-sm text-[#17191c]">
+                          {selectedOutward.quantity}
+                        </td>
+                        <td className="p-2.5 text-center font-medium text-[#17191c]">
+                          {selectedOutward.unit || 'Pcs'}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div className="sm:hidden space-y-2">
+                <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-1.5 py-0.2 rounded-full border border-[#f4e5be]">
+                      #1
+                    </span>
+                    <div className="text-xs font-medium text-[#17191c] break-words">
+                      {selectedOutward.descriptionOfMaterial}
+                    </div>
+                  </div>
+                  <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right">
+                    {selectedOutward.quantity} <span className="font-normal text-[11px] text-[#777b86]">{selectedOutward.unit || 'Pcs'}</span>
+                  </div>
+                </div>
+                <div className="p-3 rounded-[14px] bg-[#f2f2f3] border border-[#ececec] flex items-center justify-between gap-2 text-xs font-bold text-[#17191c]">
+                  <span className="uppercase tracking-wider text-[10.5px]">Total Quantity Dispatched</span>
+                  <span className="font-mono">{selectedOutward.quantity} {selectedOutward.unit || 'Pcs'}</span>
+                </div>
               </div>
             </div>
 
@@ -2453,35 +2516,35 @@ export const GatePassView: React.FC = () => {
       {/* FULL-PAGE DEDICATED MATERIAL INWARD VIEW (JobCardModal 1520px Canvas)      */}
       {/* -------------------------------------------------------------------------- */}
       {showInwardModal && (
-        <div className="fixed inset-0 z-50 bg-[#fafafb] overflow-y-auto w-screen h-screen min-h-screen flex flex-col font-sans antialiased text-[#17191c]">
+        <div className="fixed inset-0 z-50 bg-[#fafafb] overflow-y-auto overflow-x-hidden w-full h-[100dvh] flex flex-col font-sans antialiased text-[#17191c]">
           
           {/* 1. STICKY TOP HEADER (Max width 1520px matching JobCardModal) */}
-          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-4 sm:px-8 lg:px-10 py-3.5 shadow-2xs">
-            <div className="max-w-[1520px] mx-auto w-full flex items-center justify-between">
-              <div className="flex items-center gap-3">
+          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-3.5 sm:px-8 lg:px-10 py-3 sm:py-3.5 shadow-2xs">
+            <div className="max-w-[1520px] mx-auto w-full flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <button
                   type="button"
                   onClick={() => setShowInwardModal(false)}
-                  className="p-2 sm:px-3 sm:py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold"
+                  className="p-2 sm:px-3 sm:py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold shrink-0"
                   title="Return to Gate Pass Register"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">Back to Gate Pass</span>
                 </button>
 
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase tracking-wider">
-                      INWARD ENTRY • PART {inwardStep} OF 2
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
+                      INWARD • PART {inwardStep}/2
                     </span>
-                    <span className="text-[11px] font-mono text-[#777b86]">
-                      Plant: {activePlant} • {inwardHeader.materialCategory}
+                    <span className="text-[10.5px] sm:text-[11px] font-mono text-[#777b86] truncate">
+                      {activePlant} • {inwardHeader.materialCategory}
                     </span>
                   </div>
-                  <h1 className="text-sm sm:text-base font-serif text-[#17191c] font-normal leading-tight mt-0.5">
+                  <h1 className="text-xs sm:text-base font-serif text-[#17191c] font-normal leading-tight mt-0.5 truncate">
                     {inwardStep === 1 
                       ? 'Part 1: General & Logistics Information' 
-                      : `Part 2: Material Line Items Breakdown (${inwardItems.length} Items)`}
+                      : `Part 2: Material Line Items (${inwardItems.length} Items)`}
                   </h1>
                 </div>
               </div>
@@ -2490,7 +2553,7 @@ export const GatePassView: React.FC = () => {
               <button 
                 type="button"
                 onClick={() => setShowInwardModal(false)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95"
+                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
                 title="Close Form"
               >
                 <X className="w-4 h-4" />
@@ -2561,7 +2624,7 @@ export const GatePassView: React.FC = () => {
                 <div className="space-y-6 animate-in fade-in duration-150">
                   
                   {/* Top Live Security Gate Inward Strip */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 rounded-[24px] bg-[#faf7ed] border border-[#f4e5be] shadow-2xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 rounded-[20px] sm:rounded-[24px] bg-[#faf7ed] border border-[#f4e5be] shadow-2xs">
                     <div className="flex items-center gap-3.5">
                       <div className="w-9 h-9 rounded-full bg-[#f4e5be]/70 flex items-center justify-center shrink-0">
                         <Truck className="w-4 h-4 text-[#8a6521]" />
@@ -2675,7 +2738,7 @@ export const GatePassView: React.FC = () => {
 
 
                   {/* Section 2: Supplier Challan & Dispatch Logistics */}
-                  <div className="bg-white p-6 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-6">
+                  <div className="bg-white p-4 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-5 sm:space-y-6">
                     <div className="pb-3.5 border-b border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold font-mono text-xs shadow-2xs">
@@ -2902,11 +2965,11 @@ export const GatePassView: React.FC = () => {
                   </div>
 
                   {/* Step 1 Action Bar */}
-                  <div className="bg-white p-5 rounded-[24px] border border-[#ececec] shadow-xs flex items-center justify-between">
+                  <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                     <button
                       type="button"
                       onClick={() => setShowInwardModal(false)}
-                      className="px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                      className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition active:scale-95 flex items-center"
                     >
                       Cancel & Discard
                     </button>
@@ -2914,10 +2977,10 @@ export const GatePassView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleStep1Next}
-                      className="px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
+                      className="w-full sm:w-auto justify-center px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
                     >
                       <span>Continue to Material Line Items (Part 2)</span>
-                      <ChevronRight className="w-4 h-4 text-[#c09748]" />
+                      <ChevronRight className="w-4 h-4 text-[#c09748] shrink-0" />
                     </button>
                   </div>
                 </div>
@@ -2930,10 +2993,10 @@ export const GatePassView: React.FC = () => {
                 <div className="space-y-6 animate-in fade-in duration-150">
                   
                   {/* Top Bar with Mode Banner & Add Row Action */}
-                  <div className="bg-white p-6 sm:p-7 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="bg-white p-4 sm:p-7 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4">
                     <div>
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold font-mono text-xs shadow-2xs">
+                      <div className="flex items-center gap-2 flex-wrap mb-1">
+                        <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold font-mono text-xs shadow-2xs shrink-0">
                           2
                         </span>
                         <span className="text-[11px] font-bold text-[#c09748] uppercase tracking-wider font-mono">
@@ -2943,10 +3006,10 @@ export const GatePassView: React.FC = () => {
                           {inwardItems.length} {inwardItems.length === 1 ? 'Line Item' : 'Line Items'}
                         </span>
                       </div>
-                      <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal">
+                      <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal">
                         Challan me mention sabhi materials aur unki quantities enter karein
                       </h3>
-                      <p className="text-xs text-[#777b86] mt-0.5">
+                      <p className="text-xs text-[#777b86] mt-0.5 break-words">
                         Challan: <strong className="font-mono text-[#17191c]">{inwardHeader.challanNo}</strong> • Party: <strong className="text-[#17191c]">{inwardHeader.partyName}</strong> • Vehicle: <strong className="font-mono text-[#17191c]">{inwardHeader.vehicleNo}</strong>
                       </p>
                     </div>
@@ -2954,7 +3017,7 @@ export const GatePassView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleAddItemRow}
-                      className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 self-start sm:self-auto"
+                      className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 shrink-0"
                     >
                       <Plus className="w-4 h-4 text-[#8a6521]" />
                       <span>+ Add Material Row</span>
@@ -2963,7 +3026,7 @@ export const GatePassView: React.FC = () => {
 
                   {/* DUAL MODE: 1. Party Material (Clean Wide 12-Column Table) vs 2. Company Material (Full-Width Cards) */}
                   {inwardHeader.materialCategory === 'Party Material' ? (
-                    <div className="bg-white p-6 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
+                    <div className="bg-white p-4 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
                       {/* Desktop Table Header */}
                       <div className="hidden sm:grid sm:grid-cols-12 sm:gap-4 sm:items-center px-4 py-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs font-bold text-[#777b86] uppercase tracking-wider font-mono">
                         <div className="col-span-1 text-center">#</div>
@@ -2977,18 +3040,33 @@ export const GatePassView: React.FC = () => {
                       <div className="relative">
                         <div 
                           ref={materialListRef}
-                          className="space-y-3 max-h-[520px] min-h-[240px] pb-24 overflow-y-auto no-scrollbar p-1"
+                          className="space-y-3 sm:max-h-[520px] sm:min-h-[240px] sm:pb-24 sm:overflow-y-auto no-scrollbar p-1"
                         >
                           {inwardItems.map((item, idx) => (
                             <div
                               key={item.id}
-                              className="p-4 sm:p-0 rounded-[18px] bg-[#fafafb] sm:bg-transparent border border-[#ececec] sm:border-0 sm:grid sm:grid-cols-12 sm:gap-4 sm:items-center space-y-3 sm:space-y-0"
+                              className="p-3.5 sm:p-0 rounded-[18px] bg-[#fafafb] sm:bg-transparent border border-[#ececec] sm:border-0 sm:grid sm:grid-cols-12 sm:gap-4 sm:items-center space-y-3 sm:space-y-0"
                             >
-                              {/* Item # */}
-                              <div className="sm:col-span-1 flex items-center justify-start sm:justify-center">
-                                <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold text-xs font-mono shadow-2xs">
-                                  {idx + 1}
-                                </span>
+                              {/* Item # (with Mobile Delete Action on right) */}
+                              <div className="sm:col-span-1 flex items-center justify-between sm:justify-center">
+                                <div className="flex items-center gap-2">
+                                  <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold text-xs font-mono shadow-2xs">
+                                    {idx + 1}
+                                  </span>
+                                  <span className="sm:hidden text-xs font-mono font-bold text-[#17191c]">
+                                    Material Row #{idx + 1}
+                                  </span>
+                                </div>
+                                {inwardItems.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveItemRow(item.id)}
+                                    className="sm:hidden h-8 w-8 rounded-full text-[#777b86] hover:text-rose-600 hover:bg-rose-50 border border-[#ececec] bg-white flex items-center justify-center transition cursor-pointer"
+                                    title="Delete Line Item"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
 
                               {/* Part Code */}
@@ -3086,7 +3164,7 @@ export const GatePassView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveItemRow(item.id)}
-                                    className="h-11 w-11 rounded-[14px] text-[#777b86] hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 flex items-center justify-center transition cursor-pointer shrink-0"
+                                    className="hidden sm:flex h-11 w-11 rounded-[14px] text-[#777b86] hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 items-center justify-center transition cursor-pointer shrink-0"
                                     title="Delete Line Item"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -3102,15 +3180,16 @@ export const GatePassView: React.FC = () => {
                           containerRef={materialListRef}
                           label="MORE MATERIALS BELOW"
                           position="bottom"
+                          className="hidden sm:flex"
                         />
                       </div>
 
                       {/* Total Quantities Summary Strip */}
-                      <div className="pt-3 border-t border-[#ececec] flex flex-wrap items-center justify-between text-xs font-mono">
+                      <div className="pt-3 border-t border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono">
                         <span className="text-[#777b86]">
                           Total Line Items: <strong className="text-[#17191c]">{inwardItems.length}</strong>
                         </span>
-                        <span className="font-bold text-[#8a6521] bg-[#faf3e0] px-3.5 py-1.5 rounded-full border border-[#f4e5be]">
+                        <span className="font-bold text-[#8a6521] bg-[#faf3e0] px-3.5 py-1.5 rounded-full border border-[#f4e5be] text-center">
                           Cumulative Substrate Pieces: {inwardItems.reduce((acc, i) => acc + (Number(i.quantity) || 0), 0).toLocaleString('en-IN')}
                         </span>
                       </div>
@@ -3121,24 +3200,24 @@ export const GatePassView: React.FC = () => {
                       <div className="relative">
                         <div 
                           ref={materialListRef}
-                          className="space-y-4 max-h-[560px] overflow-y-auto no-scrollbar p-1"
+                          className="space-y-4 sm:max-h-[560px] sm:overflow-y-auto no-scrollbar p-1"
                         >
                           {inwardItems.map((item, idx) => (
                             <div
                               key={item.id}
-                              className="bg-white rounded-[24px] border border-[#ececec] p-6 sm:p-7 shadow-xs space-y-4 relative hover:border-[#c09748] transition"
+                              className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-7 shadow-xs space-y-4 relative hover:border-[#c09748] transition"
                             >
                               {/* Card Header */}
-                              <div className="flex items-center justify-between pb-3.5 border-b border-[#ececec]">
-                                <div className="flex items-center gap-3">
-                                  <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold text-xs font-mono shadow-2xs">
+                              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center font-bold text-xs font-mono shadow-2xs shrink-0">
                                     {idx + 1}
                                   </span>
-                                  <div>
+                                  <div className="flex items-center gap-2 flex-wrap min-w-0">
                                     <span className="text-xs sm:text-sm font-bold uppercase tracking-wider text-[#17191c] font-mono">
                                       Company Material #{idx + 1}
                                     </span>
-                                    <span className="ml-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
                                       Batch Tracked (FIFO)
                                     </span>
                                   </div>
@@ -3148,7 +3227,7 @@ export const GatePassView: React.FC = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleRemoveItemRow(item.id)}
-                                    className="text-[#777b86] hover:text-rose-600 hover:bg-rose-50 p-2 rounded-full transition cursor-pointer"
+                                    className="text-[#777b86] hover:text-rose-600 hover:bg-rose-50 p-2 rounded-full transition cursor-pointer shrink-0"
                                     title="Delete Item"
                                   >
                                     <Trash2 className="w-4 h-4" />
@@ -3159,8 +3238,8 @@ export const GatePassView: React.FC = () => {
                               {/* Vendor Approved Material Selector (Strict Catalog Picker) */}
                               {matchedFinalisedVendor && (
                                 <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] space-y-1.5">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <label className="text-[11px] font-bold text-[#8a6521] uppercase font-mono">
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                                    <label className="text-[11px] font-bold text-[#8a6521] uppercase font-mono break-words">
                                       Select Approved Material from {matchedFinalisedVendor.vendorName} *
                                     </label>
                                     <span className="text-[10px] font-mono text-[#777b86]">
@@ -3309,23 +3388,24 @@ export const GatePassView: React.FC = () => {
                           containerRef={materialListRef}
                           label="MORE MATERIALS BELOW"
                           position="bottom"
+                          className="hidden sm:flex"
                         />
                       </div>
                     </div>
                   )}
 
                   {/* Section 3: Signatures & Gate Physical Verification Notes */}
-                  <div className="bg-white p-6 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-5">
+                  <div className="bg-white p-4 sm:p-8 rounded-[24px] border border-[#ececec] shadow-xs space-y-5">
                     <div className="pb-3.5 border-b border-[#ececec]">
                       <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#c09748] block">
                         Section 3 • Physical Inspection & Verification
                       </span>
-                      <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal mt-0.5">
+                      <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal mt-0.5">
                         Physical Status Notes & Store Officer Handover
                       </h3>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
                       <div className="space-y-2">
                         <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
                           <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
@@ -3356,7 +3436,7 @@ export const GatePassView: React.FC = () => {
                     </div>
 
                     <div className="space-y-2">
-                      <label className="flex items-center justify-between text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
+                      <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
                         <span>Gate Physical Inspection Remarks & Discrepancy Notes</span>
                         <span className="text-[10px] text-[#777b86] font-normal font-sans">Box seal condition, damages, driver comments</span>
                       </label>
@@ -3371,32 +3451,32 @@ export const GatePassView: React.FC = () => {
                   </div>
 
                   {/* Step 2 Action Bar */}
-                  <div className="bg-white p-5 rounded-[24px] border border-[#ececec] shadow-xs flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => setInwardStep(1)}
-                      className="px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                      <span>Back to General Info (Part 1)</span>
-                    </button>
-
-                    <div className="flex items-center gap-3">
+                  <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-xs flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setInwardStep(1)}
+                        className="justify-center px-3.5 sm:px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
+                      >
+                        <ArrowLeft className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Back (Part 1)</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setShowInwardModal(false)}
-                        className="px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                        className="justify-center px-3.5 sm:px-5 py-2.5 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-white hover:text-[#17191c] cursor-pointer transition flex items-center active:scale-95"
                       >
-                        Cancel & Discard
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
-                      >
-                        <Check className="w-4 h-4 text-[#c09748]" />
-                        <span>Submit & Generate Inward Pass</span>
+                        Cancel
                       </button>
                     </div>
+
+                    <button
+                      type="submit"
+                      className="w-full sm:w-auto justify-center px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
+                    >
+                      <Check className="w-4 h-4 text-[#c09748] shrink-0" />
+                      <span>Submit & Generate Inward Pass</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -3409,20 +3489,20 @@ export const GatePassView: React.FC = () => {
       {/* MODAL 2: MATERIAL OUTWARD FORM                                             */}
       {/* -------------------------------------------------------------------------- */}
       {showOutwardModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-xl w-full p-6 sm:p-7 shadow-2xl border border-[#ececec] space-y-5 max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-200">
-            <div className="flex items-start justify-between pb-3 border-b border-[#ececec]">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-[24px] max-w-xl w-full p-4 sm:p-7 shadow-2xl border border-[#ececec] space-y-4 sm:space-y-5 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-200">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
                 <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono uppercase font-semibold tracking-wider">
                   Security Outward Desk
                 </span>
-                <h3 className="text-2xl font-serif text-[#17191c] font-normal tracking-tight mt-1">
+                <h3 className="text-xl sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight mt-1">
                   New Outward Gate Pass
                 </h3>
               </div>
               <button 
                 onClick={() => setShowOutwardModal(false)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition"
+                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3430,7 +3510,7 @@ export const GatePassView: React.FC = () => {
 
             {outwardForm.invoiceRef && (
               <div className="p-3.5 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] text-xs space-y-1">
-                <div className="flex items-center justify-between font-mono text-[10px] text-[#8a6521] font-bold">
+                <div className="flex items-center justify-between gap-1.5 flex-wrap font-mono text-[10px] text-[#8a6521] font-bold">
                   <span>LINKED COMMERCIAL INVOICE: {outwardForm.invoiceRef}</span>
                   <span className="text-emerald-800">✓ GATE CLEARANCE APPROVED</span>
                 </div>
@@ -3580,17 +3660,17 @@ export const GatePassView: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#ececec]">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-[#ececec]">
                 <button
                   type="button"
                   onClick={() => setShowOutwardModal(false)}
-                  className="px-5 py-2.5 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-medium transition cursor-pointer"
+                  className="w-full sm:w-auto justify-center px-5 py-2.5 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-medium transition cursor-pointer flex items-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-medium shadow-xs transition cursor-pointer flex items-center gap-2"
+                  className="w-full sm:w-auto justify-center px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-2 active:scale-95"
                 >
                   <Save className="w-4 h-4 text-[#c09748]" />
                   <span>Log Outward Entry</span>
@@ -3626,16 +3706,16 @@ export const GatePassView: React.FC = () => {
             </div>
 
             <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
-              <div className="flex justify-between">
-                <span className="text-[#777b86]">Client:</span>
-                <strong className="text-[#17191c]">{paymentModalInvoice.customer}</strong>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#777b86] shrink-0">Client:</span>
+                <strong className="text-[#17191c] text-right truncate">{paymentModalInvoice.customer}</strong>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#777b86]">Tax Invoice No:</span>
-                <strong className="font-mono text-[#8a6521]">{paymentModalInvoice.invoiceNo}</strong>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#777b86] shrink-0">Tax Invoice No:</span>
+                <strong className="font-mono text-[#8a6521] text-right truncate">{paymentModalInvoice.invoiceNo}</strong>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#777b86]">Total Payable:</span>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#777b86] shrink-0">Total Payable:</span>
                 <strong className="text-sm font-serif text-emerald-800">
                   ₹{paymentModalInvoice.grandTotal?.toLocaleString('en-IN') || '0'}
                 </strong>
@@ -3674,11 +3754,11 @@ export const GatePassView: React.FC = () => {
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[#ececec] flex items-center justify-end gap-2">
+            <div className="pt-2 border-t border-[#ececec] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowPaymentModal(false)}
-                className="px-4 py-2 rounded-full border border-[#ececec] bg-white text-[#777b86] text-xs font-semibold hover:bg-gray-50 transition cursor-pointer"
+                className="w-full sm:w-auto justify-center px-4 py-2 rounded-full border border-[#ececec] bg-white text-[#777b86] text-xs font-semibold hover:bg-gray-50 transition cursor-pointer flex items-center"
               >
                 Cancel
               </button>
@@ -3690,9 +3770,9 @@ export const GatePassView: React.FC = () => {
                   setShowPaymentModal(false);
                   setSubmittedToast(`Payment UTR ${ref} successfully recorded! Gate Pass unlocked.`);
                 }}
-                className="px-5 py-2 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
               >
-                <Check className="w-3.5 h-3.5 text-white" />
+                <Check className="w-3.5 h-3.5 text-white shrink-0" />
                 <span>Confirm Payment & Unlock Gate</span>
               </button>
             </div>
@@ -3727,8 +3807,8 @@ export const GatePassView: React.FC = () => {
 
       {/* FINALISED VENDOR & APPROVED MATERIAL CATALOG MODAL */}
       {showVendorModal && (
-        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-5 sm:p-7 shadow-2xl border border-[#ececec] space-y-5 max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-[24px] max-w-3xl w-full p-4 sm:p-7 shadow-2xl border border-[#ececec] space-y-4 sm:space-y-5 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
                 <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
@@ -3784,7 +3864,7 @@ export const GatePassView: React.FC = () => {
                     className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
                   />
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-[#777b86] font-mono uppercase">Phone</label>
                     <input
@@ -3808,8 +3888,8 @@ export const GatePassView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-4 rounded-[18px] bg-[#faf7ed]/70 border border-[#f4e5be] space-y-3">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f4e5be]">
+              <div className="p-3.5 sm:p-4 rounded-[18px] bg-[#faf7ed]/70 border border-[#f4e5be] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#f4e5be]">
                   <div>
                     <span className="text-[11px] font-bold text-[#8a6521] font-mono uppercase">
                       Approved Materials Purchased from This Vendor *
@@ -3826,7 +3906,7 @@ export const GatePassView: React.FC = () => {
                         { id: `vm_${Date.now()}_${prev.length}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
                       ])
                     }
-                    className="px-3 py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 shrink-0"
+                    className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>+ Add Material</span>
@@ -3884,7 +3964,7 @@ export const GatePassView: React.FC = () => {
                           className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-[11px] text-[#17191c]"
                         />
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className="sm:col-span-3 flex items-center gap-2">
                         <select
                           value={mat.defaultUnit}
                           onChange={e =>
@@ -3896,7 +3976,7 @@ export const GatePassView: React.FC = () => {
                               )
                             )
                           }
-                          className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-xs text-[#17191c]"
+                          className="flex-1 h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-xs text-[#17191c]"
                         >
                           <option value="Litres">Litres</option>
                           <option value="Kg">Kg</option>
@@ -3905,13 +3985,11 @@ export const GatePassView: React.FC = () => {
                           <option value="Pcs">Pcs</option>
                           <option value="Packets">Packets</option>
                         </select>
-                      </div>
-                      <div className="sm:col-span-1 flex justify-end">
                         {vendorFormMaterials.length > 1 && (
                           <button
                             type="button"
                             onClick={() => setVendorFormMaterials(prev => prev.filter((_, i) => i !== idx))}
-                            className="w-8 h-8 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
+                            className="w-9 h-9 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
                             title="Remove Row"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -3923,17 +4001,17 @@ export const GatePassView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#ececec]">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-[#ececec]">
                 <button
                   type="button"
                   onClick={() => setShowVendorModal(false)}
-                  className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
+                  className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer flex items-center"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
+                  className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{editingVendorId ? 'Update Vendor Catalog' : 'Save Finalised Vendor'}</span>
