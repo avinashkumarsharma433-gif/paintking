@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Show Total Assigned Painter Chemicals in `JobCardModal` Independent of Selected Model Tab (`JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx`: Consolidated `STORE FLOOR DEMANDS & MIN SLIPS` and `painterChemLogs` table inside `Company Paints, Thinners & Consumables Issued to {Painter}` across all tasks of that painter on the Job Card (`groupPainterDemandsByPainter` + `consolidatedLogMap`), so total assigned chemicals (`10 Litres`, `5 Litres`) and total party pieces (`7,424 Pcs`) always display without model/colour split regardless of which model tab is selected above.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Consolidated Store MRN Painter Floor Report by Unique Painter Name & Full Paint Totals (`portalTypes.ts`, `PortalStoreContext.tsx`, `StoresView.tsx`, `IssueWizardModal.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`groupPainterDemandsByPainter`), `src/portal/context/PortalStoreContext.tsx` (`buildConsolidatedFloorDemand`, `distributeBatchMaterials`), `src/portal/views/StoresView.tsx`, & `src/portal/components/IssueWizardModal.tsx`: Grouped `painterDemands` by unique painter name so 1 painter assigned 2 colour splits shows `1 Painter Assigned` with full combined party pieces (`7,424 Pcs`) and full combined paint/thinner (`10 Litres` / `5 Litres`) instead of splitting into `2.95 + 7.05` rows, while multiple distinct painters still display separately by name.
@@ -58,9 +63,3 @@
     - `src/portal/views/StoresView.tsx`: Added post-dispatch `Download Billing Info` button (per row, instant post-dispatch banner, and multi-select consolidated download) plus `ALL / IN_FG / DISPATCHED` filters in `FG_DISPATCH` tab.
     - `src/portal/components/PortalSidebar.tsx` & `src/portal/views/BillingView.tsx`: Marked `Billing & PO Rec` as `In Dev` (Tally Prime standby, code preserved without deletion) and added `6. FG Stock & Billing Slips` under `Stores`.
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.37s).
-
-- 2026-11-27: Segregated FG Custody & Dispatch Permission to Stores Role (`PackingView.tsx`, `StoresView.tsx`)
-  - Files touched:
-    - `src/portal/views/PackingView.tsx`: Guarded `PDI` action (`canPerformPdi`: QA/Head/Admin only) and `Dispatch` action (`canDispatchFg`: `STORES`, `PLANT_HEAD`, `DIRECTOR`, `SUPER_ADMIN` only); Packing/Production see `With FG Store` pill after label printing.
-    - `src/portal/views/StoresView.tsx`: Added `FG Stock & Dispatch` tab (`activeTab === 'FG_DISPATCH'`) with 4 KPI cards, PDI/Invoice status badges, OQC/PDI PDF downloads, mobile cards, and Stores-controlled `Dispatch FG` action (`dispatchFgStockFromPacking`).
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`).

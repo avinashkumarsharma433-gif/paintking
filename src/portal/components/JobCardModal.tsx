@@ -15,6 +15,8 @@ import {
   PainterDailyMaterialAllocation,
   AssignmentProcessStage,
   JobCardOrderLineItem,
+  AssignmentMaterialLog,
+  groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
   computeAssignmentBalance
 } from '../types/portalTypes';
@@ -4752,15 +4754,47 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 );
               })()}
 
-              {/* 3. Company Paints, Thinners & Consumables (Issue + Live Usage Update) */}
+              {/* 3. Company Paints, Thinners & Consumables (Total Assigned to Painter — Independent of Model Tab) */}
               {(() => {
-                const painterChemLogs = assignmentMaterialLogs.filter(
+                const activePainterKey = activeTab2Assignment.painterName.trim().toLowerCase();
+                const samePainterAsgIds = new Set<string>();
+                painterAssignments.forEach(a => {
+                  if (
+                    (a.masterJobCardNo === jobCardNo || a.masterJobCardId === jobCardNo) &&
+                    a.painterName.trim().toLowerCase() === activePainterKey
+                  ) {
+                    samePainterAsgIds.add(a.id);
+                    if (a.assignmentId) samePainterAsgIds.add(a.assignmentId);
+                  }
+                });
+                samePainterAsgIds.add(activeTab2Assignment.id);
+                if (activeTab2Assignment.assignmentId) samePainterAsgIds.add(activeTab2Assignment.assignmentId);
+
+                const rawPainterChemLogs = assignmentMaterialLogs.filter(
                   l =>
-                    l.assignmentId === activeTab2Assignment.assignmentId ||
-                    l.assignmentId === activeTab2Assignment.id ||
-                    ((l.masterJobCardNo === jobCardNo || (l as any).masterJobCardId === jobCardNo) &&
-                      l.painterName === activeTab2Assignment.painterName)
+                    samePainterAsgIds.has(l.assignmentId) ||
+                    ((l.masterJobCardNo === jobCardNo || l.masterJobCardId === jobCardNo) &&
+                      l.painterName.trim().toLowerCase() === activePainterKey)
                 );
+
+                // Consolidate split task logs into single total rows per chemical + slip (no model/colour separation)
+                const consolidatedLogMap = new Map<string, AssignmentMaterialLog>();
+                rawPainterChemLogs.forEach(log => {
+                  const slipRef = (log.minNo || log.mrnNo || '').trim().toLowerCase();
+                  const key = `${log.materialName.trim().toLowerCase()}__${(log.uom || 'Litres').toLowerCase()}__${slipRef}`;
+                  const existing = consolidatedLogMap.get(key);
+                  if (existing) {
+                    existing.issuedQty = Number((Number(existing.issuedQty || 0) + Number(log.issuedQty || 0)).toFixed(2));
+                    existing.netConsumedQty = Number((Number(existing.netConsumedQty || 0) + Number(log.netConsumedQty || 0)).toFixed(2));
+                  } else {
+                    consolidatedLogMap.set(key, {
+                      ...log,
+                      issuedQty: Number(Number(log.issuedQty || 0).toFixed(2)),
+                      netConsumedQty: Number(Number(log.netConsumedQty || 0).toFixed(2))
+                    });
+                  }
+                });
+                const painterChemLogs = Array.from(consolidatedLogMap.values());
 
                 return (
                   <div className="bg-white rounded-[24px] p-6 border border-[#ececec] shadow-xs space-y-4">
@@ -4919,12 +4953,16 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       </div>
                     )}
 
-                    {/* Store Floor Demands & Generated MIN Slips for this Painter */}
+                    {/* Store Floor Demands & Generated MIN Slips for this Painter (Total Painter Summary) */}
                     {(() => {
                       const painterMrns = materialRequisitions.filter(
                         r =>
                           r.jobCardNo === jobCardNo &&
-                          ((r.painterDemands || []).some(pd => pd.assignmentId === activeTab2Assignment.id) ||
+                          ((r.painterDemands || []).some(
+                            pd =>
+                              pd.painterName.trim().toLowerCase() === activePainterKey ||
+                              samePainterAsgIds.has(pd.assignmentId)
+                          ) ||
                             r.mrnNo === activeTab2Assignment.storeDemandMrnNo)
                       );
                       if (painterMrns.length === 0) return null;
@@ -4940,7 +4978,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           </div>
                           <div className="space-y-1.5">
                             {painterMrns.map(pmrn => {
-                              const pdEntry = (pmrn.painterDemands || []).find(pd => pd.assignmentId === activeTab2Assignment.id);
+                              const painterMatchingDemands = (pmrn.painterDemands || []).filter(
+                                pd =>
+                                  pd.painterName.trim().toLowerCase() === activePainterKey ||
+                                  samePainterAsgIds.has(pd.assignmentId)
+                              );
+                              const groupedForPainter = groupPainterDemandsByPainter(painterMatchingDemands)[0];
                               const isTransferred = pmrn.status !== 'Pending Store Issue';
                               return (
                                 <div key={pmrn.mrnNo} className="p-2 rounded-[12px] bg-white border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -4955,15 +4998,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     }`}>
                                       {isTransferred ? `Slip: ${pmrn.issuedSlipNo || pmrn.minNo}` : 'Pending Store Transfer'}
                                     </span>
-                                    {pdEntry && pdEntry.partyTargetQty > 0 && (
+                                    {groupedForPainter && groupedForPainter.totalPartyTargetQty > 0 && (
                                       <span className="font-mono font-semibold text-[#17191c]">
-                                        Party: {pdEntry.partyTargetQty.toLocaleString('en-IN')} Pcs
+                                        Party: {groupedForPainter.totalPartyTargetQty.toLocaleString('en-IN')} Pcs
                                       </span>
                                     )}
                                   </div>
-                                  {pdEntry && pdEntry.companyMaterials && pdEntry.companyMaterials.length > 0 && (
+                                  {groupedForPainter && groupedForPainter.companyMaterials.length > 0 && (
                                     <div className="flex flex-wrap gap-1">
-                                      {pdEntry.companyMaterials.map((cm, cmIdx) => (
+                                      {groupedForPainter.companyMaterials.map((cm, cmIdx) => (
                                         <span key={cmIdx} className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] font-mono text-[10px] text-[#17191c]">
                                           {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
                                         </span>
