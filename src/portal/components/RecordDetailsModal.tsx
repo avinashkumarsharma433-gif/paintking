@@ -79,7 +79,6 @@ export interface RecordDetailsModalProps {
   signoffs?: RecordDetailSignoffCard[];
   remarksLabel?: string;
   remarks?: string;
-  complianceNote?: string;
   actions?: RecordDetailAction[];
   children?: React.ReactNode;
 }
@@ -140,7 +139,6 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
   signoffs = [],
   remarksLabel = 'Verification Remarks & Notes',
   remarks,
-  complianceNote = 'ISO 9001:2015 & IATF 16949 Certified Operational Record',
   actions = [],
   children,
 }) => {
@@ -414,11 +412,7 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
         </div>
 
         {/* 3. STICKY ACTION FOOTER */}
-        <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex flex-col sm:flex-row items-center justify-between gap-2.5">
-          <div className="text-[11px] text-[#777b86] font-mono hidden lg:block">
-            {complianceNote}
-          </div>
-
+        <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-end gap-2.5">
           <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
             {actions.map((act, idx) => (
               <button

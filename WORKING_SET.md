@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Removed ISO Footer Text from `RecordDetailsModal` (`RecordDetailsModal.tsx`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx`: Removed `complianceNote` (`ISO 9001:2015 & IATF 16949 Certified Operational Record`) from the View Details modal footer and aligned footer actions cleanly right (`justify-end`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Unified Desktop & Tablet List Tables to Clean 4 Key Details + `View Details` (`GatePassView.tsx`, `Design.md`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` & `Design.md`: Replaced cluttered multi-line Desktop Inward & Outward tables with the same crisp `w-full table-fixed` 5-column format used on Tablet (`1. Ref No`, `2. Date`, `3. Party Name`, `4. Qty`, `5. Action: View Details`), removing redundant subtext/status badges/duplicate buttons from the table and cleaning unused `Clock`/`BadgeCheck` imports.
