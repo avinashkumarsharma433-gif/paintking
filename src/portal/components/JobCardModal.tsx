@@ -1028,7 +1028,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     setShowAddMaterialDrawer(false);
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = (painterOverride?: string, singleAsg?: PainterAssignment) => {
+    const jcAsgs = painterAssignments.filter(
+      a => a.masterJobCardNo === jobCardNo || a.masterJobCardId === jobCardNo
+    );
+    const liveOk = jcAsgs.reduce((s, a) => s + Number(a.actualCompletedQty || 0), 0);
+    const liveRw = jcAsgs.reduce((s, a) => s + Number(a.rejectReworkQty || a.stageReworkQty || 0), 0);
+    const liveRej = jcAsgs.reduce((s, a) => s + Number(a.scrapQty || 0), 0);
+    const effOk = Math.max(currentGoodQty, liveOk);
+    const effRw = Math.max(currentReworkQty, liveRw);
+    const effRej = Math.max(currentRejectQty, liveRej);
+
     const currentCard: JobCard = {
       ...(initialData || {}),
       docNo,
@@ -1045,12 +1055,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       targetQty,
       dailyTargetQty,
       dailyIssuedQty: dailyTargetQty,
-      sprayedQty: currentGoodQty + currentReworkQty + currentRejectQty,
-      goodQty: currentGoodQty,
-      reworkQty: currentReworkQty,
-      rejectQty: currentRejectQty,
-      remainingQty: Math.max(0, targetQty - currentGoodQty - currentReworkQty - currentRejectQty),
-      status: (currentGoodQty + currentReworkQty >= targetQty && targetQty > 0) ? 'Target Met' : (currentGoodQty > 0 ? 'In Process' : 'Open'),
+      sprayedQty: effOk + effRw + effRej,
+      goodQty: effOk,
+      reworkQty: effRw,
+      rejectQty: effRej,
+      remainingQty: Math.max(0, targetQty - effOk - effRej),
+      status: (effOk >= targetQty && targetQty > 0) ? 'Target Met' : (effOk > 0 ? 'In Process' : 'Open'),
       painterName,
       assignedPainterName: painterName,
       assignedPainterId,
@@ -1062,10 +1072,24 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       deadlineTime,
       issuedMaterials,
       progressLogs: liveProgressLogs,
-      plant: activePlant,
+      plant: initialData?.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
       prodSupervisor: currentUser.name || 'Vikram Patel'
     };
-    downloadStandardJobCardPdf(currentCard);
+
+    const resolvedFocusPainter =
+      typeof painterOverride === 'string'
+        ? painterOverride
+        : selectedAssignmentId !== 'ALL' && activeTab2Assignment
+          ? activeTab2Assignment.painterName
+          : undefined;
+
+    downloadStandardJobCardPdf(currentCard, {
+      assignments: jcAsgs,
+      materialLogs: assignmentMaterialLogs,
+      requisitions: materialRequisitions,
+      focusedPainterName: resolvedFocusPainter,
+      focusedAssignment: singleAsg
+    });
   };
 
   // Sync initialData when modal opens
@@ -3074,7 +3098,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           )}
           <button
             type="button"
-            onClick={handleDownloadPdf}
+            onClick={() => handleDownloadPdf()}
             className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
             title="Download Job Card PDF Slip to print and hand to painter"
           >
@@ -4056,17 +4080,28 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       </p>
                     </div>
                   </div>
-                  {activeTab2Assignment.status === 'Active' &&
-                    Math.max(0, Number(activeTab2Assignment.dailyTargetQty || 0) - Number(activeTab2Assignment.actualCompletedQty || 0) - Number(activeTab2Assignment.scrapQty || 0)) > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setReassigningAssignment(activeTab2Assignment)}
-                        className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center active:scale-95"
-                      >
-                        <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
-                        <span>Reassign / Transfer</span>
-                      </button>
-                    )}
+                  <div className="flex items-center gap-2 flex-wrap self-start sm:self-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf(activeTab2Assignment.painterName)}
+                      className="px-3.5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                      title={`Download updated Dedicated Painter Job Card PDF for ${activeTab2Assignment.painterName}`}
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#8a6521]" />
+                      <span>Painter Job Card PDF</span>
+                    </button>
+                    {activeTab2Assignment.status === 'Active' &&
+                      Math.max(0, Number(activeTab2Assignment.dailyTargetQty || 0) - Number(activeTab2Assignment.actualCompletedQty || 0) - Number(activeTab2Assignment.scrapQty || 0)) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setReassigningAssignment(activeTab2Assignment)}
+                          className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>Reassign / Transfer</span>
+                        </button>
+                      )}
+                  </div>
                 </div>
 
                 {/* 5 Dedicated KPI Cards + Party Material Add-On Target Control */}
@@ -5382,7 +5417,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 )}
                 <button
                   type="button"
-                  onClick={handleDownloadPdf}
+                  onClick={() => handleDownloadPdf()}
                   className="px-5 py-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-2 active:scale-95 shadow-2xs"
                 >
                   <Download className="w-4 h-4 text-[#8a6521]" />

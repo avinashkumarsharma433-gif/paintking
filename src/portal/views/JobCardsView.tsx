@@ -2053,16 +2053,34 @@ export const JobCardsView: React.FC = () => {
                                         <strong className="text-[#17191c] font-mono">{asg.dailyTargetQty} Pcs</strong>
                                       </div>
                                     </div>
-                                    {remQty > 0 && (
+                                    <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-center">
                                       <button
                                         type="button"
-                                        onClick={() => setReassigningAssignment(asg)}
-                                        className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 self-start sm:self-center active:scale-95"
+                                        onClick={() =>
+                                          downloadStandardJobCardPdf(masterCard, {
+                                            assignments: painterAssignments,
+                                            materialLogs: assignmentMaterialLogs,
+                                            requisitions: materialRequisitions,
+                                            focusedPainterName: asg.painterName
+                                          })
+                                        }
+                                        className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                        title={`Download Dedicated Painter Job Card PDF (${asg.painterName})`}
                                       >
-                                        <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
-                                        <span>Reassign / Transfer</span>
+                                        <Download className="w-3.5 h-3.5 text-[#8a6521]" />
+                                        <span>PDF</span>
                                       </button>
-                                    )}
+                                      {remQty > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setReassigningAssignment(asg)}
+                                          className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                        >
+                                          <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                                          <span>Reassign / Transfer</span>
+                                        </button>
+                                      )}
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -2108,7 +2126,13 @@ export const JobCardsView: React.FC = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => downloadStandardJobCardPdf(masterCard)}
+                                  onClick={() =>
+                                    downloadStandardJobCardPdf(masterCard, {
+                                      assignments: painterAssignments,
+                                      materialLogs: assignmentMaterialLogs,
+                                      requisitions: materialRequisitions
+                                    })
+                                  }
                                   className="px-3.5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
                                   title="Download Master Job Card PDF"
                                 >

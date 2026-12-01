@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, PreProductionInspectionRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord } from '../types/portalTypes';
+import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, PreProductionInspectionRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
@@ -3812,7 +3812,18 @@ export const downloadStandardPreProductionPdf = (pir: PreProductionInspectionRec
  * Official Shop Floor Production Job Card Handover Slip PDF
  * Handed to the floor painter with target pieces, colour shade, booth & issued materials.
  */
-export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
+export interface JobCardPdfLiveContext {
+  assignments?: PainterAssignment[];
+  materialLogs?: AssignmentMaterialLog[];
+  requisitions?: MaterialRequisitionNote[];
+  focusedPainterName?: string;
+  focusedAssignment?: PainterAssignment;
+}
+
+export const downloadStandardJobCardPdf = (
+  jobCard: JobCard,
+  liveCtx?: JobCardPdfLiveContext
+): void => {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -3823,20 +3834,156 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
   const PAGE_WIDTH = 210;
   const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_X * 2; // 182mm
 
+  // Resolve live Painter Assignments & Chemical Logs for this Job Card / Dedicated Painter
+  const allJcAssignments = (liveCtx?.assignments || []).filter(
+    a => a.masterJobCardNo === jobCard.jobCardNo || a.masterJobCardId === jobCard.jobCardNo
+  );
+
+  let scopedAssignments: PainterAssignment[] = allJcAssignments.filter(a => a.status !== 'Expired');
+  if (liveCtx?.focusedAssignment) {
+    // Include all tasks of that painter on this Job Card if same painter, or the exact single task if requested
+    const focusName = (liveCtx.focusedAssignment.painterName || '').trim().toLowerCase();
+    const samePainterTasks = scopedAssignments.filter(a => (a.painterName || '').trim().toLowerCase() === focusName);
+    scopedAssignments = samePainterTasks.length > 0 ? samePainterTasks : [liveCtx.focusedAssignment];
+  } else if (liveCtx?.focusedPainterName && liveCtx.focusedPainterName !== 'ALL') {
+    const focusKey = liveCtx.focusedPainterName.trim().toLowerCase();
+    scopedAssignments = scopedAssignments.filter(a => {
+      const pLower = (a.painterName || '').trim().toLowerCase();
+      return pLower === focusKey || pLower.startsWith(focusKey);
+    });
+  }
+
+  const distinctPainters = Array.from(new Set(scopedAssignments.map(a => a.painterName).filter(Boolean)));
+  const distinctBooths = Array.from(new Set(scopedAssignments.map(a => a.boothNumber).filter(Boolean)));
+  const distinctParts = Array.from(new Set(scopedAssignments.map(a => a.partDescription || a.partCode).filter(Boolean)));
+  const distinctPartCodes = Array.from(new Set(scopedAssignments.map(a => a.partCode).filter(Boolean)));
+  const distinctShades = Array.from(new Set(scopedAssignments.map(a => a.colorShade).filter(Boolean)));
+  const distinctMinSlips = Array.from(new Set(scopedAssignments.map(a => a.storeMinNo || a.storeDemandMrnNo).filter(Boolean)));
+
+  const isSinglePainterCard = distinctPainters.length === 1;
+  const scopedTargetSum = scopedAssignments.reduce((s, a) => s + Number(a.dailyTargetQty || 0), 0);
+  const scopedGoodSum = scopedAssignments.reduce((s, a) => s + Number(a.actualCompletedQty || 0), 0);
+  const scopedReworkSum = scopedAssignments.reduce((s, a) => s + Number(a.rejectReworkQty || a.stageReworkQty || 0), 0);
+  const scopedScrapSum = scopedAssignments.reduce((s, a) => s + Number(a.scrapQty || 0), 0);
+
+  const effectiveTargetQty = scopedAssignments.length > 0 ? scopedTargetSum : Number(jobCard.targetQty || 0);
+  const effectiveGoodQty = scopedAssignments.length > 0 ? scopedGoodSum : Number(jobCard.goodQty || 0);
+  const effectiveReworkQty = scopedAssignments.length > 0 ? scopedReworkSum : Number(jobCard.reworkQty || jobCard.reworkRecoveredQty || 0);
+  const effectiveRejectQty = scopedAssignments.length > 0 ? scopedScrapSum : Number(jobCard.rejectQty || 0);
+  const effectivePendingQty = Math.max(0, effectiveTargetQty - effectiveGoodQty - effectiveRejectQty);
+
+  const resolvedPainterDisplay =
+    distinctPainters.length > 0
+      ? distinctPainters.join(', ')
+      : jobCard.assignedPainterName && jobCard.assignedPainterName !== 'Unassigned'
+        ? jobCard.assignedPainterName
+        : jobCard.painterName || 'Pending Floor Allocation';
+  const resolvedBoothDisplay =
+    distinctBooths.length > 0 ? distinctBooths.join(', ') : jobCard.dept || 'Main Spray Booth';
+  const resolvedColorDisplay =
+    distinctShades.length > 0 ? distinctShades.join(' + ') : jobCard.color || 'Standard';
+  const resolvedPartDescDisplay =
+    distinctParts.length > 0 ? distinctParts.join(' + ') : jobCard.partDescription || '-';
+  const resolvedPartCodeDisplay =
+    distinctPartCodes.length > 0 ? distinctPartCodes.join(', ') : jobCard.partCode || '-';
+
+  // Consolidate real Company Chemicals (from transferred Store MIN logs first, else plannedMaterials / MRNs)
+  const scopedAsgIds = new Set<string>();
+  scopedAssignments.forEach(a => {
+    scopedAsgIds.add(a.id);
+    if (a.assignmentId) scopedAsgIds.add(a.assignmentId);
+  });
+  const distinctPainterLowerSet = new Set(distinctPainters.map(n => n.trim().toLowerCase()));
+
+  const matchingLogs = (liveCtx?.materialLogs || []).filter(
+    l =>
+      scopedAsgIds.has(l.assignmentId) ||
+      ((l.masterJobCardNo === jobCard.jobCardNo || l.masterJobCardId === jobCard.jobCardNo) &&
+        distinctPainterLowerSet.has((l.painterName || '').trim().toLowerCase()))
+  );
+
+  const chemRowsMap = new Map<string, { itemDescription: string; qty: number; uom: string; remark: string }>();
+
+  if (matchingLogs.length > 0) {
+    matchingLogs.forEach(l => {
+      const mName = (l.materialName || '').trim();
+      if (!mName || Number(l.issuedQty) <= 0) return;
+      const uom = l.uom || 'Litres';
+      const slipRef = l.minNo || l.mrnNo || 'Store MIN';
+      const key = `${mName.toLowerCase()}__${uom.toLowerCase()}__${slipRef.toLowerCase()}`;
+      const existing = chemRowsMap.get(key);
+      if (existing) {
+        existing.qty = Number((existing.qty + Number(l.issuedQty || 0)).toFixed(2));
+      } else {
+        chemRowsMap.set(key, {
+          itemDescription: mName,
+          qty: Number(Number(l.issuedQty || 0).toFixed(2)),
+          uom,
+          remark: `${l.materialType || 'Chemical'} • ${slipRef}${l.batchNumber ? ` (${l.batchNumber})` : ''}`
+        });
+      }
+    });
+  } else if (scopedAssignments.length > 0) {
+    scopedAssignments.forEach(a => {
+      (a.plannedMaterials || []).forEach(pm => {
+        const mName = (pm.materialName || '').trim();
+        if (!mName || Number(pm.qty) <= 0) return;
+        const uom = pm.uom || 'Litres';
+        const key = `${mName.toLowerCase()}__${uom.toLowerCase()}`;
+        const existing = chemRowsMap.get(key);
+        const statusTag = a.storeMinNo
+          ? `Issued (${a.storeMinNo})`
+          : a.storeDemandMrnNo
+            ? `Store Demand (${a.storeDemandMrnNo})`
+            : 'Planned Daily Allocation';
+        if (existing) {
+          existing.qty = Number((existing.qty + Number(pm.qty || 0)).toFixed(2));
+        } else {
+          chemRowsMap.set(key, {
+            itemDescription: mName,
+            qty: Number(Number(pm.qty || 0).toFixed(2)),
+            uom,
+            remark: `${pm.materialType || 'Chemical'} • ${statusTag}`
+          });
+        }
+      });
+    });
+  } else if (jobCard.issuedMaterials && jobCard.issuedMaterials.length > 0) {
+    jobCard.issuedMaterials.forEach((im, idx) => {
+      chemRowsMap.set(`legacy_${idx}`, {
+        itemDescription: im.itemDescription,
+        qty: Number(im.qty || 0),
+        uom: im.uom || 'Litres',
+        remark: im.remark || '-'
+      });
+    });
+  }
+
+  const consolidatedChemicals = Array.from(chemRowsMap.values());
+
   // 1. STANDARD HEADER
   const startY = drawStandardPdfHeader(doc);
 
   // 2. DOCUMENT TITLE STRIP
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(23, 25, 28);
-  doc.text('SHOP FLOOR PRODUCTION JOB CARD (HANDOVER SLIP)', MARGIN_X, startY + 5);
+  doc.text(
+    isSinglePainterCard
+      ? 'DEDICATED PAINTER JOB CARD & SHIFT EXECUTION SLIP'
+      : 'SHOP FLOOR PRODUCTION JOB CARD (LIVE EXECUTION SLIP)',
+    MARGIN_X,
+    startY + 5
+  );
 
   // Job Card Reference Badge on Right
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(192, 151, 72); // Brand Accent Gold #c09748
-  doc.text(`JOB CARD: ${jobCard.jobCardNo}`, PAGE_WIDTH - MARGIN_X, startY + 5, { align: 'right' });
+  const rightRefText = isSinglePainterCard && scopedAssignments[0]?.assignmentId
+    ? `TASK: ${scopedAssignments[0].assignmentId} • MASTER: ${jobCard.jobCardNo}`
+    : `JOB CARD: ${jobCard.jobCardNo}`;
+  doc.text(rightRefText, PAGE_WIDTH - MARGIN_X, startY + 5, { align: 'right' });
 
   // 3. SECTION 1: CORE HANDOVER METADATA GRID (4 Rows)
   const metaY = startY + 8;
@@ -3852,17 +3999,17 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
 
   const drawField = (label: string, value: string, x: number, lY: number, vY: number, maxW: number = 55, isHighlight = false) => {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(23, 25, 28);
     doc.text(label.toUpperCase(), x, lY);
 
     if (isHighlight) {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8.0);
       doc.setTextColor(138, 101, 33); // #8a6521 deep gold
     } else {
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.8);
+      doc.setFontSize(7.5);
       doc.setTextColor(70, 75, 85);
     }
     const lines = doc.splitTextToSize(value || '-', maxW);
@@ -3872,107 +4019,243 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
   // Row 1
   drawField('CUSTOMER / PARTY NAME', jobCard.customer, c1X, metaY + 4.5, metaY + 8.5, 56);
   drawField('DELIVERY CHALLAN / WO REF', jobCard.woNo || jobCard.wNo || '-', c2X, metaY + 4.5, metaY + 8.5, 56);
-  drawField('LINKED GRN IDENTIFICATION', jobCard.sourceGrnNo || 'PK-GRN-VERIFIED', c3X, metaY + 4.5, metaY + 8.5, 52);
+  drawField(
+    'GRN / STORE MIN SLIP',
+    distinctMinSlips.length > 0
+      ? `${jobCard.sourceGrnNo || 'GRN'} • ${distinctMinSlips.join(', ')}`
+      : (jobCard.sourceGrnNo || 'PK-GRN-VERIFIED'),
+    c3X,
+    metaY + 4.5,
+    metaY + 8.5,
+    52
+  );
 
   // Row 2
-  drawField('PART CODE', jobCard.partCode, c1X, metaY + 16.5, metaY + 20.5, 56);
-  drawField('DESCRIPTION & SUBSTRATE', jobCard.partDescription, c2X, metaY + 16.5, metaY + 20.5, 56);
-  drawField('FINISHING PROCESS', jobCard.processType || 'Liquid PU Spray Painting', c3X, metaY + 16.5, metaY + 20.5, 52);
+  drawField('PART CODE', resolvedPartCodeDisplay, c1X, metaY + 16.5, metaY + 20.5, 56);
+  drawField('DESCRIPTION & SUBSTRATE', resolvedPartDescDisplay, c2X, metaY + 16.5, metaY + 20.5, 56);
+  drawField('FINISHING PROCESS', scopedAssignments[0]?.processStage || jobCard.processType || 'Full Coating System', c3X, metaY + 16.5, metaY + 20.5, 52);
 
-  // Row 3: Target Pieces & Finish Shade
-  drawField('TARGET PIECES (QUANTITY)', `${(jobCard.targetQty || 0).toLocaleString('en-IN')} Pieces`, c1X, metaY + 28.5, metaY + 32.5, 56, true);
-  drawField('TARGET COLOUR / FINISH SHADE', jobCard.color || 'Standard', c2X, metaY + 28.5, metaY + 32.5, 56, true);
-  drawField('STRICT COMPLETION DEADLINE', `${jobCard.deadlineDate || '2026-10-21'} • ${jobCard.deadlineTime || '05:30 PM'}`, c3X, metaY + 28.5, metaY + 32.5, 52);
+  // Row 3: Target Pieces, Live Progress & Finish Shade
+  drawField(
+    isSinglePainterCard ? 'PAINTER ASSIGNED TARGET' : 'ASSIGNED / MASTER QTY',
+    `${effectiveTargetQty.toLocaleString('en-IN')} Pcs (OK: ${effectiveGoodQty.toLocaleString('en-IN')} | Rem: ${effectivePendingQty.toLocaleString('en-IN')})`,
+    c1X,
+    metaY + 28.5,
+    metaY + 32.5,
+    56,
+    true
+  );
+  drawField('TARGET COLOUR / FINISH SHADE', resolvedColorDisplay, c2X, metaY + 28.5, metaY + 32.5, 56, true);
+  drawField(
+    'SHIFT DATE / DEADLINE',
+    scopedAssignments[0]?.assignmentDate
+      ? `${scopedAssignments[0].assignmentDate} (Due: ${jobCard.deadlineDate || '-'})`
+      : `${jobCard.deadlineDate || '-'} • ${jobCard.deadlineTime || '05:30 PM'}`,
+    c3X,
+    metaY + 28.5,
+    metaY + 32.5,
+    52
+  );
 
   // Row 4: Floor Assignment
-  drawField('ASSIGNED FLOOR PAINTER', jobCard.assignedPainterName || jobCard.painterName || 'Floor Painter', c1X, metaY + 40.5, metaY + 44.5, 56);
-  drawField('PAINTING BOOTH / LINE', jobCard.dept || 'Booth #1 Continuous Conveyor Line', c2X, metaY + 40.5, metaY + 44.5, 56);
-  drawField('PRODUCTION SUPERVISOR', jobCard.prodSupervisor || 'Vikram Patel', c3X, metaY + 40.5, metaY + 44.5, 52);
+  drawField('ASSIGNED FLOOR PAINTER', resolvedPainterDisplay, c1X, metaY + 40.5, metaY + 44.5, 56, isSinglePainterCard);
+  drawField('PAINTING BOOTH / LINE', resolvedBoothDisplay, c2X, metaY + 40.5, metaY + 44.5, 56);
+  drawField('PRODUCTION SUPERVISOR', jobCard.prodSupervisor || 'Production Supervisor', c3X, metaY + 40.5, metaY + 44.5, 52);
 
-  // 4. SECTION 2: COMPANY ISSUED MATERIALS & CONSUMABLES TABLE
-  let currentY = metaY + metaH + 6;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(23, 25, 28);
-  doc.text('COMPANY ISSUED PAINTS & CONSUMABLES', MARGIN_X, currentY);
+  let currentY = metaY + metaH + 5.5;
 
-  currentY += 3.5;
-  const colPositions = [MARGIN_X, MARGIN_X + 10, MARGIN_X + 80, MARGIN_X + 102, MARGIN_X + 128];
-  const tableHeaders = ['#', 'MATERIAL DESCRIPTION & SPECIFICATION', 'QTY', 'UOM', 'REMARK / MIX RATIO'];
-
-  // Table Header
-  doc.setFillColor(242, 242, 243);
-  doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.5, 'F');
-  doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.5, 'S');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.0);
-  doc.setTextColor(23, 25, 28);
-  tableHeaders.forEach((h, idx) => {
-    doc.text(h, colPositions[idx] + 2, currentY + 4.5);
-  });
-
-  currentY += 6.5;
-
-  const materials = jobCard.issuedMaterials && jobCard.issuedMaterials.length > 0
-    ? jobCard.issuedMaterials
-    : [
-        { id: '1', itemDescription: `${jobCard.color || 'Basecoat'} 2K PU Basecoat Paint`, qty: Math.max(1, Math.ceil(((jobCard.targetQty || 250) / 500) * 8)), uom: 'Litres', remark: 'Mix Ratio 4:1:1 with Hardener' },
-        { id: '2', itemDescription: 'PU Thinner 400 Solvent', qty: Math.max(1, Math.ceil(((jobCard.targetQty || 250) / 500) * 3)), uom: 'Litres', remark: 'Viscosity control solvent' },
-        { id: '3', itemDescription: '2K Scratch-Resistant Hardener', qty: Math.max(1, Math.ceil(((jobCard.targetQty || 250) / 500) * 2)), uom: 'Litres', remark: 'Reaction curing catalyst' }
-      ];
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-
-  materials.forEach((m, idx) => {
-    const isEven = idx % 2 === 1;
-    if (isEven) {
-      doc.setFillColor(250, 250, 251);
-      doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.5, 'F');
-    }
+  const drawVerticalDividers = (xList: number[], topY: number, height: number) => {
     doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
     doc.setLineWidth(TABLE_LINE_WIDTH);
-    doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.5, 'S');
+    for (let i = 1; i < xList.length; i++) {
+      doc.line(xList[i], topY, xList[i], topY + height);
+    }
+  };
 
+  // 4A. LIVE PAINTER MODEL & COLOUR BREAKDOWN TABLE (Whenever Painter Assignments Exist)
+  if (scopedAssignments.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.8);
     doc.setTextColor(23, 25, 28);
-    doc.text(String(idx + 1), colPositions[0] + 2, currentY + 4.5);
-    doc.text(doc.splitTextToSize(m.itemDescription || '-', 66)[0], colPositions[1] + 2, currentY + 4.5);
-    doc.text(String(m.qty || '-'), colPositions[2] + 2, currentY + 4.5);
-    doc.text(m.uom || 'Litres', colPositions[3] + 2, currentY + 4.5);
-    doc.setTextColor(70, 75, 85);
-    doc.text(doc.splitTextToSize(m.remark || '-', 50)[0], colPositions[4] + 2, currentY + 4.5);
+    doc.text('PAINTER MODEL, COLOUR SHADE & LIVE OUTPUT BREAKDOWN', MARGIN_X, currentY);
+    currentY += 3;
 
-    currentY += 6.5;
+    const pColX = [MARGIN_X, MARGIN_X + 8, MARGIN_X + 44, MARGIN_X + 104, MARGIN_X + 126, MARGIN_X + 148, MARGIN_X + 166];
+    const pHeaders = ['#', 'PAINTER & TASK', 'MODEL & COLOUR SHADE', 'TARGET', 'OK DONE', 'RW/REJ', 'PENDING'];
+
+    doc.setFillColor(242, 242, 243);
+    doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6, 'FD');
+    drawVerticalDividers(pColX, currentY, 6);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(23, 25, 28);
+    pHeaders.forEach((h, idx) => {
+      doc.text(h, pColX[idx] + 1.5, currentY + 4.1);
+    });
+    currentY += 6;
+
+    scopedAssignments.forEach((asg, idx) => {
+      if (currentY > 258) {
+        doc.addPage();
+        currentY = drawStandardPdfHeader(doc) + 6;
+      }
+      const rowH = 6.2;
+      doc.setFillColor(idx % 2 === 1 ? 250 : 255, idx % 2 === 1 ? 250 : 255, idx % 2 === 1 ? 251 : 255);
+      doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
+      doc.setLineWidth(TABLE_LINE_WIDTH);
+      doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, rowH, 'FD');
+      drawVerticalDividers(pColX, currentY, rowH);
+
+      const tQty = Number(asg.dailyTargetQty || 0);
+      const okQty = Number(asg.actualCompletedQty || 0);
+      const rwQty = Number(asg.rejectReworkQty || asg.stageReworkQty || 0);
+      const rejQty = Number(asg.scrapQty || 0);
+      const pendQty = Math.max(0, tQty - okQty - rejQty);
+      const modelShadeStr = `${asg.partDescription || asg.partCode || 'Substrate'} — ${asg.colorShade || 'Standard'}`;
+      const painterTaskStr = `${(asg.painterName || '').split('(')[0].trim()} (${asg.assignmentId || asg.id})`;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.0);
+      doc.setTextColor(23, 25, 28);
+      doc.text(String(idx + 1), pColX[0] + 1.5, currentY + 4.2);
+      doc.text(doc.splitTextToSize(painterTaskStr, 33)[0], pColX[1] + 1.5, currentY + 4.2);
+      doc.setFont('helvetica', 'bold');
+      doc.text(doc.splitTextToSize(modelShadeStr, 57)[0], pColX[2] + 1.5, currentY + 4.2);
+      doc.text(`${tQty.toLocaleString('en-IN')}`, pColX[3] + 1.5, currentY + 4.2);
+      doc.setTextColor(22, 101, 52);
+      doc.text(`${okQty.toLocaleString('en-IN')}`, pColX[4] + 1.5, currentY + 4.2);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(70, 75, 85);
+      doc.text(`${rwQty}/${rejQty}`, pColX[5] + 1.5, currentY + 4.2);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(138, 101, 33);
+      doc.text(`${pendQty.toLocaleString('en-IN')}`, pColX[6] + 1.5, currentY + 4.2);
+
+      currentY += rowH;
+    });
+
+    // Summary Total Row
+    doc.setFillColor(242, 242, 243);
+    doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.2, 'FD');
+    drawVerticalDividers(pColX, currentY, 6.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.1);
+    doc.setTextColor(23, 25, 28);
+    doc.text('TOTAL ASSIGNED SUMMARY', pColX[1] + 1.5, currentY + 4.2);
+    doc.text(`${scopedAssignments.length} Task Split(s)`, pColX[2] + 1.5, currentY + 4.2);
+    doc.text(`${effectiveTargetQty.toLocaleString('en-IN')}`, pColX[3] + 1.5, currentY + 4.2);
+    doc.text(`${effectiveGoodQty.toLocaleString('en-IN')}`, pColX[4] + 1.5, currentY + 4.2);
+    doc.text(`${effectiveReworkQty}/${effectiveRejectQty}`, pColX[5] + 1.5, currentY + 4.2);
+    doc.text(`${effectivePendingQty.toLocaleString('en-IN')}`, pColX[6] + 1.5, currentY + 4.2);
+    currentY += 10.5;
+  }
+
+  // 4B. SECTION 2: COMPANY ISSUED PAINTS & CONSUMABLES TABLE (100% REAL DATA — Consolidated Total)
+  if (currentY > 245) {
+    doc.addPage();
+    currentY = drawStandardPdfHeader(doc) + 6;
+  }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(23, 25, 28);
+  doc.text('COMPANY ISSUED PAINTS, THINNERS & CONSUMABLES (TOTAL ASSIGNED)', MARGIN_X, currentY);
+
+  currentY += 3;
+  const colPositions = [MARGIN_X, MARGIN_X + 10, MARGIN_X + 86, MARGIN_X + 108, MARGIN_X + 130];
+  const tableHeaders = ['#', 'MATERIAL DESCRIPTION & SPECIFICATION', 'TOTAL QTY', 'UOM', 'STORE MIN / BATCH STATUS'];
+
+  doc.setFillColor(242, 242, 243);
+  doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
+  doc.setLineWidth(TABLE_LINE_WIDTH);
+  doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6, 'FD');
+  drawVerticalDividers(colPositions, currentY, 6);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.8);
+  doc.setTextColor(23, 25, 28);
+  tableHeaders.forEach((h, idx) => {
+    doc.text(h, colPositions[idx] + 2, currentY + 4.2);
   });
 
+  currentY += 6;
+
+  if (consolidatedChemicals.length === 0) {
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.2, 'FD');
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.2);
+    doc.setTextColor(119, 123, 134);
+    doc.text('No company paints or thinners assigned/transferred yet.', MARGIN_X + 4, currentY + 4.2);
+    currentY += 6.2;
+  } else {
+    consolidatedChemicals.forEach((m, idx) => {
+      if (currentY > 258) {
+        doc.addPage();
+        currentY = drawStandardPdfHeader(doc) + 6;
+      }
+      const isEven = idx % 2 === 1;
+      doc.setFillColor(isEven ? 250 : 255, isEven ? 250 : 255, isEven ? 251 : 255);
+      doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
+      doc.setLineWidth(TABLE_LINE_WIDTH);
+      doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6.2, 'FD');
+      drawVerticalDividers(colPositions, currentY, 6.2);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.3);
+      doc.setTextColor(23, 25, 28);
+      doc.text(String(idx + 1), colPositions[0] + 2, currentY + 4.2);
+      doc.setFont('helvetica', 'bold');
+      doc.text(doc.splitTextToSize(m.itemDescription || '-', 72)[0], colPositions[1] + 2, currentY + 4.2);
+      doc.setTextColor(138, 101, 33);
+      doc.text(String(m.qty), colPositions[2] + 2, currentY + 4.2);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(23, 25, 28);
+      doc.text(m.uom || 'Litres', colPositions[3] + 2, currentY + 4.2);
+      doc.setTextColor(70, 75, 85);
+      doc.text(doc.splitTextToSize(m.remark || '-', 49)[0], colPositions[4] + 2, currentY + 4.2);
+
+      currentY += 6.2;
+    });
+  }
+
   // 5. SECTION 3: 3-STAGE COATING PROCESS EXECUTION & INTERMEDIATE QC CHECKLIST
-  currentY += 5;
+  if (currentY > 225) {
+    doc.addPage();
+    currentY = drawStandardPdfHeader(doc) + 6;
+  } else {
+    currentY += 4.5;
+  }
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(23, 25, 28);
   doc.text('3-STAGE COATING PROCESS EXECUTION & INTERMEDIATE QC CHECKLIST', MARGIN_X, currentY);
 
-  currentY += 3.5;
+  currentY += 3;
   const stageColX = [MARGIN_X, MARGIN_X + 8, MARGIN_X + 64, MARGIN_X + 115, MARGIN_X + 148];
   const stageHeaders = ['#', 'COATING PROCESS STAGE', 'APPLICATION CRITERIA', 'OPERATOR SIGN / TIME', 'IPQC OK / REJ TALLY'];
 
   doc.setFillColor(242, 242, 243);
-  doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6, 'F');
   doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
   doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 6, 'S');
+  doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 5.8, 'FD');
+  drawVerticalDividers(stageColX, currentY, 5.8);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(23, 25, 28);
   stageHeaders.forEach((h, idx) => {
-    doc.text(h, stageColX[idx] + 2, currentY + 4.2);
+    doc.text(h, stageColX[idx] + 2, currentY + 4.0);
   });
 
-  currentY += 6;
+  currentY += 5.8;
 
   const pdfStages = [
     { 
@@ -3985,7 +4268,7 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
     { 
       num: '2', 
       name: 'Stage 2: Basecoat Colour', 
-      spec: `Shade: ${jobCard.color || 'Standard'} (2 coats, 8m flash)`, 
+      spec: doc.splitTextToSize(`Shade: ${resolvedColorDisplay}`, 48)[0], 
       op: '[   ] Operator Sign', 
       qc: `OK: ${jobCard.basecoatCompletedQty ? jobCard.basecoatCompletedQty - (jobCard.basecoatRejectQty || 0) : '____'} / Rej: ${jobCard.basecoatRejectQty || '____'}` 
     },
@@ -3994,68 +4277,74 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
       name: 'Stage 3: 2K Clear & Final QC', 
       spec: '2K PU Clear topcoat + 65°C oven bake 30m', 
       op: '[   ] Operator Sign', 
-      qc: `OK: ${jobCard.goodQty || '____'} | RW: ${jobCard.reworkQty || jobCard.reworkRecoveredQty || 0} | Rej: ${jobCard.rejectQty || '____'}` 
+      qc: `OK: ${effectiveGoodQty > 0 ? effectiveGoodQty : '____'} | RW: ${effectiveReworkQty} | Rej: ${effectiveRejectQty > 0 ? effectiveRejectQty : '____'}` 
     }
   ];
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.0);
   pdfStages.forEach((s, idx) => {
-    if (idx % 2 === 1) {
-      doc.setFillColor(250, 250, 251);
-      doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 5.8, 'F');
-    }
+    const isEven = idx % 2 === 1;
+    doc.setFillColor(isEven ? 250 : 255, isEven ? 250 : 255, isEven ? 251 : 255);
     doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
     doc.setLineWidth(TABLE_LINE_WIDTH);
-    doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 5.8, 'S');
+    doc.rect(MARGIN_X, currentY, CONTENT_WIDTH, 5.6, 'FD');
+    drawVerticalDividers(stageColX, currentY, 5.6);
 
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(23, 25, 28);
-    doc.text(s.num, stageColX[0] + 2, currentY + 4);
-    doc.text(s.name, stageColX[1] + 2, currentY + 4);
+    doc.text(s.num, stageColX[0] + 2, currentY + 3.9);
+    doc.text(s.name, stageColX[1] + 2, currentY + 3.9);
 
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(70, 75, 85);
-    doc.text(s.spec, stageColX[2] + 2, currentY + 4);
-    doc.text(s.op, stageColX[3] + 2, currentY + 4);
+    doc.text(s.spec, stageColX[2] + 2, currentY + 3.9);
+    doc.text(s.op, stageColX[3] + 2, currentY + 3.9);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(138, 101, 33);
-    doc.text(s.qc, stageColX[4] + 2, currentY + 4);
+    doc.text(doc.splitTextToSize(s.qc, 31)[0], stageColX[4] + 1.5, currentY + 3.9);
 
-    currentY += 5.8;
+    currentY += 5.6;
   });
 
-  // 6. SECTION 4: SHOP FLOOR DIRECTIVES & ASTM CHECKPOINTS
-  currentY += 4;
+  // 6. SECTION 4: SHOP FLOOR DIRECTIVES & SIGNATURE BLOCKS
+  if (currentY > 235) {
+    doc.addPage();
+    currentY = drawStandardPdfHeader(doc) + 6;
+  } else {
+    currentY += 3.5;
+  }
   doc.setFillColor(250, 247, 237); // Champagne-50
   doc.setDrawColor(244, 229, 190);
-  doc.roundedRect(MARGIN_X, currentY, CONTENT_WIDTH, 22, 2, 2, 'FD');
+  doc.roundedRect(MARGIN_X, currentY, CONTENT_WIDTH, 17, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(138, 101, 33); // Deep Gold
-  doc.text('SHOP FLOOR DIRECTIVES & ISO 9001 (CL 8.7) REWORK DISPOSITION GUIDELINES:', MARGIN_X + 4, currentY + 4.5);
+  doc.setFontSize(7.2);
+  doc.setTextColor(138, 101, 33);
+  doc.text('SHOP FLOOR DIRECTIVES & ISO 9001 (CL 8.7) REWORK DISPOSITION GUIDELINES:', MARGIN_X + 4, currentY + 4.2);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.6);
   doc.setTextColor(23, 25, 28);
-  doc.text('1. Substrates must be completely wiped with IPA lint-free wipes prior to conveyor jigging. Inspect for flash burrs.', MARGIN_X + 4, currentY + 8.5);
-  doc.text('2. Spray gun fluid pressure 2.0-2.5 bar, booth temp 24°C ± 2°C. Maintain 8-10 mins flash-off time before clearcoat.', MARGIN_X + 4, currentY + 12);
-  doc.text('3. Cross-hatch adhesion ASTM 5B test required on 1st sample. Count and record ok pieces in bin trolley card.', MARGIN_X + 4, currentY + 15.5);
-  doc.text('4. ISO 9001 Cl 8.7: Non-conforming parts are tracked with defect reason, reworked via SOP, and re-verified by QA.', MARGIN_X + 4, currentY + 19);
+  doc.text('1. Substrates must be wiped with IPA lint-free wipes prior to conveyor jigging. Spray pressure 2.0-2.5 bar, booth temp 24°C ± 2°C.', MARGIN_X + 4, currentY + 8.0);
+  doc.text('2. Cross-hatch ASTM 5B test required on 1st sample. Record OK, Rework & Scrap counts accurately on shift completion.', MARGIN_X + 4, currentY + 11.5);
+  doc.text('3. ISO 9001 Cl 8.7: Non-conforming parts are tracked with defect reason, reworked via SOP, and re-verified by QA.', MARGIN_X + 4, currentY + 15.0);
 
   // 7. SECTION 5: THREE SIGNATURE BLOCKS
-  currentY += 25;
+  currentY += 20;
+  if (currentY > 260) {
+    doc.addPage();
+    currentY = drawStandardPdfHeader(doc) + 10;
+  }
   const sigColW = CONTENT_WIDTH / 3;
 
   doc.setDrawColor(TABLE_BORDER_COLOR[0], TABLE_BORDER_COLOR[1], TABLE_BORDER_COLOR[2]);
   doc.setLineWidth(TABLE_LINE_WIDTH);
   doc.setFillColor(250, 250, 251);
-  doc.roundedRect(MARGIN_X, currentY, CONTENT_WIDTH, 22, 2, 2, 'FD');
+  doc.roundedRect(MARGIN_X, currentY, CONTENT_WIDTH, 20, 2, 2, 'FD');
 
-  // Dividers
-  doc.line(MARGIN_X + sigColW, currentY, MARGIN_X + sigColW, currentY + 22);
-  doc.line(MARGIN_X + sigColW * 2, currentY, MARGIN_X + sigColW * 2, currentY + 22);
+  doc.line(MARGIN_X + sigColW, currentY, MARGIN_X + sigColW, currentY + 20);
+  doc.line(MARGIN_X + sigColW * 2, currentY, MARGIN_X + sigColW * 2, currentY + 20);
 
   // Sig 1: Production Supervisor
   doc.setFont('helvetica', 'bold');
@@ -4063,13 +4352,13 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
   doc.setTextColor(23, 25, 28);
   doc.text('ISSUED BY (PRODUCTION SUP.)', MARGIN_X + 3, currentY + 5);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.0);
+  doc.setFontSize(7.8);
   doc.setTextColor(138, 101, 33);
-  doc.text(jobCard.prodSupervisor || 'Vikram Patel', MARGIN_X + 3, currentY + 13);
+  doc.text(doc.splitTextToSize(jobCard.prodSupervisor || 'Production Supervisor', sigColW - 6)[0], MARGIN_X + 3, currentY + 12);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(70, 75, 85);
-  doc.text('Production Floor Manager', MARGIN_X + 3, currentY + 17);
+  doc.text('Production Floor Manager', MARGIN_X + 3, currentY + 16.5);
 
   // Sig 2: Floor Painter
   const s2X = MARGIN_X + sigColW;
@@ -4078,13 +4367,13 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
   doc.setTextColor(23, 25, 28);
   doc.text('RECEIVED BY (FLOOR PAINTER)', s2X + 3, currentY + 5);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.0);
+  doc.setFontSize(7.8);
   doc.setTextColor(23, 25, 28);
-  doc.text(jobCard.assignedPainterName || jobCard.painterName || 'Floor Painter', s2X + 3, currentY + 13);
+  doc.text(doc.splitTextToSize(resolvedPainterDisplay, sigColW - 6)[0], s2X + 3, currentY + 12);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(70, 75, 85);
-  doc.text('Shop Floor Coating Tech', s2X + 3, currentY + 17);
+  doc.text('Shop Floor Coating Tech', s2X + 3, currentY + 16.5);
 
   // Sig 3: Quality Lead
   const s3X = MARGIN_X + sigColW * 2;
@@ -4093,26 +4382,33 @@ export const downloadStandardJobCardPdf = (jobCard: JobCard): void => {
   doc.setTextColor(23, 25, 28);
   doc.text('VERIFIED BY (QUALITY IPQC)', s3X + 3, currentY + 5);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.0);
+  doc.setFontSize(7.8);
   doc.setTextColor(23, 25, 28);
-  doc.text(jobCard.checkingPerson || 'Amit Verma', s3X + 3, currentY + 13);
+  doc.text(doc.splitTextToSize(jobCard.checkingPerson || 'Quality Inspector', sigColW - 6)[0], s3X + 3, currentY + 12);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
   doc.setTextColor(70, 75, 85);
-  doc.text('Lead Quality Inspector', s3X + 3, currentY + 17);
+  doc.text('Lead Quality Inspector', s3X + 3, currentY + 16.5);
 
-  // 7. FOOTER
+  // 8. FOOTER across all pages
+  const totalPages = doc.getNumberOfPages();
   const now = new Date();
   const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
-  doc.setTextColor(130, 135, 145);
-  doc.text(`Official Job Card generated via PaintKing Surface OS on ${dateStr} at ${timeStr} IST • ISO 9001:2015 Certified Plant`, MARGIN_X, 287);
-  doc.text(`Doc Ref: ${jobCard.docNo || '001'} | Rev: ${jobCard.revNo || '01'} | Page 1 of 1`, PAGE_WIDTH - MARGIN_X, 287, { align: 'right' });
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(130, 135, 145);
+    doc.text(`Official Job Card generated via PaintKing Surface OS on ${dateStr} at ${timeStr} IST • ISO 9001:2015 Certified Plant`, MARGIN_X, 287);
+    doc.text(`Doc Ref: ${jobCard.docNo || '001'} | Rev: ${jobCard.revNo || '01'} | Page ${p} of ${totalPages}`, PAGE_WIDTH - MARGIN_X, 287, { align: 'right' });
+  }
 
-  doc.save(`PaintKing_JobCard_${jobCard.jobCardNo}.pdf`);
+  const painterFileSlug = isSinglePainterCard
+    ? `_${distinctPainters[0].split('(')[0].trim().replace(/[^a-zA-Z0-9]/g, '')}`
+    : '';
+  doc.save(`PaintKing_JobCard_${jobCard.jobCardNo}${painterFileSlug}.pdf`);
 };
 
 /**

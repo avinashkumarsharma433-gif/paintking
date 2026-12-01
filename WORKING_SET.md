@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Live Dedicated Painter & Master Job Card PDF Sync (`pdfStandardHeader.ts`, `JobCardModal.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardJobCardPdf`), `src/portal/components/JobCardModal.tsx` (`handleDownloadPdf`, `Painter Job Card PDF`), & `src/portal/views/JobCardsView.tsx`: Passed live `painterAssignments`, `assignmentMaterialLogs`, and `materialRequisitions` into `downloadStandardJobCardPdf` so Dedicated Painter PDFs and Master Job Card PDFs display real painter names, booths, MIN slips, model/colour split output breakdown (`Target / OK / RW-Rej / Pending`), and consolidated real chemical totals (`10 Litres`, `5 Litres`) instead of blank/hardcoded fallback data.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Show Total Assigned Painter Chemicals in `JobCardModal` Independent of Selected Model Tab (`JobCardModal.tsx`)
   - Files touched:
     - `src/portal/components/JobCardModal.tsx`: Consolidated `STORE FLOOR DEMANDS & MIN SLIPS` and `painterChemLogs` table inside `Company Paints, Thinners & Consumables Issued to {Painter}` across all tasks of that painter on the Job Card (`groupPainterDemandsByPainter` + `consolidatedLogMap`), so total assigned chemicals (`10 Litres`, `5 Litres`) and total party pieces (`7,424 Pcs`) always display without model/colour split regardless of which model tab is selected above.
@@ -56,10 +61,3 @@
     - `src/portal/services/voiceService.ts`: Updated `speakAttendanceConfirmation` to greet concisely with `Welcome {FirstName}` on `IN` and `Bye {FirstName}` on `OUT`.
     - `src/portal/modules/hr/HRAttendanceTerminal.tsx` & `src/portal/types/hrAttendanceTypes.ts`: Added `Pure Live Camera View` in Fullscreen (`pureCameraKioskMode`), `?kiosk=1` URL auto-kiosk launch, `Welcome / Bye` popup card, and `Auto Camera Schedule Window` (`scheduleStartTime` / `scheduleEndTime`) that automatically turns camera hardware ON/OFF.
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.18s).
-
-- 2026-11-28: Added Stores Billing Information Slip PDF (Tally Advice) & Parked Accounts in Development (`pdfStandardHeader.ts`, `StoresView.tsx`, `PortalSidebar.tsx`, `BillingView.tsx`)
-  - Files touched:
-    - `src/portal/utils/pdfStandardHeader.ts`: Added `downloadStandardBillingInfoSlipPdf` generating a compact Tally-ready Billing Information Slip PDF (Party, Order/JC No, No. & Kind of Pkgs, SAC 9989, Model/Colour Qty breakdown in `NO`, Total Pkgs & Total `NO`, and Tally description narration).
-    - `src/portal/views/StoresView.tsx`: Added post-dispatch `Download Billing Info` button (per row, instant post-dispatch banner, and multi-select consolidated download) plus `ALL / IN_FG / DISPATCHED` filters in `FG_DISPATCH` tab.
-    - `src/portal/components/PortalSidebar.tsx` & `src/portal/views/BillingView.tsx`: Marked `Billing & PO Rec` as `In Dev` (Tally Prime standby, code preserved without deletion) and added `6. FG Stock & Billing Slips` under `Stores`.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.37s).
