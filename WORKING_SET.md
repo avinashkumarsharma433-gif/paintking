@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-01: Slimmed Mobile GatePass Inward & Outward Cards to Top 4 Key Details (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`: Reduced mobile Inward and Outward cards to only the 4 key details (`Inward/Gate Pass No`, `Date`, `Party Name`, `Total Qty`) in 2 compact rows + `View Details` / `PDF` action row, removing GRN badge, Vehicle/Challan, Transporter, and Material description from the mobile card (all visible in `View Details`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors).
+
 - 2026-12-01: Simplified Painter/Master Job Card PDF Layout (`pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardJobCardPdf`): Removed `FINISHING PROCESS`, `SHIFT DATE / DEADLINE`, and `PRODUCTION SUPERVISOR` from the metadata card (now compact 3x3 grid), removed all `OK / Rework / Reject / Pending` counters from both the metadata target field and the painter breakdown table, and removed the `3-STAGE COATING PROCESS EXECUTION & INTERMEDIATE QC CHECKLIST` table.

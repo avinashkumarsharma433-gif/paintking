@@ -1501,48 +1501,32 @@ export const GatePassView: React.FC = () => {
                   </div>
                 ) : (
                   filteredOutward.map((item, idx) => (
-                    <div key={item.srNo || idx} className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
-                      {/* 1. Header: Gate Pass No + Dispatched Status Badge */}
+                    <div key={item.srNo || idx} className="bg-[#fafafb] p-3 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
+                      {/* 4 Key Details: 1. Gate Pass No, 2. Date, 3. Party Name, 4. Total Qty */}
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-bold text-xs text-[#c09748] tracking-tight shrink-0">
                           {item.gatePassNo || item.srNo}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold shrink-0">
-                          Dispatched
+                        <span className="text-[11px] font-mono text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(item.date)}
                         </span>
                       </div>
 
-                      {/* 2. Core Body: Party Name, Date, Vehicle/Transporter, Material & Total Qty */}
-                      <div className="space-y-1">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <div className="font-semibold text-xs text-[#17191c] truncate" title={item.partyName}>
-                            {item.partyName}
-                          </div>
-                          <div className="text-[10.5px] text-[#777b86] shrink-0 font-medium">
-                            {formatDateDDMMYYYY(item.date)}
-                          </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate" title={item.partyName}>
+                          {item.partyName}
                         </div>
-
-                        <div className="text-[10.5px] font-mono text-[#777b86] truncate">
-                          {item.vehicleNo} • {item.transporter || 'Direct Dispatch'}
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <div className="text-[#777b86] truncate max-w-[65%]" title={item.descriptionOfMaterial}>
-                            {item.descriptionOfMaterial}
-                          </div>
-                          <div className="font-mono font-bold text-xs text-[#17191c] shrink-0">
-                            {item.quantity} {item.unit || 'Pcs'}
-                          </div>
+                        <div className="font-mono font-bold text-[13px] text-[#17191c] shrink-0">
+                          {item.quantity} {item.unit || 'Pcs'}
                         </div>
                       </div>
 
-                      {/* 3. Actions Footer */}
+                      {/* Actions Footer */}
                       <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setSelectedOutward(item)}
-                          className="flex-1 h-9 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
+                          className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
                         >
                           <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                           <span>View Details</span>
@@ -1550,7 +1534,7 @@ export const GatePassView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => downloadOutwardPDF(item)}
-                          className="h-9 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
+                          className="h-8.5 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
                           title="Download PDF"
                         >
                           <Download className="w-3.5 h-3.5" />
