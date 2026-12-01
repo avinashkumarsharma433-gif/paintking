@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote, groupPainterDemandsByPainter } from '../types/portalTypes';
+import { GoodsReceiptNote, RequisitionLineItem, groupPainterDemandsByPainter } from '../types/portalTypes';
 import { 
   Plus, 
   Clock, 
@@ -1406,7 +1406,7 @@ export const StoresView: React.FC = () => {
                         {/* Breakdown Chips */}
                         {req.requisitionLines && req.requisitionLines.length > 0 && (() => {
                           const mergedDisplayLines: Array<{ itemName: string; category: string; requestedQty: number; uom: string }> = [];
-                          req.requisitionLines.forEach((l: any) => {
+                          req.requisitionLines.forEach((l: RequisitionLineItem) => {
                             if (l.category === 'COMPANY_CONSUMABLE') {
                               const existing = mergedDisplayLines.find(x => x.category === 'COMPANY_CONSUMABLE' && x.itemName.trim().toLowerCase() === String(l.itemName || '').trim().toLowerCase() && x.uom === l.uom);
                               if (existing) {
