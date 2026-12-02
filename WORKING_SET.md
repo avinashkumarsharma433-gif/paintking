@@ -1,53 +1,55 @@
 # WORKING SET
 
-- 2026-12-02: Fixed Mobile Scroll-Chaining & URL Bar Collapse in `<RecordDetailsModal />` (`RecordDetailsModal.tsx`)
+- 2026-12-02: Redesigned `RETURNS` Dashboard & `<RecordDetailsModal />` Popup (`StoresView.tsx`)
   - Files touched:
-    - `src/portal/components/RecordDetailsModal.tsx`: Mounted modal via `createPortal(..., document.body)` (`z-[90000]`), added `document.body` / `html` `overflow: hidden` scroll-lock when open, switched mobile shell from `h-[100dvh]` to `h-full`, and added `overscroll-contain` / `overscroll-none` so background page & mobile URL bar stay locked.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`10.41s`).
+    - `src/portal/views/StoresView.tsx` (`RETURNS` tab, `selectedReturnSlipForView`): Removed duplicate inline banner/sub-filter pills (`returnSubFilter`) and moved `20:45 Cutoff` into the top toolbar beside `Process Return (RTN)`; rebuilt Desktop list as clean 4-key `w-full table-fixed` columns (`RTN SLIP NO`, `DATE`, `PARTY / RETURNED BY`, `QTY`, `ACTION: View Details`) and `<640px` Mobile cards as balanced 4-row cards; added `<RecordDetailsModal />` popup with 4-slot Hero Strip, Desktop/Mobile returned material breakdown (`Issued`/`Processed`/`Claimed`/`Var`), signoffs, and `Verify & Restock to Batch` / `Supervisor Sign-Off` actions.
+  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`9.32s`).
 
-- 2026-12-02: Simplified Store Pending IQC Rows to `View Details` + Mobile `PDF` Button (`StoresView.tsx`)
+- 2026-12-02: Redesigned GRN Register View Details Popup with `<RecordDetailsModal />` (`StoresView.tsx`)
   - Files touched:
-    - `src/portal/views/StoresView.tsx` (`PENDING` tab): Removed inline `Accept & GRN` button from both Desktop table and Mobile cards (users accept inside `<RecordDetailsModal />`), added `PDF` (`downloadStandardIQCPdf`) next to `View Details` on Mobile `<640px` cards, and kept single clean `View Details` action on Desktop (`w-[18%]`).
+    - `src/portal/views/StoresView.tsx` (`selectedGrnForView`): Replaced legacy `OfficialGRNDocument` popup with the unified PaintKing `<RecordDetailsModal />` (4-slot Hero Strip, Spec Grid, Desktop 6-column breakdown table, Mobile Stock-Ledger-style item cards with Invoiced/Variance/IQC OK/Rejection details, Store+QA signoffs, `Download GRN PDF` + optional `IQC PDF` actions, zero emerald/blue/black buttons).
+  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`9.05s`).
+
+- 2026-12-02: MIN Slip Painter Name Deduplication & `Print Slip` ➔ `Close` Button (`StoresView.tsx`, `portalTypes.ts`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`groupPainterDemandsByPainter`): Normalized base `painterName` before `(Booth/Code)` so two assignments for the same painter consolidate as 1 painter instead of duplicating `Sonu, Sonu`.
+    - `src/portal/views/StoresView.tsx` (`selectedIssueSlipForPrint`): Deduplicated `Issued To` / `Received By (Floor)` directly on render, and replaced `Print Slip` footer action with balanced `Close` beside `Download PDF`.
   - Status: Verified with `npx tsc --noEmit` and `npm run lint` (`0` errors).
 
-- 2026-12-01: Removed `FIFO Audit` Tab from Store Dashboard (`StoresView.tsx`)
+- 2026-12-02: MIN Slip, IQC Lot & RecordDetailsModal Mobile Card Standardization (`StoresView.tsx`, `RecordDetailsModal.tsx`)
   - Files touched:
-    - `src/portal/views/StoresView.tsx`: Removed `FIFO_COMPLIANCE` (`FIFO Audit`) tab button, panel render, and unused `ShieldCheck`/`FifoCompliancePanel` imports + `showSearchAndFilters` toggle while keeping `fifoOverrideLogs` tracking intact in `Issued Slips`.
+    - `src/portal/components/RecordDetailsModal.tsx`: Replaced `truncate` with `break-words` on Hero Slots & Spec Grid fields so multi-GRN refs and party names wrap cleanly without `...` clipping.
+    - `src/portal/views/StoresView.tsx`: Deduplicated `resolvedIssuedTo` in `allIssuedSlips`; removed hardcoded single `Part Code`/`Part Description` from `selectedIssueSlipForPrint` top Spec Grid (moved `PART CODE` & `BATCH / GRN` into Desktop table & Mobile Stock-Ledger-style cards, merged duplicate consumable lines); added full mobile card props (`mobileTitle`, `mobileSubcode`, `mobileQty`, `mobileSubQty`) to `selectedIssueSlipForPrint`, `selectedPendingJobForView`, and `selectedMrnForView`.
+  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`8.55s`).
+
+- 2026-12-02: Removed Redundant Bottom `Close` Buttons from View Details Modals (`RecordDetailsModal.tsx`, `JobCardsView.tsx`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/components/RecordDetailsModal.tsx`: Removed bottom `Close` button and rendered sticky action footer only when `actions.length > 0` (using header `X` for closing); full-width single-action layout on mobile (`grid-cols-1`).
+    - `src/portal/views/JobCardsView.tsx` (`selectedReqForView`) & `src/portal/views/QAView.tsx` (`selectedJcForCompletedIpqcModal`): Removed standalone bottom `Close`-only footers where top-right `X` close already exists.
   - Status: Verified with `npx tsc --noEmit` and `npm run lint` (`0` errors).
 
-- 2026-12-01: Shared `UnreadRecordDot` & `useSeenRecords` Across GatePass & Store Dashboards (`UnreadRecordDot.tsx`, `GatePassView.tsx`, `StoresView.tsx`, `BatchLedger.tsx`)
+- 2026-12-02: Stock Ledger Mobile Issued Qty & Model-Wise Running Deduction Trail (`BatchLedger.tsx`, `RecordDetailsModal.tsx`)
   - Files touched:
-    - `src/portal/components/UnreadRecordDot.tsx`: Added shared per-user `localStorage` unread tracker (`useSeenRecords`) and `8px` PaintKing Gold dot (`UnreadRecordDot`).
-    - `src/portal/views/GatePassView.tsx`, `src/portal/views/StoresView.tsx`, & `src/portal/components/BatchLedger.tsx`: Wired unread Gold dots & auto-clear on open/action across GatePass (`Inwards`, `Outwards`, active `Vehicles`) and Stores (`Stock Ledger`, `Pending IQC`, `Floor Demands`, `Issued Slips`, `GRN Register`, `Pending Returns`, `FG Dispatch`).
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`8.97s`).
+    - `src/portal/components/RecordDetailsModal.tsx`: Added optional `mobileSubQty` on `RecordDetailTableRow` so mobile item breakdown displays exact `Issued` alongside `Bal` cleanly.
+    - `src/portal/components/BatchLedger.tsx`: Updated mobile breakdown rows to show `Bal` + `Issued`, fixed `getBatchDeductions` to strictly match each model/batch via `requisitionLines` / `batchId` (eliminating cross-model duplicate entries and wrong units), and rebuilt `FLOOR ISSUE DEDUCTIONS` with responsive Desktop 4-column table + Mobile model-wise running balance cards (`Issued` & `Remaining Bal`).
+  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`8.85s`).
 
-- 2026-12-01: Unread Primary Gold Dot Trial on Inward Rows (`GatePassView.tsx`)
+- 2026-12-02: Enforced PaintKing Business Theme Colors (Removed Green/Blue Classes) (`RecordDetailsModal.tsx`, `StoresView.tsx`, `BatchLedger.tsx`, `GatePassView.tsx`)
   - Files touched:
-    - `src/portal/views/GatePassView.tsx` (`seenInwardIds`, `markInwardSeen`, `openInwardDetails`): Added per-user `localStorage`-persisted `8px` PaintKing Gold dot (`#c09748`) next to unopened `INWARD NO` cells on Desktop & Mobile cards; automatically clears when `View Details` opens the row.
+    - `src/portal/components/RecordDetailsModal.tsx`, `src/portal/components/BatchLedger.tsx`, `src/portal/views/StoresView.tsx`, `src/portal/views/GatePassView.tsx`: Replaced all `emerald-*` and `blue-*` visual badges, emphasis values, status text, banners, icons, and the `bg-emerald-700` payment unlock CTA with PaintKing Business Theme tokens (`#c09748` Gold, `#faf3e0`/`#f4e5be`/`#8a6521` Champagne/Deep Gold, `#17191c` Charcoal, `#f2f2f3`/`#dcdfe4` Neutral Mist) while preserving external TypeScript union keys.
+  - Status: Verified with `Select-String` (`0` visual green/blue classes left), `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`12.36s`).
+
+- 2026-12-02: Balanced 4-Row Mobile Cards in Floor Demands (`StoresView.tsx`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`REQUISITIONS` mobile cards): Rebuilt `<640px` Floor Demands cards into the balanced 4-row layout (`MRN No` + `Date`, `Party Name` + `Job Card`, `Demanded` + `Issued`, and `Pending/Status` + `View Details`/`Issue` footer).
   - Status: Verified with `npx tsc --noEmit` and `npm run lint` (`0` errors).
 
-- 2026-12-01: Minimalist 4-Key FG Dispatch Table, Toolbar Multi-Select Billing & `<RecordDetailsModal />` (`StoresView.tsx`)
+- 2026-12-02: Balanced 4-Row Mobile Cards in Stock Ledger (`BatchLedger.tsx`)
   - Files touched:
-    - `src/portal/views/StoresView.tsx` (`FG_DISPATCH` tab, `selectedFgSlipForView`, `triggerBillingInfoSlipDownload`): Removed duplicate 4 KPI summary cards and subheader/status filter pills inside `FG_DISPATCH`, moved multi-select `Billing Info (N)` CTA to the top toolbar, rebuilt list as Checkbox + 4-key columns (`SLIP NO`, `DATE`, `PARTY NAME`, `QTY`, `ACTION: Dispatch + View Details`) & `<640px` mobile cards, and wired `<RecordDetailsModal />` with 4-slot Hero Strip, 1-row Spec Grid, FG lot table, and `OQC` / `PDI` / `Billing Info` PDF + `Dispatch FG` actions.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`8.38s`).
-
-- 2026-12-01: Minimalist 4-Key Floor Demands (MRN) Table, Mobile Cards & `<RecordDetailsModal />` (`StoresView.tsx`)
-  - Files touched:
-    - `src/portal/views/StoresView.tsx` (`selectedMrnForView`, `REQUISITIONS` tab): Replaced multi-line Floor Demands cards with clean `w-full table-fixed` 4-key columns (`MRN NO`, `DATE`, `PARTY NAME`, `QTY`, `ACTION: Issue/Issue Bal + View Details`), `<640px` mobile cards, and `<RecordDetailsModal />` with 4-slot Hero Strip (`Job Card No.`, `Store MIN Slip`, `Demand Date`, `Demand Time`), clean 1-row 3-field Spec Grid (`Customer / Party`, `Priority`, `Plant Unit`), and clean 6-column `Demanded Materials` table (`SR`, `MATERIAL DESCRIPTION`, `PART CODE`, `DEMANDED`, `ISSUED`, `UNIT`, no shade).
+    - `src/portal/components/BatchLedger.tsx`: Rebuilt `<640px` mobile Stock Ledger cards into a balanced 4-row layout (`Lot/Ref` + `Date`, `Party/Material` + `Models/Shades`, `Inward` + `Issued`, and `Balance` + `View Details` footer).
   - Status: Verified with `npx tsc --noEmit` and `npm run lint` (`0` errors).
 
-- 2026-12-01: Restricted `Process Return (RTN)` CTA Exclusively to Returns Tab (`StoresView.tsx`)
+- 2026-12-02: Hid Redundant Toolbar Record Count Text on Mobile in Store Dashboard (`StoresView.tsx`)
   - Files touched:
-    - `src/portal/views/StoresView.tsx`: Showed `Process Return (RTN)` button only when `activeTab === 'RETURNS'`; all other Store tabs now render only clean `Count + Search + Filters` in the toolbar.
+    - `src/portal/views/StoresView.tsx`: Changed left toolbar count summary wrapper to `hidden md:flex` so mobile (`<768px`) doesn't repeat `1 Pending IQC` / tab counts already shown in Canvas Tabs above, and added `ml-auto md:ml-0` on optional right CTA (`Returns` / multi-select `FG Dispatch`).
   - Status: Verified with `npx tsc --noEmit` and `npm run lint` (`0` errors).
-
-- 2026-12-01: Removed Toolbar `+ Create GRN` Button Across Store Tabs (`StoresView.tsx`)
-  - Files touched:
-    - `src/portal/views/StoresView.tsx`: Removed `+ Create GRN` from the unified top toolbar across all Store tabs (Store only accepts IQC-cleared lots via `Accept & GRN` inside Pending tab); kept single clean `Return (RTN)` / `Process Return (RTN)` CTA on the right.
-  - Status: Verified with `npx tsc --noEmit` and `npm run lint` (`0` errors).
-
-- 2026-12-01: Minimalist 4-Key Stock Ledger List, Unified Toolbar Filters & `<RecordDetailsModal />` (`BatchLedger.tsx`, `StoresView.tsx`)
-  - Files touched:
-    - `src/portal/components/BatchLedger.tsx` (`buildStockLedgerGroups`, `matchesStockLedgerGroup`, `getShortStockRef`, `BatchLedger`): Removed KPI cards, Expand/Collapse All, duplicate search box, and nested multi-level accordions; rebuilt list as flat 4-key columns (`REF / LOT`, `DATE`, `PARTY / MATERIAL`, `BALANCE`, `ACTION: View Details`) + `<640px` 4-key mobile cards + `<RecordDetailsModal />` full traceability popup (models/batches table & floor issue deductions trail).
-    - `src/portal/views/StoresView.tsx` (`stockLedgerData`, `filteredStockGroups`, `tabFilterConfig`, `getDraftMatchCount`): Enabled unified Search & `ListFilterModal` (`Party`, `Category`, `Stock Status`, `Inward Date Range`) for `TRACKER` tab and wired filtered Stock Ledger groups & tab count.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint` (`0` errors), and `npm run build` (`13.83s`).

@@ -6537,17 +6537,6 @@ export const QAView: React.FC = () => {
                 </div>
               ))}
             </div>
-
-            {/* Modal Footer */}
-            <div className="flex items-center justify-end pt-3 border-t border-[#ececec]">
-              <button
-                type="button"
-                onClick={() => setSelectedJcForCompletedIpqcModal(null)}
-                className="px-5 py-2 rounded-full border border-[#dcdfe4] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs"
-              >
-                Close
-              </button>
-            </div>
           </div>
         </div>
       )}

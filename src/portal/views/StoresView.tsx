@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote, RequisitionLineItem, groupPainterDemandsByPainter } from '../types/portalTypes';
+import { BalanceReturnSlip, GoodsReceiptNote, GRNLineItem, RequisitionLineItem, groupPainterDemandsByPainter } from '../types/portalTypes';
 import { 
   Plus, 
   Clock, 
@@ -40,7 +40,6 @@ import {
 } from 'lucide-react';
 import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardMINPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
-import { OfficialGRNDocument } from '../components/OfficialGRNDocument';
 import { BatchLedger, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { IssueWizardModal } from '../components/IssueWizardModal';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
@@ -126,7 +125,7 @@ export const StoresView: React.FC = () => {
   const [selectedMrnForView, setSelectedMrnForView] = useState<MaterialRequisitionNote | null>(null);
   const [showReturnModal, setShowReturnModal] = useState<boolean>(false);
   const [selectedJobForReturn, setSelectedJobForReturn] = useState<string | undefined>(undefined);
-  const [returnSubFilter, setReturnSubFilter] = useState<'ALL' | 'AUTO_CUTOFF' | 'PENDING' | 'ACCEPTED'>('ALL');
+  const [selectedReturnSlipForView, setSelectedReturnSlipForView] = useState<BalanceReturnSlip | null>(null);
 
   // Synchronize when sidebar sub-item is clicked
   useEffect(() => {
@@ -601,7 +600,7 @@ export const StoresView: React.FC = () => {
 
         const resolvedIssuedTo =
           (r.painterDemands && r.painterDemands.length > 0)
-            ? r.painterDemands.map(pd => pd.painterName.split('(')[0].trim()).join(', ')
+            ? Array.from(new Set(r.painterDemands.map(pd => pd.painterName.split('(')[0].trim()).filter(Boolean))).join(', ')
             : (r.issuedTo || r.requestedBy || 'Line Supervisor');
 
         return {
@@ -1197,8 +1196,8 @@ export const StoresView: React.FC = () => {
       {/* Unified Stores Card: Count + Search + Filters + Primary CTA Toolbar */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
         <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
-          {/* Left: Clean Serif Record Count / View Label */}
-          <div className="order-1 flex items-center gap-2 shrink-0">
+          {/* Left: Clean Serif Record Count (Hidden on Mobile since Canvas Tabs already display live counts) */}
+          <div className="order-1 hidden md:flex items-center gap-2 shrink-0">
             <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
               {getTabTitleSummary()}
             </span>
@@ -1238,22 +1237,41 @@ export const StoresView: React.FC = () => {
 
           {/* Right: Compact h-8 Tab-Specific Action */}
           {(activeTab === 'RETURNS' || (activeTab === 'FG_DISPATCH' && selectedFgSlipsList.length > 0)) && (
-            <div className="order-2 md:order-3 flex items-center gap-1.5 shrink-0">
+            <div className="order-2 md:order-3 ml-auto md:ml-0 flex items-center gap-1.5 shrink-0">
               {activeTab === 'RETURNS' ? (
-                <button
-                  type="button"
-                  disabled={!isStoreIncharge}
-                  title={!isStoreIncharge ? 'Store Incharge persona required to accept returns' : undefined}
-                  onClick={() => setShowReturnModal(true)}
-                  className={`h-8 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 ${
-                    isStoreIncharge
-                      ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] cursor-pointer'
-                      : 'bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200'
-                  }`}
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#8a6521]" />
-                  <span>Process Return (RTN)</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = executePlantClosingReconciliation();
+                      if (res.reconciledCount > 0) {
+                        setEmailSentToast(`✓ 20:45 Cutoff: Generated ${res.reconciledCount} Auto-Return Slips for unconsumed floor materials!`);
+                      } else {
+                        setEmailSentToast(`All active Job Cards are fully balanced or already have return slips generated.`);
+                      }
+                      setTimeout(() => setEmailSentToast(null), 5000);
+                    }}
+                    className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                    title="Run 20:45 Floor Cutoff Auto-Reconciliation"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#c09748]" />
+                    <span className="hidden sm:inline">20:45 Cutoff</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isStoreIncharge}
+                    title={!isStoreIncharge ? 'Store Incharge persona required to accept returns' : undefined}
+                    onClick={() => setShowReturnModal(true)}
+                    className={`h-8 px-3.5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition active:scale-95 ${
+                      isStoreIncharge
+                        ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] cursor-pointer'
+                        : 'bg-gray-100 text-gray-400 cursor-not-allowed border border-gray-200'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                    <span>Process Return (RTN)</span>
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"
@@ -1410,18 +1428,33 @@ export const StoresView: React.FC = () => {
                 </table>
               </div>
 
-              {/* MOBILE VIEW (<640px): Clean 4-Key Card Layout */}
+              {/* MOBILE VIEW (<640px): Clean Balanced 4-Row Card Layout */}
               <div className="sm:hidden space-y-2.5">
                 {filteredRequisitions.map((req, idx) => {
                   const canIssue = req.status === 'Pending Store Issue' || req.status === 'Partially Issued';
                   const isUnread = Boolean(req.mrnNo) && isStoreRecordUnread(`MRN:${req.mrnNo}`);
+                  const requestedQty = Number(req.requestedQty || 0);
+                  const issuedQty = Number(req.issuedQty || 0);
                   const displayQty =
                     req.status === 'Partially Issued'
-                      ? Math.max(0, Number(req.pendingQty ?? (Number(req.requestedQty || 0) - Number(req.issuedQty || 0))))
-                      : Number(req.requestedQty || 0);
+                      ? Math.max(0, Number(req.pendingQty ?? (requestedQty - issuedQty)))
+                      : requestedQty;
+                  const shortStatus =
+                    req.status === 'Received by Production'
+                      ? 'Received'
+                      : req.status === 'Dispatched by Store'
+                        ? 'Dispatched'
+                        : req.status;
+                  const statusToneClass =
+                    req.status === 'Discrepancy Flagged'
+                      ? 'text-rose-700'
+                      : req.status === 'Received by Production'
+                        ? 'text-[#8a6521]'
+                        : 'text-[#777b86]';
 
                   return (
-                    <div key={req.mrnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5">
+                    <div key={req.mrnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                      {/* Row 1: MRN No + Demand Date */}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <UnreadRecordDot show={isUnread} />
@@ -1434,42 +1467,77 @@ export const StoresView: React.FC = () => {
                         </span>
                       </div>
 
+                      {/* Row 2: Party Name + Job Card Ref */}
                       <div className="flex items-baseline justify-between gap-2">
-                        <div className="font-semibold text-sm text-[#17191c] leading-snug truncate">
+                        <div className="font-semibold text-sm text-[#17191c] leading-snug truncate" title={req.customer}>
                           {req.customer}
                         </div>
-                        <div className="font-mono font-bold text-sm text-[#17191c] shrink-0">
-                          {displayQty.toLocaleString('en-IN')} {req.uom}
-                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {req.jobCardNo}
+                        </span>
                       </div>
 
-                      <div className="pt-1 flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markStoreRecordSeen(`MRN:${req.mrnNo}`);
-                            setSelectedMrnForView(req);
-                          }}
-                          className="px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>View Details</span>
-                        </button>
-                        {canIssue && (
+                      {/* Row 3: Demanded Qty + Issued Qty */}
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#777b86]">
+                        <span>
+                          Demanded:{' '}
+                          <strong className="text-[#17191c] font-semibold">
+                            {requestedQty.toLocaleString('en-IN')} {req.uom}
+                          </strong>
+                        </span>
+                        <span>
+                          Issued:{' '}
+                          <strong className={issuedQty > 0 ? 'text-[#8a6521] font-semibold' : 'text-[#777b86] font-normal'}>
+                            {issuedQty.toLocaleString('en-IN')} {req.uom}
+                          </strong>
+                        </span>
+                      </div>
+
+                      {/* Row 4: Pending/Status + Action Pills */}
+                      <div className="pt-2 border-t border-[#ececec] flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-mono">
+                          {canIssue ? (
+                            <>
+                              <span className="text-[#777b86]">Pending: </span>
+                              <span className="font-bold text-[13px] text-[#8a6521]">
+                                {displayQty.toLocaleString('en-IN')} {req.uom}
+                              </span>
+                            </>
+                          ) : (
+                            <span className={`font-bold text-xs ${statusToneClass}`}>
+                              {shortStatus}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                           <button
                             type="button"
-                            disabled={!isStoreIncharge}
                             onClick={() => {
                               markStoreRecordSeen(`MRN:${req.mrnNo}`);
-                              setSelectedMrnForWizard(req);
-                              setShowIssueWizard(true);
+                              setSelectedMrnForView(req);
                             }}
-                            className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                            className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
                           >
-                            <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
-                            <span>{req.status === 'Partially Issued' ? 'Issue Bal' : 'Issue'}</span>
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
                           </button>
-                        )}
+                          {canIssue && (
+                            <button
+                              type="button"
+                              disabled={!isStoreIncharge}
+                              onClick={() => {
+                                markStoreRecordSeen(`MRN:${req.mrnNo}`);
+                                setSelectedMrnForWizard(req);
+                                setShowIssueWizard(true);
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>{req.status === 'Partially Issued' ? 'Issue Bal' : 'Issue'}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -1641,7 +1709,7 @@ export const StoresView: React.FC = () => {
         <div className="p-3 sm:p-4 space-y-3">
             {filteredPending.length === 0 ? (
               <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
+                <div className="w-10 h-10 rounded-full bg-[#faf3e0] text-[#c09748] flex items-center justify-center mx-auto border border-[#f4e5be]">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <h4 className="font-serif text-base font-normal text-[#17191c]">
@@ -1970,346 +2038,178 @@ export const StoresView: React.FC = () => {
       {/* TAB 7: PRODUCTION BALANCE RETURN SLIPS (RTN) & RECONCILIATION          */}
       {/* ====================================================================== */}
       {activeTab === 'RETURNS' && (
-        <div className="p-3 sm:p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2 border-b border-[#ececec]">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]">
-                  Floor Cutoff: 20:45 (8:45 PM)
-                </span>
-                <span className="text-xs text-[#777b86]">
-                  15-min floor transit window • Closing 21:00
-                </span>
+        <div className="p-3 sm:p-4 space-y-3">
+          {filteredReturnSlips.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
+              <RotateCcw className="w-8 h-8 text-[#979799] mx-auto" />
+              <p className="font-serif text-base text-[#17191c]">
+                {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                  ? 'No Matching Balance Return Slips'
+                  : 'Koi Balance Return Slip Pending Nahi Hai'}
+              </p>
+              <p className="text-[11px] text-[#777b86]">
+                {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                  ? 'Active search ya filters se koi RTN slip match nahi hui.'
+                  : 'Floor se wapas aane wale unconsumed material ki return entry ya 20:45 cutoff slips yahan dikhengi.'}
+              </p>
+              {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
+              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[20%]">RTN SLIP NO</th>
+                      <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[31%]">PARTY / RETURNED BY</th>
+                      <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredReturnSlips.map((slip, idx) => {
+                      const isPending = slip.status === 'Pending Store Verification';
+                      const isDiscrepant = slip.status === 'Discrepancy Flagged';
+                      const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
+                      const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
+                      const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
+                      const partyLabel = matchedJc?.customer || slip.returnedBy;
+                      const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
+                      const primaryUom = slip.lines[0]?.uom || 'Pcs';
+
+                      return (
+                        <tr key={slip.rtnNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="Pending return slip" />
+                              <span className="truncate">{slip.rtnNo}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(slip.date)}
+                          </td>
+                          <td className="py-2.5 px-3 min-w-0">
+                            <div className="font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={partyLabel}>
+                              {partyLabel}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                            <span
+                              className={`font-mono font-bold text-xs lg:text-[13px] ${
+                                isDiscrepant ? 'text-rose-700' : isPending ? 'text-[#8a6521]' : 'text-[#17191c]'
+                              }`}
+                            >
+                              {totalCounted.toLocaleString('en-IN')} {primaryUom}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
+                                setSelectedReturnSlipForView(slip);
+                              }}
+                              className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                              title="View Balance Return Details & Restock"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const res = executePlantClosingReconciliation();
-                  if (res.reconciledCount > 0) {
-                    setEmailSentToast(`✓ 20:45 Cutoff: Generated ${res.reconciledCount} Auto-Return Slips for unconsumed floor materials!`);
-                  } else {
-                    setEmailSentToast(`All active Job Cards are fully balanced or already have return slips generated.`);
-                  }
-                  setTimeout(() => setEmailSentToast(null), 5000);
-                }}
-                className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>Reconcile 20:45 Cutoff Now</span>
-              </button>
-            </div>
+              {/* MOBILE VIEW (<640px): Balanced 4-Row Cards (Matches Stock Ledger & Floor Demands) */}
+              <div className="sm:hidden space-y-2.5">
+                {filteredReturnSlips.map((slip, idx) => {
+                  const isPending = slip.status === 'Pending Store Verification';
+                  const isDiscrepant = slip.status === 'Discrepancy Flagged';
+                  const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
+                  const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
+                  const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
+                  const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
+                  const partyLabel = matchedJc?.customer || slip.returnedBy;
+                  const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
+                  const primaryUom = slip.lines[0]?.uom || 'Pcs';
+                  const shortStatus = isDiscrepant ? 'Discrepancy' : isPending ? 'Pending Verify' : 'Restocked';
+                  const statusToneClass = isDiscrepant
+                    ? 'text-rose-700'
+                    : isPending
+                      ? 'text-amber-700'
+                      : 'text-[#8a6521]';
 
-            {/* Sub-Filter Tabs (Calm Champagne Pill Standard) */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setReturnSubFilter('ALL')}
-                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
-                  returnSubFilter === 'ALL'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
-                }`}
-              >
-                <span>All Slips</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  returnSubFilter === 'ALL' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>{plantBalanceReturnSlips.length}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setReturnSubFilter('AUTO_CUTOFF')}
-                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
-                  returnSubFilter === 'AUTO_CUTOFF'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
-                }`}
-              >
-                <span>Auto 20:45 Cutoff</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  returnSubFilter === 'AUTO_CUTOFF' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {plantBalanceReturnSlips.filter(s => s.isAutoGenerated || s.generationType === 'PLANT_CLOSING_AUTO').length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setReturnSubFilter('PENDING')}
-                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
-                  returnSubFilter === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
-                }`}
-              >
-                <span>Pending Verification</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  returnSubFilter === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {plantBalanceReturnSlips.filter(s => s.status === 'Pending Store Verification').length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setReturnSubFilter('ACCEPTED')}
-                className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0 border ${
-                  returnSubFilter === 'ACCEPTED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border-[#ececec]'
-                }`}
-              >
-                <span>Restocked to Batch</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  returnSubFilter === 'ACCEPTED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {plantBalanceReturnSlips.filter(s => s.status === 'Accepted' || s.status === 'Closed with Supervisor Sign-off').length}
-                </span>
-              </button>
-            </div>
-
-            {/* Desktop Table of Balance Return Slips */}
-            <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#fafafb] text-[#777b86] font-bold uppercase text-[11px] tracking-wider border-b border-[#ececec]">
-                    <th className="py-2 px-3 whitespace-nowrap">RTN Slip No & Date</th>
-                    <th className="py-2 px-3 whitespace-nowrap">Job Card & MIN Reference</th>
-                    <th className="py-2 px-3">Returned Materials & Physical Count</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Status & Reconciliation</th>
-                    <th className="py-2 px-3 text-right whitespace-nowrap">Store Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                  {filteredReturnSlips
-                    .filter(slip => {
-                      if (returnSubFilter === 'AUTO_CUTOFF') return slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
-                      if (returnSubFilter === 'PENDING') return slip.status === 'Pending Store Verification';
-                      if (returnSubFilter === 'ACCEPTED') return slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
-                      return true;
-                    })
-                    .map((slip, idx) => {
-                    const isPending = slip.status === 'Pending Store Verification';
-                    const isDiscrepant = slip.status === 'Discrepancy Flagged';
-                    const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
-                    const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
-                    const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
-
-                    return (
-                      <tr key={idx} className="hover:bg-[#fafafb] transition">
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748] flex items-center gap-1.5">
-                            <UnreadRecordDot show={isUnread} title="Pending return slip" />
-                            <span>{slip.rtnNo}</span>
-                          </div>
-                          <div className="text-[11px] text-[#777b86]">{slip.date} {slip.time}</div>
-                          <div className="text-[11px] font-mono text-gray-400">{slip.plant} Plant</div>
-                          {isAuto && (
-                            <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                              <span>Auto 20:45 Cutoff</span>
-                              <span className="inline-block w-1 h-1 rounded-full bg-[#c09748] shrink-0" />
-                              <span>15m Window</span>
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <div className="font-mono font-bold text-xs sm:text-[13px] text-[#17191c]">{slip.jobCardNo}</div>
-                          <div className="text-[11px] text-[#8a6521] font-mono">MIN: {slip.minNo}</div>
-                          <div className="text-[11px] text-[#777b86]">{slip.returnedBy}</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="space-y-1.5">
-                            {slip.lines.map((line, lIdx) => (
-                              <div key={lIdx} className="p-2 rounded-[10px] bg-[#fafafb] border border-[#ececec] text-[11px]">
-                                <div className="flex justify-between font-medium text-[#17191c]">
-                                  <span>{line.itemName}</span>
-                                  <span className="font-mono font-bold text-[#8a6521]">
-                                    Count: {line.storeCountedQty} {line.uom}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 text-[10px] text-[#777b86] mt-0.5">
-                                  <span>Batch: <strong className="font-mono text-[#17191c]">{line.supplierBatchNo || line.batchId}</strong></span>
-                                  <span className="inline-block w-1 h-1 rounded-full bg-gray-300 shrink-0" />
-                                  <span>Claimed: {line.returnedQtyClaimed}</span>
-                                  {line.variance !== 0 && (
-                                    <span className="text-rose-700 font-bold font-mono">
-                                      Var: {line.variance > 0 ? `+${line.variance}` : line.variance} {line.uom}
-                                    </span>
-                                  )}
-                                  <span className="px-1.5 py-0.2 rounded text-[9px] bg-white border border-[#ececec]">
-                                    {line.condition}
-                                  </span>
-                                </div>
-                                {isAuto && (
-                                  <div className="flex items-center gap-1.5 text-[10px] font-mono mt-1.5 pt-1 border-t border-[#ececec] text-[#777b86]">
-                                    <span className="px-1.5 py-0.2 rounded bg-gray-100 text-gray-700">Issued: {line.issuedQty} {line.uom}</span>
-                                    <span>➔</span>
-                                    <span className="px-1.5 py-0.2 rounded bg-blue-50 text-blue-800">Processed: {line.processedQty} {line.uom}</span>
-                                    <span>➔</span>
-                                    <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">Return: {line.returnedQtyClaimed} {line.uom}</span>
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                            isAccepted
-                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                              : isDiscrepant
-                                ? 'bg-rose-50 text-rose-900 border-rose-300'
-                                : 'bg-amber-50 text-amber-900 border-amber-300 animate-pulse'
-                          }`}>
-                            {slip.status}
-                          </span>
-                          {slip.supervisorSignOff && (
-                            <div className="text-[9px] font-mono text-blue-700 mt-1">
-                              ✓ {typeof slip.supervisorSignOff === 'object'
-                                ? `Signed by ${slip.supervisorSignOff.signedBy || 'Supervisor'}`
-                                : slip.supervisorSignOff}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          {isPending && isStoreIncharge && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
-                                acceptBalanceReturnSlip(slip.rtnNo, currentUser.name, 'Store counted and restocked to batch');
-                                setEmailSentToast(`✓ RTN ${slip.rtnNo} verified & restocked into exact batch balances!`);
-                                setTimeout(() => setEmailSentToast(null), 5000);
-                              }}
-                              className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Verify & Restock</span>
-                            </button>
-                          )}
-                          {isDiscrepant && canViewCompliance && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
-                                supervisorSignOffBalanceReturn(slip.rtnNo, currentUser.name, 'Discrepancy reconciled and approved by supervisor');
-                                setEmailSentToast(`✓ RTN ${slip.rtnNo} discrepancy signed off!`);
-                                setTimeout(() => setEmailSentToast(null), 5000);
-                              }}
-                              className="px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-300 text-[11px] font-bold transition inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <ShieldAlert className="w-3 h-3 text-rose-700" />
-                              <span>Supervisor Sign-Off</span>
-                            </button>
-                          )}
-                          {isAccepted && (
-                            <span className="text-[11px] text-emerald-700 font-mono font-bold">
-                              ✓ Restocked
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {plantBalanceReturnSlips.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="p-8 text-center text-[#777b86]">
-                        Koi balance return record nahi mila.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile View for Balance Return Slips */}
-            <div className="grid grid-cols-1 gap-3 md:hidden">
-              {filteredReturnSlips
-                .filter(slip => {
-                  if (returnSubFilter === 'AUTO_CUTOFF') return slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
-                  if (returnSubFilter === 'PENDING') return slip.status === 'Pending Store Verification';
-                  if (returnSubFilter === 'ACCEPTED') return slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
-                  return true;
-                })
-                .map((slip, idx) => {
-                const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
-                const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
-                const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
-
-                return (
-                  <div key={idx} className="p-4 rounded-[18px] border border-[#ececec] bg-white shadow-2xs space-y-2.5">
-                    <div className="flex items-start justify-between gap-2 border-b border-[#f2f2f3] pb-2">
-                      <div>
-                        <div className="font-mono font-bold text-xs text-[#c09748] flex items-center gap-1.5">
+                  return (
+                    <div key={slip.rtnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                      {/* Row 1: RTN No + Return Date */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           <UnreadRecordDot show={isUnread} title="Pending return slip" />
-                          <span>{slip.rtnNo}</span>
-                        </div>
-                        <div className="font-bold text-sm text-[#17191c]">{slip.jobCardNo}</div>
-                        <div className="text-[11px] text-[#777b86]">MIN: {slip.minNo}</div>
-                        {isAuto && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                            <span>Auto 20:45 Cutoff</span>
-                            <span className="inline-block w-1 h-1 rounded-full bg-[#c09748] shrink-0" />
-                            <span>15m Window</span>
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                            {slip.rtnNo}
                           </span>
-                        )}
-                      </div>
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold border ${
-                        slip.status === 'Accepted'
-                          ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                          : slip.status === 'Discrepancy Flagged'
-                            ? 'bg-rose-50 text-rose-900 border-rose-300'
-                            : 'bg-amber-50 text-amber-900 border-amber-300'
-                      }`}>
-                        {slip.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs space-y-2 bg-[#fafafb] p-3 rounded-[14px]">
-                      {slip.lines.map((line, lIdx) => (
-                        <div key={lIdx} className="border-b border-gray-100 last:border-0 pb-1.5 space-y-1">
-                          <div className="flex justify-between items-start">
-                            <div>
-                              <span className="font-medium text-[#17191c] block">{line.itemName}</span>
-                              <span className="text-[10px] text-[#777b86] font-mono">Batch: {line.supplierBatchNo || line.batchId}</span>
-                            </div>
-                            <div className="text-right font-mono">
-                              <span className="font-bold text-[#8a6521] block">{line.storeCountedQty} {line.uom}</span>
-                              <span className="text-[9px] text-[#777b86]">{line.condition}</span>
-                            </div>
-                          </div>
-                          {isAuto && (
-                            <div className="flex items-center gap-1.5 text-[9px] font-mono text-[#777b86] pt-1">
-                              <span className="px-1.5 py-0.2 rounded bg-gray-100 text-gray-700">Issued: {line.issuedQty}</span>
-                              <span>➔</span>
-                              <span className="px-1.5 py-0.2 rounded bg-blue-50 text-blue-800">Processed: {line.processedQty}</span>
-                              <span>➔</span>
-                              <span className="px-1.5 py-0.2 rounded bg-amber-50 text-amber-900 border border-amber-200 font-bold">Return: {line.returnedQtyClaimed}</span>
-                            </div>
-                          )}
                         </div>
-                      ))}
-                    </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(slip.date)}
+                        </span>
+                      </div>
 
-                    {slip.status === 'Pending Store Verification' && isStoreIncharge && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          markStoreRecordSeen(`RTN:${slip.rtnNo}`);
-                          acceptBalanceReturnSlip(slip.rtnNo, currentUser.name, 'Store counted and restocked to batch');
-                          setEmailSentToast(`✓ RTN ${slip.rtnNo} verified & restocked!`);
-                          setTimeout(() => setEmailSentToast(null), 5000);
-                        }}
-                        className="w-full py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition active:scale-95 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Verify & Restock to Batch</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                      {/* Row 2: Party / Returned By + Job Card No */}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0" title={partyLabel}>
+                          {partyLabel}
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {slip.jobCardNo}
+                        </span>
+                      </div>
+
+                      {/* Row 3: Items & Source + Total Returned Count */}
+                      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                        <span className="text-[#777b86] truncate">
+                          {slip.lines.length} Item{slip.lines.length === 1 ? '' : 's'} • {isAuto ? 'Auto 20:45' : 'Manual'}
+                        </span>
+                        <span className="font-mono font-bold text-[#17191c] shrink-0">
+                          Count: {totalCounted.toLocaleString('en-IN')} {primaryUom}
+                        </span>
+                      </div>
+
+                      {/* Row 4: Verification Status + View Details Button */}
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                        <span className={`font-mono font-bold text-xs ${statusToneClass}`}>
+                          {shortStatus}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markStoreRecordSeen(`RTN:${slip.rtnNo}`);
+                            setSelectedReturnSlipForView(slip);
+                          }}
+                          className="h-8 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 active:scale-95 shadow-2xs"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>View Details</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -2326,9 +2226,9 @@ export const StoresView: React.FC = () => {
         return (
           <div className="p-3 sm:p-4 space-y-3">
             {lastDispatchedSlipObj && (
-              <div className="px-4 py-2.5 rounded-[16px] bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 text-xs text-emerald-900 font-semibold">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div className="px-4 py-2.5 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-xs text-[#8a6521] font-semibold">
+                  <CheckCircle2 className="w-4 h-4 text-[#c09748] shrink-0" />
                   <span>
                     Dispatch complete for <strong>{lastDispatchedSlipObj.customer}</strong> ({lastDispatchedSlipObj.model || lastDispatchedSlipObj.partCode}) — download Tally Billing Slip:
                   </span>
@@ -2577,14 +2477,6 @@ export const StoresView: React.FC = () => {
         pendingJob={selectedPendingJobForGrn}
       />
 
-      {selectedGrnForView && (
-        <OfficialGRNDocument
-          grn={selectedGrnForView}
-          isModal={true}
-          onClose={() => setSelectedGrnForView(null)}
-        />
-      )}
-
       {/* Email Trigger Configuration & History Modal */}
       {showEmailConfigModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
@@ -2646,12 +2538,12 @@ export const StoresView: React.FC = () => {
                     onClick={() => setEmailTriggersEnabled(!emailTriggersEnabled)}
                     className={`w-full py-2 px-3 rounded-[14px] font-bold text-xs flex items-center justify-between border cursor-pointer transition ${
                       emailTriggersEnabled
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                        ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
                         : 'bg-gray-100 border-gray-300 text-gray-700'
                     }`}
                   >
                     <span>{emailTriggersEnabled ? '✓ Automated Dispatch ACTIVE' : '✕ Automation PAUSED'}</span>
-                    <span className={`w-3 h-3 rounded-full ${emailTriggersEnabled ? 'bg-emerald-500 animate-ping' : 'bg-gray-400'}`} />
+                    <span className={`w-3 h-3 rounded-full ${emailTriggersEnabled ? 'bg-[#c09748] animate-ping' : 'bg-gray-400'}`} />
                   </button>
                   <span className="text-[10px] text-[#777b86] mt-1 block">
                     Daily 09:00 AM auto-cron trigger scan enabled.
@@ -2738,7 +2630,7 @@ export const StoresView: React.FC = () => {
                           <td className="p-2 font-mono text-[#777b86]">{h.timestamp}</td>
                           <td className="p-2 truncate max-w-xs">{h.partCodes}</td>
                           <td className="p-2 text-right">
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
                               ✓ Delivered
                             </span>
                           </td>
@@ -2959,52 +2851,133 @@ export const StoresView: React.FC = () => {
       {/* MODAL 3: MATERIAL ISSUE NOTE (MIN) — UNIVERSAL PK-OS DETAILS MODAL */}
       {selectedIssueSlipForPrint && (() => {
         const columns: RecordDetailTableColumn[] = [
-          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
-          { key: 'desc', label: 'ITEM DESCRIPTION', align: 'left' },
-          { key: 'batch', label: 'BATCH NO.', align: 'left', widthClass: 'w-32', mono: true },
-          { key: 'qty', label: 'ISSUED QTY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'desc', label: 'ITEM / MODEL', align: 'left' },
+          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-28', mono: true },
+          { key: 'batch', label: 'BATCH / GRN', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'qty', label: 'ISSUED QTY', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
           { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
         ];
 
         const rawReqLines = selectedIssueSlipForPrint.requisitionLines || [];
         const rawBatchLines = selectedIssueSlipForPrint.batchLines || [];
 
+        const mergedReqLines: Array<{
+          id: string;
+          itemName: string;
+          partCode: string;
+          category?: string;
+          requestedQty: number;
+          issuedQty: number;
+          uom: string;
+          batchRefs: string[];
+        }> = [];
+        rawReqLines.forEach((rl: any, idx: number) => {
+          const code = (rl.partCode || rl.itemCode || '').trim();
+          const unit = rl.uom || selectedIssueSlipForPrint.uom;
+          const refs: string[] = (rl.issuedLines || [])
+            .map((il: any) => il.supplierBatchNo || il.grnNo || il.batchId)
+            .filter(Boolean);
+          const issuedVal = Number(rl.issuedQty ?? rl.requestedQty ?? 0);
+          const reqVal = Number(rl.requestedQty ?? issuedVal);
+
+          if (rl.category === 'COMPANY_CONSUMABLE') {
+            const existing = mergedReqLines.find(
+              m =>
+                m.category === 'COMPANY_CONSUMABLE' &&
+                m.itemName.trim().toLowerCase() === String(rl.itemName || '').trim().toLowerCase() &&
+                m.uom === unit
+            );
+            if (existing) {
+              existing.requestedQty = Number((existing.requestedQty + reqVal).toFixed(2));
+              existing.issuedQty = Number((existing.issuedQty + issuedVal).toFixed(2));
+              refs.forEach(ref => {
+                if (!existing.batchRefs.includes(ref)) existing.batchRefs.push(ref);
+              });
+              return;
+            }
+          }
+
+          mergedReqLines.push({
+            id: rl.id || String(idx + 1),
+            itemName: rl.itemName,
+            partCode: code,
+            category: rl.category,
+            requestedQty: reqVal,
+            issuedQty: issuedVal,
+            uom: unit,
+            batchRefs: Array.from(new Set(refs))
+          });
+        });
+
         const rows: RecordDetailTableRow[] =
-          rawReqLines.length > 0
-            ? rawReqLines.map((rl: any, idx: number) => ({
-                id: rl.id || String(idx + 1),
-                cells: {
-                  sr: idx + 1,
-                  desc: rl.itemName,
-                  batch:
-                    rl.issuedLines && rl.issuedLines.length > 0
-                      ? rl.issuedLines.map((il: any) => il.supplierBatchNo || il.batchId).join(', ')
-                      : 'Direct Issue',
-                  qty: Number(rl.issuedQty ?? rl.requestedQty ?? 0).toLocaleString('en-IN'),
-                  unit: rl.uom || selectedIssueSlipForPrint.uom
-                }
-              }))
-            : rawBatchLines.length > 0
-              ? rawBatchLines.map((line: any, idx: number) => ({
-                  id: String(idx + 1),
+          mergedReqLines.length > 0
+            ? mergedReqLines.map((rl, idx) => {
+                const batchLabel = rl.batchRefs.length > 0 ? rl.batchRefs.join(', ') : 'Direct Issue';
+                const qtyStr = rl.issuedQty.toLocaleString('en-IN');
+                const subCodeParts = [
+                  rl.partCode || (rl.category === 'COMPANY_CONSUMABLE' ? 'Chemical' : ''),
+                  batchLabel
+                ].filter(Boolean);
+                return {
+                  id: rl.id,
                   cells: {
                     sr: idx + 1,
-                    desc: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
-                    batch: line.supplierBatchNo || line.batchId || '-',
-                    qty: Number(line.issuedQty || 0).toLocaleString('en-IN'),
-                    unit: line.uom || selectedIssueSlipForPrint.uom
-                  }
-                }))
+                    desc: rl.itemName,
+                    code: rl.partCode || '-',
+                    batch: batchLabel,
+                    qty: qtyStr,
+                    unit: rl.uom
+                  },
+                  mobileTitle: rl.itemName,
+                  mobileSubcode: subCodeParts.join(' • '),
+                  mobileQty: `${qtyStr} ${rl.uom}`,
+                  mobileSubQty:
+                    rl.requestedQty !== rl.issuedQty
+                      ? `Req: ${rl.requestedQty.toLocaleString('en-IN')} ${rl.uom}`
+                      : rl.category === 'COMPANY_CONSUMABLE'
+                        ? 'Consumable'
+                        : 'Substrate'
+                };
+              })
+            : rawBatchLines.length > 0
+              ? rawBatchLines.map((line: any, idx: number) => {
+                  const itemTitle = line.itemName || selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode || 'Material';
+                  const itemCode = (line.partCode || selectedIssueSlipForPrint.partCode || '').trim();
+                  const batchLabel = line.supplierBatchNo || line.grnNo || line.batchId || '-';
+                  const unit = line.uom || selectedIssueSlipForPrint.uom;
+                  const qtyStr = Number(line.issuedQty || 0).toLocaleString('en-IN');
+                  return {
+                    id: String(idx + 1),
+                    cells: {
+                      sr: idx + 1,
+                      desc: itemTitle,
+                      code: itemCode || '-',
+                      batch: batchLabel,
+                      qty: qtyStr,
+                      unit
+                    },
+                    mobileTitle: itemTitle,
+                    mobileSubcode: [itemCode, batchLabel].filter(Boolean).join(' • '),
+                    mobileQty: `${qtyStr} ${unit}`,
+                    mobileSubQty: 'Issued'
+                  };
+                })
               : [
                   {
                     id: '1',
                     cells: {
                       sr: 1,
                       desc: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
+                      code: selectedIssueSlipForPrint.partCode || '-',
                       batch: selectedIssueSlipForPrint.grnNo,
                       qty: Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN'),
                       unit: selectedIssueSlipForPrint.uom
-                    }
+                    },
+                    mobileTitle: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
+                    mobileSubcode: [selectedIssueSlipForPrint.partCode, selectedIssueSlipForPrint.grnNo].filter(Boolean).join(' • '),
+                    mobileQty: `${Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN')} ${selectedIssueSlipForPrint.uom}`,
+                    mobileSubQty: 'Issued'
                   }
                 ];
 
@@ -3017,6 +2990,30 @@ export const StoresView: React.FC = () => {
           }
         ];
 
+        const uniqueGrns = Array.from(
+          new Set(
+            [
+              ...rawBatchLines.map((bl: any) => bl.grnNo).filter(Boolean),
+              ...(selectedIssueSlipForPrint.grnNo
+                ? String(selectedIssueSlipForPrint.grnNo)
+                    .split(',')
+                    .map((s: string) => s.trim())
+                    .filter(Boolean)
+                : [])
+            ]
+          )
+        );
+        const sourceGrnsLabel = uniqueGrns.length > 0 ? uniqueGrns.join(', ') : 'Direct Store Issue';
+        const uniqueRecipients = Array.from(
+          new Set(
+            String(selectedIssueSlipForPrint.issuedTo || '')
+              .split(',')
+              .map(s => s.split('(')[0].trim())
+              .filter(Boolean)
+          )
+        );
+        const displayIssuedTo = uniqueRecipients.length > 0 ? uniqueRecipients.join(', ') : 'Line Supervisor';
+
         return (
           <RecordDetailsModal
             isOpen={true}
@@ -3025,26 +3022,27 @@ export const StoresView: React.FC = () => {
             refNo={selectedIssueSlipForPrint.slipNo}
             statusBadge={{
               label: selectedIssueSlipForPrint.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
-              tone: selectedIssueSlipForPrint.hasOverride ? 'amber' : 'emerald'
+              tone: selectedIssueSlipForPrint.hasOverride ? 'amber' : 'gold'
             }}
             heroSlots={[
               { label: 'Issue Date', value: formatDateDDMMYYYY(selectedIssueSlipForPrint.filterDate || selectedIssueSlipForPrint.date), mono: true },
               { label: 'Job Card', value: selectedIssueSlipForPrint.jobCardId, mono: true },
-              { label: 'Source GRN', value: selectedIssueSlipForPrint.grnNo, mono: true },
-              { label: 'Issued To', value: selectedIssueSlipForPrint.issuedTo }
+              { label: 'Work Order', value: selectedIssueSlipForPrint.rawMrn?.woNo || '-', mono: true },
+              { label: 'Issued To', value: displayIssuedTo }
             ]}
+            metadataColsClass="grid-cols-1 sm:grid-cols-2"
             metadataFields={[
               { label: 'Customer / Party', value: selectedIssueSlipForPrint.customer },
-              { label: 'Part Code', value: selectedIssueSlipForPrint.partCode || '-', mono: true },
-              { label: 'Part Description', value: selectedIssueSlipForPrint.partDescription || '-' }
+              { label: 'Source GRNs', value: sourceGrnsLabel, mono: true }
             ]}
             tableTitle={`Issued Items Breakdown (${rows.length})`}
+            tableTotalLabel={`${rows.length} Item${rows.length === 1 ? '' : 's'}`}
             columns={columns}
             rows={rows}
             footerSummaryRows={footerSummaryRows}
             signoffs={[
               { label: 'Store Incharge', value: currentUser.name },
-              { label: 'Received By (Floor)', value: selectedIssueSlipForPrint.issuedTo }
+              { label: 'Received By (Floor)', value: displayIssuedTo }
             ]}
             remarks={selectedIssueSlipForPrint.overrideRemark || selectedIssueSlipForPrint.remarks}
             actions={[
@@ -3055,10 +3053,9 @@ export const StoresView: React.FC = () => {
                 onClick: () => handleDownloadMinPdf(selectedIssueSlipForPrint)
               },
               {
-                label: 'Print Slip',
-                icon: <Printer className="w-3.5 h-3.5" />,
+                label: 'Close',
                 variant: 'primary',
-                onClick: () => window.print()
+                onClick: () => setSelectedIssueSlipForPrint(null)
               }
             ]}
           />
@@ -3072,7 +3069,7 @@ export const StoresView: React.FC = () => {
           { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
           { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
           { key: 'challan', label: 'CHALLAN QTY', align: 'center', widthClass: 'w-28', mono: true },
-          { key: 'verified', label: 'IQC VERIFIED', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+          { key: 'verified', label: 'IQC VERIFIED', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'gold' },
           { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
         ];
 
@@ -3080,15 +3077,23 @@ export const StoresView: React.FC = () => {
           rawItems.length > 0
             ? rawItems.map((item: any, idx: number) => {
                 const itQty = item.actualQty || item.quantity || selectedPendingJobForView.totalQty;
+                const itChallan = item.challanQty || itQty;
+                const itUnit = item.unit || selectedPendingJobForView.uom || 'Pcs';
+                const itemName = item.materialName || selectedPendingJobForView.partDescription;
+                const itemCode = (item.partCode || item.itemCode || '').trim();
                 return {
                   id: item.id || String(idx + 1),
                   cells: {
                     sr: idx + 1,
-                    desc: item.materialName || selectedPendingJobForView.partDescription,
-                    challan: Number(item.challanQty || itQty).toLocaleString('en-IN'),
+                    desc: itemName,
+                    challan: Number(itChallan).toLocaleString('en-IN'),
                     verified: Number(itQty).toLocaleString('en-IN'),
-                    unit: item.unit || selectedPendingJobForView.uom || 'Pcs'
-                  }
+                    unit: itUnit
+                  },
+                  mobileTitle: itemName,
+                  mobileSubcode: `${itemCode ? `${itemCode} • ` : ''}Challan: ${Number(itChallan).toLocaleString('en-IN')} ${itUnit}`,
+                  mobileQty: `${Number(itQty).toLocaleString('en-IN')} ${itUnit}`,
+                  mobileSubQty: 'IQC Verified'
                 };
               })
             : [
@@ -3100,7 +3105,11 @@ export const StoresView: React.FC = () => {
                     challan: Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN'),
                     verified: Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN'),
                     unit: selectedPendingJobForView.uom || 'Pcs'
-                  }
+                  },
+                  mobileTitle: selectedPendingJobForView.partDescription || 'Raw Substrate',
+                  mobileSubcode: `${selectedPendingJobForView.partCode ? `${selectedPendingJobForView.partCode} • ` : ''}Challan: ${Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN')} ${selectedPendingJobForView.uom || 'Pcs'}`,
+                  mobileQty: `${Number(selectedPendingJobForView.totalQty || 0).toLocaleString('en-IN')} ${selectedPendingJobForView.uom || 'Pcs'}`,
+                  mobileSubQty: 'IQC Verified'
                 }
               ];
 
@@ -3119,7 +3128,7 @@ export const StoresView: React.FC = () => {
             onClose={() => setSelectedPendingJobForView(null)}
             title="IQC Cleared Lot Details"
             refNo={selectedPendingJobForView.reportNo}
-            statusBadge={{ label: 'IQC Passed', tone: 'emerald' }}
+            statusBadge={{ label: 'IQC Passed', tone: 'gold' }}
             heroSlots={[
               { label: 'Inward Ref', value: selectedPendingJobForView.inwardSrNo, mono: true },
               { label: 'Challan No.', value: selectedPendingJobForView.invoiceChallanNo, mono: true },
@@ -3130,7 +3139,10 @@ export const StoresView: React.FC = () => {
               { label: 'Supplier / Party', value: selectedPendingJobForView.vendorCustomer },
               { label: 'Vehicle No.', value: selectedPendingJobForView.vehicleNo || '-', mono: true },
               { label: '20% AQL Sample', value: `${selectedPendingJobForView.aqlSampleChecked || 50} Sampled • ${selectedPendingJobForView.aqlRejectQty || 0} Defect`, mono: true },
-              { label: 'Material Summary', value: selectedPendingJobForView.partDescription || 'Raw Substrate' }
+              {
+                label: 'Lot Scope',
+                value: rows.length > 1 ? `${rows.length} Line Items` : (selectedPendingJobForView.partDescription || 'Raw Substrate')
+              }
             ]}
             tableTitle={`Physical Verification (${rows.length} Item${rows.length === 1 ? '' : 's'})`}
             columns={columns}
@@ -3179,9 +3191,9 @@ export const StoresView: React.FC = () => {
         const statusBadge = req.status === 'Discrepancy Flagged'
           ? { label: req.status, tone: 'rose' as const }
           : req.status === 'Received by Production'
-          ? { label: req.status, tone: 'emerald' as const }
+          ? { label: req.status, tone: 'gold' as const }
           : req.status === 'Dispatched by Store'
-          ? { label: req.status, tone: 'blue' as const }
+          ? { label: req.status, tone: 'neutral' as const }
           : { label: req.status, tone: 'amber' as const };
 
         const mergedLines: Array<{
@@ -3221,7 +3233,7 @@ export const StoresView: React.FC = () => {
           { key: 'item', label: 'MATERIAL DESCRIPTION', align: 'left' },
           { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-32', mono: true },
           { key: 'req', label: 'DEMANDED', align: 'right', widthClass: 'w-24', mono: true },
-          { key: 'iss', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'emerald' },
+          { key: 'iss', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
           { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
         ];
 
@@ -3238,8 +3250,9 @@ export const StoresView: React.FC = () => {
                   unit: line.uom
                 },
                 mobileTitle: line.itemName,
-                mobileSubcode: `${line.partCode ? `${line.partCode} • ` : ''}Issued: ${line.issuedQty.toLocaleString('en-IN')} ${line.uom}`,
-                mobileQty: `${line.requestedQty.toLocaleString('en-IN')} ${line.uom}`
+                mobileSubcode: line.partCode || (line.rawCategory === 'COMPANY_CONSUMABLE' ? 'Company Consumable' : 'Party Substrate'),
+                mobileQty: `Req: ${line.requestedQty.toLocaleString('en-IN')} ${line.uom}`,
+                mobileSubQty: `Issued: ${line.issuedQty.toLocaleString('en-IN')} ${line.uom}`
               }))
             : [
                 {
@@ -3253,8 +3266,9 @@ export const StoresView: React.FC = () => {
                     unit: req.uom
                   },
                   mobileTitle: req.partDescription || 'Coating Line Material',
-                  mobileSubcode: `${req.partCode ? `${req.partCode} • ` : ''}Issued: ${Number(req.issuedQty || 0).toLocaleString('en-IN')} ${req.uom}`,
-                  mobileQty: `${Number(req.requestedQty || 0).toLocaleString('en-IN')} ${req.uom}`
+                  mobileSubcode: req.partCode || 'Coating Line Material',
+                  mobileQty: `Req: ${Number(req.requestedQty || 0).toLocaleString('en-IN')} ${req.uom}`,
+                  mobileSubQty: `Issued: ${Number(req.issuedQty || 0).toLocaleString('en-IN')} ${req.uom}`
                 }
               ];
 
@@ -3389,8 +3403,8 @@ export const StoresView: React.FC = () => {
           fgBal > 0
             ? { label: dispQty > 0 ? 'Partial FG' : 'In FG Store', tone: 'gold' as const }
             : slip.gateOutwardPassNo
-              ? { label: 'Gate Cleared', tone: 'emerald' as const }
-              : { label: 'Dispatched', tone: 'blue' as const };
+              ? { label: 'Gate Cleared', tone: 'gold' as const }
+              : { label: 'Dispatched', tone: 'neutral' as const };
 
         const columns: RecordDetailTableColumn[] = [
           { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
@@ -3399,7 +3413,7 @@ export const StoresView: React.FC = () => {
           { key: 'boxes', label: 'BOX NO.', align: 'left', widthClass: 'w-28', mono: true },
           { key: 'packed', label: 'PACKED OK', align: 'right', widthClass: 'w-24', mono: true },
           { key: 'dispatched', label: 'DISPATCHED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
-          { key: 'balance', label: 'FG BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'emerald' }
+          { key: 'balance', label: 'FG BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' }
         ];
 
         const rows: RecordDetailTableRow[] = [
@@ -3430,7 +3444,7 @@ export const StoresView: React.FC = () => {
             heroSlots={[
               { label: 'Job Card / WO', value: slip.jobCardNo || slip.woNo || '-', mono: true, tone: 'gold' },
               { label: 'Packing Date', value: formatDateDDMMYYYY(slip.date), mono: true },
-              { label: 'PDI Status', value: pdiCleared ? 'Cleared' : 'Awaiting PDI', tone: pdiCleared ? 'emerald' : 'amber' },
+              { label: 'PDI Status', value: pdiCleared ? 'Cleared' : 'Awaiting PDI', tone: pdiCleared ? 'gold' : 'amber' },
               { label: 'Gate Out Pass', value: slip.gateOutwardPassNo || (dispQty > 0 ? 'Pending Gate' : 'In FG Store'), mono: Boolean(slip.gateOutwardPassNo) }
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
@@ -3499,6 +3513,308 @@ export const StoresView: React.FC = () => {
                       icon: <Printer className="w-3.5 h-3.5" />,
                       variant: 'primary' as const,
                       onClick: () => downloadStandardPdiPdf(linkedRel)
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        );
+      })()}
+      {/* OFFICIAL GRN DOCUMENT VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedGrnForView && (() => {
+        const grn = selectedGrnForView;
+        const defaultQty = Number(grn.actualReceivedQty ?? grn.totalQty ?? 0);
+        const defaultInvoiced = Number(grn.invoicedQty ?? defaultQty);
+        const rawItems: GRNLineItem[] =
+          grn.items && grn.items.length > 0
+            ? grn.items
+            : [
+                {
+                  id: '1',
+                  partCode: grn.partCode || 'SUBSTRATE',
+                  partDescription: grn.description || 'Material Consignment',
+                  invoicedQty: defaultInvoiced,
+                  actualReceivedQty: defaultQty,
+                  shortExcessQty: defaultQty - defaultInvoiced,
+                  okByIqcQty: defaultQty,
+                  rejectionQty: 0,
+                  remark: 'IQC Passed',
+                  uom: grn.uom || 'Pcs'
+                }
+              ];
+
+        const totalActual = rawItems.reduce((acc, it) => acc + Number(it.actualReceivedQty ?? 0), 0);
+        const totalOk = rawItems.reduce(
+          (acc, it) => acc + Number(it.okByIqcQty !== undefined ? it.okByIqcQty : it.actualReceivedQty ?? 0),
+          0
+        );
+        const totalRej = rawItems.reduce((acc, it) => acc + Number(it.rejectionQty ?? 0), 0);
+        const primaryUnit = rawItems[0]?.uom || grn.uom || 'Pcs';
+
+        const statusBadge =
+          grn.iqcStatus === 'Rejected'
+            ? { label: 'IQC Rejected', tone: 'rose' as const }
+            : grn.iqcStatus === 'Hold'
+              ? { label: 'IQC On Hold', tone: 'amber' as const }
+              : grn.iqcStatus === 'Part Accepted'
+                ? { label: 'Part Accepted', tone: 'amber' as const }
+                : { label: 'Store Received', tone: 'gold' as const };
+
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'desc', label: 'MATERIAL / PART DESCRIPTION', align: 'left' },
+          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-28', mono: true },
+          { key: 'invoiced', label: 'INVOICED', align: 'right', widthClass: 'w-24', mono: true },
+          { key: 'received', label: 'RECEIVED OK', align: 'right', widthClass: 'w-28', mono: true, emphasis: 'gold' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
+
+        const rows: RecordDetailTableRow[] = rawItems.map((it, idx) => {
+          const inv = Number(it.invoicedQty ?? 0);
+          const act = Number(it.actualReceivedQty ?? 0);
+          const ok = it.okByIqcQty !== undefined ? Number(it.okByIqcQty) : act;
+          const rej = Number(it.rejectionQty ?? 0);
+          const diff = it.shortExcessQty !== undefined ? Number(it.shortExcessQty) : act - inv;
+          const unit = it.uom || grn.uom || 'Pcs';
+          const code = (it.partCode || '').trim();
+          const subParts = [
+            code || 'Substrate',
+            it.supplierBatchNo || '',
+            `Invoiced: ${inv.toLocaleString('en-IN')}`,
+            diff !== 0 ? `Var: ${diff > 0 ? `+${diff}` : diff}` : ''
+          ].filter(Boolean);
+
+          return {
+            id: it.id || String(idx + 1),
+            cells: {
+              sr: idx + 1,
+              desc: it.partDescription || grn.description || '-',
+              code: code || '-',
+              invoiced: inv.toLocaleString('en-IN'),
+              received: act.toLocaleString('en-IN'),
+              unit
+            },
+            mobileTitle: it.partDescription || grn.description || 'Material Item',
+            mobileSubcode: subParts.join(' • '),
+            mobileQty: `${act.toLocaleString('en-IN')} ${unit}`,
+            mobileSubQty:
+              rej > 0
+                ? `OK: ${ok.toLocaleString('en-IN')} • Rej: ${rej.toLocaleString('en-IN')}`
+                : `IQC OK: ${ok.toLocaleString('en-IN')} ${unit}`
+          };
+        });
+
+        const footerSummaryRows: RecordDetailFooterRow[] = [
+          {
+            label: 'Total Store Intake',
+            qty: totalActual.toLocaleString('en-IN'),
+            unit: primaryUnit,
+            highlighted: true
+          }
+        ];
+
+        const vehicleInfo =
+          grn.transporter && grn.transporter !== 'Direct'
+            ? `${grn.vehicleNo || '-'} • ${grn.transporter}`
+            : grn.vehicleNo || 'Direct Gate Delivery';
+
+        const linkedIqc = grn.sourceIqcReportNo
+          ? iqcRecords.find(r => r.reportNo === grn.sourceIqcReportNo)
+          : undefined;
+
+        const badges = [
+          ...(grn.monthlyLotNo ? [{ label: `Lot ${grn.monthlyLotNo}`, tone: 'gold' as const }] : []),
+          ...(grn.totalBoxes ? [{ label: `${grn.totalBoxes} Boxes`, tone: 'neutral' as const }] : []),
+          { label: `${grn.plant || activePlant} Unit`, tone: 'neutral' as const },
+          ...(totalRej > 0 ? [{ label: `${totalRej} Rej`, tone: 'rose' as const }] : [])
+        ];
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedGrnForView(null)}
+            title="Goods Received Note (GRN)"
+            refNo={grn.grnNo}
+            statusBadge={statusBadge}
+            badges={badges}
+            heroSlots={[
+              { label: 'GRN Date', value: formatDateDDMMYYYY(grn.date), mono: true },
+              { label: 'Challan / DC No.', value: grn.invoiceChallanNo || '-', mono: true, tone: 'gold' },
+              { label: 'Challan Date', value: formatDateDDMMYYYY(grn.invoiceDate || grn.date), mono: true },
+              { label: 'Inward Date', value: formatDateDDMMYYYY(grn.receivedDate || grn.date), mono: true }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Supplier / Party', value: grn.supplierCustomer || '-' },
+              { label: 'Vehicle / Transport', value: vehicleInfo, mono: true },
+              { label: 'IQC Inspection Ref', value: grn.sourceIqcReportNo || `OK: ${totalOk.toLocaleString('en-IN')} ${primaryUnit}`, mono: true }
+            ]}
+            tableTitle={`Material Intake Breakdown (${rows.length})`}
+            tableTotalLabel={`${rows.length} Item${rows.length === 1 ? '' : 's'}`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={footerSummaryRows}
+            signoffs={[
+              { label: 'Store Incharge (Receiver)', value: grn.storeIncharge || 'Store Incharge' },
+              { label: 'Quality Approved (IQC)', value: grn.qualityApprovedBy || 'QA Inspector' },
+              ...(grn.approvedBy ? [{ label: 'Plant Head Approval', value: grn.approvedBy }] : [])
+            ]}
+            remarks={grn.remarks}
+            actions={[
+              {
+                label: 'Download GRN PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => downloadStandardGRNPdf(grn)
+              },
+              ...(linkedIqc
+                ? [
+                    {
+                      label: 'IQC PDF',
+                      icon: <FileText className="w-3.5 h-3.5" />,
+                      variant: 'primary' as const,
+                      onClick: () => downloadStandardIQCPdf(linkedIqc)
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        );
+      })()}
+
+      {/* BALANCE RETURN SLIP (RTN) VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
+      {selectedReturnSlipForView && (() => {
+        const slip = selectedReturnSlipForView;
+        const isPending = slip.status === 'Pending Store Verification';
+        const isDiscrepant = slip.status === 'Discrepancy Flagged';
+        const isAuto = Boolean(slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO');
+        const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
+        const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
+        const primaryUom = slip.lines[0]?.uom || 'Pcs';
+
+        const statusBadge = isDiscrepant
+          ? { label: 'Discrepancy', tone: 'rose' as const }
+          : isPending
+            ? { label: 'Pending Verify', tone: 'amber' as const }
+            : { label: slip.status === 'Accepted' ? 'Restocked' : 'Supervisor Closed', tone: 'gold' as const };
+
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'item', label: 'MATERIAL / ITEM', align: 'left' },
+          { key: 'batch', label: 'BATCH / GRN', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'cond', label: 'CONDITION', align: 'center', widthClass: 'w-28' },
+          { key: 'count', label: 'RETURN COUNT', align: 'right', widthClass: 'w-28', mono: true, emphasis: 'gold' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
+
+        const rows: RecordDetailTableRow[] = slip.lines.map((line, idx) => {
+          const batchLabel = line.supplierBatchNo || line.grnNo || line.batchId || '-';
+          const subParts = [
+            batchLabel,
+            line.condition,
+            isAuto
+              ? `Iss: ${line.issuedQty} • Proc: ${line.processedQty}`
+              : `Claimed: ${line.returnedQtyClaimed}`
+          ].filter(Boolean);
+
+          return {
+            id: line.id || String(idx + 1),
+            cells: {
+              sr: idx + 1,
+              item: line.itemName,
+              batch: batchLabel,
+              cond: line.condition,
+              count: Number(line.storeCountedQty || 0).toLocaleString('en-IN'),
+              unit: line.uom
+            },
+            mobileTitle: line.itemName,
+            mobileSubcode: subParts.join(' • '),
+            mobileQty: `${Number(line.storeCountedQty || 0).toLocaleString('en-IN')} ${line.uom}`,
+            mobileSubQty:
+              line.variance !== 0
+                ? `Var: ${line.variance > 0 ? `+${line.variance}` : line.variance} ${line.uom}`
+                : isAuto
+                  ? `Return: ${line.returnedQtyClaimed} ${line.uom}`
+                  : line.condition
+          };
+        });
+
+        const signoffText = slip.supervisorSignOff
+          ? typeof slip.supervisorSignOff === 'object'
+            ? slip.supervisorSignOff.signedBy || 'Supervisor'
+            : String(slip.supervisorSignOff)
+          : undefined;
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedReturnSlipForView(null)}
+            title="Balance Return Slip (RTN)"
+            refNo={slip.rtnNo}
+            statusBadge={statusBadge}
+            badges={[
+              { label: isAuto ? 'Auto 20:45 Cutoff' : 'Manual Return', tone: isAuto ? 'gold' : 'neutral' },
+              { label: `${slip.plant} Unit`, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Return Date', value: formatDateDDMMYYYY(slip.date), mono: true },
+              { label: 'Return Time', value: slip.time || '-', mono: true },
+              { label: 'Job Card', value: slip.jobCardNo, mono: true, tone: 'gold' },
+              { label: 'Ref MIN Slip', value: slip.minNo || slip.mrnNo || '-', mono: true }
+            ]}
+            metadataColsClass="grid-cols-1 sm:grid-cols-2"
+            metadataFields={[
+              { label: 'Customer / Party', value: matchedJc?.customer || '-' },
+              { label: 'Returned By', value: slip.returnedBy }
+            ]}
+            tableTitle={`Returned Materials Breakdown (${rows.length})`}
+            tableTotalLabel={`${rows.length} Item${rows.length === 1 ? '' : 's'}`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={[
+              {
+                label: 'Total Store Counted',
+                qty: totalCounted.toLocaleString('en-IN'),
+                unit: primaryUom,
+                highlighted: true
+              }
+            ]}
+            signoffs={[
+              { label: 'Returned By (Floor)', value: slip.returnedBy },
+              ...(slip.receivedByStore ? [{ label: 'Verified By (Store)', value: slip.receivedByStore }] : []),
+              ...(signoffText ? [{ label: 'Supervisor Sign-Off', value: signoffText }] : [])
+            ]}
+            remarks={slip.remarks}
+            actions={[
+              ...(isPending && isStoreIncharge
+                ? [
+                    {
+                      label: 'Verify & Restock to Batch',
+                      icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        markStoreRecordSeen(`RTN:${slip.rtnNo}`);
+                        acceptBalanceReturnSlip(slip.rtnNo, currentUser.name, 'Store counted and restocked to batch');
+                        setSelectedReturnSlipForView(null);
+                        setEmailSentToast(`✓ RTN ${slip.rtnNo} verified & restocked into exact batch balances!`);
+                        setTimeout(() => setEmailSentToast(null), 5000);
+                      }
+                    }
+                  ]
+                : []),
+              ...(isDiscrepant && canViewCompliance
+                ? [
+                    {
+                      label: 'Supervisor Sign-Off',
+                      icon: <ShieldAlert className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        markStoreRecordSeen(`RTN:${slip.rtnNo}`);
+                        supervisorSignOffBalanceReturn(slip.rtnNo, currentUser.name, 'Discrepancy reconciled and approved by supervisor');
+                        setSelectedReturnSlipForView(null);
+                        setEmailSentToast(`✓ RTN ${slip.rtnNo} discrepancy signed off!`);
+                        setTimeout(() => setEmailSentToast(null), 5000);
+                      }
                     }
                   ]
                 : [])

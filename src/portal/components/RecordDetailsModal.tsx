@@ -36,6 +36,7 @@ export interface RecordDetailTableRow {
   mobileTitle?: string;
   mobileSubcode?: string;
   mobileQty?: string;
+  mobileSubQty?: string;
 }
 
 export interface RecordDetailFooterRow {
@@ -87,23 +88,23 @@ export interface RecordDetailsModalProps {
 const BADGE_CLASSES: Record<NonNullable<RecordDetailBadge['tone']>, string> = {
   gold: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]',
   neutral: 'bg-[#fafafb] text-[#17191c] border-[#ececec]',
-  emerald: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  emerald: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]',
   amber: 'bg-amber-50 text-amber-800 border-amber-200',
   rose: 'bg-rose-50 text-rose-800 border-rose-200',
-  blue: 'bg-blue-50 text-blue-800 border-blue-200',
+  blue: 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]',
 };
 
 const FIELD_VALUE_CLASSES: Record<NonNullable<RecordDetailField['tone']>, string> = {
   default: 'text-[#17191c]',
   gold: 'text-[#8a6521]',
-  emerald: 'text-emerald-700',
+  emerald: 'text-[#8a6521]',
   amber: 'text-amber-700',
   rose: 'text-rose-700',
 };
 
 const CELL_EMPHASIS_CLASSES: Record<NonNullable<RecordDetailTableColumn['emphasis']>, string> = {
   default: 'text-[#17191c] font-medium',
-  emerald: 'text-emerald-800 font-bold',
+  emerald: 'text-[#8a6521] font-bold',
   gold: 'text-[#8a6521] font-bold',
   muted: 'text-[#777b86] font-normal',
 };
@@ -251,7 +252,7 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                         {slot.label}
                       </span>
                       <div
-                        className={`text-sm font-semibold truncate ${slot.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[slot.tone || 'default']}`}
+                        className={`text-sm font-semibold break-words ${slot.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[slot.tone || 'default']}`}
                         title={String(slot.value ?? '-')}
                       >
                         {slot.value ?? '-'}
@@ -269,7 +270,7 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                         {field.label}
                       </span>
                       <div
-                        className={`text-xs font-semibold truncate ${field.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[field.tone || 'default']}`}
+                        className={`text-xs font-semibold break-words ${field.mono ? 'font-mono font-bold' : ''} ${FIELD_VALUE_CLASSES[field.tone || 'default']}`}
                         title={String(field.value ?? '-')}
                       >
                         {field.value ?? '-'}
@@ -370,9 +371,18 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                         #{idx + 1}{row.mobileSubcode ? ` • ${row.mobileSubcode}` : ''}
                       </div>
                     </div>
-                    {row.mobileQty && (
-                      <div className="font-mono font-bold text-xs text-emerald-800 shrink-0 text-right whitespace-nowrap">
-                        {row.mobileQty}
+                    {(row.mobileQty || row.mobileSubQty) && (
+                      <div className="shrink-0 text-right space-y-0.5 whitespace-nowrap">
+                        {row.mobileQty && (
+                          <div className="font-mono font-bold text-xs text-[#8a6521]">
+                            {row.mobileQty}
+                          </div>
+                        )}
+                        {row.mobileSubQty && (
+                          <div className="font-mono text-[10.5px] font-semibold text-[#17191c]">
+                            {row.mobileSubQty}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -407,7 +417,7 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                         {s.label}
                       </span>
                       <div className="font-semibold text-xs text-[#17191c] flex items-center gap-1.5 min-w-0">
-                        <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <BadgeCheck className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
                         <span className="truncate" title={s.value}>{s.value}</span>
                       </div>
                     </div>
@@ -427,37 +437,31 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
           )}
         </div>
 
-        {/* 3. STICKY ACTION FOOTER */}
-        <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-end gap-2.5">
-          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
-            {actions.map((act, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={act.onClick}
-                title={act.title}
-                className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs ${
-                  act.variant === 'gold'
-                    ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                    : act.variant === 'primary'
-                      ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                      : 'bg-white hover:bg-gray-50 text-[#777b86] border-[#e5e7eb]'
-                }`}
-              >
-                {act.icon}
-                <span>{act.label}</span>
-              </button>
-            ))}
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex items-center justify-center px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-            >
-              Close
-            </button>
+        {/* 3. STICKY ACTION FOOTER (Shown only when actions exist; header X closes modal) */}
+        {actions.length > 0 && (
+          <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-end gap-2.5">
+            <div className={`grid ${actions.length === 1 ? 'grid-cols-1' : 'grid-cols-2'} sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto`}>
+              {actions.map((act, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={act.onClick}
+                  title={act.title}
+                  className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs ${
+                    act.variant === 'gold'
+                      ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                      : act.variant === 'primary'
+                        ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                        : 'bg-white hover:bg-gray-50 text-[#777b86] border-[#e5e7eb]'
+                  }`}
+                >
+                  {act.icon}
+                  <span>{act.label}</span>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

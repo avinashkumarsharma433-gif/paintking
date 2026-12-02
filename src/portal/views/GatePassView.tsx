@@ -1431,7 +1431,7 @@ export const GatePassView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#f2f2f3] pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className={`w-2.5 h-2.5 rounded-full ${pendingStoreDispatchedFgGroups.length > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-[#c09748]'}`} />
+                  <span className={`w-2.5 h-2.5 rounded-full ${pendingStoreDispatchedFgGroups.length > 0 ? 'bg-[#c09748] animate-pulse' : 'bg-[#a3a6af]'}`} />
                   <h2 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
                     Stores Dispatched FG Lots — Ready for Gate Outward ({pendingStoreDispatchedFgGroups.length})
                   </h2>
@@ -1458,7 +1458,7 @@ export const GatePassView: React.FC = () => {
                         <span className="font-mono text-[10px] font-bold text-[#8a6521] bg-[#faf3e0] px-2.5 py-0.5 rounded-full border border-[#f4e5be]">
                           {group.orderRef}
                         </span>
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${group.pdiCleared ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-white text-[#8a6521] border-[#f4e5be]'}`}>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${group.pdiCleared ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-white text-[#777b86] border-[#ececec]'}`}>
                           {group.pdiCleared ? '✓ PDI Cleared' : 'OQC Cleared'}
                         </span>
                       </div>
@@ -1472,7 +1472,7 @@ export const GatePassView: React.FC = () => {
                         <span className="text-[#777b86]">
                           Boxes: <strong className="text-[#17191c]">{group.totalBoxes}</strong>
                         </span>
-                        <span className="font-bold text-emerald-700">
+                        <span className="font-bold text-[#8a6521]">
                           {group.totalDispatchedQty.toLocaleString('en-IN')} Pcs
                         </span>
                       </div>
@@ -1497,7 +1497,7 @@ export const GatePassView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#f2f2f3] pb-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#c09748] animate-pulse" />
                   <h2 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
                     Ready for Outward Gate Clearance ({pendingDispatchInvoices.length} Invoiced Orders)
                   </h2>
@@ -1545,8 +1545,8 @@ export const GatePassView: React.FC = () => {
                               PAYMENT BLOCKED
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 font-mono">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-bold flex items-center gap-1 font-mono">
+                              <CheckCircle2 className="w-3 h-3 text-[#c09748]" />
                               DISPATCH CLEARED
                             </span>
                           )}
@@ -1557,7 +1557,7 @@ export const GatePassView: React.FC = () => {
                           <div className="font-bold text-xs text-[#17191c] truncate">{inv.customer}</div>
                           <div className="text-[11px] text-[#777b86] flex items-center justify-between mt-0.5">
                             <span>WO: <strong className="font-mono text-[#17191c]">{inv.woNo}</strong></span>
-                            <span className="font-mono font-bold text-emerald-800">{inv.totalBilledQty} pcs</span>
+                            <span className="font-mono font-bold text-[#8a6521]">{inv.totalBilledQty} pcs</span>
                           </div>
                         </div>
 
@@ -1572,7 +1572,7 @@ export const GatePassView: React.FC = () => {
                               ⚠️ <strong>New Client Policy:</strong> 100% advance payment required. Material exit is on hold at gate barrier.
                             </div>
                           ) : (
-                            <div className="text-[10px] text-emerald-700 leading-snug font-medium pt-1 border-t border-emerald-100">
+                            <div className="text-[10px] text-[#8a6521] leading-snug font-medium pt-1 border-t border-[#f4e5be]">
                               ✓ {isNewClient ? `Payment Verified (${inv.paymentRef || 'NEFT'})` : 'Regular OEM Credit (Net 30 Days)'}
                             </div>
                           )}
@@ -1791,7 +1791,7 @@ export const GatePassView: React.FC = () => {
             </div>
             <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
               <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Closed / Exited</div>
-              <div className="text-lg sm:text-2xl font-serif font-normal text-emerald-700 mt-1">
+              <div className="text-lg sm:text-2xl font-serif font-normal text-[#17191c] mt-1">
                 {plantGatePasses.filter(p => p.status === 'Closed').length}
               </div>
             </div>
@@ -1831,7 +1831,7 @@ export const GatePassView: React.FC = () => {
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
                       gp.status === 'Open' 
                         ? 'bg-amber-50 text-amber-800 border border-amber-200' 
-                        : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
                     }`}>
                       {gp.status}
                     </span>
@@ -2004,7 +2004,7 @@ export const GatePassView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-bold uppercase">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
                     Auto-Saved From Party Inwards
                   </span>
                   <span className="text-xs font-mono text-[#777b86]">
@@ -2117,7 +2117,7 @@ export const GatePassView: React.FC = () => {
           { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
           ...(hasItemCode ? [{ key: 'code', label: 'ITEM / PART CODE', align: 'left' as const, widthClass: 'w-32', mono: true }] : []),
           { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
-          { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+          { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'gold' },
           { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' },
         ];
 
@@ -2159,7 +2159,7 @@ export const GatePassView: React.FC = () => {
             title="Gate Inward Verification Slip"
             statusBadge={{
               label: hasGrn ? `GRN: ${selectedInward.grnNo}` : 'Pending GRN',
-              tone: hasGrn ? 'emerald' : 'amber',
+              tone: hasGrn ? 'gold' : 'amber',
             }}
             heroSlots={[
               { label: 'Supplier / Party', value: selectedInward.partyName },
@@ -2198,7 +2198,7 @@ export const GatePassView: React.FC = () => {
                 value: selectedInward.iqcStatus || 'Pending IQC',
                 tone:
                   selectedInward.iqcStatus === 'Accepted'
-                    ? 'emerald'
+                    ? 'gold'
                     : selectedInward.iqcStatus === 'Hold'
                       ? 'amber'
                       : selectedInward.iqcStatus === 'Rejected'
@@ -2256,7 +2256,7 @@ export const GatePassView: React.FC = () => {
           onClose={() => setSelectedOutward(null)}
           refNo={selectedOutward.gatePassNo || selectedOutward.srNo}
           title="Gate Outward Verification Slip"
-          statusBadge={{ label: '✓ Dispatched', tone: 'emerald' }}
+          statusBadge={{ label: '✓ Dispatched', tone: 'gold' }}
           heroSlots={[
             { label: 'Customer / Party', value: selectedOutward.partyName },
             { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'gold', mono: true },
@@ -2275,7 +2275,7 @@ export const GatePassView: React.FC = () => {
           columns={[
             { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
             { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
-            { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'emerald' },
+            { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'gold' },
             { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' },
           ]}
           rows={[
@@ -2534,7 +2534,7 @@ export const GatePassView: React.FC = () => {
                               className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedFinalisedVendor ? (
-                              <div className="text-[10.5px] font-mono text-emerald-700 font-semibold">
+                              <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
                                 ✓ {matchedFinalisedVendor.materials.length} catalog materials ready
                               </div>
                             ) : inwardHeader.partyName.trim() ? (
@@ -2566,7 +2566,7 @@ export const GatePassView: React.FC = () => {
                               className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedLearnedParty && (
-                              <div className="text-[10.5px] font-mono text-emerald-700 font-semibold">
+                              <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
                                 ✓ {matchedLearnedParty.materials.length} past material suggestions available
                               </div>
                             )}
@@ -3053,7 +3053,7 @@ export const GatePassView: React.FC = () => {
               <div className="p-3.5 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] text-xs space-y-1">
                 <div className="flex items-center justify-between gap-1.5 flex-wrap font-mono text-[10px] text-[#8a6521] font-bold">
                   <span>LINKED COMMERCIAL INVOICE: {outwardForm.invoiceRef}</span>
-                  <span className="text-emerald-800">✓ GATE CLEARANCE APPROVED</span>
+                  <span className="text-[#17191c]">✓ GATE CLEARANCE APPROVED</span>
                 </div>
                 <div className="text-[11px] text-[#17191c]">
                   {outwardForm.remarks}
@@ -3230,7 +3230,7 @@ export const GatePassView: React.FC = () => {
           <div className="bg-white rounded-[24px] max-w-md w-full p-5 sm:p-6 shadow-2xl border border-[#ececec] space-y-4">
             <div className="flex items-start justify-between border-b border-[#ececec] pb-3">
               <div>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold uppercase tracking-wider">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
                   ACCOUNTS & COMMERCIAL DESK
                 </span>
                 <h3 className="text-base font-serif text-[#17191c] mt-1">
@@ -3257,7 +3257,7 @@ export const GatePassView: React.FC = () => {
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[#777b86] shrink-0">Total Payable:</span>
-                <strong className="text-sm font-serif text-emerald-800">
+                <strong className="text-sm font-serif text-[#17191c]">
                   ₹{paymentModalInvoice.grandTotal?.toLocaleString('en-IN') || '0'}
                 </strong>
               </div>
@@ -3311,9 +3311,9 @@ export const GatePassView: React.FC = () => {
                   setShowPaymentModal(false);
                   setSubmittedToast(`Payment UTR ${ref} successfully recorded! Gate Pass unlocked.`);
                 }}
-                className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
               >
-                <Check className="w-3.5 h-3.5 text-white shrink-0" />
+                <Check className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
                 <span>Confirm Payment & Unlock Gate</span>
               </button>
             </div>

@@ -1855,7 +1855,7 @@ export function groupPainterDemandsByPainter(
   >();
 
   demands.forEach((pd, idx) => {
-    const rawName = (pd.painterName || pd.painterId || `Painter ${idx + 1}`).trim();
+    const rawName = (pd.painterName || pd.painterId || `Painter ${idx + 1}`).split('(')[0].trim();
     const painterKey = rawName.toLowerCase();
 
     let bucket = map.get(painterKey);

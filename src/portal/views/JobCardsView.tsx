@@ -3727,17 +3727,6 @@ export const JobCardsView: React.FC = () => {
                 </span>
               </div>
             )}
-
-            {/* Footer */}
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#ececec]">
-              <button
-                type="button"
-                onClick={() => setSelectedReqForView(null)}
-                className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition active:scale-95"
-              >
-                Close
-              </button>
-            </div>
           </div>
         </div>
       )}
