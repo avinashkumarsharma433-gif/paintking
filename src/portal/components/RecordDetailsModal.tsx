@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { BadgeCheck, X } from 'lucide-react';
 
 export interface RecordDetailBadge {
@@ -142,13 +143,28 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
   actions = [],
   children,
 }) => {
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const summaryColSpan = Math.max(1, columns.length - 2);
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5">
-      <div className="bg-white w-full h-[100dvh] sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
+  const modalContent = (
+    <div className="fixed inset-0 z-[90000] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none">
+      <div className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
         {/* 1. COMPACT EDITORIAL MODAL HEADER */}
         <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white">
           <div className="flex items-center justify-between gap-3">
@@ -212,7 +228,7 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
         </div>
 
         {/* 2. SCROLLABLE BODY */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
           {/* 2A. TOP JOB / RECORD DETAILS (2-Zone Editorial Layout — Strictly Max 2 Details Per Cell) */}
           {(heroSlots.length > 0 || metadataFields.length > 0) && (
             <div className="space-y-2.5">
@@ -445,4 +461,6 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

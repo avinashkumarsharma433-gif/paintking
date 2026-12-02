@@ -8,7 +8,6 @@ import {
   Package, 
   Droplets, 
   Boxes, 
-  ShieldCheck, 
   Download, 
   Search, 
   Eye, 
@@ -46,7 +45,6 @@ import { BatchLedger, buildStockLedgerGroups, matchesStockLedgerGroup } from '..
 import { IssueWizardModal } from '../components/IssueWizardModal';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
 import { matchesPlant } from '../utils/portalAuth';
-import { FifoCompliancePanel } from '../components/FifoCompliancePanel';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
 import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
 import {
@@ -99,9 +97,8 @@ export const StoresView: React.FC = () => {
   // 4. RETURNS: Production Balance Return Slips (Discrepancy reconciliation & restock)
   // 5. PENDING: IQC Passed Inwards awaiting Store acceptance
   // 6. GRN_REGISTER: Official GRN Documents (DOC NO: 00) & PDF Prints
-  // 7. FIFO_COMPLIANCE: Plant FIFO/FEFO Audit, Override Logs & Deviation Tracking
-  // 8. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
-  const [activeTab, setActiveTab] = useState<'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER' | 'FIFO_COMPLIANCE'>('TRACKER');
+  // 7. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
+  const [activeTab, setActiveTab] = useState<'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER'>('TRACKER');
 
   // Role Permissions
   const isStoreIncharge = currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'STORES' || currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR';
@@ -137,7 +134,7 @@ export const StoresView: React.FC = () => {
       setActiveTab(activeSubTab);
     }
   }, [activeSubTab]);
-  type StoresTabKey = 'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER' | 'FIFO_COMPLIANCE';
+  type StoresTabKey = 'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER';
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<StoresTabKey, ListFilterState>>({
@@ -147,8 +144,7 @@ export const StoresView: React.FC = () => {
     RETURNS: { ...DEFAULT_LIST_FILTERS },
     FG_DISPATCH: { ...DEFAULT_LIST_FILTERS },
     PENDING: { ...DEFAULT_LIST_FILTERS },
-    GRN_REGISTER: { ...DEFAULT_LIST_FILTERS },
-    FIFO_COMPLIANCE: { ...DEFAULT_LIST_FILTERS }
+    GRN_REGISTER: { ...DEFAULT_LIST_FILTERS }
   });
   const activeFilters = filtersByTab[activeTab];
   const activeFilterCount = countActiveFilters(activeFilters);
@@ -1012,8 +1008,6 @@ export const StoresView: React.FC = () => {
     setTimeout(() => setEmailSentToast(null), 5000);
   };
 
-  const showSearchAndFilters = activeTab !== 'FIFO_COMPLIANCE';
-
   const getTabTitleSummary = (): string => {
     if (activeTab === 'PENDING') {
       return filteredPending.length === pendingJobs.length
@@ -1198,26 +1192,6 @@ export const StoresView: React.FC = () => {
             {fgReadyCount}
           </span>
         </button>
-
-        {canViewCompliance && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('FIFO_COMPLIANCE')}
-            className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              activeTab === 'FIFO_COMPLIANCE'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-            }`}
-          >
-            <ShieldCheck className={`w-3.5 h-3.5 ${activeTab === 'FIFO_COMPLIANCE' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>FIFO Audit</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              activeTab === 'FIFO_COMPLIANCE' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {fifoOverrideLogs.length > 0 ? fifoOverrideLogs.length : 'OK'}
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Unified Stores Card: Count + Search + Filters + Primary CTA Toolbar */}
@@ -1231,38 +1205,36 @@ export const StoresView: React.FC = () => {
           </div>
 
           {/* Search + Filters */}
-          {showSearchAndFilters && (
-            <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm md:ml-auto flex items-center gap-2">
-              <div className="relative flex-1 min-w-0">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Search className="w-3.5 h-3.5 text-[#777b86]" />
-                </div>
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search party, ref, code, GRN..."
-                  style={{ paddingLeft: '32px' }}
-                  className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+          <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm md:ml-auto flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                <Search className="w-3.5 h-3.5 text-[#777b86]" />
               </div>
-
-              <FilterToggleButton
-                isOpen={isFilterOpen}
-                onToggle={() => setIsFilterOpen(prev => !prev)}
-                activeCount={activeFilterCount}
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search party, ref, code, GRN..."
+                style={{ paddingLeft: '32px' }}
+                className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
-          )}
+
+            <FilterToggleButton
+              isOpen={isFilterOpen}
+              onToggle={() => setIsFilterOpen(prev => !prev)}
+              activeCount={activeFilterCount}
+            />
+          </div>
 
           {/* Right: Compact h-8 Tab-Specific Action */}
           {(activeTab === 'RETURNS' || (activeTab === 'FG_DISPATCH' && selectedFgSlipsList.length > 0)) && (
@@ -1297,33 +1269,29 @@ export const StoresView: React.FC = () => {
         </div>
 
         {/* Active Filter Summary Chips & Centered Filter Popup */}
-        {showSearchAndFilters && (
-          <>
-            <ActiveFilterChips
-              filters={activeFilters}
-              onChange={setActiveFilters}
-              onOpenFilter={() => setIsFilterOpen(true)}
-              categoryOptions={tabFilterConfig.categoryOptions}
-              statusOptions={tabFilterConfig.statusOptions}
-            />
+        <ActiveFilterChips
+          filters={activeFilters}
+          onChange={setActiveFilters}
+          onOpenFilter={() => setIsFilterOpen(true)}
+          categoryOptions={tabFilterConfig.categoryOptions}
+          statusOptions={tabFilterConfig.statusOptions}
+        />
 
-            <ListFilterModal
-              isOpen={isFilterOpen}
-              onClose={() => setIsFilterOpen(false)}
-              filters={activeFilters}
-              onApply={setActiveFilters}
-              title={tabFilterConfig.title}
-              partyOptions={tabFilterConfig.partyOptions}
-              partyLabel={tabFilterConfig.partyLabel}
-              dateLabel={tabFilterConfig.dateLabel}
-              categoryLabel={tabFilterConfig.categoryLabel}
-              categoryOptions={tabFilterConfig.categoryOptions}
-              statusLabel={tabFilterConfig.statusLabel}
-              statusOptions={tabFilterConfig.statusOptions}
-              getMatchCount={getDraftMatchCount}
-            />
-          </>
-        )}
+        <ListFilterModal
+          isOpen={isFilterOpen}
+          onClose={() => setIsFilterOpen(false)}
+          filters={activeFilters}
+          onApply={setActiveFilters}
+          title={tabFilterConfig.title}
+          partyOptions={tabFilterConfig.partyOptions}
+          partyLabel={tabFilterConfig.partyLabel}
+          dateLabel={tabFilterConfig.dateLabel}
+          categoryLabel={tabFilterConfig.categoryLabel}
+          categoryOptions={tabFilterConfig.categoryOptions}
+          statusLabel={tabFilterConfig.statusLabel}
+          statusOptions={tabFilterConfig.statusOptions}
+          getMatchCount={getDraftMatchCount}
+        />
 
       {/* ====================================================================== */}
       {/* TAB 1: MATERIAL STOCK TRACKER (CLEAN, FOCUSED STOCK LEDGER)            */}
@@ -1697,16 +1665,16 @@ export const StoresView: React.FC = () => {
               </div>
             ) : (
               <>
-                {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + Actions */}
+                {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
                 <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
                   <table className="w-full table-fixed text-left text-xs">
                     <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                       <tr>
-                        <th className="py-2.5 px-3 w-[19%]">IQC REF</th>
-                        <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                        <th className="py-2.5 px-3 w-[27%]">PARTY NAME</th>
-                        <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
-                        <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
+                        <th className="py-2.5 px-3 w-[20%]">IQC REF</th>
+                        <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
+                        <th className="py-2.5 px-3 w-[31%]">PARTY NAME</th>
+                        <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
+                        <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1730,34 +1698,18 @@ export const StoresView: React.FC = () => {
                             {Number(job.totalQty).toLocaleString('en-IN')} {job.uom || 'Pcs'}
                           </td>
                           <td className="py-2.5 px-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                disabled={!isStoreIncharge}
-                                onClick={() => {
-                                  markStoreRecordSeen(`IQC:${job.reportNo}`);
-                                  handleOpenGrnForPending(job);
-                                }}
-                                className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
-                                title={isStoreIncharge ? 'Accept Lot & Create Official GRN' : 'Stores Incharge role required'}
-                              >
-                                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                                <span>Accept &amp; GRN</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  markStoreRecordSeen(`IQC:${job.reportNo}`);
-                                  setSelectedPendingJobForView(job);
-                                }}
-                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
-                                title="View IQC Inspection Details"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span className="hidden lg:inline">View Details</span>
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markStoreRecordSeen(`IQC:${job.reportNo}`);
+                                setSelectedPendingJobForView(job);
+                              }}
+                              className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                              title="View IQC Inspection Details & Accept GRN"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1796,19 +1748,6 @@ export const StoresView: React.FC = () => {
                       <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                         <button
                           type="button"
-                          disabled={!isStoreIncharge}
-                          onClick={() => {
-                            markStoreRecordSeen(`IQC:${job.reportNo}`);
-                            handleOpenGrnForPending(job);
-                          }}
-                          className="flex-1 h-8.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs active:scale-95"
-                        >
-                          <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                          <span>Accept &amp; GRN</span>
-                        </button>
-
-                        <button
-                          type="button"
                           onClick={() => {
                             markStoreRecordSeen(`IQC:${job.reportNo}`);
                             setSelectedPendingJobForView(job);
@@ -1818,6 +1757,20 @@ export const StoresView: React.FC = () => {
                           <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                           <span>View Details</span>
                         </button>
+                        {job.iqcRecord && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markStoreRecordSeen(`IQC:${job.reportNo}`);
+                              downloadStandardIQCPdf(job.iqcRecord);
+                            }}
+                            className="h-8.5 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
+                            title="Download IQC Inspection PDF"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>PDF</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -2361,16 +2314,7 @@ export const StoresView: React.FC = () => {
       )}
 
       {/* ====================================================================== */}
-      {/* TAB 8: FIFO / FEFO COMPLIANCE DASHBOARD & AUDIT OVERRIDE LOGS          */}
-      {/* ====================================================================== */}
-      {activeTab === 'FIFO_COMPLIANCE' && (
-        <div className="p-3 sm:p-4">
-          <FifoCompliancePanel />
-        </div>
-      )}
-
-      {/* ====================================================================== */}
-      {/* TAB 9: FINISHED GOODS (FG) STORE CUSTODY & DISPATCH RELEASE            */}
+      {/* TAB 8: FINISHED GOODS (FG) STORE CUSTODY & DISPATCH RELEASE            */}
       {/* ====================================================================== */}
       {activeTab === 'FG_DISPATCH' && (() => {
         const allFilteredSelected =
