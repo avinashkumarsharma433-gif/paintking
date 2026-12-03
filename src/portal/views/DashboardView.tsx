@@ -1,30 +1,102 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PortalTab } from '../components/PortalSidebar';
 import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
+import { QCBusinessDetailsCard } from '../components/QCBusinessDetailsCard';
+import {
+  ActiveFilterChips,
+  DEFAULT_LIST_FILTERS,
+  FilterChipOption,
+  FilterToggleButton,
+  ListFilterModal,
+  ListFilterState,
+  countActiveFilters,
+  matchesDateRange
+} from '../components/ListFilterBar';
+import { RecordDetailsModal, RecordDetailBadge } from '../components/RecordDetailsModal';
 import { matchesPlant } from '../utils/portalAuth';
+import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { isChemicalConsumable } from '../utils/stockEngine';
-import { 
-  AlertTriangle, 
-  CheckCircle2, 
-  ArrowRight, 
-  Clock,
-  Moon,
-  Sun,
-  Layers,
-  Search,
+import {
+  AlertTriangle,
+  ArrowRight,
   Building2,
-  Zap,
   Calendar,
+  CheckCircle2,
+  Clock,
+  Eye,
   Flag,
+  Layers,
+  Moon,
+  Search,
   Send,
-  X
+  Sun,
+  X,
+  Zap
 } from 'lucide-react';
-import { ProductionPriorityLevel, ShiftType } from '../types/portalTypes';
+import {
+  PlantHeadPriorityAssignment,
+  PlantLocation,
+  ProductionPriorityLevel,
+  ShiftType
+} from '../types/portalTypes';
 
 interface DashboardViewProps {
   onNavigateTab: (tab: PortalTab) => void;
 }
+
+interface DashboardStoreLotItem {
+  grnNo: string;
+  challanNo?: string;
+  receivedDate: string;
+  customer: string;
+  partCode: string;
+  partDesc: string;
+  partCount: number;
+  uom: string;
+  totalInward: number;
+  totalIssuedToFloor: number;
+  balanceAvailable: number;
+  linkedJobCardNo?: string;
+  priorityRecord?: PlantHeadPriorityAssignment;
+  vehicleNo?: string;
+  plant?: PlantLocation;
+}
+
+interface ToastNotificationState {
+  type: 'success' | 'error';
+  message: string;
+}
+
+const PRIORITY_FILTER_OPTIONS: FilterChipOption[] = [
+  { value: 'P1_URGENT', label: 'P1 Urgent' },
+  { value: 'P2_HIGH', label: 'P2 High' },
+  { value: 'P3_NORMAL', label: 'P3 Standard' },
+  { value: 'UNASSIGNED', label: 'Unassigned' }
+];
+
+const SHIFT_OPTIONS: ShiftType[] = [
+  'General Day Shift (08:30 - 18:30)',
+  'Day 12H',
+  'Night 12H',
+  'Shift A (Morning)',
+  'Shift B (Evening)',
+  'Shift C (Night)'
+];
+
+const PRIORITY_LABEL_MAP: Record<ProductionPriorityLevel, string> = {
+  P1_URGENT: 'P1 Urgent',
+  P2_HIGH: 'P2 High',
+  P3_NORMAL: 'P3 Standard',
+  HOLD: 'Hold'
+};
+
+const getPriorityBadgeTone = (level?: ProductionPriorityLevel): RecordDetailBadge['tone'] => {
+  if (level === 'P1_URGENT') return 'rose';
+  if (level === 'P2_HIGH') return 'amber';
+  if (level === 'P3_NORMAL') return 'blue';
+  return 'neutral';
+};
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) => {
   const {
@@ -39,33 +111,59 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     isPlantDayClosed
   } = usePortalStore();
 
-  
   // Plant Head Store Priority Scheduling State
   const [showPriorityModal, setShowPriorityModal] = useState<boolean>(false);
-  const [selectedStockForPriority, setSelectedStockForPriority] = useState<any | null>(null);
+  const [selectedStockForPriority, setSelectedStockForPriority] = useState<DashboardStoreLotItem | null>(null);
+  const [inspectingLot, setInspectingLot] = useState<DashboardStoreLotItem | null>(null);
   const [priorityLevelInput, setPriorityLevelInput] = useState<ProductionPriorityLevel>('P1_URGENT');
   const [targetDateInput, setTargetDateInput] = useState<string>(new Date().toISOString().split('T')[0]);
   const [targetShiftInput, setTargetShiftInput] = useState<ShiftType>('General Day Shift (08:30 - 18:30)');
   const [instructionsInput, setInstructionsInput] = useState<string>('');
-  const [priorityFilter, setPriorityFilter] = useState<'ALL' | 'P1_URGENT' | 'P2_HIGH' | 'P3_NORMAL' | 'HOLD' | 'UNASSIGNED'>('ALL');
+
+  // Unified Search & ListFilterBar State
   const [prioritySearch, setPrioritySearch] = useState<string>('');
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [listFilters, setListFilters] = useState<ListFilterState>(DEFAULT_LIST_FILTERS);
+  const [isFilterModalOpen, setIsFilterModalOpen] = useState<boolean>(false);
+  const [toastState, setToastState] = useState<ToastNotificationState | null>(null);
+
+  // Lock background page scroll while Priority Assignment modal is open
+  useEffect(() => {
+    if (!showPriorityModal) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const mainEl = document.querySelector('main');
+    const prevMainOverflow = mainEl ? mainEl.style.overflow : '';
+
+    document.body.style.overflow = 'hidden';
+    if (mainEl) mainEl.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      if (mainEl) mainEl.style.overflow = prevMainOverflow;
+    };
+  }, [showPriorityModal]);
+
+  // Auto-dismiss toast notification
+  useEffect(() => {
+    if (!toastState) return;
+    const timer = window.setTimeout(() => setToastState(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toastState]);
 
   // Plant Scoped Collections (Strict Plant Isolation Guard)
-  const plantJobCards = React.useMemo(() => {
+  const plantJobCards = useMemo(() => {
     return jobCards.filter(j => matchesPlant(j.plant, activePlant));
   }, [jobCards, activePlant]);
 
-  const plantGrnList = React.useMemo(() => {
+  const plantGrnList = useMemo(() => {
     return grnList.filter(g => matchesPlant(g.plant, activePlant));
   }, [grnList, activePlant]);
 
-  const plantPriorities = React.useMemo(() => {
+  const plantPriorities = useMemo(() => {
     return plantHeadPriorities.filter(p => matchesPlant(p.plant, activePlant));
   }, [plantHeadPriorities, activePlant]);
 
   // Synchronized Store Stock Items with Priority Status (Strict: 100% GRN + IQC Cleared Party Material Only)
-  const storeStockItems = React.useMemo(() => {
+  const storeStockItems = useMemo<DashboardStoreLotItem[]>(() => {
     return plantGrnList
       .filter(g => {
         if (!g.grnNo) return false;
@@ -142,37 +240,54 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           balanceAvailable,
           linkedJobCardNo: priority?.linkedJobCardNo || linkedMasterCard?.jobCardNo,
           priorityRecord: priority,
-          vehicleNo: grn.vehicleNo
+          vehicleNo: grn.vehicleNo,
+          plant: grn.plant
         };
       });
   }, [plantGrnList, plantJobCards, stockBatches, painterAssignments, plantPriorities]);
+
+  const partyOptions = useMemo(() => {
+    return Array.from(new Set(storeStockItems.map(item => item.customer).filter(Boolean))).sort();
+  }, [storeStockItems]);
 
   const p1Count = storeStockItems.filter(s => s.priorityRecord?.priorityLevel === 'P1_URGENT').length;
   const p2Count = storeStockItems.filter(s => s.priorityRecord?.priorityLevel === 'P2_HIGH').length;
   const p3Count = storeStockItems.filter(s => s.priorityRecord?.priorityLevel === 'P3_NORMAL').length;
   const unassignedCount = storeStockItems.filter(s => !s.priorityRecord).length;
 
-  const filteredStoreStockItems = React.useMemo(() => {
-    const q = prioritySearch.trim().toLowerCase();
-    return storeStockItems.filter(item => {
-      if (priorityFilter === 'UNASSIGNED') {
-        if (item.priorityRecord) return false;
-      } else if (priorityFilter !== 'ALL') {
-        if (item.priorityRecord?.priorityLevel !== priorityFilter) return false;
-      }
-      if (!q) return true;
-      return (
-        item.customer.toLowerCase().includes(q) ||
-        item.partCode.toLowerCase().includes(q) ||
-        item.partDesc.toLowerCase().includes(q) ||
-        item.grnNo.toLowerCase().includes(q) ||
-        (item.challanNo || '').toLowerCase().includes(q) ||
-        (item.linkedJobCardNo || '').toLowerCase().includes(q)
-      );
-    });
-  }, [storeStockItems, priorityFilter, prioritySearch]);
+  const matchesLotFilters = (item: DashboardStoreLotItem, filters: ListFilterState, search: string): boolean => {
+    if (filters.party !== 'ALL' && item.customer !== filters.party) return false;
+    if (!matchesDateRange(item.receivedDate, filters.fromDate, filters.toDate)) return false;
 
-  const handleOpenPriorityModal = (stockItem: any) => {
+    if (filters.status === 'UNASSIGNED') {
+      if (item.priorityRecord) return false;
+    } else if (filters.status !== 'ALL') {
+      if (item.priorityRecord?.priorityLevel !== filters.status) return false;
+    }
+
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.customer.toLowerCase().includes(q) ||
+      item.partCode.toLowerCase().includes(q) ||
+      item.partDesc.toLowerCase().includes(q) ||
+      item.grnNo.toLowerCase().includes(q) ||
+      (item.challanNo || '').toLowerCase().includes(q) ||
+      (item.linkedJobCardNo || '').toLowerCase().includes(q)
+    );
+  };
+
+  const filteredStoreStockItems = useMemo(() => {
+    return storeStockItems.filter(item => matchesLotFilters(item, listFilters, prioritySearch));
+  }, [storeStockItems, listFilters, prioritySearch]);
+
+  const activeFilterCount = countActiveFilters(listFilters);
+
+  const handleSelectPriorityPill = (status: 'ALL' | 'P1_URGENT' | 'P2_HIGH' | 'P3_NORMAL' | 'UNASSIGNED') => {
+    setListFilters(prev => ({ ...prev, status }));
+  };
+
+  const handleOpenPriorityModal = (stockItem: DashboardStoreLotItem) => {
     setSelectedStockForPriority(stockItem);
     const existing = stockItem.priorityRecord;
     if (existing) {
@@ -193,6 +308,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     e.preventDefault();
     if (!selectedStockForPriority) return;
 
+    const assignedManager =
+      selectedStockForPriority.priorityRecord?.assignedToProductionManager || 'Production Floor Team';
+    const resolvedPlant: PlantLocation =
+      activePlant === 'ALL' ? selectedStockForPriority.plant || 'Haridwar' : activePlant;
+
     const res = assignProductionPriority({
       grnNo: selectedStockForPriority.grnNo,
       challanNo: selectedStockForPriority.challanNo,
@@ -204,22 +324,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
       priorityLevel: priorityLevelInput,
       targetDate: targetDateInput,
       targetShift: targetShiftInput,
-      assignedToProductionManager: 'Vikram Patel (Production Manager)',
-      plantHeadRemarks: instructionsInput || `Run with priority by Vikram Patel.`,
+      assignedToProductionManager: assignedManager,
+      plantHeadRemarks:
+        instructionsInput.trim() ||
+        `Priority ${PRIORITY_LABEL_MAP[priorityLevelInput]} directive for ${selectedStockForPriority.customer} (${selectedStockForPriority.partCode}).`,
       assignedBy: `${currentUser.name} (${currentUser.roleTitle})`,
-      plant: activePlant === 'ALL' ? (selectedStockForPriority.plant || 'Haridwar') : activePlant
+      plant: resolvedPlant
     });
 
+    setShowPriorityModal(false);
     if (!res) {
-      setShowPriorityModal(false);
-      setToastMsg(`⚠️ Blocked: GRN ${selectedStockForPriority.grnNo} ka 100% GRN & IQC clearance verify nahi hua.`);
-      setTimeout(() => setToastMsg(null), 4500);
+      setToastState({
+        type: 'error',
+        message: `Blocked: GRN ${selectedStockForPriority.grnNo} requires 100% GRN and IQC clearance verification.`
+      });
       return;
     }
 
-    setShowPriorityModal(false);
-    setToastMsg(`✓ Priority set & Master Job Card (${res.jobCard.jobCardNo}) auto-created for ${selectedStockForPriority.customer}!`);
-    setTimeout(() => setToastMsg(null), 4500);
+    setToastState({
+      type: 'success',
+      message: `Priority locked & Master Job Card (${res.jobCard.jobCardNo}) scheduled for ${selectedStockForPriority.customer}.`
+    });
   };
 
   const masterJobCards = plantJobCards.filter(
@@ -231,9 +356,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
       .map(a => a.painterId || a.painterName)
   ).size;
 
+  const selectedModalPlant = selectedStockForPriority
+    ? activePlant === 'ALL'
+      ? selectedStockForPriority.plant || 'N/A'
+      : activePlant
+    : 'N/A';
+
   return (
     <div className="space-y-6">
-      {/* 1. Redesigned Editorial Operations Header (Clean Metadata, Zero Buttons) */}
+      {/* 1. Editorial Operations Header */}
       <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -290,18 +421,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         </div>
       </div>
 
-      
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div className="fixed top-5 right-5 z-50 bg-[#17191c] text-[#c09748] px-5 py-3 rounded-full shadow-2xl border border-[#c09748]/40 text-xs font-semibold flex items-center gap-2 animate-bounce">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toastMsg}</span>
+      {/* Toast Notification (Lucide Semantic Icons, Zero Raw Emojis) */}
+      {toastState && (
+        <div
+          className={`fixed top-5 right-5 z-50 px-4 py-2.5 rounded-full shadow-lg border text-xs font-semibold flex items-center gap-2 ${
+            toastState.type === 'error'
+              ? 'bg-rose-50 text-rose-800 border-rose-200'
+              : 'bg-white text-[#17191c] border-[#f4e5be]'
+          }`}
+        >
+          {toastState.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-[#8a6521] shrink-0" />
+          )}
+          <span>{toastState.message}</span>
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* 2.5 PLANT HEAD STORE STOCK & DAILY PRODUCTION PRIORITY ALLOCATOR DESK    */}
-      {/* ========================================================================= */}
+      {/* 2. Store Material Stock & Production Priority Allocator */}
       <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#ececec]">
           <div className="space-y-1">
@@ -336,9 +474,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
           <button
             type="button"
-            onClick={() => setPriorityFilter('ALL')}
+            onClick={() => handleSelectPriorityPill('ALL')}
             className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              priorityFilter === 'ALL'
+              listFilters.status === 'ALL'
                 ? 'bg-[#faf7ed] border-[#c09748] ring-1 ring-[#c09748]/30 shadow-2xs'
                 : 'bg-[#fafafb] border-[#ececec] hover:border-[#c09748]'
             }`}
@@ -350,9 +488,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
           <button
             type="button"
-            onClick={() => setPriorityFilter('P1_URGENT')}
+            onClick={() => handleSelectPriorityPill('P1_URGENT')}
             className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              priorityFilter === 'P1_URGENT'
+              listFilters.status === 'P1_URGENT'
                 ? 'bg-rose-50 border-rose-300 ring-1 ring-rose-300/40 shadow-2xs'
                 : 'bg-white border-[#ececec] hover:border-rose-300'
             }`}
@@ -370,9 +508,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
           <button
             type="button"
-            onClick={() => setPriorityFilter('P2_HIGH')}
+            onClick={() => handleSelectPriorityPill('P2_HIGH')}
             className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              priorityFilter === 'P2_HIGH'
+              listFilters.status === 'P2_HIGH'
                 ? 'bg-amber-50 border-amber-300 ring-1 ring-amber-300/40 shadow-2xs'
                 : 'bg-white border-[#ececec] hover:border-amber-300'
             }`}
@@ -387,9 +525,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
           <button
             type="button"
-            onClick={() => setPriorityFilter('P3_NORMAL')}
+            onClick={() => handleSelectPriorityPill('P3_NORMAL')}
             className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              priorityFilter === 'P3_NORMAL'
+              listFilters.status === 'P3_NORMAL'
                 ? 'bg-blue-50 border-blue-300 ring-1 ring-blue-300/40 shadow-2xs'
                 : 'bg-white border-[#ececec] hover:border-blue-300'
             }`}
@@ -404,9 +542,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
           <button
             type="button"
-            onClick={() => setPriorityFilter('UNASSIGNED')}
+            onClick={() => handleSelectPriorityPill('UNASSIGNED')}
             className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              priorityFilter === 'UNASSIGNED'
+              listFilters.status === 'UNASSIGNED'
                 ? 'bg-[#f2f2f3] border-[#a3a6af] ring-1 ring-[#a3a6af]/40 shadow-2xs'
                 : 'bg-white border-[#ececec] hover:border-[#c09748]'
             }`}
@@ -420,47 +558,68 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           </button>
         </div>
 
-        {/* Unified Search & Count Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-3.5 h-3.5 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={prioritySearch}
-              onChange={e => setPrioritySearch(e.target.value)}
-              placeholder="Search party, part code, GRN, challan, or JC number..."
-              className="w-full h-9 pl-9 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
-            />
-            {prioritySearch && (
-              <button
-                type="button"
-                onClick={() => setPrioritySearch('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777b86] hover:text-[#17191c] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+        {/* Unified Search, Filter Trigger & Count Bar */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 flex-1 max-w-lg">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={prioritySearch}
+                  onChange={e => setPrioritySearch(e.target.value)}
+                  placeholder="Search party, part code, GRN, challan, or JC number..."
+                  className="w-full h-9 pl-9 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
+                />
+                {prioritySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPrioritySearch('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <FilterToggleButton
+                isOpen={isFilterModalOpen}
+                onToggle={() => setIsFilterModalOpen(true)}
+                activeCount={activeFilterCount}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] font-mono text-[#777b86]">
+              {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setListFilters(DEFAULT_LIST_FILTERS);
+                    setPrioritySearch('');
+                  }}
+                  className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+              )}
+              <span>
+                Showing <strong className="text-[#17191c]">{filteredStoreStockItems.length}</strong> of{' '}
+                <strong className="text-[#17191c]">{storeStockItems.length}</strong> Store lots
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-mono text-[#777b86]">
-            {(priorityFilter !== 'ALL' || prioritySearch.trim() !== '') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setPriorityFilter('ALL');
-                  setPrioritySearch('');
-                }}
-                className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold transition cursor-pointer inline-flex items-center gap-1"
-              >
-                <X className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
-            )}
-            <span>
-              Showing <strong className="text-[#17191c]">{filteredStoreStockItems.length}</strong> of{' '}
-              <strong className="text-[#17191c]">{storeStockItems.length}</strong> Store lots
-            </span>
-          </div>
+          {activeFilterCount > 0 && (
+            <div className="rounded-[16px] overflow-hidden border border-[#ececec]">
+              <ActiveFilterChips
+                filters={listFilters}
+                onChange={setListFilters}
+                onOpenFilter={() => setIsFilterModalOpen(true)}
+                statusOptions={PRIORITY_FILTER_OPTIONS}
+              />
+            </div>
+          )}
         </div>
 
         {/* Desktop 5-Column Priority Queue Table (PK-OS Standard) */}
@@ -500,28 +659,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                         <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-[#777b86]">
                           <span className="font-mono font-bold text-[#8a6521]">{item.partCode}</span>
                           <span>•</span>
-                          <span className="truncate max-w-[230px]" title={item.partDesc}>{item.partDesc}</span>
+                          <span className="truncate max-w-[230px]" title={item.partDesc}>
+                            {item.partDesc || 'N/A'}
+                          </span>
                           {item.partCount > 1 && (
                             <span className="px-1.5 py-0.2 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
                               +{item.partCount - 1} more
                             </span>
                           )}
                           <span>•</span>
-                          <span className="font-mono">Rec: {item.receivedDate}</span>
+                          <span className="font-mono">Rec: {formatDateDDMMYYYY(item.receivedDate) || 'N/A'}</span>
                         </div>
                       </td>
 
                       <td className="py-3 px-3 whitespace-nowrap">
                         <div className="font-mono font-bold text-[#17191c] text-xs">{item.grnNo}</div>
-                        <div className="text-[11px] text-[#777b86] font-mono mt-0.5">Challan: {item.challanNo || '-'}</div>
+                        <div className="text-[11px] text-[#777b86] font-mono mt-0.5">
+                          Challan: {item.challanNo || 'N/A'}
+                        </div>
                       </td>
 
                       <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <span className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block border ${
-                          item.balanceAvailable > 0
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
-                        }`}>
+                        <span
+                          className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block border ${
+                            item.balanceAvailable > 0
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                          }`}
+                        >
                           {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
                         </span>
                         <div className="text-[10.5px] text-[#777b86] font-mono mt-0.5">
@@ -533,17 +698,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                         {prio ? (
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
-                                isP1
-                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                  : isP2
-                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                    : isP3
-                                      ? 'bg-blue-50 text-blue-800 border-blue-200'
-                                      : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
-                              }`}>
-                                {isP1 ? <AlertTriangle className="w-3 h-3" /> : isP2 ? <Zap className="w-3 h-3" /> : <Layers className="w-3 h-3" />}
-                                <span>{isP1 ? 'P1 Urgent' : isP2 ? 'P2 High' : isP3 ? 'P3 Standard' : 'Hold'}</span>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
+                                  isP1
+                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                    : isP2
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : isP3
+                                        ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                        : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                                }`}
+                              >
+                                {isP1 ? (
+                                  <AlertTriangle className="w-3 h-3" />
+                                ) : isP2 ? (
+                                  <Zap className="w-3 h-3" />
+                                ) : (
+                                  <Layers className="w-3 h-3" />
+                                )}
+                                <span>{PRIORITY_LABEL_MAP[prio.priorityLevel]}</span>
                               </span>
                               {isLaunched && (
                                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10.5px] font-mono font-bold">
@@ -553,7 +726,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                             </div>
                             <div className="text-[11px] text-[#777b86] flex items-center gap-1.5" title={prio.plantHeadRemarks}>
                               <Calendar className="w-3 h-3 text-[#c09748] shrink-0" />
-                              <span className="font-mono text-[#17191c] font-semibold shrink-0">{prio.targetDate}</span>
+                              <span className="font-mono text-[#17191c] font-semibold shrink-0">
+                                {formatDateDDMMYYYY(prio.targetDate) || 'N/A'}
+                              </span>
                               {prio.plantHeadRemarks && (
                                 <span className="truncate max-w-[190px] text-[#777b86]">• {prio.plantHeadRemarks}</span>
                               )}
@@ -568,18 +743,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                       </td>
 
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPriorityModal(item)}
-                          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-2xs cursor-pointer transition inline-flex items-center gap-1.5 ml-auto active:scale-95 border ${
-                            prio
-                              ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                              : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                          }`}
-                        >
-                          <Flag className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>{prio ? 'Edit Priority' : '+ Set Priority'}</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setInspectingLot(item)}
+                            title="Inspect Store Lot Details"
+                            className="px-2.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#777b86]" />
+                            <span>Inspect</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPriorityModal(item)}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-2xs cursor-pointer transition inline-flex items-center gap-1.5 active:scale-95 border ${
+                              prio
+                                ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                                : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                            }`}
+                          >
+                            <Flag className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>{prio ? 'Edit Priority' : 'Set Priority'}</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -589,208 +776,409 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           </table>
         </div>
 
-        {/* Mobile & Tablet Cards for Store Stock & Priority */}
+        {/* Mobile & Tablet Cards (<1024px) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-          {filteredStoreStockItems.map(item => {
-            const prio = item.priorityRecord;
-            const isP1 = prio?.priorityLevel === 'P1_URGENT';
-            const isP2 = prio?.priorityLevel === 'P2_HIGH';
-            return (
-              <div
-                key={item.grnNo}
-                className={`p-3.5 rounded-[18px] border bg-[#fafafb] space-y-2.5 shadow-2xs ${
-                  isP1 ? 'border-rose-200' : 'border-[#ececec]'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#ececec]">
-                  <div className="min-w-0">
-                    <div className="font-bold text-xs text-[#17191c] truncate">{item.customer}</div>
-                    <div className="font-mono text-[10.5px] text-[#8a6521]">
-                      {item.partCode} • {item.grnNo}
+          {filteredStoreStockItems.length === 0 ? (
+            <div className="md:col-span-2 p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[18px] border border-[#ececec]">
+              No IQC-cleared Party Material lots match the current filter.
+            </div>
+          ) : (
+            filteredStoreStockItems.map(item => {
+              const prio = item.priorityRecord;
+              const isP1 = prio?.priorityLevel === 'P1_URGENT';
+              const isP2 = prio?.priorityLevel === 'P2_HIGH';
+              return (
+                <div
+                  key={item.grnNo}
+                  className={`p-3.5 rounded-[18px] border bg-[#fafafb] space-y-2.5 shadow-2xs ${
+                    isP1 ? 'border-rose-200' : 'border-[#ececec]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#ececec]">
+                    <div className="min-w-0">
+                      <div className="font-bold text-xs text-[#17191c] truncate">{item.customer}</div>
+                      <div className="font-mono text-[10.5px] text-[#8a6521]">
+                        {item.partCode} • {item.grnNo}
+                      </div>
                     </div>
-                  </div>
-                  {prio ? (
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono border shrink-0 ${
-                      isP1
-                        ? 'bg-rose-50 text-rose-800 border-rose-200'
-                        : isP2
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-blue-50 text-blue-800 border-blue-200'
-                    }`}>
-                      {isP1 ? 'P1 Urgent' : isP2 ? 'P2 High' : 'P3 Standard'}
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-[#777b86] bg-white border border-[#ececec] shrink-0">
-                      Unassigned
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 text-xs text-[#777b86]">
-                  <span className="truncate">{item.partDesc}</span>
-                  <span className="font-mono font-bold text-[#17191c] shrink-0">
-                    {item.balanceAvailable.toLocaleString('en-IN')} / {item.totalInward.toLocaleString('en-IN')} {item.uom}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="text-[11px] font-mono text-[#777b86]">
-                    {item.linkedJobCardNo ? (
-                      <span className="font-bold text-emerald-700">{item.linkedJobCardNo} • {prio?.targetDate}</span>
+                    {prio ? (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono border shrink-0 ${
+                          isP1
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : isP2
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-blue-50 text-blue-800 border-blue-200'
+                        }`}
+                      >
+                        {PRIORITY_LABEL_MAP[prio.priorityLevel]}
+                      </span>
                     ) : (
-                      <span>Challan: {item.challanNo || '-'}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-[#777b86] bg-white border border-[#ececec] shrink-0">
+                        Unassigned
+                      </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPriorityModal(item)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 border ${
-                      prio
-                        ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                        : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                    }`}
-                  >
-                    <Flag className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span>{prio ? 'Edit Priority' : '+ Set Priority'}</span>
-                  </button>
+
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#777b86]">
+                    <span className="truncate">{item.partDesc || 'N/A'}</span>
+                    <span className="font-mono font-bold text-[#17191c] shrink-0">
+                      {item.balanceAvailable.toLocaleString('en-IN')} / {item.totalInward.toLocaleString('en-IN')} {item.uom}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="text-[11px] font-mono text-[#777b86] truncate">
+                      {item.linkedJobCardNo ? (
+                        <span className="font-bold text-emerald-700">
+                          {item.linkedJobCardNo} • {formatDateDDMMYYYY(prio?.targetDate) || 'N/A'}
+                        </span>
+                      ) : (
+                        <span>Challan: {item.challanNo || 'N/A'}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setInspectingLot(item)}
+                        className="px-2.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 active:scale-95 transition"
+                      >
+                        <Eye className="w-3 h-3 text-[#777b86]" />
+                        <span>Inspect</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPriorityModal(item)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 border active:scale-95 transition ${
+                          prio
+                            ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                            : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                        }`}
+                      >
+                        <Flag className="w-3 h-3 text-[#c09748]" />
+                        <span>{prio ? 'Edit' : 'Set'}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* PLANT HEAD PRIORITY ASSIGNMENT MODAL DIALOG                               */}
-      {/* ========================================================================= */}
+      {/* Unified ListFilterModal (Party, Received Date, Priority) */}
+      <ListFilterModal
+        isOpen={isFilterModalOpen}
+        onClose={() => setIsFilterModalOpen(false)}
+        filters={listFilters}
+        onApply={next => setListFilters(next)}
+        title="Filter Store Material Lots"
+        partyOptions={partyOptions}
+        partyLabel="Party / Customer"
+        showDateFilter
+        dateLabel="GRN Received Date"
+        statusLabel="Priority Queue"
+        statusOptions={PRIORITY_FILTER_OPTIONS}
+        getMatchCount={draft => storeStockItems.filter(item => matchesLotFilters(item, draft, prioritySearch)).length}
+      />
+
+      {/* Lot Details Inspection Modal (Canonical RecordDetailsModal) */}
+      {inspectingLot && (
+        <RecordDetailsModal
+          isOpen={Boolean(inspectingLot)}
+          onClose={() => setInspectingLot(null)}
+          title="Store Stock Lot & Priority Details"
+          refNo={inspectingLot.grnNo}
+          statusBadge={{
+            label: inspectingLot.priorityRecord
+              ? PRIORITY_LABEL_MAP[inspectingLot.priorityRecord.priorityLevel]
+              : 'Unassigned',
+            tone: getPriorityBadgeTone(inspectingLot.priorityRecord?.priorityLevel)
+          }}
+          subtitle={`${inspectingLot.customer} • ${inspectingLot.partCode}`}
+          heroSlots={[
+            { label: 'Received Date', value: formatDateDDMMYYYY(inspectingLot.receivedDate) || 'N/A', mono: true },
+            { label: 'Challan No', value: inspectingLot.challanNo || 'N/A', mono: true, tone: 'gold' },
+            { label: 'Vehicle No', value: inspectingLot.vehicleNo || 'N/A', mono: true },
+            {
+              label: 'Plant Unit',
+              value: activePlant === 'ALL' ? inspectingLot.plant || 'N/A' : activePlant,
+              mono: true
+            }
+          ]}
+          metadataFields={[
+            { label: 'Customer', value: inspectingLot.customer || 'N/A' },
+            { label: 'Part Code', value: inspectingLot.partCode || 'N/A', mono: true, tone: 'gold' },
+            { label: 'Material Description', value: inspectingLot.partDesc || 'N/A' },
+            { label: 'GRN No', value: inspectingLot.grnNo, mono: true },
+            {
+              label: 'Total Inward',
+              value: `${inspectingLot.totalInward.toLocaleString('en-IN')} ${inspectingLot.uom}`,
+              mono: true
+            },
+            {
+              label: 'Issued to Floor',
+              value: `${inspectingLot.totalIssuedToFloor.toLocaleString('en-IN')} ${inspectingLot.uom}`,
+              mono: true
+            },
+            {
+              label: 'Available Balance',
+              value: `${inspectingLot.balanceAvailable.toLocaleString('en-IN')} ${inspectingLot.uom}`,
+              mono: true,
+              tone: inspectingLot.balanceAvailable > 0 ? 'emerald' : 'default'
+            },
+            { label: 'Linked Master Job Card', value: inspectingLot.linkedJobCardNo || 'Unlaunched', mono: true },
+            ...(inspectingLot.priorityRecord
+              ? [
+                  {
+                    label: 'Target Completion Date',
+                    value: formatDateDDMMYYYY(inspectingLot.priorityRecord.targetDate) || 'N/A',
+                    mono: true
+                  },
+                  {
+                    label: 'Assigned Shift',
+                    value: inspectingLot.priorityRecord.targetShift || 'N/A'
+                  },
+                  {
+                    label: 'Assigned By',
+                    value: inspectingLot.priorityRecord.assignedBy || 'N/A'
+                  }
+                ]
+              : [])
+          ]}
+          remarksLabel="Plant Head Floor Directive"
+          remarks={
+            inspectingLot.priorityRecord?.plantHeadRemarks ||
+            'No production floor directive recorded for this store lot yet.'
+          }
+          actions={[
+            {
+              label: inspectingLot.priorityRecord ? 'Edit Priority' : 'Set Priority',
+              icon: <Flag className="w-3.5 h-3.5" />,
+              variant: 'gold',
+              onClick: () => {
+                const targetLot = inspectingLot;
+                setInspectingLot(null);
+                handleOpenPriorityModal(targetLot);
+              }
+            }
+          ]}
+        />
+      )}
+
+      {/* Priority Assignment Modal (PK-OS Sticky Header + QCBusinessDetailsCard + Sticky Footer) */}
       {showPriorityModal && selectedStockForPriority && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-xl w-full p-5 sm:p-7 shadow-2xl border border-[#ececec] space-y-5 animate-in fade-in zoom-in-95">
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#ececec]">
+        <div
+          className="fixed inset-0 z-50 bg-[#17191c]/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
+          onClick={() => setShowPriorityModal(false)}
+        >
+          <div
+            className="bg-white rounded-t-[24px] sm:rounded-[24px] w-full max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl border border-[#ececec] animate-in fade-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Sticky Header */}
+            <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-[#ececec] bg-white flex items-start justify-between gap-3">
               <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] text-[10px] font-mono font-bold border border-[#f4e5be]">
-                    PLANT HEAD PRODUCTION DIRECTIVE
+                <div className="flex items-center gap-2 mb-1 flex-wrap">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] text-[10px] font-mono font-bold border border-[#f4e5be] uppercase tracking-wider">
+                    Plant Head Directive
                   </span>
-                  <span className="text-[10px] font-mono text-[#777b86]">
+                  <span className="text-[11px] font-mono text-[#777b86]">
                     GRN: {selectedStockForPriority.grnNo}
                   </span>
                 </div>
-                <h3 className="font-serif font-bold text-lg sm:text-xl text-[#17191c]">
-                  Assign Production Priority & Floor Directive
+                <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c] tracking-tight">
+                  Assign Production Priority &amp; Floor Directive
                 </h3>
-                <p className="text-xs text-[#777b86] mt-0.5">
-                  Party: <strong>{selectedStockForPriority.customer}</strong> • Substrate: <strong>{selectedStockForPriority.partCode}</strong> ({selectedStockForPriority.balanceAvailable} {selectedStockForPriority.uom})
-                </p>
               </div>
 
               <button
                 type="button"
                 onClick={() => setShowPriorityModal(false)}
-                className="w-8 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] flex items-center justify-center cursor-pointer transition"
+                aria-label="Close modal"
+                className="w-8 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] flex items-center justify-center cursor-pointer transition shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSavePriority} className="space-y-4 text-xs">
-              {/* Priority Level Radio Selector */}
-              <div>
-                <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-1.5 font-mono">
-                  Select Production Priority Level *
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <label 
-                    onClick={() => setPriorityLevelInput('P1_URGENT')}
-                    className={`p-3 rounded-[16px] border cursor-pointer transition flex flex-col justify-between ${
-                      priorityLevelInput === 'P1_URGENT' 
-                        ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-400/30' 
-                        : 'bg-white border-[#ececec] hover:border-rose-300'
-                    }`}
-                  >
-                    <div className="font-bold text-rose-800 flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                      <span>P1 - Urgent</span>
-                    </div>
-                    <p className="text-[10px] text-rose-700 mt-1">Line stoppage risk / Run first shift</p>
-                  </label>
+            <form onSubmit={handleSavePriority} className="flex-1 min-h-0 flex flex-col">
+              {/* Internal Scrollable Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-6 py-5 space-y-5 text-xs">
+                <QCBusinessDetailsCard
+                  heroFields={[
+                    {
+                      label: 'Received Date',
+                      value: formatDateDDMMYYYY(selectedStockForPriority.receivedDate) || 'N/A',
+                      mono: true
+                    },
+                    {
+                      label: 'Challan No',
+                      value: selectedStockForPriority.challanNo || 'N/A',
+                      mono: true,
+                      tone: 'gold'
+                    },
+                    {
+                      label: 'Vehicle No',
+                      value: selectedStockForPriority.vehicleNo || 'N/A',
+                      mono: true
+                    },
+                    {
+                      label: 'Plant Unit',
+                      value: selectedModalPlant,
+                      mono: true
+                    }
+                  ]}
+                  detailFields={[
+                    { label: 'Customer', value: selectedStockForPriority.customer || 'N/A' },
+                    { label: 'Part Code', value: selectedStockForPriority.partCode || 'N/A', mono: true, gold: true },
+                    { label: 'Material Description', value: selectedStockForPriority.partDesc || 'N/A' },
+                    { label: 'GRN No', value: selectedStockForPriority.grnNo, mono: true },
+                    {
+                      label: 'Total Inward',
+                      value: `${selectedStockForPriority.totalInward.toLocaleString('en-IN')} ${selectedStockForPriority.uom}`,
+                      mono: true
+                    },
+                    {
+                      label: 'Issued to Floor',
+                      value: `${selectedStockForPriority.totalIssuedToFloor.toLocaleString('en-IN')} ${selectedStockForPriority.uom}`,
+                      mono: true
+                    },
+                    {
+                      label: 'Available Balance',
+                      value: `${selectedStockForPriority.balanceAvailable.toLocaleString('en-IN')} ${selectedStockForPriority.uom}`,
+                      mono: true,
+                      gold: true
+                    },
+                    {
+                      label: 'Linked Job Card',
+                      value: selectedStockForPriority.linkedJobCardNo || 'Auto-Create on Lock',
+                      mono: true
+                    }
+                  ]}
+                />
 
-                  <label 
-                    onClick={() => setPriorityLevelInput('P2_HIGH')}
-                    className={`p-3 rounded-[16px] border cursor-pointer transition flex flex-col justify-between ${
-                      priorityLevelInput === 'P2_HIGH' 
-                        ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/30' 
-                        : 'bg-white border-[#ececec] hover:border-amber-300'
-                    }`}
-                  >
-                    <div className="font-bold text-amber-800 flex items-center gap-1.5">
-                      <Zap className="w-3.5 h-3.5 text-amber-600" />
-                      <span>P2 - High</span>
-                    </div>
-                    <p className="text-[10px] text-amber-700 mt-1">Next in queue after urgent lot</p>
+                {/* Priority Level Selector */}
+                <div>
+                  <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-2 font-mono tracking-wider">
+                    Select Production Priority Level *
                   </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setPriorityLevelInput('P1_URGENT')}
+                      className={`p-3 rounded-[16px] border text-left cursor-pointer transition flex flex-col justify-between ${
+                        priorityLevelInput === 'P1_URGENT'
+                          ? 'bg-rose-50 border-rose-400 ring-2 ring-rose-400/25'
+                          : 'bg-[#fafafb] border-[#ececec] hover:border-rose-300'
+                      }`}
+                    >
+                      <div className="font-bold text-rose-800 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                        <span>P1 - Urgent</span>
+                      </div>
+                      <p className="text-[10.5px] text-rose-700 mt-1">Line stoppage risk / Immediate run</p>
+                    </button>
 
-                  <label 
-                    onClick={() => setPriorityLevelInput('P3_NORMAL')}
-                    className={`p-3 rounded-[16px] border cursor-pointer transition flex flex-col justify-between ${
-                      priorityLevelInput === 'P3_NORMAL' 
-                        ? 'bg-blue-50 border-blue-400 ring-2 ring-blue-400/30' 
-                        : 'bg-white border-[#ececec] hover:border-blue-300'
-                    }`}
-                  >
-                    <div className="font-bold text-blue-800 flex items-center gap-1.5">
-                      <Layers className="w-3.5 h-3.5 text-blue-600" />
-                      <span>P3 - Standard</span>
-                    </div>
-                    <p className="text-[10px] text-blue-700 mt-1">Standard FIFO sequence batch</p>
+                    <button
+                      type="button"
+                      onClick={() => setPriorityLevelInput('P2_HIGH')}
+                      className={`p-3 rounded-[16px] border text-left cursor-pointer transition flex flex-col justify-between ${
+                        priorityLevelInput === 'P2_HIGH'
+                          ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-400/25'
+                          : 'bg-[#fafafb] border-[#ececec] hover:border-amber-300'
+                      }`}
+                    >
+                      <div className="font-bold text-amber-800 flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5 text-amber-600" />
+                        <span>P2 - High</span>
+                      </div>
+                      <p className="text-[10.5px] text-amber-700 mt-1">Next in queue after urgent lot</p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPriorityLevelInput('P3_NORMAL')}
+                      className={`p-3 rounded-[16px] border text-left cursor-pointer transition flex flex-col justify-between ${
+                        priorityLevelInput === 'P3_NORMAL'
+                          ? 'bg-blue-50 border-blue-400 ring-2 ring-blue-400/25'
+                          : 'bg-[#fafafb] border-[#ececec] hover:border-blue-300'
+                      }`}
+                    >
+                      <div className="font-bold text-blue-800 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-blue-600" />
+                        <span>P3 - Standard</span>
+                      </div>
+                      <p className="text-[10.5px] text-blue-700 mt-1">Standard FIFO sequence batch</p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Target Completion Date & Shift */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-1.5 font-mono tracking-wider">
+                      Target Completion Date *
+                    </label>
+                    <PaintkingDatePicker
+                      value={targetDateInput}
+                      onChange={setTargetDateInput}
+                      placeholder="DD-MM-YYYY"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-1.5 font-mono tracking-wider">
+                      Target Production Shift
+                    </label>
+                    <select
+                      value={targetShiftInput}
+                      onChange={e => setTargetShiftInput(e.target.value as ShiftType)}
+                      className="w-full h-9.5 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] text-xs font-medium text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white transition cursor-pointer"
+                    >
+                      {SHIFT_OPTIONS.map(shift => (
+                        <option key={shift} value={shift}>
+                          {shift}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Directive Notes */}
+                <div>
+                  <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-1.5 font-mono tracking-wider">
+                    Floor Directives for Production Team *
                   </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={instructionsInput}
+                    onChange={e => setInstructionsInput(e.target.value)}
+                    placeholder="e.g. Urgent OEM delivery. Confirm shade & booth before starting shift."
+                    className="w-full p-3 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:border-[#c09748] focus:bg-white focus:outline-none resize-none leading-relaxed transition"
+                  />
                 </div>
               </div>
 
-              {/* Target Date */}
-              <div>
-                <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-1 font-mono">
-                  Target Completion Date *
-                </label>
-                <PaintkingDatePicker
-                  value={targetDateInput}
-                  onChange={setTargetDateInput}
-                  placeholder="DD-MM-YYYY"
-                  required
-                />
-              </div>
-
-              {/* Directive Notes for Production Team */}
-              <div>
-                <label className="block text-[10px] font-bold text-[#777b86] uppercase mb-1 font-mono">
-                  Floor Directives for Production Team *
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={instructionsInput}
-                  onChange={e => setInstructionsInput(e.target.value)}
-                  placeholder="e.g. Urgent OEM delivery. Confirm shade & booth before starting shift."
-                  className="w-full p-2.5 rounded-[16px] border border-[#ececec] bg-white text-xs focus:border-[#c09748] focus:outline-none resize-none leading-relaxed"
-                />
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#ececec]">
+              {/* Sticky 1-Row Modal Footer */}
+              <div className="shrink-0 px-5 sm:px-6 py-3.5 border-t border-[#ececec] bg-[#fafafb] flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setShowPriorityModal(false)}
-                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] font-semibold cursor-pointer transition"
+                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] text-xs font-semibold cursor-pointer transition active:scale-95"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white font-bold text-xs flex items-center gap-2 cursor-pointer shadow-2xs transition active:scale-95"
+                  className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition active:scale-95"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Lock Priority &amp; Launch Master Job Card</span>
+                  <Send className="w-3.5 h-3.5 text-[#8a6521]" />
+                  <span>Lock Priority &amp; Launch Job Card</span>
                 </button>
               </div>
             </form>

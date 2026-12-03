@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Align Executive Cockpit (`DashboardView.tsx`) & Remove Dead Sidebar Sub-Tabs (`PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx` (`dashboard.subItems`, search `Plant Operations & Throughput`): Removed unimplemented `LOSS_KPI`, `REVENUE`, and `EOD_STATUS` links under **Executive Cockpit**, keeping strictly `Plant Operations & Throughput` (`OPERATIONS`).
+    - `src/portal/views/DashboardView.tsx` (`DashboardStoreLotItem`, `ListFilterModal`, `RecordDetailsModal`, `QCBusinessDetailsCard`, search `Assign Production Priority`): Replaced `any` with `DashboardStoreLotItem`, mapped `plant: grn.plant`, removed hardcoded `'Vikram Patel'` & raw toast emojis, added unified `ListFilterBar` (`party`, `fromDate`/`toDate`, `status`) + `RecordDetailsModal` Inspect view, formatted dates via `formatDateDDMMYYYY` with `'N/A'` fallbacks, and rebuilt the Priority Assignment modal with sticky header/footer, scroll lock, `<QCBusinessDetailsCard />`, shift selector, and `#faf3e0` confirm button.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Move Human Resources & Admin Into Development Card as Draft (`PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Human Resources & Admin`): Moved **Human Resources & Admin (`PK-HR-LV-01`)** into the **Development (`Draft • 4`)** drawer with `badge: 'Draft'` and role-filtered `subItems` (`TERMINAL`, `REGISTER`, `DIRECTORY`, `LEAVE`, `LAB`, `PAYROLL`, `SHIFTS`) without modifying `HRSuiteView.tsx` or any underlying HR data models.
@@ -52,11 +58,4 @@
 - 2026-12-03: Upgrade QA Photo Upload Max Resolution to `2000×2000px` (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts` (`renderCompressedCanvas`, `uploadCompressedProofToCloudinary`), `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`, search `2000`): Raised max proportional image dimension from `1200px` to `2000px` (`2000×2000px` cap) and JPEG quality from `0.75` to `0.85` so text on uploaded manual sheets remains crisp and legible.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Optional Gloss Value (60° GU) in FPA Form, PDF & Details (`portalTypes.ts`, `FPAModal.tsx`, `pdfStandardHeader.ts`, `QAView.tsx`)
-  - Files touched:
-    - `src/portal/types/portalTypes.ts` (`FPARecord.glossGU`): Added optional `glossGU?: number` field.
-    - `src/portal/components/FPAModal.tsx` (`glossGU`, search `Gloss (60° GU)`): Added optional `Gloss (60° GU)` numeric input beside `Paint Viscosity (s) *` in `Line Parameter Verification`, resetting on open and persisting on submit in both modes.
-    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`) & `src/portal/views/QAView.tsx` (`selectedFpaToView`): Included Gloss (`GU`) alongside Ford-4 Viscosity in FPA PDF and Details modal when entered.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).

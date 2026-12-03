@@ -119,10 +119,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       badge: null,
       roles: ['DIRECTOR', 'PLANT_HEAD'],
       subItems: [
-        { label: 'Plant Operations & Throughput', subTab: 'OPERATIONS' },
-        { label: 'Stage Loss & Reconciliation KPI', subTab: 'LOSS_KPI' },
-        { label: 'Customer PO & Revenue Health', subTab: 'REVENUE' },
-        { label: 'Shift Closure & EOD Status', subTab: 'EOD_STATUS' }
+        { label: 'Plant Operations & Throughput', subTab: 'OPERATIONS' }
       ]
     },
     {
