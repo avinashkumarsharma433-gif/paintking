@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Declutter ERP Top Header (`PortalHeader.tsx`)
+  - Files touched:
+    - `src/portal/components/PortalHeader.tsx` (`PortalHeader`, search `Live Exceptions Only`): Removed redundant `OPERATIONS OS` pill, duplicate desktop Plant Scope switcher, static `Single Day Shift (08:30–18:30)` and pulsing `Plant Active` pills, mobile shift toggle clutter, and header bar `role`/email subtext (kept in user dropdown); retains alert badges only when `isPlantDayClosed` (`EOD Locked`) or `openOverrunCount > 0` and uses champagne `#faf3e0` PK-OS styling on mobile plant selector & password submit button.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Streamline & Declutter ERP Left Sidebar (`PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx` (`PortalSidebar`, `PLANT_SWITCH_OPTIONS`, search `Quiet Single-Line Status Footer`): Removed noisy doc codes (`PK-*`), subtitles, oversized boxed cards, redundant single-item accordions/badges (`QA Gates`, `Super Admin`), and verbose QMS/ISO footer copy; replaced with compact role + pill plant switcher (`All Plants`, `Mumbai`, `Haridwar`, `Vasai`, `Vapi`), clean hairline-indented navigation rows, concise labels, `LucideIcon` strict typing, and single-line shift/plant footer while preserving `Development` (`Draft • 4`) and all subtab/role permissions.
@@ -53,9 +58,3 @@
     - `src/portal/components/FPAModal.tsx`: Removed unnecessary `max-h-[580px] sm:max-h-[360px] overflow-y-auto overscroll-contain` wrapper on 6-row `Visual Audit (S1–S5)` so wheel/touch gestures inside the list scroll the parent modal body smoothly.
     - `src/portal/components/IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`: Changed inner checklist containers from `overscroll-contain` to `overscroll-auto` so non-overflowing or boundary-reached checklists chain scroll smoothly to the outer modal body.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Side-by-Side Gallery/Files & Camera Upload Triggers (`ProofPhotoUploadSlot.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`)
-  - Files touched:
-    - `src/portal/components/ProofPhotoUploadSlot.tsx`: Extracted shared PK-OS proof photo uploader rendering side-by-side **`Gallery / File`** + **`Camera`** buttons strictly on Mobile & Tablet (`<1024px`, `lg:hidden`), and a single clean **`Choose Image File`** button on Desktop (`>=1024px`, `hidden lg:flex`).
-    - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx`: Replaced all 5 duplicated proof upload blocks with `<ProofPhotoUploadSlot />` and cleaned unused icon imports.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
