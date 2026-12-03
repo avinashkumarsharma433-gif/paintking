@@ -94,28 +94,29 @@ export const StoresView: React.FC = () => {
   // 2. REQUISITIONS: Production Floor Material Demands (MRN Requests awaiting Issue)
   // Dedicated Tabs for Store Role:
   // 1. PENDING (Inward GRN): Linked Pending GRN + GRN Register
-  // 2. TRACKER (Stock & Floor Issues): Linked Stock Ledger + Floor Demands (MRN) + Issue Slips (MIN)
-  // 3. RETURNS: Production Balance Return Slips (Discrepancy reconciliation & restock)
-  // 4. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
-  const [activeTab, setActiveTab] = useState<'TRACKER' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING'>(() => {
+  // 2. TRACKER (Stock & Issues): Linked Stock Ledger + Floor Demands (MRN) + Issue Slips (MIN) + Returns (RTN)
+  // 3. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
+  const [activeTab, setActiveTab] = useState<'TRACKER' | 'FG_DISPATCH' | 'PENDING'>(() => {
     if (
       activeSubTab === 'TRACKER' ||
       activeSubTab === 'REQUISITIONS' ||
-      activeSubTab === 'ISSUED_SLIPS'
+      activeSubTab === 'ISSUED_SLIPS' ||
+      activeSubTab === 'RETURNS'
     ) {
       return 'TRACKER';
     }
-    if (activeSubTab === 'RETURNS' || activeSubTab === 'FG_DISPATCH') {
-      return activeSubTab;
+    if (activeSubTab === 'FG_DISPATCH') {
+      return 'FG_DISPATCH';
     }
     return 'PENDING';
   });
   const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>(() =>
     activeSubTab === 'GRN_REGISTER' ? 'COMPLETED' : 'PENDING'
   );
-  const [stockViewMode, setStockViewMode] = useState<'LEDGER' | 'DEMANDS' | 'ISSUE_SLIPS'>(() => {
+  const [stockViewMode, setStockViewMode] = useState<'LEDGER' | 'DEMANDS' | 'ISSUE_SLIPS' | 'RETURNS'>(() => {
     if (activeSubTab === 'REQUISITIONS') return 'DEMANDS';
     if (activeSubTab === 'ISSUED_SLIPS') return 'ISSUE_SLIPS';
+    if (activeSubTab === 'RETURNS') return 'RETURNS';
     return 'LEDGER';
   });
 
@@ -161,19 +162,21 @@ export const StoresView: React.FC = () => {
     } else if (activeSubTab === 'ISSUED_SLIPS') {
       setActiveTab('TRACKER');
       setStockViewMode('ISSUE_SLIPS');
+    } else if (activeSubTab === 'RETURNS') {
+      setActiveTab('TRACKER');
+      setStockViewMode('RETURNS');
     } else if (activeSubTab === 'TRACKER') {
       setActiveTab('TRACKER');
       setStockViewMode('LEDGER');
-    } else if (activeSubTab === 'RETURNS' || activeSubTab === 'FG_DISPATCH') {
-      setActiveTab(activeSubTab);
+    } else if (activeSubTab === 'FG_DISPATCH') {
+      setActiveTab('FG_DISPATCH');
     }
   }, [activeSubTab]);
-  type StoresTabKey = 'TRACKER' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING';
+  type StoresTabKey = 'TRACKER' | 'FG_DISPATCH' | 'PENDING';
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<StoresTabKey, ListFilterState>>({
     TRACKER: { ...DEFAULT_LIST_FILTERS },
-    RETURNS: { ...DEFAULT_LIST_FILTERS },
     FG_DISPATCH: { ...DEFAULT_LIST_FILTERS },
     PENDING: { ...DEFAULT_LIST_FILTERS }
   });
@@ -187,7 +190,9 @@ export const StoresView: React.FC = () => {
           ? 'REQUISITIONS'
           : stockViewMode === 'ISSUE_SLIPS'
             ? 'ISSUED_SLIPS'
-            : 'TRACKER'
+            : stockViewMode === 'RETURNS'
+              ? 'RETURNS'
+              : 'TRACKER'
       );
     } else {
       setActiveSubTab(tab);
@@ -825,8 +830,8 @@ export const StoresView: React.FC = () => {
   );
 
   const filteredReturnSlips = useMemo(
-    () => plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, filtersByTab.RETURNS, searchQuery)),
-    [plantBalanceReturnSlips, filtersByTab.RETURNS, searchQuery, jobCards]
+    () => plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, filtersByTab.TRACKER, searchQuery)),
+    [plantBalanceReturnSlips, filtersByTab.TRACKER, searchQuery, jobCards]
   );
 
   const plantStockBatches = useMemo(
@@ -895,6 +900,9 @@ export const StoresView: React.FC = () => {
       if (stockViewMode === 'ISSUE_SLIPS') {
         return allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, draft, searchQuery)).length;
       }
+      if (stockViewMode === 'RETURNS') {
+        return plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, draft, searchQuery)).length;
+      }
       return stockLedgerData.groups.filter(g => matchesStockLedgerGroup(g, draft, searchQuery)).length;
     }
     if (activeTab === 'PENDING') {
@@ -902,7 +910,6 @@ export const StoresView: React.FC = () => {
         ? pendingJobs.filter(j => matchesPendingFilters(j, draft, searchQuery)).length
         : plantGrnList.filter(g => matchesGrnFilters(g, draft, searchQuery)).length;
     }
-    if (activeTab === 'RETURNS') return plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, draft, searchQuery)).length;
     if (activeTab === 'FG_DISPATCH') return plantFgSlips.filter(s => matchesFgFilters(s, draft, searchQuery)).length;
     return 0;
   };
@@ -938,6 +945,27 @@ export const StoresView: React.FC = () => {
           statusOptions: [
             { value: 'FIFO_OK', label: 'FIFO OK' },
             { value: 'FIFO_OVERRIDE', label: 'FIFO Override' }
+          ]
+        };
+      }
+      if (stockViewMode === 'RETURNS') {
+        return {
+          title: 'Filter Return Slips (RTN)',
+          partyOptions: collectParties(
+            plantBalanceReturnSlips.map(s => jobCards.find(j => j.jobCardId === s.jobCardNo)?.customer || s.returnedBy)
+          ),
+          partyLabel: 'Customer / Returned By',
+          dateLabel: 'Return Date Range',
+          categoryLabel: 'Source',
+          categoryOptions: [
+            { value: 'AUTO_CUTOFF', label: 'Auto 20:45 Cutoff' },
+            { value: 'MANUAL', label: 'Manual Return' }
+          ],
+          statusLabel: 'Store Verification',
+          statusOptions: [
+            { value: 'PENDING', label: 'Pending Verification' },
+            { value: 'ACCEPTED', label: 'Restocked' },
+            { value: 'DISCREPANT', label: 'Discrepancy' }
           ]
         };
       }
@@ -988,27 +1016,6 @@ export const StoresView: React.FC = () => {
         statusOptions: [
           { value: 'Accepted', label: 'Accepted' },
           { value: 'Part Accepted', label: 'Part Accepted' }
-        ]
-      };
-    }
-    if (activeTab === 'RETURNS') {
-      return {
-        title: 'Filter Return Slips (RTN)',
-        partyOptions: collectParties(
-          plantBalanceReturnSlips.map(s => jobCards.find(j => j.jobCardId === s.jobCardNo)?.customer || s.returnedBy)
-        ),
-        partyLabel: 'Customer / Returned By',
-        dateLabel: 'Return Date Range',
-        categoryLabel: 'Source',
-        categoryOptions: [
-          { value: 'AUTO_CUTOFF', label: 'Auto 20:45 Cutoff' },
-          { value: 'MANUAL', label: 'Manual Return' }
-        ],
-        statusLabel: 'Store Verification',
-        statusOptions: [
-          { value: 'PENDING', label: 'Pending Verification' },
-          { value: 'ACCEPTED', label: 'Restocked' },
-          { value: 'DISCREPANT', label: 'Discrepancy' }
         ]
       };
     }
@@ -1067,11 +1074,6 @@ export const StoresView: React.FC = () => {
   };
 
   const getTabTitleSummary = (): string => {
-    if (activeTab === 'RETURNS') {
-      return filteredReturnSlips.length === plantBalanceReturnSlips.length
-        ? `${plantBalanceReturnSlips.length} Returns`
-        : `${filteredReturnSlips.length} of ${plantBalanceReturnSlips.length} Returns`;
-    }
     if (activeTab === 'FG_DISPATCH') {
       return filteredFgSlips.length === plantFgSlips.length
         ? `${plantFgSlips.length} FG Lots`
@@ -1135,24 +1137,6 @@ export const StoresView: React.FC = () => {
             activeTab === 'TRACKER' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
             {stockLedgerData.groups.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleSelectStoreTab('RETURNS')}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-            activeTab === 'RETURNS'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <RotateCcw className={`w-3.5 h-3.5 ${activeTab === 'RETURNS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Returns</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'RETURNS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {plantBalanceReturnSlips.length}
           </span>
         </button>
 
@@ -1298,6 +1282,29 @@ export const StoresView: React.FC = () => {
                     {allIssuedSlips.length}
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockViewMode('RETURNS');
+                    setActiveSubTab('RETURNS');
+                  }}
+                  className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    stockViewMode === 'RETURNS'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <RotateCcw className={`w-3.5 h-3.5 ${stockViewMode === 'RETURNS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Returns</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      stockViewMode === 'RETURNS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                    }`}
+                  >
+                    {plantBalanceReturnSlips.length}
+                  </span>
+                </button>
               </div>
             ) : (
               <span className="hidden md:inline text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
@@ -1339,9 +1346,9 @@ export const StoresView: React.FC = () => {
           </div>
 
           {/* Right: Compact h-8 Tab-Specific Action */}
-          {(activeTab === 'RETURNS' || (activeTab === 'FG_DISPATCH' && selectedFgSlipsList.length > 0)) && (
+          {((activeTab === 'TRACKER' && stockViewMode === 'RETURNS') || (activeTab === 'FG_DISPATCH' && selectedFgSlipsList.length > 0)) && (
             <div className="order-2 md:order-3 ml-auto md:ml-0 flex items-center gap-1.5 shrink-0">
-              {activeTab === 'RETURNS' ? (
+              {activeTab === 'TRACKER' && stockViewMode === 'RETURNS' ? (
                 <>
                   <button
                     type="button"
@@ -1798,6 +1805,178 @@ export const StoresView: React.FC = () => {
           </div>
         </div>
           )}
+
+          {stockViewMode === 'RETURNS' && (
+            <div className="p-3 sm:p-4 space-y-3">
+              {filteredReturnSlips.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
+                  <RotateCcw className="w-8 h-8 text-[#979799] mx-auto" />
+                  <p className="font-serif text-base text-[#17191c]">
+                    {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                      ? 'No Matching Balance Return Slips'
+                      : 'Koi Balance Return Slip Pending Nahi Hai'}
+                  </p>
+                  <p className="text-[11px] text-[#777b86]">
+                    {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                      ? 'Active search ya filters se koi RTN slip match nahi hui.'
+                      : 'Floor se wapas aane wale unconsumed material ki return entry ya 20:45 cutoff slips yahan dikhengi.'}
+                  </p>
+                  {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">RTN SLIP NO</th>
+                          <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
+                          <th className="py-2.5 px-3 w-[30%]">PARTY / RETURNED BY</th>
+                          <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
+                          <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredReturnSlips.map((slip, idx) => {
+                          const isPending = slip.status === 'Pending Store Verification';
+                          const isDiscrepant = slip.status === 'Discrepancy Flagged';
+                          const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
+                          const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
+                          const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
+                          const partyLabel = matchedJc?.customer || slip.returnedBy;
+                          const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
+                          const primaryUom = slip.lines[0]?.uom || 'Pcs';
+
+                          return (
+                            <tr key={slip.rtnNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="Pending return slip" />
+                                  <span className="truncate">{slip.rtnNo}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                                {formatDateDDMMYYYY(slip.date)}
+                              </td>
+                              <td className="py-2.5 px-3 min-w-0">
+                                <div className="font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={partyLabel}>
+                                  {partyLabel}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                                <span
+                                  className={`font-mono font-bold text-xs lg:text-[13px] ${
+                                    isDiscrepant ? 'text-rose-700' : isPending ? 'text-[#8a6521]' : 'text-[#17191c]'
+                                  }`}
+                                >
+                                  {totalCounted.toLocaleString('en-IN')} {primaryUom}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markStoreRecordSeen(`RTN:${slip.rtnNo}`);
+                                    setSelectedReturnSlipForView(slip);
+                                  }}
+                                  className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                  title="View Balance Return Details & Restock"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced 4-Row Cards */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredReturnSlips.map((slip, idx) => {
+                      const isPending = slip.status === 'Pending Store Verification';
+                      const isDiscrepant = slip.status === 'Discrepancy Flagged';
+                      const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
+                      const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
+                      const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
+                      const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
+                      const partyLabel = matchedJc?.customer || slip.returnedBy;
+                      const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
+                      const primaryUom = slip.lines[0]?.uom || 'Pcs';
+                      const shortStatus = isDiscrepant ? 'Discrepancy' : isPending ? 'Pending Verify' : 'Restocked';
+                      const statusToneClass = isDiscrepant
+                        ? 'text-rose-700'
+                        : isPending
+                          ? 'text-amber-700'
+                          : 'text-[#8a6521]';
+
+                      return (
+                        <div key={slip.rtnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="Pending return slip" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                                {slip.rtnNo}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {formatDateDDMMYYYY(slip.date)}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0" title={partyLabel}>
+                              {partyLabel}
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {slip.jobCardNo}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">
+                              {slip.lines.length} Item{slip.lines.length === 1 ? '' : 's'} • {isAuto ? 'Auto 20:45' : 'Manual'}
+                            </span>
+                            <span className="font-mono font-bold text-[#17191c] shrink-0">
+                              Count: {totalCounted.toLocaleString('en-IN')} {primaryUom}
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className={`font-mono font-bold text-xs ${statusToneClass}`}>
+                              {shortStatus}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
+                                setSelectedReturnSlipForView(slip);
+                              }}
+                              className="h-8 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 active:scale-95 shadow-2xs"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </>
       )}
 
@@ -2165,186 +2344,7 @@ export const StoresView: React.FC = () => {
       )}
 
       {/* ====================================================================== */}
-      {/* TAB 7: PRODUCTION BALANCE RETURN SLIPS (RTN) & RECONCILIATION          */}
-      {/* ====================================================================== */}
-      {activeTab === 'RETURNS' && (
-        <div className="p-3 sm:p-4 space-y-3">
-          {filteredReturnSlips.length === 0 ? (
-            <div className="p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
-              <RotateCcw className="w-8 h-8 text-[#979799] mx-auto" />
-              <p className="font-serif text-base text-[#17191c]">
-                {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
-                  ? 'No Matching Balance Return Slips'
-                  : 'Koi Balance Return Slip Pending Nahi Hai'}
-              </p>
-              <p className="text-[11px] text-[#777b86]">
-                {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
-                  ? 'Active search ya filters se koi RTN slip match nahi hui.'
-                  : 'Floor se wapas aane wale unconsumed material ki return entry ya 20:45 cutoff slips yahan dikhengi.'}
-              </p>
-              {plantBalanceReturnSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
-                <button
-                  type="button"
-                  onClick={clearCurrentSearchAndFilters}
-                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                >
-                  Clear Search &amp; Filters
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
-              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
-                <table className="w-full table-fixed text-left text-xs">
-                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
-                    <tr>
-                      <th className="py-2.5 px-3 w-[20%]">RTN SLIP NO</th>
-                      <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[30%]">PARTY / RETURNED BY</th>
-                      <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
-                      <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                    {filteredReturnSlips.map((slip, idx) => {
-                      const isPending = slip.status === 'Pending Store Verification';
-                      const isDiscrepant = slip.status === 'Discrepancy Flagged';
-                      const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
-                      const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
-                      const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
-                      const partyLabel = matchedJc?.customer || slip.returnedBy;
-                      const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
-                      const primaryUom = slip.lines[0]?.uom || 'Pcs';
-
-                      return (
-                        <tr key={slip.rtnNo || idx} className="hover:bg-[#fafafb] transition-colors">
-                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <UnreadRecordDot show={isUnread} title="Pending return slip" />
-                              <span className="truncate">{slip.rtnNo}</span>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
-                            {formatDateDDMMYYYY(slip.date)}
-                          </td>
-                          <td className="py-2.5 px-3 min-w-0">
-                            <div className="font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={partyLabel}>
-                              {partyLabel}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
-                            <span
-                              className={`font-mono font-bold text-xs lg:text-[13px] ${
-                                isDiscrepant ? 'text-rose-700' : isPending ? 'text-[#8a6521]' : 'text-[#17191c]'
-                              }`}
-                            >
-                              {totalCounted.toLocaleString('en-IN')} {primaryUom}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markStoreRecordSeen(`RTN:${slip.rtnNo}`);
-                                setSelectedReturnSlipForView(slip);
-                              }}
-                              className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                              title="View Balance Return Details & Restock"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View Details</span>
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* MOBILE & TABLET VIEW (<1024px): Balanced 4-Row Cards (Matches Stock Ledger & Floor Demands) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-                {filteredReturnSlips.map((slip, idx) => {
-                  const isPending = slip.status === 'Pending Store Verification';
-                  const isDiscrepant = slip.status === 'Discrepancy Flagged';
-                  const isAccepted = slip.status === 'Accepted' || slip.status === 'Closed with Supervisor Sign-off';
-                  const isAuto = slip.isAutoGenerated || slip.generationType === 'PLANT_CLOSING_AUTO';
-                  const isUnread = !isAccepted && Boolean(slip.rtnNo) && isStoreRecordUnread(`RTN:${slip.rtnNo}`);
-                  const matchedJc = jobCards.find(j => j.jobCardNo === slip.jobCardNo || j.jobCardId === slip.jobCardNo);
-                  const partyLabel = matchedJc?.customer || slip.returnedBy;
-                  const totalCounted = slip.lines.reduce((acc, l) => acc + Number(l.storeCountedQty || 0), 0);
-                  const primaryUom = slip.lines[0]?.uom || 'Pcs';
-                  const shortStatus = isDiscrepant ? 'Discrepancy' : isPending ? 'Pending Verify' : 'Restocked';
-                  const statusToneClass = isDiscrepant
-                    ? 'text-rose-700'
-                    : isPending
-                      ? 'text-amber-700'
-                      : 'text-[#8a6521]';
-
-                  return (
-                    <div key={slip.rtnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
-                      {/* Row 1: RTN No + Return Date */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <UnreadRecordDot show={isUnread} title="Pending return slip" />
-                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
-                            {slip.rtnNo}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                          {formatDateDDMMYYYY(slip.date)}
-                        </span>
-                      </div>
-
-                      {/* Row 2: Party / Returned By + Job Card No */}
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0" title={partyLabel}>
-                          {partyLabel}
-                        </div>
-                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                          {slip.jobCardNo}
-                        </span>
-                      </div>
-
-                      {/* Row 3: Items & Source + Total Returned Count */}
-                      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
-                        <span className="text-[#777b86] truncate">
-                          {slip.lines.length} Item{slip.lines.length === 1 ? '' : 's'} • {isAuto ? 'Auto 20:45' : 'Manual'}
-                        </span>
-                        <span className="font-mono font-bold text-[#17191c] shrink-0">
-                          Count: {totalCounted.toLocaleString('en-IN')} {primaryUom}
-                        </span>
-                      </div>
-
-                      {/* Row 4: Verification Status + View Details Button */}
-                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-                        <span className={`font-mono font-bold text-xs ${statusToneClass}`}>
-                          {shortStatus}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markStoreRecordSeen(`RTN:${slip.rtnNo}`);
-                            setSelectedReturnSlipForView(slip);
-                          }}
-                          className="h-8 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0 active:scale-95 shadow-2xs"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>View Details</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* ====================================================================== */}
-      {/* TAB 8: FINISHED GOODS (FG) STORE CUSTODY & DISPATCH RELEASE            */}
+      {/* TAB 3: FINISHED GOODS (FG) STORE CUSTODY & DISPATCH RELEASE            */}
       {/* ====================================================================== */}
       {activeTab === 'FG_DISPATCH' && (() => {
         const allFilteredSelected =
