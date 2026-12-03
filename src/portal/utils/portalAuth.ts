@@ -185,6 +185,15 @@ export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
   if (user.role === 'SUPER_ADMIN') return true;
   if (tab === 'user_management') return false;
 
+  if (tab === 'calibration') {
+    if (user.role === 'DIRECTOR' || user.role === 'PLANT_HEAD') return true;
+    if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
+      return user.allowedModules.includes('calibration') || user.allowedModules.includes('qa');
+    }
+    const preset = ROLE_PRESETS[user.role];
+    return preset ? preset.defaultModules.includes('calibration') || preset.defaultModules.includes('qa') : false;
+  }
+
   if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
     return user.allowedModules.includes(tab);
   }

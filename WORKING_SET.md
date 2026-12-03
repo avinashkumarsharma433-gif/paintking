@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Add Collapsible "Development" Card in Left Sidebar Hosting Calibration (`PortalSidebar.tsx`, `PortalApp.tsx`, `portalAuth.ts`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `__development__`): Added dedicated collapsible **Development** (`WIP • N`) drawer card at the bottom of the left sidebar hosting upcoming/unfinalized modules, starting with **Equipment Calibration** (`PK-MTN-CAL-01`).
+    - `src/portal/PortalApp.tsx` (`CalibrationView` route) & `src/portal/utils/portalAuth.ts` (`canAccessPortalTab`): Reconnected `case 'calibration': return <CalibrationView />` and permitted Director/Plant Head/QA access so Calibration opens cleanly from the Development drawer while staying hidden from QA Hub tabs.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Remove Equipment Calibration From Sidebar & QA Tabs (`PortalSidebar.tsx`, `PortalApp.tsx`, `QAView.tsx`, `portalAuth.ts`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx`, `src/portal/PortalApp.tsx`, `src/portal/utils/portalAuth.ts`: Removed Equipment Calibration menu entry, `CalibrationView` route, and `ALL_PORTAL_MODULES` toggle while keeping `PortalTab` backwards-compatible for stored state.
@@ -55,8 +61,3 @@
     - `src/portal/components/FPAModal.tsx` (`glossGU`, search `Gloss (60° GU)`): Added optional `Gloss (60° GU)` numeric input beside `Paint Viscosity (s) *` in `Line Parameter Verification`, resetting on open and persisting on submit in both modes.
     - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`) & `src/portal/views/QAView.tsx` (`selectedFpaToView`): Included Gloss (`GU`) alongside Ford-4 Viscosity in FPA PDF and Details modal when entered.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Real Paint Description, Colour/Finish & Assignment Resolution (`FPAModal.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`useEffect`, search `collectedShades`): Removed fake `"Multi-Colour / Painter-Wise Industrial Basecoat"` and `${partDescription} Family` fabrications; resolved real Paint Description & Colour/Finish across linked `painterAssignments` (`colorShade`, `plannedMaterials`), `matchingRequisitions` (`colorName`, `painterDemands`, `requisitionLines`), `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`, showing `N/A` cleanly when unlinked.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

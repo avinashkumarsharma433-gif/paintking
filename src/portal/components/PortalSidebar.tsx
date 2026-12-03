@@ -11,6 +11,8 @@ import {
   X,
   UserCheck,
   Users,
+  Wrench,
+  Code2,
   ChevronRight,
   Paintbrush,
   Building2,
@@ -270,6 +272,30 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
 
   const visibleItems = navItems.filter(item => canAccessPortalTab(currentUser, item.id));
 
+  // Staging / Work-In-Progress Modules grouped under Left Sidebar "Development" card
+  const devItems: Array<{
+    id: PortalTab;
+    label: string;
+    subtitle: string;
+    docCode: string;
+    icon: any;
+    badge?: string;
+    defaultSubTab?: string;
+  }> = [
+    {
+      id: 'calibration',
+      label: 'Equipment Calibration',
+      subtitle: 'Gauges & Due Register',
+      docCode: 'PK-MTN-CAL-01',
+      icon: Wrench,
+      badge: 'Draft',
+      defaultSubTab: 'EQUIPMENT_REG'
+    }
+  ];
+  const visibleDevItems = devItems.filter(item => canAccessPortalTab(currentUser, item.id));
+  const isDevSectionActive = visibleDevItems.some(d => d.id === activeTab);
+  const isDevExpanded = expandedSections['__development__'] ?? isDevSectionActive;
+
   const handleTabClick = (item: typeof navItems[0]) => {
     onSelectTab(item.id);
     if (item.subItems.length > 0) {
@@ -491,6 +517,125 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
             </div>
           );
         })}
+
+        {/* Dedicated Collapsible "Development" Staging Card for Work-in-Progress Modules */}
+        {visibleDevItems.length > 0 && (
+          <div
+            className={`rounded-[16px] transition border overflow-hidden ${
+              isDevSectionActive
+                ? 'border-[#f4e5be] bg-white shadow-xs ring-1 ring-[#c09748]/30'
+                : 'border-dashed border-[#dcdfe4] bg-[#fafafb]/70 hover:border-[#c09748]/60'
+            }`}
+          >
+            <div
+              className={`w-full flex items-center justify-between p-2.5 transition select-none cursor-pointer ${
+                isDevSectionActive ? 'bg-[#faf7ed]' : 'hover:bg-[#fafafb]'
+              }`}
+              onClick={() => toggleSection('__development__')}
+            >
+              <div className="flex items-start gap-2.5 flex-1 min-w-0 pr-1">
+                <div
+                  className={`mt-0.5 p-1.5 rounded-[10px] shrink-0 transition ${
+                    isDevSectionActive ? 'bg-[#c09748] text-white shadow-xs' : 'bg-[#f2f2f3] text-[#777b86]'
+                  }`}
+                >
+                  <Code2 className="w-4 h-4" />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-bold leading-tight text-[#17191c]">
+                      Development
+                    </span>
+                    <span className="px-2 py-0.2 rounded-full text-[9px] font-bold shrink-0 tracking-tight bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]">
+                      WIP • {visibleDevItems.length}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[#777b86] font-mono leading-tight mt-0.5 truncate">
+                    Upcoming &amp; Draft Modules
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleSection('__development__');
+                }}
+                className={`p-1.5 rounded-full hover:bg-black/5 text-[#777b86] hover:text-[#17191c] transition shrink-0 cursor-pointer ml-1 ${
+                  isDevExpanded ? 'text-[#c09748]' : ''
+                }`}
+                aria-label="Toggle Development modules"
+                title="Toggle Development modules"
+              >
+                <ChevronRight
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${isDevExpanded ? 'rotate-90 text-[#c09748]' : ''}`}
+                />
+              </button>
+            </div>
+
+            <AnimatePresence initial={false}>
+              {isDevExpanded && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: 'easeInOut' }}
+                  className="overflow-hidden bg-[#fafafb] border-t border-[#ececec]/60"
+                >
+                  <div className="p-2 space-y-1">
+                    {visibleDevItems.map(dev => {
+                      const DevIcon = dev.icon;
+                      const isDevItemActive = activeTab === dev.id;
+                      return (
+                        <button
+                          key={dev.id}
+                          type="button"
+                          onClick={() => handleSubItemClick(dev.id, dev.defaultSubTab || '')}
+                          className={`w-full text-left p-2 rounded-[12px] border flex items-center justify-between gap-2 transition cursor-pointer ${
+                            isDevItemActive
+                              ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] shadow-2xs'
+                              : 'bg-white border-[#ececec] text-[#17191c] hover:border-[#f4e5be] hover:bg-[#faf7ed]/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div
+                              className={`p-1 rounded-lg shrink-0 ${
+                                isDevItemActive ? 'bg-[#c09748] text-white' : 'bg-[#f2f2f3] text-[#777b86]'
+                              }`}
+                            >
+                              <DevIcon className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold truncate leading-tight">
+                                {dev.label}
+                              </div>
+                              <div className="text-[9.5px] font-mono text-[#777b86] truncate">
+                                {dev.docCode} • {dev.subtitle}
+                              </div>
+                            </div>
+                          </div>
+                          {dev.badge && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold shrink-0 ${
+                                isDevItemActive
+                                  ? 'bg-[#c09748] text-white'
+                                  : 'bg-[#f2f2f3] text-[#777b86]'
+                              }`}
+                            >
+                              {isDevItemActive ? 'Active' : dev.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
       </nav>
 
       {/* ISO QMS Standard Footer in Sidebar */}

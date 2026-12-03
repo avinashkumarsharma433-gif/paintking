@@ -11,6 +11,7 @@ import { QAView } from './views/QAView';
 import { PackingView } from './views/PackingView';
 import { GatePassView } from './views/GatePassView';
 import { HRSuiteView } from './views/HRSuiteView';
+import { CalibrationView } from './views/CalibrationView';
 import { PainterWorkspaceView } from './views/PainterWorkspaceView';
 import { PortalLoginView } from './views/PortalLoginView';
 import { UserManagementView } from './views/UserManagementView';
@@ -182,6 +183,8 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
         return <GatePassView />;
       case 'hr_leave':
         return <HRSuiteView />;
+      case 'calibration':
+        return <CalibrationView />;
       case 'user_management':
         return <UserManagementView />;
       default:
