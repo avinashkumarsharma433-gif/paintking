@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Remove Equipment Calibration From Sidebar & QA Tabs (`PortalSidebar.tsx`, `PortalApp.tsx`, `QAView.tsx`, `portalAuth.ts`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx`, `src/portal/PortalApp.tsx`, `src/portal/utils/portalAuth.ts`: Removed Equipment Calibration menu entry, `CalibrationView` route, and `ALL_PORTAL_MODULES` toggle while keeping `PortalTab` backwards-compatible for stored state.
+    - `src/portal/views/QAView.tsx` (`activeSubTab`, `CALIBRATION`): Removed Calibration tab button, `CalibrationView` section, and unused imports cleanly while preserving `CalibrationView.tsx` & store data for future re-enabling.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Canonical 2-Zone Business Details Card Across All QC Creation Forms (`QCBusinessDetailsCard.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
   - Files touched:
     - `src/portal/components/QCBusinessDetailsCard.tsx` (`QCBusinessDetailsCard`, `buildProductionQcBusinessProps`): Extracted shared PaintKing 2-Zone editorial Business Details card (`Zone 1` Champagne Hero Strip + `Zone 2` `#fafafb` Metadata Grid with `'N/A'` fallbacks).
@@ -53,10 +59,4 @@
 - 2026-12-03: Real Paint Description, Colour/Finish & Assignment Resolution (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`useEffect`, search `collectedShades`): Removed fake `"Multi-Colour / Painter-Wise Industrial Basecoat"` and `${partDescription} Family` fabrications; resolved real Paint Description & Colour/Finish across linked `painterAssignments` (`colorShade`, `plannedMaterials`), `matchingRequisitions` (`colorName`, `painterDemands`, `requisitionLines`), `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`, showing `N/A` cleanly when unlinked.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Real MIN/StockBatch/AssignmentLog Chemical Linking & N/A Fallbacks (`FPAModal.tsx`, `pdfStandardHeader.ts`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`matchingRequisitions`, `linkedAssignmentLogs`, `renderTraceabilityDetailsCard`, search `Paint Batch No`): Removed fake `'Inward Linked'` and hardcoded painter/booth fallback strings, replacing all unavailable fields with `'N/A'`; fixed real batch linking by reading Store MIN `requisitionLines[].issuedLines`, `batchLines` joined with `stockBatches` by `batchId`, `assignmentMaterialLogs` + `painterAssignments[].materialLogs`, `paintMixing`, and GRN/itemCode/WO-linked `materialInwardLogs`.
-    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`, search `PAINT & THINNER BATCH NO.`): Replaced `'-'` fallbacks with `'N/A'` cleanly to match UI.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

@@ -46,12 +46,6 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
     docCode: 'PK-QA-001',
   },
   {
-    id: 'calibration',
-    label: 'Equipment Calibration',
-    description: 'NABL certified gauges, DFT & spectrophotometer register',
-    docCode: 'PK-MTN-CAL-01',
-  },
-  {
     id: 'packing',
     label: 'Packing & Box QR',
     description: 'Carton box splitting, QR labels & traceability',

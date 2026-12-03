@@ -11,7 +11,6 @@ import {
   X,
   UserCheck,
   Users,
-  Wrench,
   ChevronRight,
   Paintbrush,
   Building2,
@@ -252,21 +251,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Recognition Lab (Admin)', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
         { label: 'Payroll & OT Wages', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
         { label: 'Shift Rules & Holidays', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
-      ]
-    },
-    {
-      id: 'calibration',
-      label: 'Equipment Calibration',
-      subtitle: 'NABL Certified Gauges & Ovens',
-      docCode: 'PK-MTN-CAL-01',
-      icon: Wrench,
-      badge: 'NABL Certified',
-      badgeColor: 'bg-emerald-50 border border-emerald-200 text-emerald-800',
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'QA_QC', 'MANAGER_QA', 'PRODUCTION', 'STORES'],
-      subItems: [
-        { label: 'Master Equipment Register', subTab: 'EQUIPMENT_REG' },
-        { label: 'DFT & Gloss Meter Calibration', subTab: 'GAUGES' },
-        { label: 'Calibration Due & Recertification', subTab: 'CAL_DUE' }
       ]
     },
     {

@@ -25,7 +25,6 @@ import {
   Truck,
   ChevronRight,
   Trash2,
-  Wrench,
   Mail,
   Pencil
 } from 'lucide-react';
@@ -50,7 +49,6 @@ import { FPAModal } from '../components/FPAModal';
 import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { CalibrationView } from './CalibrationView';
 import { matchesPlant } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
@@ -93,14 +91,13 @@ export const QAView: React.FC = () => {
     submitPreSprayIQC,
     submitFinalQA,
     materialRequisitions,
-    calibrationList,
-    activePlant, 
+    activePlant,
     currentUser,
     activeSubTab: globalSubTab,
     setActiveSubTab: setGlobalSubTab
   } = usePortalStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
+  const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
     if (currentUser.role === 'FPA_IPQC_INSPECTOR') return 'FPA';
     if (currentUser.role === 'OQC_PDI_INSPECTOR') return 'OQC';
     return 'IQC';
@@ -114,12 +111,12 @@ export const QAView: React.FC = () => {
     } else if (globalSubTab === 'IQC') {
       setIqcViewTab('PENDING');
       setActiveSubTab('IQC');
-    } else if (globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'CALIBRATION' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
+    } else if (globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
       setActiveSubTab(globalSubTab as any);
     }
   }, [globalSubTab]);
 
-  type QaTabKey = 'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION';
+  type QaTabKey = 'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI';
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<QaTabKey, ListFilterState>>({
@@ -127,8 +124,7 @@ export const QAView: React.FC = () => {
     FPA: { ...DEFAULT_LIST_FILTERS },
     IPQC: { ...DEFAULT_LIST_FILTERS },
     OQC: { ...DEFAULT_LIST_FILTERS },
-    PDI: { ...DEFAULT_LIST_FILTERS },
-    CALIBRATION: { ...DEFAULT_LIST_FILTERS }
+    PDI: { ...DEFAULT_LIST_FILTERS }
   });
   const activeFilterKey: QaTabKey =
     activeSubTab === 'UNIVERSAL_IQC' || activeSubTab === 'UNIVERSAL_QA' ? 'IQC' : activeSubTab;
@@ -849,7 +845,7 @@ export const QAView: React.FC = () => {
         ? `${filteredPendingPdiReleases.length} Pending PDI Lot${filteredPendingPdiReleases.length === 1 ? '' : 's'}`
         : `${filteredClearedPdiReleases.length} Cleared PDI Cert${filteredClearedPdiReleases.length === 1 ? '' : 's'}`;
     }
-    return `${calibrationList.length} Calibration Gauges`;
+    return '';
   };
 
   const getQaSearchPlaceholder = () => {
@@ -1974,33 +1970,10 @@ export const QAView: React.FC = () => {
             {pdiPendingCount > 0 ? `${pdiPendingCount} Due` : clearedPdiReleases.length}
           </span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => handleSelectQaTab('CALIBRATION')}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
-            activeSubTab === 'CALIBRATION'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <Wrench className={`w-3.5 h-3.5 ${activeSubTab === 'CALIBRATION' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Calibration</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            calibrationList.some(c => c.status === 'Overdue (Locked)')
-              ? 'bg-rose-100 text-rose-900'
-              : calibrationList.some(c => c.status === 'Due Soon')
-                ? 'bg-amber-100 text-amber-900'
-                : activeSubTab === 'CALIBRATION' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {calibrationList.filter(c => c.status === 'Calibrated (Valid)').length}/{calibrationList.length}
-          </span>
-        </button>
       </div>
 
       {/* Unified QA Gate Container (IQC, FPA, IPQC, OQC, PDI) */}
-      {activeSubTab !== 'CALIBRATION' && (
-        <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
           {/* Unified Toolbar: Serif Title Summary + Compact Search + Filter Trigger */}
           <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
             <div className="hidden md:flex items-center gap-2 shrink-0">
@@ -4596,15 +4569,7 @@ export const QAView: React.FC = () => {
           )}
         </div>
       )}
-        </div>
-      )}
-
-      {/* GATE 6: MEASURING GAUGES & CALIBRATION MASTER */}
-      {activeSubTab === 'CALIBRATION' && (
-        <div className="space-y-4 sm:space-y-6">
-          <CalibrationView />
-        </div>
-      )}
+      </div>
 
       {/* MODAL 1: NEW IQC INCOMING SUBSTRATE FORM (WITH SMART PARTY SEARCH & 1-TAP ALL PASS) */}
       {showIqcModal && (
