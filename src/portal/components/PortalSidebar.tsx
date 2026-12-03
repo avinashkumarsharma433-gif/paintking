@@ -325,7 +325,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                           (activeSubTab === sub.subTab ||
                             (!activeSubTab && sIdx === 0) ||
                             (item.id === 'stores' && sub.subTab === 'PENDING' && activeSubTab === 'GRN_REGISTER') ||
-                            (item.id === 'stores' && sub.subTab === 'TRACKER' && (activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS' || activeSubTab === 'RETURNS')) ||
+                            (item.id === 'stores' && sub.subTab === 'TRACKER' && (activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS')) ||
                             (item.id === 'packing' && sub.subTab === 'fg_labels' && (activeSubTab === 'PACKING_SLIPS' || activeSubTab === 'TRACEABILITY' || activeSubTab === 'PALLET')) ||
                             (item.id === 'qa' && !activeSubTab && sub.subTab === 'IQC'));
                         return (
@@ -587,7 +587,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
   const {
     currentUser,
     openOverrunCount,
-    balanceReturnSlips,
     setActiveSubTab
   } = usePortalStore();
 
@@ -616,9 +615,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     }));
   };
 
-  const pendingReturnsCount =
-    balanceReturnSlips?.filter(r => r.status === 'Pending Store Verification').length || 0;
-
   const navItems: NavModuleItem[] = [
     {
       id: 'dashboard',
@@ -645,8 +641,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       id: 'stores',
       label: 'Stores & Inward GRN',
       icon: Boxes,
-      badge: pendingReturnsCount > 0 ? `${pendingReturnsCount} Returns` : null,
-      badgeColor: 'bg-amber-50 border border-amber-200 text-amber-800',
+      badge: null,
       roles: ['DIRECTOR', 'PLANT_HEAD', 'STORES'],
       subItems: [
         { label: 'Inward GRN', subTab: 'PENDING' },

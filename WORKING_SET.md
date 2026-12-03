@@ -1,9 +1,9 @@
 # WORKING SET
 
-- 2026-12-03: Merge Floor Demands, Issue Slips & Returns Under Unified Stock & Issues Tab (`StoresView.tsx`, `PortalSidebar.tsx`)
+- 2026-12-03: Remove Returns Tab, 20:45 Cutoff & 4 Returns Badge From Store (`StoresView.tsx`, `PortalSidebar.tsx`)
   - Files touched:
-    - `src/portal/views/StoresView.tsx` (`stockViewMode`, `handleSelectStoreTab`, search `Stock & Issues`): Unified `Stock Ledger`, `Floor Demands` (`REQUISITIONS`), `Issue Slips` (`ISSUED_SLIPS`), and `Returns` (`RETURNS`) inside one **`Stock & Issues`** (`TRACKER`) tab, reduced Store top pills to strictly **3 lifecycle tabs** (`Inward (GRN)`, `Stock & Issues`, `FG Dispatch`), placed inline mode switchers inside the card toolbar with conditional `20:45 Cutoff` / `Process Return (RTN)` CTA on `Returns`, eliminated stacked count headings, and persisted every inner switcher click to `setActiveSubTab`.
-    - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, `isSubActive`): Reduced Stores sidebar links to the matching **3 items** (`Inward GRN`, `Stock & Issues`, `FG Dispatch`) with parent highlights for `REQUISITIONS`/`ISSUED_SLIPS`/`RETURNS`/`GRN_REGISTER`.
+    - `src/portal/views/StoresView.tsx` (`stockViewMode`, `handleSelectStoreTab`, search `Stock & Issues`): Removed the unused `Returns` sub-view, `20:45 Cutoff` auto-return trigger, `BalanceReturnModal`, RTN details modal, and return filter/state dead code since chemicals follow `Issued = Used` and unpainted parts carry forward as Floor WIP (`Stock & Issues` now shows strictly `Stock Ledger` | `Floor Demands` | `Issue Slips`).
+    - `src/portal/components/PortalSidebar.tsx` (`stores.badge`, `isSubActive`, search `Stores & Inward GRN`): Removed the noisy `pendingReturnsCount` (`4 Returns`) amber badge and `RETURNS` sub-tab mapping from Stores navigation while leaving `JobCardsView` & store data untouched.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
 
 - 2026-12-03: Persist Active Sub-Tab Across Refresh Across All ERP Modules (`PortalStoreContext.tsx`, `PortalApp.tsx`, `PortalSidebar.tsx`, `StoresView.tsx`, `PackingView.tsx`, `QAView.tsx`, `JobCardsView.tsx`, `GatePassView.tsx`, `PainterWorkspaceView.tsx`)
