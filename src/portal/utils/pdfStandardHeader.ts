@@ -247,10 +247,45 @@ interface PdfProofPhotoItem {
   dataUrl: string;
 }
 
-const getValidProofPhotos = (
+const fetchImageAsDataUrl = async (url: string): Promise<string | undefined> => {
+  if (!url) return undefined;
+  if (url.startsWith('data:image/')) return url;
+  if (!/^https?:\/\//i.test(url)) return undefined;
+
+  try {
+    // Request JPEG directly when fetching from Cloudinary so jsPDF embeds cleanly without WebP issues
+    const normalizedUrl =
+      url.includes('res.cloudinary.com') && url.includes('/upload/') && !url.includes('/upload/f_jpg')
+        ? url.replace('/upload/', '/upload/f_jpg,q_85/')
+        : url;
+
+    const response = await fetch(normalizedUrl, { mode: 'cors' });
+    if (!response.ok) return undefined;
+    const blob = await response.blob();
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        resolve(typeof reader.result === 'string' && reader.result.startsWith('data:image/') ? reader.result : undefined);
+      };
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return undefined;
+  }
+};
+
+const getValidProofPhotosAsync = async (
   items: Array<{ label: string; dataUrl?: string }>
-): PdfProofPhotoItem[] =>
-  items.filter((item): item is PdfProofPhotoItem => Boolean(item.dataUrl && item.dataUrl.startsWith('data:image/')));
+): Promise<PdfProofPhotoItem[]> => {
+  const resolved = await Promise.all(
+    items.map(async (item) => {
+      const dataUrl = await fetchImageAsDataUrl(item.dataUrl || '');
+      return dataUrl ? { label: item.label, dataUrl } : null;
+    })
+  );
+  return resolved.filter((item): item is PdfProofPhotoItem => item !== null);
+};
 
 const appendProofPhotosPage = (
   doc: jsPDF,
@@ -2364,7 +2399,13 @@ export const downloadStandardGRNPdf = (grn: GoodsReceiptNote): void => {
  * Doc: PK-QA-FPA-001 | Issue Date: 01.01.2021 | Rev: 02 | Rev Date: 13.02.2021
  * =========================================================================
  */
-export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
+export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
+  const fpaProofPhotos = await getValidProofPhotosAsync([
+    { label: 'Manual FPA Report Sheet & Piece Proof Photo', dataUrl: fpa.manualReportPhotoUrl },
+    { label: 'Adhesion Tape Impression + Master Sample Photo', dataUrl: fpa.tapeSamplePhotoUrl },
+    { label: 'First Piece / Production Component Proof Photo', dataUrl: fpa.productionPiecePhotoUrl }
+  ]);
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -2941,11 +2982,6 @@ export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
   doc.setTextColor(100, 105, 115);
   doc.text('Golden Gate 2 Released', sig4X, currentY + 16.0);
 
-  const fpaProofPhotos = getValidProofPhotos([
-    { label: 'Manual FPA Report Sheet & Piece Proof Photo', dataUrl: fpa.manualReportPhotoUrl },
-    { label: 'Adhesion Tape Impression + Master Sample Photo', dataUrl: fpa.tapeSamplePhotoUrl },
-    { label: 'First Piece / Production Component Proof Photo', dataUrl: fpa.productionPiecePhotoUrl }
-  ]);
   const fpaTotalPages = fpaProofPhotos.length > 0 ? 2 : 1;
   const fpaFooterTitle =
     'PAINTKING • First Part Approval Report (Doc: PK-QA-FPA-001 • Rev.02) • ISO 9001:2015 and IATF 16949 Certified';
@@ -2984,7 +3020,11 @@ export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
  * 8 Time-Slot Matrix (Shift A: 08:00-20:00 & Shift B: 20:00-08:00), 10 Parameters
  * =========================================================================
  */
-export const downloadStandardIPQCPdf = (ipqc: IPQCRecord): void => {
+export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> => {
+  const ipqcProofPhotos = await getValidProofPhotosAsync([
+    { label: 'In-Process Quality Check Sheet & Piece Proof Photo', dataUrl: ipqc.ipqcPhotoUrl }
+  ]);
+
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -3421,9 +3461,6 @@ export const downloadStandardIPQCPdf = (ipqc: IPQCRecord): void => {
   doc.setTextColor(119, 123, 134);
   doc.text('Head QA & Compliance Clearance', sig3X, currentY + 14.5);
 
-  const ipqcProofPhotos = getValidProofPhotos([
-    { label: 'In-Process Quality Check Sheet & Piece Proof Photo', dataUrl: ipqc.ipqcPhotoUrl }
-  ]);
   const ipqcTotalPages = ipqcProofPhotos.length > 0 ? 2 : 1;
   const ipqcFooterTitle =
     'PAINTKING • In-Process Inspection Report (Doc: PK-QA-IPQ-001 • Rev.00) • ISO 9001:2015 and IATF 16949 Certified';

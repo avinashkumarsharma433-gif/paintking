@@ -19,7 +19,7 @@ import {
   Lock
 } from 'lucide-react';
 import { downloadStandardIPQCPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
-import { compressImageToDataUrl } from '../utils/imageCompression';
+import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 
 interface IPQCModalProps {
   isOpen: boolean;
@@ -385,10 +385,15 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
     setUploadError(null);
     setIsCompressingPhoto(true);
     try {
-      const compressedUrl = await compressImageToDataUrl(file, { maxDimension: 1200, quality: 0.75 });
-      setIpqcPhotoUrl(compressedUrl);
+      const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
+        maxDimension: 1200,
+        quality: 0.75,
+        filePrefix: `ipqc_${jobCard?.jobCardNo || woNo || 'lot'}`,
+        tags: ['paintking', 'qa_proof', 'ipqc']
+      });
+      setIpqcPhotoUrl(cloudinaryUrl);
     } catch (err: unknown) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to compress uploaded image.');
+      setUploadError(err instanceof Error ? err.message : 'Failed to upload image to Cloudinary.');
     } finally {
       setIsCompressingPhoto(false);
     }
@@ -847,13 +852,13 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                         {isCompressingPhoto ? (
                           <>
                             <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
-                            <span className="text-xs font-semibold text-[#8a6521]">Compressing proof photo...</span>
+                            <span className="text-xs font-semibold text-[#8a6521]">Compressing &amp; uploading to Cloudinary...</span>
                           </>
                         ) : (
                           <>
                             <Upload className="w-5 h-5 text-[#c09748]" />
                             <span className="text-xs font-semibold text-[#17191c]">Tap to Capture / Upload Manual IPQC Sheet &amp; Piece Photo</span>
-                            <span className="text-[10.5px] text-[#777b86]">Auto-compressed (~1200px JPEG) for quick save</span>
+                            <span className="text-[10.5px] text-[#777b86]">Auto-compressed (~1200px JPEG) &amp; saved on Cloudinary</span>
                           </>
                         )}
                         <input

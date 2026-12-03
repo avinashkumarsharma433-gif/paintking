@@ -19,7 +19,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { downloadStandardFPAPdf } from '../utils/pdfStandardHeader';
-import { compressImageToDataUrl } from '../utils/imageCompression';
+import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 
 interface FPAModalProps {
   isOpen: boolean;
@@ -308,12 +308,17 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     setUploadError(null);
     setUploadingPhotoSlot(slot);
     try {
-      const compressedUrl = await compressImageToDataUrl(file, { maxDimension: 1200, quality: 0.75 });
-      if (slot === 'manual') setManualReportPhotoUrl(compressedUrl);
-      if (slot === 'tape') setTapeSamplePhotoUrl(compressedUrl);
-      if (slot === 'piece') setProductionPiecePhotoUrl(compressedUrl);
+      const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
+        maxDimension: 1200,
+        quality: 0.75,
+        filePrefix: `fpa_${slot}_${jobCardNo || woNo || 'lot'}`,
+        tags: ['paintking', 'qa_proof', 'fpa']
+      });
+      if (slot === 'manual') setManualReportPhotoUrl(cloudinaryUrl);
+      if (slot === 'tape') setTapeSamplePhotoUrl(cloudinaryUrl);
+      if (slot === 'piece') setProductionPiecePhotoUrl(cloudinaryUrl);
     } catch (err: unknown) {
-      setUploadError(err instanceof Error ? err.message : 'Failed to process image.');
+      setUploadError(err instanceof Error ? err.message : 'Failed to upload image to Cloudinary.');
     } finally {
       setUploadingPhotoSlot(null);
     }
@@ -323,10 +328,10 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     return visualRows.every(row => row[sampleIdx] === 'Pass') ? 'Pass' : 'Fail';
   };
 
-  const handleDownloadPdf = (record: FPARecord) => {
+  const handleDownloadPdf = async (record: FPARecord) => {
     try {
       setDownloadError(null);
-      downloadStandardFPAPdf(record);
+      await downloadStandardFPAPdf(record);
     } catch (err: unknown) {
       console.error('Failed to download FPA PDF:', err);
       setDownloadError(err instanceof Error ? err.message : 'Error generating PDF. Please check console.');
@@ -914,13 +919,13 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                               {uploadingPhotoSlot === 'manual' ? (
                                 <>
                                   <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
-                                  <span className="text-[11px] font-semibold text-[#8a6521]">Compressing image...</span>
+                                  <span className="text-[11px] font-semibold text-[#8a6521]">Uploading to Cloudinary...</span>
                                 </>
                               ) : (
                                 <>
                                   <Upload className="w-5 h-5 text-[#c09748]" />
                                   <span className="text-[11px] font-semibold text-[#17191c]">Tap to Capture / Upload Photo</span>
-                                  <span className="text-[10px] text-[#777b86]">Auto-compressed for fast sync</span>
+                                  <span className="text-[10px] text-[#777b86]">Auto-compressed &amp; saved on Cloudinary</span>
                                 </>
                               )}
                               <input
@@ -964,7 +969,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                               {uploadingPhotoSlot === 'piece' ? (
                                 <>
                                   <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
-                                  <span className="text-[11px] font-semibold text-[#8a6521]">Compressing image...</span>
+                                  <span className="text-[11px] font-semibold text-[#8a6521]">Uploading to Cloudinary...</span>
                                 </>
                               ) : (
                                 <>
@@ -1524,7 +1529,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                               {uploadingPhotoSlot === 'tape' ? (
                                 <>
                                   <Loader2 className="w-4 h-4 text-[#c09748] animate-spin" />
-                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Compressing...</span>
+                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Uploading...</span>
                                 </>
                               ) : (
                                 <>
@@ -1573,7 +1578,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                               {uploadingPhotoSlot === 'piece' ? (
                                 <>
                                   <Loader2 className="w-4 h-4 text-[#c09748] animate-spin" />
-                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Compressing...</span>
+                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Uploading...</span>
                                 </>
                               ) : (
                                 <>

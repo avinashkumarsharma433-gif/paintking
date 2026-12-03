@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-03: Cloudinary Proof Photo Upload Integration (`lqmdr4jt` / `paintking_qa_proofs`) (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/utils/imageCompression.ts` (`compressImageToBlob`, `uploadCompressedProofToCloudinary`, search `uploadCompressedProofToCloudinary`): Shared `<canvas>` compressor (`maxDimension: 1200`, JPEG `0.75`) uploading directly to Cloudinary `lqmdr4jt` using scoped unsigned preset `paintking_qa_proofs` (`paintking/qa_proofs`), returning public HTTPS `secure_url` (zero base64 stored in `localStorage`, zero API secrets in code/git).
+    - `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`, `handleDownloadPdf`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`): Switched all FPA & IPQC photo proof slots to compress + upload directly to Cloudinary and persist only the `secure_url`.
+    - `src/portal/utils/pdfStandardHeader.ts` (`fetchImageAsDataUrl`, `getValidProofPhotosAsync`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`): Made FPA & IPQC PDF generators async so Cloudinary HTTPS proof URLs (converted via `f_jpg,q_85`) and legacy data URLs preload into Page 2 Photographic Proof Evidence Annex before saving PDF.
+  - Status: Verified live Cloudinary upload (`200 OK`) & cleanup (`200 OK`), `npm run lint`, and `npm run build`.
+
 - 2026-12-03: Dual FPA & IPQC Mode (`SOFTWARE_FORM` vs `PHOTO_UPLOAD`) with Zero-Dependency Image Compression (`FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts` (`compressImageToDataUrl`): Added zero-dependency HTML5 `<canvas>` JPEG image compressor (max `1200px` dimension, `0.75` JPEG quality) for lightweight `localStorage` and Supabase `pk_portal_state` persistence.
@@ -50,8 +57,3 @@
   - Files touched:
     - `portalTypes.ts`, `PortalStoreContext.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`, `pdfStandardHeader.ts`, `QAView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`, `MncAuditView.tsx`: Added `requiresDeltaE?: boolean` (and optional `L/a/b/deltaE`) to `FPARecord`/`IPQCRecord`; made FPA Section 2B Spectrometer ΔE toggleable/optional (`+ Add ΔE Check` / `Skip ΔE`, off by default) without storing fake numbers; updated `IPQCModal` to inspect `activeFpa` and completely hide/skip Spectrometer ΔE inputs & PDF rows 5–8 whenever FPA skipped ΔE.
   - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (8.19s).
-
-- 2026-12-02: First Part Approval (`FPAModal.tsx`) 2-Step PK-OS Editorial Redesign
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`FPAModal`, `currentStep`, search `First Part Approval (FPA)`): Converted 4-step bloated modal into a 2-step PK-OS editorial shell matching Master IQC (`1. Line & Visual (S1–S5)` → `2. Adhesion, ΔE & Release`), added background scroll-lock `useEffect` + `overscroll-contain`, collapsed 10 read-only boxes into clean context/batch pills, replaced horizontal visual & ΔE tables on mobile with clean S1–S5 tap pills/cards, replaced `<select>` dropdowns with 1-tap Adhesion pill switches, added submit step-guard + unique footer button `key`s, and dynamically computed `sample1..sample5` from `visualChecks`.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (8.37s).
