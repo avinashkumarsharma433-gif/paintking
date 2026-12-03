@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Streamline & Declutter ERP Left Sidebar (`PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx` (`PortalSidebar`, `PLANT_SWITCH_OPTIONS`, search `Quiet Single-Line Status Footer`): Removed noisy doc codes (`PK-*`), subtitles, oversized boxed cards, redundant single-item accordions/badges (`QA Gates`, `Super Admin`), and verbose QMS/ISO footer copy; replaced with compact role + pill plant switcher (`All Plants`, `Mumbai`, `Haridwar`, `Vasai`, `Vapi`), clean hairline-indented navigation rows, concise labels, `LucideIcon` strict typing, and single-line shift/plant footer while preserving `Development` (`Draft • 4`) and all subtab/role permissions.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Align Executive Cockpit (`DashboardView.tsx`) & Remove Dead Sidebar Sub-Tabs (`PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx` (`dashboard.subItems`, search `Plant Operations & Throughput`): Removed unimplemented `LOSS_KPI`, `REVENUE`, and `EOD_STATUS` links under **Executive Cockpit**, keeping strictly `Plant Operations & Throughput` (`OPERATIONS`).
@@ -54,8 +59,3 @@
     - `src/portal/components/ProofPhotoUploadSlot.tsx`: Extracted shared PK-OS proof photo uploader rendering side-by-side **`Gallery / File`** + **`Camera`** buttons strictly on Mobile & Tablet (`<1024px`, `lg:hidden`), and a single clean **`Choose Image File`** button on Desktop (`>=1024px`, `hidden lg:flex`).
     - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx`: Replaced all 5 duplicated proof upload blocks with `<ProofPhotoUploadSlot />` and cleaned unused icon imports.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Upgrade QA Photo Upload Max Resolution to `2000×2000px` (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
-  - Files touched:
-    - `src/portal/utils/imageCompression.ts` (`renderCompressedCanvas`, `uploadCompressedProofToCloudinary`), `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`, search `2000`): Raised max proportional image dimension from `1200px` to `2000px` (`2000×2000px` cap) and JPEG quality from `0.75` to `0.85` so text on uploaded manual sheets remains crisp and legible.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
