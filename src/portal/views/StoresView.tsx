@@ -1021,8 +1021,8 @@ export const StoresView: React.FC = () => {
     if (activeTab === 'PENDING') {
       if (grnViewMode === 'COMPLETED') {
         return filteredGrnList.length === plantGrnList.length
-          ? `${plantGrnList.length} Completed GRNs`
-          : `${filteredGrnList.length} of ${plantGrnList.length} Completed GRNs`;
+          ? `${plantGrnList.length} GRNs`
+          : `${filteredGrnList.length} of ${plantGrnList.length} GRNs`;
       }
       return filteredPending.length === pendingJobs.length
         ? `${pendingJobs.length} Pending GRN`
@@ -1089,14 +1089,10 @@ export const StoresView: React.FC = () => {
           <span>Inward (GRN)</span>
           <span
             className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-              pendingJobs.length > 0
-                ? 'bg-amber-100 text-amber-900'
-                : activeTab === 'PENDING'
-                  ? 'bg-[#f4e5be] text-[#8a6521]'
-                  : 'bg-[#f2f2f3] text-[#777b86]'
+              activeTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
             }`}
           >
-            {pendingJobs.length > 0 ? `${pendingJobs.length} Pending` : plantGrnList.length}
+            {pendingJobs.length}
           </span>
         </button>
 
@@ -1742,7 +1738,7 @@ export const StoresView: React.FC = () => {
                 }`}
               >
                 <CheckCircle2 className={`w-3.5 h-3.5 ${grnViewMode === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Completed (GRN Register)</span>
+                <span>GRN Register</span>
                 <span
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
                     grnViewMode === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
@@ -1776,7 +1772,7 @@ export const StoresView: React.FC = () => {
                   </button>
                 ) : (
                   <p className="text-xs text-[#777b86] max-w-md mx-auto">
-                    IQC se pass huye saare materials ke official GRN ban chuke hain. Complete hote hi records Completed (GRN Register) me move ho jate hain.
+                    IQC se pass huye saare materials ke official GRN ban chuke hain. Complete hote hi records GRN Register me move ho jate hain.
                   </p>
                 )}
               </div>

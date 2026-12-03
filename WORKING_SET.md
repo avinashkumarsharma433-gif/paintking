@@ -2,7 +2,7 @@
 
 - 2026-12-03: Link Store Pending GRN & Completed GRN Register Under One Tab (`StoresView.tsx`, `PortalSidebar.tsx`)
   - Files touched:
-    - `src/portal/views/StoresView.tsx` (`grnViewMode`, `filteredGrnList`, `pendingJobs`, `activeTab === 'PENDING'`, search `Completed (GRN Register)`): Renamed `Pending IQC` to `Pending GRN` and unified it with `GRN Register` inside a single `Inward (GRN)` tab using the `Pending GRN` / `Completed (GRN Register)` 2-segment switcher (matching QA `Inward (IQC)`), added direct `+ Create GRN` row action, fixed `filtersByTab.PENDING` lookup in `filteredGrnList`, fixed `receivedReportNos.has(repNo)` check in `inwardPassedJobs`, and preserved `activeSubTab === 'GRN_REGISTER'` navigation.
+    - `src/portal/views/StoresView.tsx` (`grnViewMode`, `filteredGrnList`, `pendingJobs`, `activeTab === 'PENDING'`, search `GRN Register`): Renamed `Pending IQC` to `Pending GRN` and unified it with `GRN Register` inside a single `Inward (GRN)` tab (`{pendingJobs.length}` count badge) using the `Pending GRN` / `GRN Register` 2-segment switcher, added direct `+ Create GRN` row action, fixed `filtersByTab.PENDING` lookup in `filteredGrnList`, fixed `receivedReportNos.has(repNo)` check in `inwardPassedJobs`, and preserved `activeSubTab === 'GRN_REGISTER'` navigation.
     - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, search `Inward GRN & Register`): Updated sidebar label from `Pending Inwards` to `Inward GRN & Register`.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
 
