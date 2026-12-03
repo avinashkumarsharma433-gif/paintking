@@ -11,9 +11,15 @@ import {
   ArrowLeft,
   ShieldCheck,
   Target,
-  AlertCircle
+  AlertCircle,
+  Camera,
+  FileText,
+  Upload,
+  Trash2,
+  Loader2
 } from 'lucide-react';
 import { downloadStandardFPAPdf } from '../utils/pdfStandardHeader';
+import { compressImageToDataUrl } from '../utils/imageCompression';
 
 interface FPAModalProps {
   isOpen: boolean;
@@ -51,6 +57,15 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     }
     return false;
   }, [jobCard, matchingRequisition]);
+
+  // Dual Submission Mode ('SOFTWARE_FORM' | 'PHOTO_UPLOAD')
+  const [submissionMode, setSubmissionMode] = useState<'SOFTWARE_FORM' | 'PHOTO_UPLOAD'>('SOFTWARE_FORM');
+  const [manualDecision, setManualDecision] = useState<'Approved' | 'Hold'>('Approved');
+  const [manualReportPhotoUrl, setManualReportPhotoUrl] = useState<string>('');
+  const [tapeSamplePhotoUrl, setTapeSamplePhotoUrl] = useState<string>('');
+  const [productionPiecePhotoUrl, setProductionPiecePhotoUrl] = useState<string>('');
+  const [uploadingPhotoSlot, setUploadingPhotoSlot] = useState<'manual' | 'tape' | 'piece' | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Wizard Step State (1: Line & Visual 5-Samples, 2: Adhesion, Delta-E & Sign-Off)
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
@@ -224,6 +239,13 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       setStartupTime(jobCard.issueTime || jobCard.startTime || '08:30 AM');
       setDeltaToleranceLimit(0.70);
       setIncludeDeltaE(false);
+      setSubmissionMode('SOFTWARE_FORM');
+      setManualDecision('Approved');
+      setManualReportPhotoUrl('');
+      setTapeSamplePhotoUrl('');
+      setProductionPiecePhotoUrl('');
+      setUploadingPhotoSlot(null);
+      setUploadError(null);
       setDate(new Date().toISOString().split('T')[0]);
       setRemarks('');
       setCreatedFpa(null);
@@ -269,7 +291,33 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     0
   );
   const isAllVisualPass = passedVisualChecksCount === totalVisualChecksCount;
-  const isEligibleForApproval = isDeltaEPass && isAdhesionPass && isAllVisualPass;
+  const hasSoftwareProofPhotos = Boolean(tapeSamplePhotoUrl) && Boolean(productionPiecePhotoUrl);
+  const isEligibleForApproval =
+    submissionMode === 'PHOTO_UPLOAD'
+      ? manualDecision === 'Approved' && Boolean(manualReportPhotoUrl)
+      : isDeltaEPass && isAdhesionPass && isAllVisualPass;
+
+  const handlePhotoUpload = async (
+    slot: 'manual' | 'tape' | 'piece',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadError(null);
+    setUploadingPhotoSlot(slot);
+    try {
+      const compressedUrl = await compressImageToDataUrl(file, { maxDimension: 1200, quality: 0.75 });
+      if (slot === 'manual') setManualReportPhotoUrl(compressedUrl);
+      if (slot === 'tape') setTapeSamplePhotoUrl(compressedUrl);
+      if (slot === 'piece') setProductionPiecePhotoUrl(compressedUrl);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to process image.');
+    } finally {
+      setUploadingPhotoSlot(null);
+    }
+  };
 
   const getSampleOverallStatus = (sampleIdx: number): 'Pass' | 'Fail' => {
     return visualRows.every(row => row[sampleIdx] === 'Pass') ? 'Pass' : 'Fail';
@@ -289,8 +337,73 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setUploadError(null);
+
+    const liveApprovalTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+
+    if (submissionMode === 'PHOTO_UPLOAD') {
+      if (!manualReportPhotoUrl) {
+        setUploadError('Please upload the Manual FPA Sheet + Piece Photo before submitting.');
+        return;
+      }
+
+      const manualFpaData: Omit<FPARecord, 'reportNo' | 'overallResult'> = {
+        date,
+        plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+        woNo,
+        jobCardNo,
+        customer,
+        partCode,
+        partDescription,
+        family,
+        color,
+        paintDescription,
+        paintBatch,
+        thinnerBatch,
+        hardenerBatch,
+        chemicalBatches,
+        painter,
+        booth,
+        startupTime,
+        approvalTime: manualDecision === 'Approved' ? liveApprovalTime : 'Under Review / Hold',
+        viscositySec: Number(viscositySec) || 15,
+        sample1: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        sample2: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        sample3: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        sample4: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        sample5: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        adhesionPercent: manualDecision === 'Approved' ? 100 : 0,
+        crossCutTest: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        tapeTest: manualDecision === 'Approved' ? 'Pass' : 'Fail',
+        requiresDeltaE: false,
+        submissionMode: 'PHOTO_UPLOAD',
+        manualDecision,
+        manualReportPhotoUrl,
+        productionPiecePhotoUrl: productionPiecePhotoUrl || undefined,
+        acceptancePainter,
+        acceptanceProductionIncharge,
+        qcEngineer,
+        managerQAApproval: manualDecision === 'Approved',
+        remarks:
+          remarks.trim() ||
+          (manualDecision === 'Approved'
+            ? 'Manual physical FPA sheet & production piece proof photo uploaded and verified. Approved for bulk run.'
+            : 'Manual FPA sheet uploaded with Hold status. Corrective action pending.')
+      };
+
+      const generatedRecord = createFPARecord(manualFpaData);
+      setCreatedFpa(generatedRecord);
+      if (onSuccess) onSuccess();
+      return;
+    }
+
     if (currentStep !== 2) {
       setCurrentStep(2);
+      return;
+    }
+
+    if (!hasSoftwareProofPhotos) {
+      setUploadError('Please upload both mandatory proof photos (Tape Impression + Master Sample Photo and Production Piece Photo) before releasing Software FPA.');
       return;
     }
 
@@ -301,7 +414,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       masterPlaqueRef
     };
 
-    const liveApprovalTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
     const resolvedRemarks =
       remarks.trim() ||
       (isEligibleForApproval
@@ -351,6 +463,9 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       crossCutTest,
       tapeTest,
       tapeImpressionBox: true,
+      submissionMode: 'SOFTWARE_FORM',
+      tapeSamplePhotoUrl,
+      productionPiecePhotoUrl,
       acceptancePainter,
       acceptanceProductionIncharge,
       qcEngineer,
@@ -420,9 +535,11 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                         : 'FPA Saved on Hold — QC Review Required'}
                     </strong>
                     <p className="text-[11px] text-[#777b86] mt-0.5 leading-relaxed">
-                      {createdFpa.requiresDeltaE !== false && createdFpa.deltaE !== undefined
-                        ? `Master LAB (${createdFpa.masterL}, ${createdFpa.masterA}, ${createdFpa.masterB}) & 5-Sample Spectrometer Table recorded.`
-                        : 'Visual (5/5) & Cross-Cut 5B Adhesion recorded (Spectrometer ΔE N/A — skipped in IPQC).'}
+                      {createdFpa.submissionMode === 'PHOTO_UPLOAD'
+                        ? 'Manual FPA physical sheet & piece proof photo recorded. IPQC will run in Photo Upload Mode.'
+                        : createdFpa.requiresDeltaE !== false && createdFpa.deltaE !== undefined
+                        ? `Master LAB (${createdFpa.masterL}, ${createdFpa.masterA}, ${createdFpa.masterB}) & 5-Sample Spectrometer Table + proof photos recorded.`
+                        : 'Visual (5/5), Cross-Cut 5B Adhesion & proof photos recorded (Spectrometer ΔE N/A).'}
                     </p>
                   </div>
                 </div>
@@ -472,6 +589,52 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                   <strong className="font-sans truncate block">{createdFpa.qcEngineer}</strong>
                 </div>
               </div>
+
+              {(createdFpa.manualReportPhotoUrl || createdFpa.tapeSamplePhotoUrl || createdFpa.productionPiecePhotoUrl) && (
+                <div className="p-3.5 rounded-[16px] bg-white border border-[#ececec] space-y-2.5">
+                  <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                    Attached Proof Photos
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {createdFpa.manualReportPhotoUrl && (
+                      <div className="rounded-[12px] border border-[#ececec] overflow-hidden bg-[#fafafb]">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold text-[#777b86] border-b border-[#ececec]">
+                          Manual FPA Sheet + Piece Photo
+                        </div>
+                        <img
+                          src={createdFpa.manualReportPhotoUrl}
+                          alt="Manual FPA Sheet"
+                          className="w-full h-32 object-cover"
+                        />
+                      </div>
+                    )}
+                    {createdFpa.tapeSamplePhotoUrl && (
+                      <div className="rounded-[12px] border border-[#ececec] overflow-hidden bg-[#fafafb]">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold text-[#777b86] border-b border-[#ececec]">
+                          Tape Impression + Master Sample
+                        </div>
+                        <img
+                          src={createdFpa.tapeSamplePhotoUrl}
+                          alt="Tape Impression and Master Sample"
+                          className="w-full h-32 object-cover"
+                        />
+                      </div>
+                    )}
+                    {createdFpa.productionPiecePhotoUrl && (
+                      <div className="rounded-[12px] border border-[#ececec] overflow-hidden bg-[#fafafb]">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold text-[#777b86] border-b border-[#ececec]">
+                          Production Piece(s) Photo
+                        </div>
+                        <img
+                          src={createdFpa.productionPiecePhotoUrl}
+                          alt="Production Piece"
+                          className="w-full h-32 object-cover"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex justify-end">
@@ -535,11 +698,25 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                       First Part Approval (FPA)
                     </h3>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border shrink-0 ${
-                      isEligibleForApproval
+                      submissionMode === 'PHOTO_UPLOAD'
+                        ? manualReportPhotoUrl && manualDecision === 'Approved'
+                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                          : manualDecision === 'Hold'
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : 'bg-[#fafafb] text-[#777b86] border-[#ececec]'
+                        : isEligibleForApproval
                         ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                         : 'bg-rose-50 text-rose-800 border-rose-200'
                     }`}>
-                      {isEligibleForApproval ? 'Golden Gate Ready' : 'Hold Flagged'}
+                      {submissionMode === 'PHOTO_UPLOAD'
+                        ? manualReportPhotoUrl
+                          ? manualDecision === 'Approved'
+                            ? 'Photo Proof Ready'
+                            : 'Manual Hold'
+                          : 'Photo Required'
+                        : isEligibleForApproval
+                        ? 'Golden Gate Ready'
+                        : 'Hold Flagged'}
                     </span>
                   </div>
                   <p className="text-[11px] text-[#777b86] truncate mt-0.5">
@@ -558,7 +735,42 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                 </button>
               </div>
 
-              {/* Connected 2-Pill Stepper */}
+              {/* Dual Submission Mode Switcher (Software Form vs Manual Sheet + Piece Photo) */}
+              <div className="p-1 rounded-full bg-[#fafafb] border border-[#ececec] grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmissionMode('SOFTWARE_FORM');
+                    setUploadError(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    submissionMode === 'SOFTWARE_FORM'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Create FPA in Software</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmissionMode('PHOTO_UPLOAD');
+                    setUploadError(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                    submissionMode === 'PHOTO_UPLOAD'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Upload Manual Sheet + Photo</span>
+                </button>
+              </div>
+
+              {/* Connected 2-Pill Stepper (Software Mode Only) */}
+              {submissionMode === 'SOFTWARE_FORM' && (
               <div className="flex items-center gap-2">
                 {[
                   { num: 1 as const, label: `1. Line & Visual (${passedVisualChecksCount}/${totalVisualChecksCount})` },
@@ -597,11 +809,214 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
             <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 py-4 space-y-3.5 text-xs">
+                {uploadError && (
+                  <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{uploadError}</span>
+                  </div>
+                )}
+
+                {submissionMode === 'PHOTO_UPLOAD' ? (
+                  <div className="space-y-3.5 animate-in fade-in duration-150">
+                    {/* Auto-Loaded Context Strip */}
+                    <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-start">
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Part &amp; Code</span>
+                        <strong className="text-[#17191c] truncate block">{partCode || partDescription || '-'}</strong>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Colour / Finish</span>
+                        <strong className="text-[#8a6521] truncate block">{color || '-'}</strong>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Painter &amp; Booth</span>
+                        <strong className="text-[#17191c] truncate block">{painter || '-'} / {booth || '-'}</strong>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Paint Batch</span>
+                        <strong className="font-mono text-[#17191c] truncate block">{paintBatch || '-'}</strong>
+                      </div>
+                    </div>
+
+                    {/* Manual FPA Info Banner */}
+                    <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex items-start gap-2.5">
+                      <Camera className="w-4 h-4 text-[#8a6521] shrink-0 mt-0.5" />
+                      <div className="text-[11px] text-[#8a6521] leading-relaxed">
+                        <strong>Manual FPA Photo Mode:</strong> Manually filled FPA report sheet aur sample/production piece ki photo upload karein. Agar yeh FPA <strong>Photo Upload Mode</strong> se approve hoti hai toh linked <strong>Gate 2 IPQC</strong> bhi automatic Photo Upload Mode mein open hoga.
+                      </div>
+                    </div>
+
+                    {/* Decision Selector */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2">
+                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                        1. QA Inspection Decision
+                      </span>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['Approved', 'Hold'] as const).map(opt => (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setManualDecision(opt)}
+                            className={`py-2 px-3 rounded-[14px] text-xs font-semibold border cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                              manualDecision === opt
+                                ? opt === 'Approved'
+                                  ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748] shadow-2xs'
+                                  : 'bg-rose-50 text-rose-800 border-rose-300 shadow-2xs'
+                                : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                            }`}
+                          >
+                            {opt === 'Approved' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                            <span>{opt === 'Approved' ? 'Approved (Unlock Production)' : 'Hold (Correction Needed)'}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Photo Proof Uploads */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-3">
+                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                        2. Manual Sheet &amp; Piece Photo Proofs
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Required Manual Sheet + Piece Photo */}
+                        <div className={`rounded-[16px] border p-3 space-y-2 ${
+                          manualReportPhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#c09748]/60'
+                        }`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#17191c]">
+                              Manual FPA Sheet + Piece Photo <span className="text-rose-600">*</span>
+                            </span>
+                            {manualReportPhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setManualReportPhotoUrl('')}
+                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          {manualReportPhotoUrl ? (
+                            <img
+                              src={manualReportPhotoUrl}
+                              alt="Manual FPA Sheet Proof"
+                              className="w-full h-36 object-cover rounded-[12px] border border-[#ececec]"
+                            />
+                          ) : (
+                            <label className="flex flex-col items-center justify-center h-32 rounded-[12px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-3 text-center gap-1.5">
+                              {uploadingPhotoSlot === 'manual' ? (
+                                <>
+                                  <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
+                                  <span className="text-[11px] font-semibold text-[#8a6521]">Compressing image...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="w-5 h-5 text-[#c09748]" />
+                                  <span className="text-[11px] font-semibold text-[#17191c]">Tap to Capture / Upload Photo</span>
+                                  <span className="text-[10px] text-[#777b86]">Auto-compressed for fast sync</span>
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={e => handlePhotoUpload('manual', e)}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+
+                        {/* Optional Separate Production Piece Photo */}
+                        <div className={`rounded-[16px] border p-3 space-y-2 ${
+                          productionPiecePhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#dcdfe4]'
+                        }`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#17191c]">
+                              Separate Piece Close-up <span className="text-[#777b86] font-normal">(Optional)</span>
+                            </span>
+                            {productionPiecePhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setProductionPiecePhotoUrl('')}
+                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          {productionPiecePhotoUrl ? (
+                            <img
+                              src={productionPiecePhotoUrl}
+                              alt="Production Piece Close-up"
+                              className="w-full h-36 object-cover rounded-[12px] border border-[#ececec]"
+                            />
+                          ) : (
+                            <label className="flex flex-col items-center justify-center h-32 rounded-[12px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-3 text-center gap-1.5">
+                              {uploadingPhotoSlot === 'piece' ? (
+                                <>
+                                  <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
+                                  <span className="text-[11px] font-semibold text-[#8a6521]">Compressing image...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Camera className="w-5 h-5 text-[#777b86]" />
+                                  <span className="text-[11px] font-semibold text-[#17191c]">Optional Extra Piece Photo</span>
+                                  <span className="text-[10px] text-[#777b86]">If shot separately from sheet</span>
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={e => handlePhotoUpload('piece', e)}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inspector & Remarks */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2.5">
+                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                        3. Inspector Sign-Off &amp; Remarks
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">QA Inspector Name</label>
+                          <input
+                            type="text"
+                            value={qcEngineer}
+                            onChange={e => setQcEngineer(e.target.value)}
+                            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">Remarks</label>
+                          <input
+                            type="text"
+                            value={remarks}
+                            onChange={e => setRemarks(e.target.value)}
+                            placeholder="Optional verification notes or hold reason..."
+                            className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs text-[#17191c] placeholder:text-[#979799] focus:bg-white focus:border-[#c09748] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
 
                 {/* ========================================================= */}
                 {/* STEP 1: CONTEXT + LINE PARAMS + 5-SAMPLE VISUAL MATRIX    */}
@@ -1060,6 +1475,125 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                       )}
                     </div>
 
+                    {/* 2B-2. Mandatory Proof Photos for Software FPA */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Camera className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                          <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
+                            Mandatory Visual Proof Photos <span className="text-rose-600">*</span>
+                          </span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          hasSoftwareProofPhotos
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}>
+                          {hasSoftwareProofPhotos ? '2/2 Uploaded' : `${(tapeSamplePhotoUrl ? 1 : 0) + (productionPiecePhotoUrl ? 1 : 0)}/2 Required`}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Mandatory Upload 1: Tape Impression + Master Sample Photo */}
+                        <div className={`rounded-[14px] border p-2.5 space-y-2 ${
+                          tapeSamplePhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#c09748]/60'
+                        }`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#17191c]">
+                              1. Tape Impression + Master Sample <span className="text-rose-600">*</span>
+                            </span>
+                            {tapeSamplePhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setTapeSamplePhotoUrl('')}
+                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          {tapeSamplePhotoUrl ? (
+                            <img
+                              src={tapeSamplePhotoUrl}
+                              alt="Tape Impression + Master Sample"
+                              className="w-full h-28 object-cover rounded-[10px] border border-[#ececec]"
+                            />
+                          ) : (
+                            <label className="flex flex-col items-center justify-center h-24 rounded-[10px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-2 text-center gap-1">
+                              {uploadingPhotoSlot === 'tape' ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 text-[#c09748] animate-spin" />
+                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Compressing...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Upload className="w-4 h-4 text-[#c09748]" />
+                                  <span className="text-[11px] font-semibold text-[#17191c]">Upload Tape + Master Photo</span>
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={e => handlePhotoUpload('tape', e)}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+
+                        {/* Mandatory Upload 2: Production Piece(s) Photo */}
+                        <div className={`rounded-[14px] border p-2.5 space-y-2 ${
+                          productionPiecePhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#c09748]/60'
+                        }`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#17191c]">
+                              2. Production Piece(s) Photo <span className="text-rose-600">*</span>
+                            </span>
+                            {productionPiecePhotoUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setProductionPiecePhotoUrl('')}
+                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                          {productionPiecePhotoUrl ? (
+                            <img
+                              src={productionPiecePhotoUrl}
+                              alt="Production Piece(s)"
+                              className="w-full h-28 object-cover rounded-[10px] border border-[#ececec]"
+                            />
+                          ) : (
+                            <label className="flex flex-col items-center justify-center h-24 rounded-[10px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-2 text-center gap-1">
+                              {uploadingPhotoSlot === 'piece' ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 text-[#c09748] animate-spin" />
+                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Compressing...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Camera className="w-4 h-4 text-[#c09748]" />
+                                  <span className="text-[11px] font-semibold text-[#17191c]">Upload Production Piece Photo</span>
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                capture="environment"
+                                onChange={e => handlePhotoUpload('piece', e)}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
                     {/* 2C. Release Remarks & Department Sign-Off */}
                     <div className="rounded-[18px] bg-white border border-[#ececec] divide-y divide-[#f2f2f3] overflow-hidden">
                       <div className="p-3.5 space-y-2.5">
@@ -1137,11 +1671,39 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                     </div>
                   </div>
                 )}
+                  </>
+                )}
               </div>
 
               {/* 3. STICKY 1-ROW POPUP FOOTER */}
               <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                {currentStep === 1 ? (
+                {submissionMode === 'PHOTO_UPLOAD' ? (
+                  <>
+                    <button
+                      key="fpa-photo-cancel-btn"
+                      type="button"
+                      onClick={onClose}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      key="fpa-photo-submit-btn"
+                      type="submit"
+                      disabled={uploadingPhotoSlot !== null || !manualReportPhotoUrl}
+                      className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 ${
+                        uploadingPhotoSlot !== null || !manualReportPhotoUrl
+                          ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
+                          : manualDecision === 'Approved'
+                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
+                      }`}
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{manualDecision === 'Approved' ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
+                    </button>
+                  </>
+                ) : currentStep === 1 ? (
                   <>
                     <button
                       key="fpa-cancel-btn"
@@ -1179,13 +1741,16 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                     <button
                       key="fpa-submit-btn"
                       type="submit"
-                      className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
-                        isEligibleForApproval
-                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'
+                      disabled={uploadingPhotoSlot !== null || !hasSoftwareProofPhotos}
+                      className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 ${
+                        uploadingPhotoSlot !== null || !hasSoftwareProofPhotos
+                          ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
+                          : isEligibleForApproval
+                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
                       }`}
                     >
-                      <Check className={`w-4 h-4 ${isEligibleForApproval ? 'text-[#c09748]' : 'text-amber-700'}`} />
+                      <Check className={`w-4 h-4 ${!hasSoftwareProofPhotos ? 'text-[#979799]' : isEligibleForApproval ? 'text-[#c09748]' : 'text-amber-700'}`} />
                       <span>{isEligibleForApproval ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
                     </button>
                   </>

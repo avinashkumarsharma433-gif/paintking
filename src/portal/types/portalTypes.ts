@@ -1005,6 +1005,13 @@ export interface FPARecord {
   
   conductivity?: 'Pass' | 'Fail' | 'N/A';
   overallResult: 'Approved' | 'Hold' | 'Rejected';
+
+  // Dual Submission Mode (Software Form vs Manual Sheet/Piece Photo Upload)
+  submissionMode?: 'SOFTWARE_FORM' | 'PHOTO_UPLOAD';
+  manualDecision?: 'Approved' | 'Hold';
+  manualReportPhotoUrl?: string;
+  tapeSamplePhotoUrl?: string;
+  productionPiecePhotoUrl?: string;
   
   // Signatures & Notes
   qcEngineer: string;
@@ -1226,6 +1233,8 @@ export interface IPQCRecord {
   masterPlaqueRef?: string;
   
   // Signatures & Comments
+  submissionMode?: 'SOFTWARE_FORM' | 'PHOTO_UPLOAD';
+  ipqcPhotoUrl?: string;
   commentOfQualityEngineer?: string;
   remarks?: string;
   inspectedByShiftA?: string;

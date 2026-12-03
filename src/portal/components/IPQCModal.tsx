@@ -8,9 +8,18 @@ import {
   ShieldCheck,
   Check,
   ArrowLeft,
-  ArrowRight
+  ArrowRight,
+  Camera,
+  FileText,
+  Upload,
+  Trash2,
+  Loader2,
+  AlertTriangle,
+  AlertCircle,
+  Lock
 } from 'lucide-react';
 import { downloadStandardIPQCPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { compressImageToDataUrl } from '../utils/imageCompression';
 
 interface IPQCModalProps {
   isOpen: boolean;
@@ -236,19 +245,45 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   // Result state after creation
   const [createdIpqc, setCreatedIpqc] = useState<IPQCRecord | null>(null);
 
-  // Determine whether matching FPA opted into Spectrometer ΔE check
+  // Photo Upload Mode State (auto-activated strictly when linked FPA used PHOTO_UPLOAD)
+  const [ipqcPhotoUrl, setIpqcPhotoUrl] = useState<string>('');
+  const [manualIpqcResult, setManualIpqcResult] = useState<'Pass' | 'Hold'>('Pass');
+  const [manualSlotLabel, setManualSlotLabel] = useState<string>('');
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  // Determine linked FPA across Job Card, WO, or Customer + Part lot family
   const activeFpa = React.useMemo(() => {
-    const jcNo = jobCard?.jobCardNo;
-    const wNum = woNo || jobCard?.woNo || jobCard?.wNo;
-    return fpaRecords.find(
-      f =>
-        (jcNo && f.jobCardNo === jcNo) ||
-        (wNum && (f.woNo === wNum || (f as { workOrderNo?: string }).workOrderNo === wNum))
+    const jcNo = jobCard?.jobCardNo?.trim().toLowerCase();
+    const wNum = (woNo || jobCard?.woNo || jobCard?.wNo || '').trim().toLowerCase();
+    const cust = (customer || jobCard?.customer || '').trim().toLowerCase();
+    const part = (partCode || jobCard?.partCode || '').trim().toLowerCase();
+
+    return (
+      (jcNo ? fpaRecords.find(f => f.jobCardNo?.trim().toLowerCase() === jcNo) : undefined) ||
+      (wNum
+        ? fpaRecords.find(
+            f =>
+              f.woNo?.trim().toLowerCase() === wNum ||
+              (f as { workOrderNo?: string }).workOrderNo?.trim().toLowerCase() === wNum
+          )
+        : undefined) ||
+      (cust && part
+        ? fpaRecords.find(
+            f =>
+              f.customer?.trim().toLowerCase() === cust &&
+              f.partCode?.trim().toLowerCase() === part
+          )
+        : undefined)
     );
-  }, [fpaRecords, jobCard, woNo]);
+  }, [fpaRecords, jobCard, woNo, customer, partCode]);
+
+  const enforcedSubmissionMode: 'SOFTWARE_FORM' | 'PHOTO_UPLOAD' =
+    activeFpa?.submissionMode === 'PHOTO_UPLOAD' ? 'PHOTO_UPLOAD' : 'SOFTWARE_FORM';
 
   const requiresDeltaE = Boolean(
-    activeFpa &&
+    enforcedSubmissionMode === 'SOFTWARE_FORM' &&
+      activeFpa &&
       (activeFpa.requiresDeltaE === true ||
         (activeFpa.requiresDeltaE !== false &&
           (activeFpa.deltaE !== undefined || Boolean(activeFpa.deltaSamples?.deltaE?.length))))
@@ -303,6 +338,11 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       setThinnerBatchNumber(resolvedThinnerBatch);
       setPainter(jobCard.assignedPainterName || jobCard.painterName || 'Ramesh Kumar (P1)');
       setPaintingBooth(jobCard.boothNo || 'Booth #1');
+      setIpqcPhotoUrl('');
+      setManualIpqcResult('Pass');
+      setManualSlotLabel('');
+      setUploadError(null);
+      setCurrentStep(1);
       setCreatedIpqc(null);
     }
   }, [jobCard, isOpen]);
@@ -337,15 +377,28 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
     }));
   };
 
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadError(null);
+    setIsCompressingPhoto(true);
+    try {
+      const compressedUrl = await compressImageToDataUrl(file, { maxDimension: 1200, quality: 0.75 });
+      setIpqcPhotoUrl(compressedUrl);
+    } catch (err: unknown) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to compress uploaded image.');
+    } finally {
+      setIsCompressingPhoto(false);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (currentStep !== 2) {
-      setCurrentStep(2);
-      return;
-    }
+    setUploadError(null);
 
     const reportNo = `PK-IPQ-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-    const currentActiveSlot = timeSlots[activeSlotKey];
     const now = new Date();
     const exactAuditTime = now.toLocaleTimeString('en-IN', {
       hour: '2-digit',
@@ -354,6 +407,84 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       hour12: true
     });
     const generatedTimestamp = `${formatDateDDMMYYYY(date)}, ${exactAuditTime}`;
+
+    if (enforcedSubmissionMode === 'PHOTO_UPLOAD') {
+      if (!ipqcPhotoUrl) {
+        setUploadError('Please upload the manual IPQC sheet / piece proof photo before saving.');
+        return;
+      }
+
+      const defaultSlotMeta = TIME_SLOTS.find(s => s.key === activeSlotKey);
+      const resolvedSlotText = manualSlotLabel.trim() || defaultSlotMeta?.label || exactAuditTime;
+      const resolvedRemarks =
+        commentOfQualityEngineer.trim() ||
+        (manualIpqcResult === 'Pass'
+          ? 'Manual IPQC sheet & hourly production piece photo uploaded and verified.'
+          : 'Manual IPQC inspection placed on Hold. Corrective action required.');
+
+      const manualRecord: IPQCRecord = {
+        reportNo,
+        date,
+        plant: activePlant,
+        docNo,
+        issueDate,
+        revNo,
+        revDate,
+        partDescription,
+        partCode,
+        customer,
+        workOrderNo: woNo,
+        woNo,
+        jobCardNo: jobCard?.jobCardNo,
+        color,
+        paintDescription,
+        paintBatchNumber,
+        paintBatch: paintBatchNumber,
+        thinnerBatchNumber,
+        thinnerBatch: thinnerBatchNumber,
+        paintViscosity,
+        viscositySec: Number(paintViscosity) || 15,
+        paintingBooth,
+        booth: paintingBooth,
+        painter,
+        supervisorShiftA,
+        supervisorShiftB: '',
+        loggedSlotKey: activeSlotKey,
+        requiresDeltaE: false,
+        submissionMode: 'PHOTO_UPLOAD',
+        ipqcPhotoUrl,
+        commentOfQualityEngineer: resolvedRemarks,
+        remarks: resolvedRemarks,
+        inspectedByShiftA,
+        inspectedByShiftB: '',
+        verifiedBy,
+        shift: defaultSlotMeta?.shift === 'Shift B' ? 'Night' : 'Day 12H',
+        checkTime: resolvedSlotText,
+        exactAuditTime,
+        bubble: manualIpqcResult === 'Pass' ? 'Pass' : 'Fail',
+        dustSpot: manualIpqcResult === 'Pass' ? 'Pass' : 'Fail',
+        overPaint: manualIpqcResult === 'Pass' ? 'Pass' : 'Fail',
+        paintMissing: manualIpqcResult === 'Pass' ? 'Pass' : 'Fail',
+        overallFinishing: manualIpqcResult === 'Pass' ? 'Pass' : 'Fail',
+        adhesionTest: manualIpqcResult === 'Pass' ? 'Pass' : 'Fail',
+        result: manualIpqcResult,
+        inspector: inspectedByShiftA,
+        generatedTimestamp,
+        createdAt: now.toISOString()
+      };
+
+      addIPQCRecord(manualRecord);
+      setCreatedIpqc(manualRecord);
+      if (onSuccess) onSuccess();
+      return;
+    }
+
+    if (currentStep !== 2) {
+      setCurrentStep(2);
+      return;
+    }
+
+    const currentActiveSlot = timeSlots[activeSlotKey];
 
     const visualAndAdhesionOk = ['bubble', 'dustSpot', 'overPaint', 'paintMissing', 'overallFinishing'].every(
       k => (currentActiveSlot as Record<string, string>)?.[k] === 'OK' || (currentActiveSlot as Record<string, string>)?.[k] === 'Pass'
@@ -393,6 +524,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       supervisorShiftB: '',
       timeSlots,
       loggedSlotKey: activeSlotKey,
+      submissionMode: 'SOFTWARE_FORM',
       commentOfQualityEngineer,
       remarks: commentOfQualityEngineer,
       inspectedByShiftA,
@@ -459,16 +591,21 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-5 space-y-4">
               <div className="p-5 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
                   <div className="w-11 h-11 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#c09748] flex items-center justify-center shrink-0">
                     <CheckCircle2 className="w-6 h-6" />
                   </div>
                   <div>
-                    <h3 className="font-serif font-normal text-lg text-[#17191c]">
-                      In-Process Inspection Report Ready
-                    </h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-serif font-normal text-lg text-[#17191c]">
+                        In-Process Inspection Report Ready
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold">
+                        {createdIpqc.submissionMode === 'PHOTO_UPLOAD' ? 'Photo Mode' : 'Software Mode'}
+                      </span>
+                    </div>
                     <p className="text-xs text-[#777b86] mt-0.5">
                       {createdIpqc.customer} • Part <strong className="text-[#17191c]">{createdIpqc.partCode}</strong> • WO <strong className="text-[#17191c]">{createdIpqc.woNo}</strong>
                     </p>
@@ -484,6 +621,19 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                   <span>Download IPQC PDF</span>
                 </button>
               </div>
+
+              {createdIpqc.ipqcPhotoUrl && (
+                <div className="p-4 rounded-[18px] bg-white border border-[#ececec] space-y-2">
+                  <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                    Attached IPQC Proof Photo
+                  </span>
+                  <img
+                    src={createdIpqc.ipqcPhotoUrl}
+                    alt="Uploaded IPQC Proof"
+                    className="w-full max-h-56 object-contain rounded-[12px] border border-[#ececec] bg-[#fafafb]"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex justify-end">
@@ -514,6 +664,14 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                         {partCode}
                       </span>
                     )}
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border inline-flex items-center gap-1 ${
+                      enforcedSubmissionMode === 'PHOTO_UPLOAD'
+                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                        : 'bg-[#fafafb] text-[#17191c] border-[#dcdfe4]'
+                    }`}>
+                      <Lock className="w-2.5 h-2.5 text-[#c09748]" />
+                      {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? 'Photo Mode (From FPA)' : 'Software Mode Enforced'}
+                    </span>
                   </div>
                   <h2 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
                     In-Process Quality Control (IPQC)
@@ -533,7 +691,8 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                 </button>
               </div>
 
-              {/* Connected 2-Pill Stepper */}
+              {/* Connected 2-Pill Stepper (Software IPQC Mode Only) */}
+              {enforcedSubmissionMode === 'SOFTWARE_FORM' && (
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
                 {[
                   { num: 1 as const, label: 'Quality Checklist' },
@@ -565,10 +724,195 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* Dedicated Internal Scroll Body */}
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
+              {uploadError && (
+                <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{uploadError}</span>
+                </div>
+              )}
+
+              {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? (
+                <div className="space-y-3.5 animate-in fade-in duration-150">
+                  {/* Auto Mode Link Banner */}
+                  <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex items-start gap-2.5">
+                    <Camera className="w-4 h-4 text-[#8a6521] shrink-0 mt-0.5" />
+                    <div className="text-[11px] text-[#8a6521] leading-relaxed">
+                      <strong>Photo Upload Mode Active:</strong> Linked FPA (<strong>{activeFpa?.reportNo}</strong>) manual sheet/photo se create hua tha (no software Master LAB). Manual IPQC sheet aur piece ki photo upload karein — Spectrometer ΔE Gate 4 OQC mein automatically <strong>N/A</strong> rahega.
+                    </div>
+                  </div>
+
+                  {/* Time / Slot & Decision */}
+                  <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
+                        1. Time Window &amp; Result
+                      </span>
+                      <span className="text-[10.5px] text-[#777b86] font-mono">
+                        Booth: <strong className="text-[#17191c]">{paintingBooth || '-'}</strong>
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {TIME_SLOTS.map(slot => (
+                        <button
+                          key={slot.key}
+                          type="button"
+                          onClick={() => {
+                            setActiveSlotKey(slot.key);
+                            setManualSlotLabel(slot.label);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-mono font-semibold border cursor-pointer transition ${
+                            activeSlotKey === slot.key
+                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                          }`}
+                        >
+                          {slot.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#777b86] mb-1">
+                          Slot / Check Time Label
+                        </label>
+                        <input
+                          type="text"
+                          value={manualSlotLabel || TIME_SLOTS.find(s => s.key === activeSlotKey)?.label || ''}
+                          onChange={e => setManualSlotLabel(e.target.value)}
+                          placeholder="e.g. 11:00 - 14:00 (Lot #1)"
+                          className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs font-mono font-semibold text-[#17191c] focus:bg-white focus:border-[#c09748] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#777b86] mb-1">
+                          IPQC Decision
+                        </label>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(['Pass', 'Hold'] as const).map(res => (
+                            <button
+                              key={res}
+                              type="button"
+                              onClick={() => setManualIpqcResult(res)}
+                              className={`h-9 rounded-[12px] text-xs font-semibold border cursor-pointer transition flex items-center justify-center gap-1 ${
+                                manualIpqcResult === res
+                                  ? res === 'Pass'
+                                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748]'
+                                    : 'bg-rose-50 text-rose-800 border-rose-300'
+                                  : 'bg-[#fafafb] text-[#777b86] border-[#ececec]'
+                              }`}
+                            >
+                              {res === 'Pass' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                              <span>{res}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Manual IPQC Photo Upload */}
+                  <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
+                        2. Manual IPQC Sheet / Piece Photo <span className="text-rose-600">*</span>
+                      </span>
+                      {ipqcPhotoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setIpqcPhotoUrl('')}
+                          className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    {ipqcPhotoUrl ? (
+                      <img
+                        src={ipqcPhotoUrl}
+                        alt="Manual IPQC Sheet and Piece Photo"
+                        className="w-full max-h-52 object-cover rounded-[14px] border border-[#ececec]"
+                      />
+                    ) : (
+                      <label className="flex flex-col items-center justify-center h-36 rounded-[14px] bg-[#fafafb] border border-dashed border-[#c09748]/70 hover:border-[#c09748] cursor-pointer transition p-4 text-center gap-1.5">
+                        {isCompressingPhoto ? (
+                          <>
+                            <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
+                            <span className="text-xs font-semibold text-[#8a6521]">Compressing proof photo...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-5 h-5 text-[#c09748]" />
+                            <span className="text-xs font-semibold text-[#17191c]">Tap to Capture / Upload Manual IPQC Sheet &amp; Piece Photo</span>
+                            <span className="text-[10.5px] text-[#777b86]">Auto-compressed (~1200px JPEG) for quick save</span>
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          onChange={handlePhotoUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  {/* Inspector, Supervisor & Remarks */}
+                  <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2.5">
+                    <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                      3. QA Inspector &amp; Remarks
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#777b86] mb-1">
+                          Inspected By (QA) *
+                        </label>
+                        <input
+                          type="text"
+                          value={inspectedByShiftA}
+                          onChange={e => setInspectedByShiftA(e.target.value)}
+                          className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs font-semibold text-[#17191c] focus:bg-white focus:border-[#c09748] outline-none"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-[#777b86] mb-1">
+                          Floor Supervisor
+                        </label>
+                        <input
+                          type="text"
+                          value={supervisorShiftA}
+                          onChange={e => setSupervisorShiftA(e.target.value)}
+                          className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs font-semibold text-[#17191c] focus:bg-white focus:border-[#c09748] outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-[#777b86] mb-1">
+                        Remarks
+                      </label>
+                      <input
+                        type="text"
+                        value={commentOfQualityEngineer}
+                        onChange={e => setCommentOfQualityEngineer(e.target.value)}
+                        placeholder="IPQC observation or hold note..."
+                        className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs text-[#17191c] focus:bg-white focus:border-[#c09748] outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
               {currentStep === 1 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
                   {/* Section A: Unified Visual & Adhesion Checklist Card */}
@@ -819,55 +1163,87 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                   </div>
                 </div>
               )}
+                </>
+              )}
             </div>
 
             {/* Sticky 1-Row Modal Footer */}
             <div className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
-              <div>
-                {currentStep === 2 ? (
+              {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? (
+                <>
                   <button
-                    key="ipqc-back-btn"
-                    type="button"
-                    onClick={() => setCurrentStep(1)}
-                    className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back: Checklist</span>
-                  </button>
-                ) : (
-                  <button
-                    key="ipqc-cancel-btn"
+                    key="ipqc-photo-cancel-btn"
                     type="button"
                     onClick={onClose}
                     className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
                   >
                     Cancel
                   </button>
-                )}
-              </div>
-
-              <div>
-                {currentStep === 1 ? (
                   <button
-                    key="ipqc-next-btn"
-                    type="button"
-                    onClick={() => setCurrentStep(2)}
-                    className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                  >
-                    <span>Next: QA Sign-Off</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    key="ipqc-submit-btn"
+                    key="ipqc-photo-submit-btn"
                     type="submit"
-                    className="px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95"
+                    disabled={isCompressingPhoto || !ipqcPhotoUrl}
+                    className={`px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 ${
+                      isCompressingPhoto || !ipqcPhotoUrl
+                        ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
+                        : manualIpqcResult === 'Pass'
+                        ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
+                        : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
+                    }`}
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Save IPQC Report</span>
+                    <span>{manualIpqcResult === 'Pass' ? 'Save Photo IPQC (Pass)' : 'Save Photo IPQC (Hold)'}</span>
                   </button>
-                )}
-              </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    {currentStep === 2 ? (
+                      <button
+                        key="ipqc-back-btn"
+                        type="button"
+                        onClick={() => setCurrentStep(1)}
+                        className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back: Checklist</span>
+                      </button>
+                    ) : (
+                      <button
+                        key="ipqc-cancel-btn"
+                        type="button"
+                        onClick={onClose}
+                        className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    {currentStep === 1 ? (
+                      <button
+                        key="ipqc-next-btn"
+                        type="button"
+                        onClick={() => setCurrentStep(2)}
+                        className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      >
+                        <span>Next: QA Sign-Off</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <button
+                        key="ipqc-submit-btn"
+                        type="submit"
+                        className="px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Save IPQC Report</span>
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           </form>
         )}

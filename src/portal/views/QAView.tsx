@@ -2876,7 +2876,11 @@ export const QAView: React.FC = () => {
                               </td>
                               <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
                                 <span className={isApproved ? 'text-[#8a6521]' : 'text-rose-700'}>
-                                  {fpa.requiresDeltaE !== false && fpa.deltaE !== undefined ? `ΔE ${fpa.deltaE}` : `${fpa.adhesionPercent}% 5B`}
+                                  {fpa.submissionMode === 'PHOTO_UPLOAD'
+                                    ? 'Photo Proof'
+                                    : fpa.requiresDeltaE !== false && fpa.deltaE !== undefined
+                                    ? `ΔE ${fpa.deltaE}`
+                                    : `${fpa.adhesionPercent}% 5B`}
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -2924,7 +2928,9 @@ export const QAView: React.FC = () => {
                           <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
                             <span className="text-[#777b86] truncate">{fpa.partCode} • {fpa.color}</span>
                             <span className="font-mono font-bold text-[#17191c] shrink-0">
-                              {fpa.requiresDeltaE !== false && fpa.deltaE !== undefined ? `ΔE ${fpa.deltaE} • ` : ''}{fpa.adhesionPercent}%
+                              {fpa.submissionMode === 'PHOTO_UPLOAD'
+                                ? 'Photo Proof'
+                                : `${fpa.requiresDeltaE !== false && fpa.deltaE !== undefined ? `ΔE ${fpa.deltaE} • ` : ''}${fpa.adhesionPercent}%`}
                             </span>
                           </div>
 
@@ -6089,7 +6095,8 @@ export const QAView: React.FC = () => {
             statusBadge={{ label: rep.result || 'Pass', tone: isPass ? 'gold' : 'rose' }}
             badges={[
               { label: 'PK-QA-IPQ-001 • Gate 2', tone: 'neutral' },
-              { label: rep.shift || 'Shift A', tone: 'neutral' }
+              { label: rep.shift || 'Shift A', tone: 'neutral' },
+              { label: rep.submissionMode === 'PHOTO_UPLOAD' ? 'Photo Upload Mode' : 'Software Mode', tone: 'gold' }
             ]}
             heroSlots={[
               { label: 'Time Batch', value: rep.checkTime || 'Active Slot', mono: true },
@@ -6160,6 +6167,19 @@ export const QAView: React.FC = () => {
                 </div>
               </div>
               )}
+
+              {rep.ipqcPhotoUrl && (
+                <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
+                  <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider block">
+                    Manual IPQC Sheet &amp; Piece Photo Proof
+                  </span>
+                  <img
+                    src={rep.ipqcPhotoUrl}
+                    alt="Uploaded IPQC Proof"
+                    className="w-full max-h-64 object-contain rounded-[12px] border border-[#ececec] bg-white"
+                  />
+                </div>
+              )}
             </div>
           </RecordDetailsModal>
         );
@@ -6180,7 +6200,8 @@ export const QAView: React.FC = () => {
             statusBadge={{ label: fpa.overallResult, tone: isApproved ? 'gold' : 'rose' }}
             badges={[
               { label: 'PK-QA-FPA-001 • Gate 1', tone: 'neutral' },
-              { label: `WO: ${fpa.woNo}`, tone: 'neutral' }
+              { label: `WO: ${fpa.woNo}`, tone: 'neutral' },
+              { label: fpa.submissionMode === 'PHOTO_UPLOAD' ? 'Manual Sheet Photo Mode' : 'Software Form Mode', tone: 'gold' }
             ]}
             heroSlots={[
               { label: 'Job Card No.', value: fpa.jobCardNo || '-', mono: true },
@@ -6256,6 +6277,52 @@ export const QAView: React.FC = () => {
                   ))}
                 </div>
               </div>
+              )}
+
+              {(fpa.manualReportPhotoUrl || fpa.tapeSamplePhotoUrl || fpa.productionPiecePhotoUrl) && (
+                <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2.5 text-xs">
+                  <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider block">
+                    Attached FPA Photographic Proofs
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {fpa.manualReportPhotoUrl && (
+                      <div className="rounded-[12px] border border-[#ececec] overflow-hidden bg-white">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold text-[#777b86] border-b border-[#ececec]">
+                          Manual FPA Sheet + Piece Photo
+                        </div>
+                        <img
+                          src={fpa.manualReportPhotoUrl}
+                          alt="Manual FPA Sheet Proof"
+                          className="w-full max-h-48 object-contain bg-white"
+                        />
+                      </div>
+                    )}
+                    {fpa.tapeSamplePhotoUrl && (
+                      <div className="rounded-[12px] border border-[#ececec] overflow-hidden bg-white">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold text-[#777b86] border-b border-[#ececec]">
+                          Tape Impression + Master Sample
+                        </div>
+                        <img
+                          src={fpa.tapeSamplePhotoUrl}
+                          alt="Tape Impression and Master Sample"
+                          className="w-full max-h-48 object-contain bg-white"
+                        />
+                      </div>
+                    )}
+                    {fpa.productionPiecePhotoUrl && (
+                      <div className="rounded-[12px] border border-[#ececec] overflow-hidden bg-white">
+                        <div className="px-2.5 py-1 text-[10px] font-semibold text-[#777b86] border-b border-[#ececec]">
+                          Production Piece(s) Photo
+                        </div>
+                        <img
+                          src={fpa.productionPiecePhotoUrl}
+                          alt="Production Piece"
+                          className="w-full max-h-48 object-contain bg-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           </RecordDetailsModal>

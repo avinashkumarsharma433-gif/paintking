@@ -1,5 +1,14 @@
 # WORKING SET
 
+- 2026-12-03: Dual FPA & IPQC Mode (`SOFTWARE_FORM` vs `PHOTO_UPLOAD`) with Zero-Dependency Image Compression (`FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/utils/imageCompression.ts` (`compressImageToDataUrl`): Added zero-dependency HTML5 `<canvas>` JPEG image compressor (max `1200px` dimension, `0.75` JPEG quality) for lightweight `localStorage` and Supabase `pk_portal_state` persistence.
+    - `src/portal/types/portalTypes.ts` & `src/portal/context/PortalStoreContext.tsx` (`FPARecord`, `IPQCRecord`, `createFPARecord`, search `PHOTO_UPLOAD`): Added `submissionMode`, `manualDecision`, `manualReportPhotoUrl`, `tapeSamplePhotoUrl`, `productionPiecePhotoUrl`, and `ipqcPhotoUrl` fields while keeping legacy records backward-compatible (`SOFTWARE_FORM`), and updated `createFPARecord` so `PHOTO_UPLOAD` approvals unlock Job Card `fpaStatus = 'Approved'` cleanly.
+    - `src/portal/components/FPAModal.tsx` (`submissionMode`, `hasSoftwareProofPhotos`, `handlePhotoUpload`, search `Upload Manual Sheet + Photo`): Added clean 2-mode pill toggle (`Create FPA in Software` vs `Upload Manual Sheet + Photo`); in `PHOTO_UPLOAD`, inspector uploads compressed manual sheet + piece photo, selects `Approved` / `Hold`, and submits directly; in `SOFTWARE_FORM` Step 2, added mandatory compressed image uploads for both `Tape Impression + Master Sample` and `Production Piece(s)` blocking release until both are attached.
+    - `src/portal/components/IPQCModal.tsx` (`activeFpa`, `enforcedSubmissionMode`, `ipqcPhotoUrl`, search `enforcedSubmissionMode`): Resolved linked FPA by `jobCardNo`, `woNo`, or `customer + partCode` and automatically enforced `PHOTO_UPLOAD` IPQC when FPA used `PHOTO_UPLOAD`, or strictly enforced `SOFTWARE_FORM` IPQC inheriting Master L/a/b when FPA used `SOFTWARE_FORM` (disallowing photo-only bypass).
+    - `src/portal/utils/pdfStandardHeader.ts` (`appendProofPhotosPage`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`) & `src/portal/views/QAView.tsx` (`selectedFpaToView`, `selectedReportToView`): Added Page 2 photographic proof annex rendering all attached compressed proof photos in FPA & IPQC PDFs, added mode badges and proof image previews in `QAView` details modals, and verified Gate 4 OQC sets `deltaSource === 'None'` cleanly when IPQC was `PHOTO_UPLOAD`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.84s).
+
 - 2026-12-03: Packing & Box QR Full Redesign & Real ISO-18004 Vector QR Codes (`PackingView.tsx`, `boxLabelPdfService.ts`, `qrCodeGenerator.ts`)
   - Files touched:
     - `src/portal/utils/qrCodeGenerator.ts` (`encodeQrMatrix`, `buildBoxQrPayload`): Added pure TypeScript zero-dependency ISO-18004 QR code matrix generator (Versions 1–6, Byte Mode, GF(256) Reed-Solomon ECC, optimal 0–7 masking) encoding box serial, WO/JC, part code, qty/lot, box index, color, and paint batch.
@@ -46,43 +55,3 @@
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`FPAModal`, `currentStep`, search `First Part Approval (FPA)`): Converted 4-step bloated modal into a 2-step PK-OS editorial shell matching Master IQC (`1. Line & Visual (S1–S5)` → `2. Adhesion, ΔE & Release`), added background scroll-lock `useEffect` + `overscroll-contain`, collapsed 10 read-only boxes into clean context/batch pills, replaced horizontal visual & ΔE tables on mobile with clean S1–S5 tap pills/cards, replaced `<select>` dropdowns with 1-tap Adhesion pill switches, added submit step-guard + unique footer button `key`s, and dynamically computed `sample1..sample5` from `visualChecks`.
   - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (8.37s).
-
-- 2026-12-02: Complete Removal of Pre-Production Inspection Report (PIR) Across Portal
-  - Files touched:
-    - `portalTypes.ts`, `mockInitialData.ts`, `portalAuth.ts`, `PortalSidebar.tsx`, `PortalStoreContext.tsx`, `pdfStandardHeader.ts`, `FPAModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`, `QAView.tsx`: Deleted `PreProductionInspectionModal.tsx`, `PreProductionInspectionRecord` interface, `preProductionReports` store state/sync, `downloadStandardPreProductionPdf`, sidebar & QA Hub `Pre-Prod (PIR)` tab/tables/modals, Job Card `Gate 1 (PIR)` blocks, and MRN `Accept & Generate PIR Report` shortcut; re-indexed remaining gates cleanly (`Gate 1: FPA`, `Gate 2: IPQC`).
-  - Status: Verified with `src/portal` PIR scan (0 code/UI matches), `npx tsc --noEmit`, `npm run lint`, and `npm run build` (9.19s).
-
-- 2026-12-02: Master IQC Dedicated Aspect List Scroll & Background Scroll-Lock (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`showMasterIqcModal` header & scroll-lock `useEffect`, `iqcModalStep === 1` flex layout, search `Incoming Quality Control (IQC)`): Cleaned modal header by removing stacked 3-badge eyebrow and duplicate qty text (keeping serif title + inline batch badge + clean vendor/challan/report line); added `useEffect` locking `body`, `html`, and `<main>` scroll + `overscroll-none`/`overscroll-contain` when `showMasterIqcModal` is open; converted Step 1 into a fixed-header flex column so Context, Action Bar, Quick Add presets, and Column Headers stay pinned while only the Aspects rows scroll inside their own dedicated `overflow-y-auto` box.
-  - Status: Verified with `npx tsc --noEmit` and `npm run lint` (exit code 0).
-
-- 2026-12-02: Master IQC Step 1 Aspects Toolbar & Quick Presets Card Unification (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`iqcModalStep === 1`, search `Integrated Top Action Bar`): Merged the detached floating action bar, `PRESETS:` row, and checklist into one unified `rounded-[18px]` white editorial card; fixed the `+ + Add Aspect` double-plus bug; added a live `All Pass` / `X Pass • Y Fail` summary pill and `Quick Add` chips that highlight with `<Check />` once added.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (13.78s).
-
-- 2026-12-02: Master IQC Step 2 Modern Card & Progressive CAPA Redesign (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`showCapaFields`, `openMasterIqcForInward`, `handleMasterIqcSubmit`, `iqcModalStep === 2`, search `Per-Material Editorial Sampling Cards`): Modernized Step 2 material sampling cards to crisp white `rounded-[18px]` layout with live `${passQty}/${sampleSize} OK • ${rejectPercent}%` header pill, compact 3-column metric row (`Received`, `Sample Qty`, `Rejected`, eliminating redundant 4th box), and clean optional remark placeholders; fixed CAPA & Disposition into one unified card with status-aware progressive CAPA (auto-expanded on `Hold`/`Rejected`, collapsible `+ Add CAPA` on clean `Accepted` batches) and status-accurate submit defaults.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (9.35s).
-
-- 2026-12-02: Master IQC Manual Sample Size & ≥1% Rejection Suggestion (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`openMasterIqcForInward`, `handleItemActualQtyChange`, `handleItemSamplingChange`, `handleMasterIqcSubmit`, `iqcModalStep === 2`, search `Sample Size (Manual)`): Removed redundant 4-Slot KPI Hero Strip and Rejection Suggestion banner/labels from Step 2; removed automatic 20% sample lock/snap-back so inspectors freely type actual checked Sample Size (starts blank, never overwritten on `actualQty` edit); clamped `Actual Received` strictly to `0..challanQty`; auto-marks lot `status` (`Rejected` if any item or overall rejection hits `≥ 1.0%`, `Hold` on shortage, `Accepted` otherwise) when sampling/qty changes while preserving manual `defectDetail` notes.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (9.85s).
-
-- 2026-12-02: Master IQC Aspect Card Mobile (`< 640px`) Balance Redesign (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, search `grid-cols-[minmax(0,1fr)_auto]`): Balanced mobile layout (`< 640px`) by placing the Trash button at the top-right corner (`col-start-2 row-start-1`) and filling Row 2 edge-to-edge with a dedicated 3-button Impact segmented selector (`Critical | Major | Minor`, `sm:hidden flex-1`) beside `Pass | Fail` (`w-[96px]`), while keeping Tablet/Desktop (`sm:+`) compact single-row cycle pill unchanged.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (8.42s).
-
-- 2026-12-02: Master IQC Report Creation Form (`showMasterIqcModal`) — Streamlined 2-Step Inward Redesign (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`iqcModalStep`, `editingAspectKey`, `openMasterIqcForInward`, `handleUpdateAspectMethod`, `handleItemActualQtyChange`, `handleMasterIqcSubmit`, `showMasterIqcModal`): Removed editable `Report Number`, `Batch / Lot No.`, `Inspection Date` picker, and Step 1 duplicate qty block; auto-resolved `batchNo` from `inward.monthlyLotNo` (`1st Lot`, `2nd Lot`); rebuilt Aspect rows as a unified Editorial white checklist card (`divide-y`) with wrapping Aspect + Method subheadings (`0` cutoff) and 1-tap click-to-edit (auto-focused on `+ Add Aspect`); added unique footer button keys + `iqcModalStep !== 2` submit guard.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
-
-- 2026-12-02: Portal-Wide Tablet (`640px–1023px`) List Responsiveness & `1024px` Action Column Fix (`QAView.tsx`, `JobCardsView.tsx`, `StoresView.tsx`, `CalibrationView.tsx`, `GatePassView.tsx`, `PackingView.tsx`, `DashboardView.tsx`, `UserManagementView.tsx`)
-  - Files touched:
-    - `QAView.tsx`, `CalibrationView.tsx`, `JobCardsView.tsx`, `StoresView.tsx`, `GatePassView.tsx`, `PackingView.tsx`, `DashboardView.tsx`, `UserManagementView.tsx`: Moved all list table breakpoints from `hidden sm:block`/`hidden md:block` to `hidden lg:block` (`>= 1024px`, matching `PortalSidebar`), converted Mobile/Tablet card containers from `sm:hidden`/`md:hidden` to `grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden` (1-col mobile, 2-col iPad/tablet, zero horizontal clipping), and widened tight `w-[16%–18%]` `ACTION` columns (`w-[21%–27%]`) with `hidden xl:inline` secondary labels so `1024px` desktop tables never clip buttons.
-  - Status: Breakpoint scan across all `src/portal/views/*.tsx`, `npx tsc --noEmit`, `npm run lint`, and `npm run build` (`9.87s`) passed.

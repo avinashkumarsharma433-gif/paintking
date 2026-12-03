@@ -6356,31 +6356,40 @@ export const PortalProvider: React.FC<{
 
   // Quality FPA Golden Gate
   const createFPARecord = (fpaData: Omit<FPARecord, 'reportNo' | 'overallResult'>): FPARecord => {
-    // STRICT RULE: If Delta-E is required for this party, check <= limit; always verify 100% Adhesion & Visual Checks
-    const hasDeltaRequirement =
-      fpaData.requiresDeltaE === true ||
-      (fpaData.requiresDeltaE !== false && (fpaData.deltaE !== undefined || Boolean(fpaData.deltaSamples?.deltaE?.length)));
-    const limit = fpaData.deltaToleranceLimit !== undefined ? fpaData.deltaToleranceLimit : 0.70;
-    const allSamplesOk = !hasDeltaRequirement
-      ? true
-      : fpaData.deltaSamples?.deltaE?.length
-        ? fpaData.deltaSamples.deltaE.every(d => Number(d) <= limit)
-        : Number(fpaData.deltaE ?? 0) <= limit;
-    const visualOk = fpaData.visualChecks
-      ? Object.values(fpaData.visualChecks).every((row: unknown) => Array.isArray(row) && row.every(v => v === 'Pass'))
-      : true;
-    const isApproved =
-      allSamplesOk &&
-      fpaData.adhesionPercent === 100 &&
-      fpaData.crossCutTest === 'Pass' &&
-      fpaData.tapeTest !== 'Fail' &&
-      visualOk;
+    const submissionMode: 'SOFTWARE_FORM' | 'PHOTO_UPLOAD' = fpaData.submissionMode || 'SOFTWARE_FORM';
+    let isApproved = false;
+
+    if (submissionMode === 'PHOTO_UPLOAD') {
+      // Photo Upload mode: manual FPA sheet + piece photo uploaded directly with inspector decision
+      isApproved = fpaData.manualDecision !== 'Hold' && Boolean(fpaData.manualReportPhotoUrl);
+    } else {
+      // STRICT RULE: If Delta-E is required for this party, check <= limit; always verify 100% Adhesion & Visual Checks
+      const hasDeltaRequirement =
+        fpaData.requiresDeltaE === true ||
+        (fpaData.requiresDeltaE !== false && (fpaData.deltaE !== undefined || Boolean(fpaData.deltaSamples?.deltaE?.length)));
+      const limit = fpaData.deltaToleranceLimit !== undefined ? fpaData.deltaToleranceLimit : 0.70;
+      const allSamplesOk = !hasDeltaRequirement
+        ? true
+        : fpaData.deltaSamples?.deltaE?.length
+          ? fpaData.deltaSamples.deltaE.every(d => Number(d) <= limit)
+          : Number(fpaData.deltaE ?? 0) <= limit;
+      const visualOk = fpaData.visualChecks
+        ? Object.values(fpaData.visualChecks).every((row: unknown) => Array.isArray(row) && row.every(v => v === 'Pass'))
+        : true;
+      isApproved =
+        allSamplesOk &&
+        fpaData.adhesionPercent === 100 &&
+        fpaData.crossCutTest === 'Pass' &&
+        fpaData.tapeTest !== 'Fail' &&
+        visualOk;
+    }
     const overallResult: FPARecord['overallResult'] = isApproved ? 'Approved' : 'Hold';
 
     const currentYear = new Date().getFullYear();
     const resolvedPlant: PlantLocation = fpaData.plant && String(fpaData.plant) !== 'ALL' ? fpaData.plant : (activePlant === 'ALL' ? 'Haridwar' : activePlant);
     const newFpa: FPARecord = {
       ...fpaData,
+      submissionMode,
       plant: resolvedPlant,
       reportNo: `PK-FPA-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
       overallResult

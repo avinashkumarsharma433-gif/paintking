@@ -242,6 +242,96 @@ export function formatUnitBreakdown(items?: { quantity: number; unit?: string }[
   };
 }
 
+interface PdfProofPhotoItem {
+  label: string;
+  dataUrl: string;
+}
+
+const getValidProofPhotos = (
+  items: Array<{ label: string; dataUrl?: string }>
+): PdfProofPhotoItem[] =>
+  items.filter((item): item is PdfProofPhotoItem => Boolean(item.dataUrl && item.dataUrl.startsWith('data:image/')));
+
+const appendProofPhotosPage = (
+  doc: jsPDF,
+  heading: string,
+  metaLine: string,
+  photos: PdfProofPhotoItem[],
+  footerTitle: string,
+  timestamp: string,
+  showPageNum: boolean
+): void => {
+  if (photos.length === 0) return;
+
+  doc.addPage();
+  const startY = drawStandardPdfHeader(doc);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(heading, 14, startY + 5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(138, 101, 33);
+  doc.text(metaLine, 196, startY + 5, { align: 'right' });
+
+  const containerTop = startY + 10;
+  const maxFooterY = 272;
+  const gapY = 5;
+  const usableW = 182;
+  const count = Math.min(photos.length, 3);
+  const slotH = (maxFooterY - containerTop - gapY * (count - 1)) / count;
+
+  photos.slice(0, 3).forEach((photo, idx) => {
+    const boxY = containerTop + idx * (slotH + gapY);
+    const headerH = 7.5;
+
+    // Outer card border (PK-OS standard border #b4b9c3, 0.45mm)
+    doc.setDrawColor(180, 185, 195);
+    doc.setLineWidth(0.45);
+    doc.setFillColor(255, 255, 255);
+    doc.rect(14, boxY, usableW, slotH, 'FD');
+
+    // Light grey card header (#f2f2f3) with bold charcoal label
+    doc.setFillColor(242, 242, 243);
+    doc.rect(14, boxY, usableW, headerH, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(23, 25, 28);
+    doc.text(photo.label.toUpperCase(), 17.5, boxY + 5.1);
+
+    // Aspect-fit compressed image inside inner padding box
+    const innerPad = 3;
+    const availW = usableW - innerPad * 2;
+    const availH = slotH - headerH - innerPad * 2;
+    const imgOriginX = 14 + innerPad;
+    const imgOriginY = boxY + headerH + innerPad;
+
+    try {
+      const format = photo.dataUrl.includes('image/png') ? 'PNG' : 'JPEG';
+      const props = doc.getImageProperties(photo.dataUrl);
+      const ratio = props.width && props.height ? props.width / props.height : 4 / 3;
+      let renderW = availW;
+      let renderH = renderW / ratio;
+      if (renderH > availH) {
+        renderH = availH;
+        renderW = renderH * ratio;
+      }
+      const centeredX = imgOriginX + (availW - renderW) / 2;
+      const centeredY = imgOriginY + (availH - renderH) / 2;
+      doc.addImage(photo.dataUrl, format, centeredX, centeredY, renderW, renderH);
+    } catch {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(119, 123, 134);
+      doc.text('Proof image preview attached in portal record (unsupported bitmap encoding for PDF canvas).', imgOriginX, imgOriginY + 8);
+    }
+  });
+
+  drawStandardPdfFooter(doc, 2, 2, footerTitle, timestamp, showPageNum);
+};
+
 /**
  * Generates and downloads the Official Gate Inward Pass PDF
  */
@@ -2302,6 +2392,18 @@ export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
   doc.setTextColor(23, 25, 28);
   doc.text('FIRST PART APPROVAL (FPA) QUALITY REPORT', 14, startY + 5);
 
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(138, 101, 33);
+  doc.text(
+    fpa.submissionMode === 'PHOTO_UPLOAD'
+      ? 'MODE: MANUAL SHEET + PHOTO PROOF'
+      : 'MODE: SOFTWARE FPA + PROOF PHOTOS',
+    196,
+    startY + 5,
+    { align: 'right' }
+  );
+
   // 2. Section 1: Standard 3-Row Metadata Container (Matching IQC, PIR & GRN)
   const metaY = startY + 8;
   const metaBoxHeight = 44;
@@ -2839,15 +2941,29 @@ export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
   doc.setTextColor(100, 105, 115);
   doc.text('Golden Gate 2 Released', sig4X, currentY + 16.0);
 
+  const fpaProofPhotos = getValidProofPhotos([
+    { label: 'Manual FPA Report Sheet & Piece Proof Photo', dataUrl: fpa.manualReportPhotoUrl },
+    { label: 'Adhesion Tape Impression + Master Sample Photo', dataUrl: fpa.tapeSamplePhotoUrl },
+    { label: 'First Piece / Production Component Proof Photo', dataUrl: fpa.productionPiecePhotoUrl }
+  ]);
+  const fpaTotalPages = fpaProofPhotos.length > 0 ? 2 : 1;
+  const fpaFooterTitle =
+    'PAINTKING • First Part Approval Report (Doc: PK-QA-FPA-001 • Rev.02) • ISO 9001:2015 and IATF 16949 Certified';
+
   // Standard Footer
-  drawStandardPdfFooter(
-    doc,
-    1,
-    1,
-    'PAINTKING • First Part Approval Report (Doc: PK-QA-FPA-001 • Rev.02) • ISO 9001:2015 and IATF 16949 Certified',
-    liveTimestamp,
-    true
-  );
+  drawStandardPdfFooter(doc, 1, fpaTotalPages, fpaFooterTitle, liveTimestamp, true);
+
+  if (fpaProofPhotos.length > 0) {
+    appendProofPhotosPage(
+      doc,
+      'FPA PHOTOGRAPHIC PROOF EVIDENCE ANNEX',
+      `REPORT: ${fpa.reportNo} • JC: ${fpa.jobCardNo || '-'}`,
+      fpaProofPhotos,
+      fpaFooterTitle,
+      liveTimestamp,
+      true
+    );
+  }
 
   doc.save(`PaintKing_FPA_Report_${fpa.reportNo}.pdf`);
 };
@@ -2931,7 +3047,14 @@ export const downloadStandardIPQCPdf = (ipqc: IPQCRecord): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(192, 151, 72);
-  doc.text('DOC: PK-QA-IPQ-001 • QUALITY GATE 3', 196, startY + 5, { align: 'right' });
+  doc.text(
+    ipqc.submissionMode === 'PHOTO_UPLOAD'
+      ? 'DOC: PK-QA-IPQ-001 • MANUAL PHOTO MODE'
+      : 'DOC: PK-QA-IPQ-001 • QUALITY GATE 3',
+    196,
+    startY + 5,
+    { align: 'right' }
+  );
 
   // 3. Section 1: Standard 3-Row Metadata Container (Matching FPA, IQC, PIR & GRN)
   const metaY = startY + 8;
@@ -3298,17 +3421,29 @@ export const downloadStandardIPQCPdf = (ipqc: IPQCRecord): void => {
   doc.setTextColor(119, 123, 134);
   doc.text('Head QA & Compliance Clearance', sig3X, currentY + 14.5);
 
+  const ipqcProofPhotos = getValidProofPhotos([
+    { label: 'In-Process Quality Check Sheet & Piece Proof Photo', dataUrl: ipqc.ipqcPhotoUrl }
+  ]);
+  const ipqcTotalPages = ipqcProofPhotos.length > 0 ? 2 : 1;
+  const ipqcFooterTitle =
+    'PAINTKING • In-Process Inspection Report (Doc: PK-QA-IPQ-001 • Rev.00) • ISO 9001:2015 and IATF 16949 Certified';
+
   // -------------------------------------------------------------------------
   // 6. STANDARD PDF FOOTER
   // -------------------------------------------------------------------------
-  drawStandardPdfFooter(
-    doc,
-    1,
-    1,
-    'PAINTKING • In-Process Inspection Report (Doc: PK-QA-IPQ-001 • Rev.00) • ISO 9001:2015 and IATF 16949 Certified',
-    reportCreationTimestamp,
-    false
-  );
+  drawStandardPdfFooter(doc, 1, ipqcTotalPages, ipqcFooterTitle, reportCreationTimestamp, ipqcTotalPages > 1);
+
+  if (ipqcProofPhotos.length > 0) {
+    appendProofPhotosPage(
+      doc,
+      'IPQC PHOTOGRAPHIC PROOF EVIDENCE ANNEX',
+      `REPORT: ${ipqc.reportNo} • WO: ${ipqc.woNo || '-'}`,
+      ipqcProofPhotos,
+      ipqcFooterTitle,
+      reportCreationTimestamp,
+      true
+    );
+  }
 
   doc.save(`PaintKing_IPQC_Report_${ipqc.reportNo}.pdf`);
 };
