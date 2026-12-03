@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-03: Optional Gloss Value (60° GU) in FPA Form, PDF & Details (`portalTypes.ts`, `FPAModal.tsx`, `pdfStandardHeader.ts`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`FPARecord.glossGU`): Added optional `glossGU?: number` field.
+    - `src/portal/components/FPAModal.tsx` (`glossGU`, search `Gloss (60° GU)`): Added optional `Gloss (60° GU)` numeric input beside `Paint Viscosity (s) *` in `Line Parameter Verification`, resetting on open and persisting on submit in both modes.
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`) & `src/portal/views/QAView.tsx` (`selectedFpaToView`): Included Gloss (`GU`) alongside Ford-4 Viscosity in FPA PDF and Details modal when entered.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Real Paint Description, Colour/Finish & Assignment Resolution (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`useEffect`, search `collectedShades`): Removed fake `"Multi-Colour / Painter-Wise Industrial Basecoat"` and `${partDescription} Family` fabrications; resolved real Paint Description & Colour/Finish across linked `painterAssignments` (`colorShade`, `plannedMaterials`), `matchingRequisitions` (`colorName`, `painterDemands`, `requisitionLines`), `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`, showing `N/A` cleanly when unlinked.
@@ -51,10 +58,3 @@
     - `src/portal/components/IPQCModal.tsx` (`activeFpa`, `enforcedSubmissionMode`, `ipqcPhotoUrl`, search `enforcedSubmissionMode`): Resolved linked FPA by `jobCardNo`, `woNo`, or `customer + partCode` and automatically enforced `PHOTO_UPLOAD` IPQC when FPA used `PHOTO_UPLOAD`, or strictly enforced `SOFTWARE_FORM` IPQC inheriting Master L/a/b when FPA used `SOFTWARE_FORM` (disallowing photo-only bypass).
     - `src/portal/utils/pdfStandardHeader.ts` (`appendProofPhotosPage`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`) & `src/portal/views/QAView.tsx` (`selectedFpaToView`, `selectedReportToView`): Added Page 2 photographic proof annex rendering all attached compressed proof photos in FPA & IPQC PDFs, added mode badges and proof image previews in `QAView` details modals, and verified Gate 4 OQC sets `deltaSource === 'None'` cleanly when IPQC was `PHOTO_UPLOAD`.
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.84s).
-
-- 2026-12-03: Packing & Box QR Full Redesign & Real ISO-18004 Vector QR Codes (`PackingView.tsx`, `boxLabelPdfService.ts`, `qrCodeGenerator.ts`)
-  - Files touched:
-    - `src/portal/utils/qrCodeGenerator.ts` (`encodeQrMatrix`, `buildBoxQrPayload`): Added pure TypeScript zero-dependency ISO-18004 QR code matrix generator (Versions 1–6, Byte Mode, GF(256) Reed-Solomon ECC, optimal 0–7 masking) encoding box serial, WO/JC, part code, qty/lot, box index, color, and paint batch.
-    - `src/portal/services/boxLabelPdfService.ts` (`drawQrCodeVector`, `renderCompactStickerCell`, `renderSingleBoxLabelPage`): Embedded crisp scannable vector QR codes onto every `65×95mm` Thermal & `A4 9-Up` box sticker PDF and aligned stamps to PaintKing Champagne/Gold.
-    - `src/portal/views/PackingView.tsx` (`BoxQrStickerPreview`, `activePackGroupId`, `labelTargetSlip`, `selectedSlipForDetails`): Redesigned `PackingView` with PK-OS Canvas Tabs (`Packing Queue` | `FG Stock & Box QR`), unified `<ListFilterBar />` toolbar, zero-scroll 4-col Desktop `table-fixed` tables + `<1024px` Mobile cards with `<UnreadRecordDot />`, dedicated `h-[100dvh] sm:h-[85dvh]` 2-step `Pack & Box QR` modal, live SVG QR sticker preview in both Pack and Reprint modals, `<RecordDetailsModal />` FG slip details, and background scroll-lock.
-  - Status: Verified with `tsx` QR check, `npx tsc --noEmit`, `npm run lint`, and `npm run build`.

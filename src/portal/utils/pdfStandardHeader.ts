@@ -2511,7 +2511,9 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   if (fpa.hardenerBatch) batchParts.push(`Hardener: ${fpa.hardenerBatch}`);
   const batchText = batchParts.join(' | ');
 
-  const painterViscText = `${fpa.painter || 'N/A'} | Viscosity: ${fpa.viscositySec || 15}s (Ford-4)`;
+  const painterViscText = `${fpa.painter || 'N/A'} | Visc: ${fpa.viscositySec || 15}s (Ford-4)${
+    fpa.glossGU !== undefined ? ` | Gloss: ${fpa.glossGU} GU` : ''
+  }`;
   drawMetaField('PART CODE, DESC & FAMILY', partText, metaCol1X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('PAINT & THINNER BATCH NO.', batchText, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('PAINTER NAME & VISCOSITY', painterViscText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);

@@ -6207,7 +6207,11 @@ export const QAView: React.FC = () => {
               { label: 'Job Card No.', value: fpa.jobCardNo || '-', mono: true },
               { label: 'Colorimetry ΔE', value: hasFpaDelta ? `${fpa.deltaE} (≤ ${tol})` : 'N/A (Visual Only)', mono: true, tone: hasFpaDelta ? (isApproved ? 'gold' : 'rose') : undefined },
               { label: 'Cross-Cut 5B', value: `${fpa.adhesionPercent}% (${fpa.crossCutTest || 'Pass'})`, mono: true, tone: 'gold' },
-              { label: 'Viscosity (Ford 4)', value: `${fpa.viscositySec}s`, mono: true }
+              {
+                label: fpa.glossGU !== undefined ? 'Viscosity & Gloss' : 'Viscosity (Ford 4)',
+                value: `${fpa.viscositySec}s${fpa.glossGU !== undefined ? ` • ${fpa.glossGU} GU` : ''}`,
+                mono: true
+              }
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[

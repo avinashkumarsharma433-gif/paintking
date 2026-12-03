@@ -161,6 +161,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   const [painter, setPainter] = useState<string>('');
   const [booth, setBooth] = useState<string>('');
   const [viscositySec, setViscositySec] = useState<number>(15);
+  const [glossGU, setGlossGU] = useState<string>('');
 
   // 1. Visual Checks Matrix (A. Bubble, B. Dust Spot, C. Over Paint, D. Paint Missing, E. Colour, F. Overall Finishing across S1..S5)
   const [visualChecks, setVisualChecks] = useState<FPAVisualCheckRow>({
@@ -521,6 +522,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       } else {
         setViscositySec(15);
       }
+      setGlossGU('');
       setDeltaToleranceLimit(0.70);
       setIncludeDeltaE(false);
       setSubmissionMode('SOFTWARE_FORM');
@@ -685,6 +687,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         startupTime: jobCard?.issueTime || jobCard?.startTime || liveApprovalTime,
         approvalTime: manualDecision === 'Approved' ? liveApprovalTime : 'Under Review / Hold',
         viscositySec: Number(viscositySec) || 15,
+        glossGU: glossGU.trim() !== '' && !isNaN(Number(glossGU)) ? Number(glossGU) : undefined,
         sample1: manualDecision === 'Approved' ? 'Pass' : 'Fail',
         sample2: manualDecision === 'Approved' ? 'Pass' : 'Fail',
         sample3: manualDecision === 'Approved' ? 'Pass' : 'Fail',
@@ -760,6 +763,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       startupTime: jobCard?.issueTime || jobCard?.startTime || liveApprovalTime,
       approvalTime: isEligibleForApproval ? liveApprovalTime : 'Under Review / Hold',
       viscositySec: Number(viscositySec),
+      glossGU: glossGU.trim() !== '' && !isNaN(Number(glossGU)) ? Number(glossGU) : undefined,
       visualChecks,
       sample1: getSampleOverallStatus(0),
       sample2: getSampleOverallStatus(1),
@@ -854,27 +858,43 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         ))}
       </div>
 
-      {/* Zone 3: Typeable QA Measurement Input */}
-      <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div>
+      {/* Zone 3: Typeable QA Measurement Inputs */}
+      <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
           <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
             Line Parameter Verification
           </span>
           <span className="text-[11px] text-[#777b86]">
-            Ford Cup No. 4 Paint Viscosity at spray startup (Std: 14–16 sec)
+            Ford Cup No. 4 Viscosity (Std: 14–16 sec) &amp; optional 60° Gloss reading
           </span>
         </div>
-        <div className="w-full sm:w-44 shrink-0">
-          <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-            Paint Viscosity (s) <span className="text-[#c09748]">*</span>
-          </label>
-          <input
-            type="number"
-            value={viscositySec}
-            onChange={e => setViscositySec(Number(e.target.value))}
-            className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
-            required
-          />
+        <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:min-w-[290px] shrink-0">
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Paint Viscosity (s) <span className="text-[#c09748]">*</span>
+            </label>
+            <input
+              type="number"
+              value={viscositySec}
+              onChange={e => setViscositySec(Number(e.target.value))}
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Gloss (60° GU) <span className="font-normal text-[#979799] normal-case">(Opt.)</span>
+            </label>
+            <input
+              type="number"
+              step="0.1"
+              min={0}
+              value={glossGU}
+              onChange={e => setGlossGU(e.target.value)}
+              placeholder="e.g. 90"
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
+            />
+          </div>
         </div>
       </div>
     </div>

@@ -975,6 +975,7 @@ export interface FPARecord {
   startupTime?: string;        // e.g. "08:30 AM"
   approvalTime?: string;       // e.g. "09:15 AM"
   viscositySec: number;        // Ford Cup 4 viscosity (e.g. 14-16s)
+  glossGU?: number;            // Optional 60-degree Gloss Meter value (GU)
   
   // 1. Visual Tests Checklist
   visualChecks?: FPAVisualCheckRow;
