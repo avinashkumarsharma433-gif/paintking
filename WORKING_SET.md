@@ -1,11 +1,10 @@
 # WORKING SET
 
-- 2026-12-03: Cloudinary Proof Photo Upload Integration (`lqmdr4jt` / `paintking_qa_proofs`) (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`, `pdfStandardHeader.ts`)
+- 2026-12-03: Organized Cloudinary Folder Hierarchy & Proof Metadata (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
   - Files touched:
-    - `src/portal/utils/imageCompression.ts` (`compressImageToBlob`, `uploadCompressedProofToCloudinary`, search `uploadCompressedProofToCloudinary`): Shared `<canvas>` compressor (`maxDimension: 1200`, JPEG `0.75`) uploading directly to Cloudinary `lqmdr4jt` using scoped unsigned preset `paintking_qa_proofs` (`paintking/qa_proofs`), returning public HTTPS `secure_url` (zero base64 stored in `localStorage`, zero API secrets in code/git).
-    - `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`, `handleDownloadPdf`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`): Switched all FPA & IPQC photo proof slots to compress + upload directly to Cloudinary and persist only the `secure_url`.
-    - `src/portal/utils/pdfStandardHeader.ts` (`fetchImageAsDataUrl`, `getValidProofPhotosAsync`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`): Made FPA & IPQC PDF generators async so Cloudinary HTTPS proof URLs (converted via `f_jpg,q_85`) and legacy data URLs preload into Page 2 Photographic Proof Evidence Annex before saving PDF.
-  - Status: Verified live Cloudinary upload (`200 OK`) & cleanup (`200 OK`), `npm run lint`, and `npm run build`.
+    - `src/portal/utils/imageCompression.ts` (`buildCloudinaryProofTarget`, `uploadCompressedProofToCloudinary`, `CloudinaryProofUploadOptions`): Organized every Cloudinary upload into `paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<job_card_or_wo>/<proof_type>_<part>_<timestamp>.jpg` (`asset_folder` + `public_id` + searchable `tags` & `context` metadata), with strict segment sanitization.
+    - `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`): Passed plant, gate (`fpa` / `ipqc`), Job Card / WO reference, date, part code, customer, and descriptive proof type (`manual_fpa_sheet`, `tape_master_sample`, `production_piece`, `ipqc_slot_<slot>`) on upload.
+  - Status: Verified path builder + preset behavior, `npm run lint` (`tsc --noEmit`), and `npm run build`.
 
 - 2026-12-03: Dual FPA & IPQC Mode (`SOFTWARE_FORM` vs `PHOTO_UPLOAD`) with Zero-Dependency Image Compression (`FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `pdfStandardHeader.ts`)
   - Files touched:

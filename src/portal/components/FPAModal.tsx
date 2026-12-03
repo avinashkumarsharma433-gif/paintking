@@ -307,12 +307,26 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
     setUploadError(null);
     setUploadingPhotoSlot(slot);
+    const proofTypeLabel =
+      slot === 'manual'
+        ? 'manual_fpa_sheet'
+        : slot === 'tape'
+        ? 'tape_master_sample'
+        : 'production_piece';
+
     try {
       const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
         maxDimension: 1200,
         quality: 0.75,
-        filePrefix: `fpa_${slot}_${jobCardNo || woNo || 'lot'}`,
-        tags: ['paintking', 'qa_proof', 'fpa']
+        plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+        category: 'fpa',
+        referenceNo: jobCardNo || woNo || 'fpa_lot',
+        proofType: proofTypeLabel,
+        customer,
+        partCode,
+        woNo,
+        date,
+        tags: ['fpa', slot]
       });
       if (slot === 'manual') setManualReportPhotoUrl(cloudinaryUrl);
       if (slot === 'tape') setTapeSamplePhotoUrl(cloudinaryUrl);

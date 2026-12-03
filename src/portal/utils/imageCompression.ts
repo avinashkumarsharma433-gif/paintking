@@ -1,11 +1,25 @@
 /**
- * Browser-native canvas image compression & Cloudinary upload utility for PaintKing PK-OS QA/QC proofs.
- * Zero external dependencies — scales down images proportionally (max 1200px) to JPEG (~0.75 quality)
- * and uploads directly to Cloudinary (`lqmdr4jt` / `paintking_qa_proofs`), returning public HTTPS `secure_url`.
+ * Browser-native canvas image compression & organized Cloudinary upload utility for PaintKing PK-OS.
+ * Compresses images proportionally (max 1200px) to JPEG (~0.75 quality) and uploads to structured folders:
+ *   paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<job_card_or_wo>/<proof_type>_<part>_<timestamp>.jpg
  */
 export interface CompressImageOptions {
   maxDimension?: number;
   quality?: number;
+}
+
+export type CloudinaryProofCategory = 'fpa' | 'ipqc' | 'oqc' | 'iqc' | 'portal';
+
+export interface CloudinaryProofUploadOptions extends CompressImageOptions {
+  plant?: string;
+  category: CloudinaryProofCategory;
+  referenceNo?: string;
+  proofType: string;
+  customer?: string;
+  partCode?: string;
+  woNo?: string;
+  date?: string;
+  tags?: string[];
 }
 
 const CLOUDINARY_CLOUD_NAME =
@@ -17,6 +31,50 @@ const CLOUDINARY_UPLOAD_PRESET =
   (typeof import.meta !== 'undefined' &&
     (import.meta as { env?: Record<string, string> }).env?.VITE_CLOUDINARY_UPLOAD_PRESET) ||
   'paintking_qa_proofs';
+
+const sanitizeSegment = (value: string | undefined, fallback: string, lowercase = false): string => {
+  const cleaned = (value || '')
+    .trim()
+    .replace(/[/\\]+/g, '-')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '')
+    .slice(0, 48);
+  const resolved = cleaned || fallback;
+  return lowercase ? resolved.toLowerCase() : resolved;
+};
+
+const sanitizeContextValue = (value: string | undefined): string =>
+  (value || '-').replace(/[|=]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || '-';
+
+export const buildCloudinaryProofTarget = (
+  options: Pick<
+    CloudinaryProofUploadOptions,
+    'plant' | 'category' | 'referenceNo' | 'proofType' | 'partCode' | 'date'
+  >
+): { assetFolder: string; fileName: string; publicId: string } => {
+  const rawPlant = options.plant && options.plant !== 'ALL' ? options.plant : 'general';
+  const plantSlug = sanitizeSegment(rawPlant, 'general', true);
+  const categorySlug = sanitizeSegment(options.category, 'portal', true);
+
+  const parsedMonth = options.date && /^\d{4}-\d{2}/.test(options.date)
+    ? options.date.slice(0, 7)
+    : new Date().toISOString().slice(0, 7);
+
+  const refFolder = sanitizeSegment(options.referenceNo, 'unassigned_lot');
+  const assetFolder = `paintking/erp_portal/${plantSlug}/${categorySlug}/${parsedMonth}/${refFolder}`;
+
+  const proofSlug = sanitizeSegment(options.proofType, 'proof', true);
+  const partSlug = sanitizeSegment(options.partCode, '', true);
+  const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+  const rand = Math.floor(100 + Math.random() * 900);
+
+  const fileName = [proofSlug, partSlug, `${stamp}_${rand}`].filter(Boolean).join('_');
+  return {
+    assetFolder,
+    fileName,
+    publicId: `${assetFolder}/${fileName}`
+  };
+};
 
 const renderCompressedCanvas = (
   file: File,
@@ -117,22 +175,40 @@ export const compressImageToBlob = async (
 };
 
 /**
- * Compresses the image in-browser (`max 1200px`, JPEG `0.75`) and uploads directly to Cloudinary,
- * returning the permanent public `secure_url` (never stores raw base64 inside localStorage).
+ * Compresses the image in-browser (`max 1200px`, JPEG `0.75`) and uploads directly to an
+ * organized Cloudinary folder (`paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<ref>`),
+ * returning the permanent public HTTPS `secure_url`.
  */
 export const uploadCompressedProofToCloudinary = async (
   file: File,
-  options: CompressImageOptions & { filePrefix?: string; tags?: string[] } = {}
+  options: CloudinaryProofUploadOptions
 ): Promise<string> => {
   const compressedBlob = await compressImageToBlob(file, options);
-  const safePrefix = (options.filePrefix || 'qa_proof').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const { assetFolder, fileName, publicId } = buildCloudinaryProofTarget(options);
+
+  const plantTag = sanitizeSegment(options.plant && options.plant !== 'ALL' ? options.plant : 'general', 'general', true);
+  const refTag = sanitizeSegment(options.referenceNo, '', true);
+  const mergedTags = Array.from(
+    new Set(['paintking', 'erp_portal', plantTag, options.category, ...(refTag ? [refTag] : []), ...(options.tags || [])])
+  );
+
+  const contextPairs = [
+    `plant=${sanitizeContextValue(options.plant || 'Haridwar')}`,
+    `category=${sanitizeContextValue(options.category.toUpperCase())}`,
+    `reference=${sanitizeContextValue(options.referenceNo)}`,
+    `wo_no=${sanitizeContextValue(options.woNo)}`,
+    `customer=${sanitizeContextValue(options.customer)}`,
+    `part_code=${sanitizeContextValue(options.partCode)}`,
+    `proof_type=${sanitizeContextValue(options.proofType)}`
+  ].join('|');
 
   const formData = new FormData();
-  formData.append('file', compressedBlob, `${safePrefix}_${Date.now()}.jpg`);
+  formData.append('file', compressedBlob, `${fileName}.jpg`);
   formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
-  if (options.tags && options.tags.length > 0) {
-    formData.append('tags', options.tags.join(','));
-  }
+  formData.append('asset_folder', assetFolder);
+  formData.append('public_id', publicId);
+  formData.append('tags', mergedTags.join(','));
+  formData.append('context', contextPairs);
 
   const endpoint = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
   const response = await fetch(endpoint, {

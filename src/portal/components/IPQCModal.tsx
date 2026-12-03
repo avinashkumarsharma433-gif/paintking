@@ -385,11 +385,19 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
     setUploadError(null);
     setIsCompressingPhoto(true);
     try {
+      const activeSlotLabel = manualSlotLabel.trim() || TIME_SLOTS.find(s => s.key === activeSlotKey)?.label || activeSlotKey;
       const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
         maxDimension: 1200,
         quality: 0.75,
-        filePrefix: `ipqc_${jobCard?.jobCardNo || woNo || 'lot'}`,
-        tags: ['paintking', 'qa_proof', 'ipqc']
+        plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+        category: 'ipqc',
+        referenceNo: jobCard?.jobCardNo || woNo || 'ipqc_lot',
+        proofType: `ipqc_slot_${activeSlotLabel}`,
+        customer,
+        partCode,
+        woNo,
+        date,
+        tags: ['ipqc', activeSlotKey]
       });
       setIpqcPhotoUrl(cloudinaryUrl);
     } catch (err: unknown) {
