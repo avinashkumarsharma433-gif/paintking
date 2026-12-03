@@ -27,7 +27,6 @@ import {
   Moon,
   Search,
   Send,
-  Sun,
   X,
   Zap
 } from 'lucide-react';
@@ -335,15 +334,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     });
   };
 
-  const masterJobCards = plantJobCards.filter(
-    j => j.jobCardType === 'master' || (!j.jobCardType && !j.parentJobCardId)
-  );
-  const plantActivePaintersCount = new Set(
-    painterAssignments
-      .filter(a => masterJobCards.some(mc => mc.jobCardNo === a.masterJobCardNo || mc.jobCardNo === a.masterJobCardId))
-      .map(a => a.painterId || a.painterName)
-  ).size;
-
   const selectedModalPlant = selectedStockForPriority
     ? activePlant === 'ALL'
       ? selectedStockForPriority.plant || 'N/A'
@@ -352,65 +342,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
   return (
     <div className="space-y-4">
-      {/* 1. Unified Compact PK-OS Cockpit Header */}
-      <div className="bg-white rounded-[20px] px-4 py-3.5 sm:px-5 sm:py-4 border border-[#ececec] shadow-2xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold border border-[#f4e5be]">
-                PK-OPS-DSH-001 • {activePlant === 'ALL' ? 'ALL PLANTS' : `${activePlant.toUpperCase()} UNIT`}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                  isPlantDayClosed
-                    ? 'bg-rose-50 text-rose-800 border-rose-200'
-                    : 'bg-[#fafafb] text-[#17191c] border-[#ececec]'
-                }`}
-              >
-                {isPlantDayClosed ? (
-                  <Moon className="w-3 h-3 text-rose-600" />
-                ) : (
-                  <Sun className="w-3 h-3 text-[#c09748]" />
-                )}
-                <span>{isPlantDayClosed ? 'EOD Closed' : 'Day Shift Active'}</span>
-              </span>
-              <span className="text-[11px] font-mono text-[#777b86] truncate">
-                {currentUser.name}
-              </span>
-            </div>
-
-            <h1 className="text-xl sm:text-2xl font-serif font-normal tracking-tight text-[#17191c]">
-              {activePlant === 'ALL' ? 'Enterprise' : activePlant} Operations Cockpit
-            </h1>
-            <p className="text-xs text-[#777b86]">
-              Schedule IQC-cleared Party Material GRNs directly into Production Master Job Cards.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex items-center divide-x divide-[#ececec] rounded-full bg-[#fafafb] border border-[#ececec] px-3 py-1.5 text-[11px]">
-              <span className="pr-2.5 text-[#777b86]">
-                Lots <strong className="font-mono text-[#17191c] ml-1">{storeStockItems.length}</strong>
-              </span>
-              <span className="px-2.5 text-[#777b86]">
-                Master JCs <strong className="font-mono text-[#8a6521] ml-1">{masterJobCards.length}</strong>
-              </span>
-              <span className="pl-2.5 text-[#777b86]">
-                Painters <strong className="font-mono text-[#17191c] ml-1">{plantActivePaintersCount}</strong>
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNavigateTab('jobcards')}
-              className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95 whitespace-nowrap"
-            >
-              <span>Production Queue</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#8a6521]" />
-            </button>
-          </div>
+      {isPlantDayClosed && (
+        <div className="px-4 py-2.5 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+          <Moon className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+          <span>EOD Closed ({activePlant === 'ALL' ? 'All Plants' : activePlant}) — Floor priority actions resume next shift.</span>
         </div>
-      </div>
+      )}
 
       {/* Toast Notification (Lucide Semantic Icons, Zero Raw Emojis) */}
       {toastState && (
@@ -474,6 +411,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
               onToggle={() => setIsFilterModalOpen(true)}
               activeCount={activeFilterCount}
             />
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('jobcards')}
+              className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+            >
+              <span className="hidden sm:inline">Production Queue</span>
+              <span className="sm:hidden">Queue</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#8a6521]" />
+            </button>
           </div>
         </div>
 
