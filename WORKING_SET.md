@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Real Paint Description, Colour/Finish & Assignment Resolution (`FPAModal.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (`useEffect`, search `collectedShades`): Removed fake `"Multi-Colour / Painter-Wise Industrial Basecoat"` and `${partDescription} Family` fabrications; resolved real Paint Description & Colour/Finish across linked `painterAssignments` (`colorShade`, `plannedMaterials`), `matchingRequisitions` (`colorName`, `painterDemands`, `requisitionLines`), `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`, showing `N/A` cleanly when unlinked.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Real MIN/StockBatch/AssignmentLog Chemical Linking & N/A Fallbacks (`FPAModal.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`matchingRequisitions`, `linkedAssignmentLogs`, `renderTraceabilityDetailsCard`, search `Paint Batch No`): Removed fake `'Inward Linked'` and hardcoded painter/booth fallback strings, replacing all unavailable fields with `'N/A'`; fixed real batch linking by reading Store MIN `requisitionLines[].issuedLines`, `batchLines` joined with `stockBatches` by `batchId`, `assignmentMaterialLogs` + `painterAssignments[].materialLogs`, `paintMixing`, and GRN/itemCode/WO-linked `materialInwardLogs`.
@@ -53,8 +58,3 @@
     - `src/portal/services/boxLabelPdfService.ts` (`drawQrCodeVector`, `renderCompactStickerCell`, `renderSingleBoxLabelPage`): Embedded crisp scannable vector QR codes onto every `65×95mm` Thermal & `A4 9-Up` box sticker PDF and aligned stamps to PaintKing Champagne/Gold.
     - `src/portal/views/PackingView.tsx` (`BoxQrStickerPreview`, `activePackGroupId`, `labelTargetSlip`, `selectedSlipForDetails`): Redesigned `PackingView` with PK-OS Canvas Tabs (`Packing Queue` | `FG Stock & Box QR`), unified `<ListFilterBar />` toolbar, zero-scroll 4-col Desktop `table-fixed` tables + `<1024px` Mobile cards with `<UnreadRecordDot />`, dedicated `h-[100dvh] sm:h-[85dvh]` 2-step `Pack & Box QR` modal, live SVG QR sticker preview in both Pack and Reprint modals, `<RecordDetailsModal />` FG slip details, and background scroll-lock.
   - Status: Verified with `tsx` QR check, `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
-
-- 2026-12-03: Pre-Dispatch Inspection (`PDIModal.tsx`) 2-Step PK-OS Editorial Redesign
-  - Files touched:
-    - `src/portal/components/PDIModal.tsx` (`PDIModal`, `handleSubmit`, search `Pre-Dispatch Inspection (PDI)`), `src/portal/views/QAView.tsx` (`selectedPdiToView`): Upgraded `PDIModal` to identical `h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl` fixed shell with `body`/`html`/`<main>` scroll-lock `useEffect` + `overscroll-contain`, sticky header (`GATE 4 • PK-QA-PDI-001` replacing `GATE 5`) + connected 2-pill stepper (`1. Checks & ΔE` | `2. Sample & Sign-Off`); replaced horizontal packaging table with unified white `divide-y` Aesthetic & Packaging checklist (`max-h-[400px] sm:max-h-[300px]` dedicated scroll), compact ASTM D3359 Tape Adhesion row, optional upstream-linked Spectrometer `ΔE` card (zero fake defaults), Step 2 `Accepted | Hold | Rejected` segmented pills + non-clipping Dual Sign-Off, sticky footer with `key`s, and `currentStep !== 2` submit guard; updated `selectedPdiToView` badge to `Gate 4` & `N/A` ΔE fallback in `QAView.tsx`.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (`8.75s`).
