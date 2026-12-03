@@ -649,7 +649,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Stock Tracker', subTab: 'TRACKER' },
         { label: 'Production Demands (MRN)', subTab: 'REQUISITIONS' },
         { label: 'Issued Slips (MIN)', subTab: 'ISSUED_SLIPS' },
-        { label: 'Pending Inwards', subTab: 'PENDING' },
+        { label: 'Inward GRN & Register', subTab: 'PENDING' },
         { label: 'Floor Returns (RTN)', subTab: 'RETURNS' },
         { label: 'FG Stock & Billing', subTab: 'FG_DISPATCH' }
       ]

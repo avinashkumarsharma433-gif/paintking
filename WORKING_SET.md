@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Link Store Pending GRN & Completed GRN Register Under One Tab (`StoresView.tsx`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`grnViewMode`, `pendingJobs`, `activeTab === 'PENDING'`, search `Completed (GRN Register)`): Renamed `Pending IQC` to `Pending GRN` and unified it with `GRN Register` inside a single `Inward (GRN)` tab using the `Pending GRN` / `Completed (GRN Register)` 2-segment switcher (matching QA `Inward (IQC)`), added direct `+ Create GRN` row action, fixed `receivedReportNos.has(repNo)` check in `inwardPassedJobs` so completed GRNs transition immediately from `Pending GRN` to `Completed (GRN Register)`, and preserved `activeSubTab === 'GRN_REGISTER'` navigation.
+    - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, search `Inward GRN & Register`): Updated sidebar label from `Pending Inwards` to `Inward GRN & Register`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Full-Height Sidebar Layout (Desktop Header Removed, Slim Mobile Top Bar & Plant Dropdown) (`PortalApp.tsx`, `PortalSidebar.tsx`, `PortalHeader.tsx`)
   - Files touched:
     - `src/portal/PortalApp.tsx` (`lg:h-screen lg:overflow-hidden`, `onBackToWebsite`): Switched Desktop shell to fixed full-height flex workspace with independent `<main>` scrolling and passed `onBackToWebsite` into `PortalSidebar`.
@@ -53,9 +59,4 @@
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts` (`drawPhotoModeAuditTable`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `drawPhotoModeAuditTable`): Added shared PK-OS `#f2f2f3` 2-col audit table helper for `PHOTO_UPLOAD` mode so FPA and IPQC PDFs render mode-accurate dispositions & proof annex summaries instead of fake S1–S5 `OK` grids or empty 8-slot grids; removed all hardcoded fake batch/shade/operator/QA names (`BAT-PPG-2609-R4`, `THN-2609-02`, `Ramesh Kumar`, `Sunil Verma`, `Rajesh Nair`, `Satish Sharma`, `Vikram Patel`, `Kailash Yadav`) and fake LAB/viscosity defaults across both modes; updated gates (`QUALITY GATE 1` for FPA, `QUALITY GATE 2` for IPQC), fixed dynamic `loggedSlotKey` fallback & Delta-E tolerance coloring, and added multi-line wrapped remarks.
     - `src/portal/components/IPQCModal.tsx` (`useEffect`, `createEmptyTimeSlots`, `handleSubmit`, search `createEmptyTimeSlots`): Resolved real Paint Description, Colour/Finish, Paint/Thinner batches from `jobCard`, `activeFpa`, `materialRequisitions`, `painterAssignments`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; initialized only active time slot; normalized Adhesion/OverallFinishing checks on submit.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Minimalist Upload Manual Photo View in FPA Modal (`FPAModal.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard(false)`, `PHOTO_UPLOAD` view): Removed info banner, `Line Parameter Verification` (`Viscosity`/`Gloss`), and `Inspector Sign-Off & Remarks` clutter from `Upload Manual Photo` mode, keeping strictly (1) prefilled Business Details, (2) 2 proof photo upload fields, and (3) the 2 bottom QC Decision buttons (`Approved` / `Hold`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

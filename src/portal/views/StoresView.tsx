@@ -94,10 +94,10 @@ export const StoresView: React.FC = () => {
   // 2. REQUISITIONS: Production Floor Material Demands (MRN Requests awaiting Issue)
   // 3. ISSUED_SLIPS: Material Issue Slips (MIN) & Floor Dispatch History (with FIFO OK / Override badges & PDF)
   // 4. RETURNS: Production Balance Return Slips (Discrepancy reconciliation & restock)
-  // 5. PENDING: IQC Passed Inwards awaiting Store acceptance
-  // 6. GRN_REGISTER: Official GRN Documents (DOC NO: 00) & PDF Prints
-  // 7. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
-  const [activeTab, setActiveTab] = useState<'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER'>('TRACKER');
+  // 5. PENDING (Inward GRN): Linked Pending GRN queue + Completed GRN Register
+  // 6. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
+  const [activeTab, setActiveTab] = useState<'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING'>('TRACKER');
+  const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>('PENDING');
 
   // Role Permissions
   const isStoreIncharge = currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'STORES' || currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR';
@@ -129,11 +129,17 @@ export const StoresView: React.FC = () => {
 
   // Synchronize when sidebar sub-item is clicked
   useEffect(() => {
-    if (activeSubTab === 'TRACKER' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS' || activeSubTab === 'PENDING' || activeSubTab === 'GRN_REGISTER' || activeSubTab === 'RETURNS' || activeSubTab === 'FG_DISPATCH') {
+    if (activeSubTab === 'GRN_REGISTER') {
+      setActiveTab('PENDING');
+      setGrnViewMode('COMPLETED');
+    } else if (activeSubTab === 'PENDING') {
+      setActiveTab('PENDING');
+      setGrnViewMode('PENDING');
+    } else if (activeSubTab === 'TRACKER' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS' || activeSubTab === 'RETURNS' || activeSubTab === 'FG_DISPATCH') {
       setActiveTab(activeSubTab);
     }
   }, [activeSubTab]);
-  type StoresTabKey = 'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING' | 'GRN_REGISTER';
+  type StoresTabKey = 'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING';
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<StoresTabKey, ListFilterState>>({
@@ -142,8 +148,7 @@ export const StoresView: React.FC = () => {
     ISSUED_SLIPS: { ...DEFAULT_LIST_FILTERS },
     RETURNS: { ...DEFAULT_LIST_FILTERS },
     FG_DISPATCH: { ...DEFAULT_LIST_FILTERS },
-    PENDING: { ...DEFAULT_LIST_FILTERS },
-    GRN_REGISTER: { ...DEFAULT_LIST_FILTERS }
+    PENDING: { ...DEFAULT_LIST_FILTERS }
   });
   const activeFilters = filtersByTab[activeTab];
   const activeFilterCount = countActiveFilters(activeFilters);
@@ -285,7 +290,9 @@ export const StoresView: React.FC = () => {
         );
         if (alreadyCovered) return false;
 
+        const repNo = inw.iqcReportNo || `IQC-${inw.srNo}`;
         const hasGrn = (inw.grnNo && grnList.some(g => g.grnNo === inw.grnNo)) ||
+          receivedReportNos.has(repNo) ||
           (inw.iqcReportNo && receivedReportNos.has(inw.iqcReportNo));
         return !hasGrn;
       })
@@ -839,8 +846,11 @@ export const StoresView: React.FC = () => {
 
   const getDraftMatchCount = (draft: ListFilterState): number => {
     if (activeTab === 'TRACKER') return stockLedgerData.groups.filter(g => matchesStockLedgerGroup(g, draft, searchQuery)).length;
-    if (activeTab === 'PENDING') return pendingJobs.filter(j => matchesPendingFilters(j, draft, searchQuery)).length;
-    if (activeTab === 'GRN_REGISTER') return plantGrnList.filter(g => matchesGrnFilters(g, draft, searchQuery)).length;
+    if (activeTab === 'PENDING') {
+      return grnViewMode === 'PENDING'
+        ? pendingJobs.filter(j => matchesPendingFilters(j, draft, searchQuery)).length
+        : plantGrnList.filter(g => matchesGrnFilters(g, draft, searchQuery)).length;
+    }
     if (activeTab === 'REQUISITIONS') return plantMaterialRequisitions.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
     if (activeTab === 'ISSUED_SLIPS') return allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, draft, searchQuery)).length;
     if (activeTab === 'RETURNS') return plantBalanceReturnSlips.filter(s => matchesReturnFilters(s, draft, searchQuery)).length;
@@ -871,29 +881,29 @@ export const StoresView: React.FC = () => {
       };
     }
     if (activeTab === 'PENDING') {
+      if (grnViewMode === 'COMPLETED') {
+        return {
+          title: 'Filter Completed GRNs',
+          partyOptions: collectParties(plantGrnList.map(g => g.supplierCustomer)),
+          partyLabel: 'Party / Supplier',
+          dateLabel: 'GRN Date Range',
+          categoryLabel: 'Type',
+          categoryOptions: [],
+          statusLabel: 'IQC Status',
+          statusOptions: [
+            { value: 'Accepted', label: 'Accepted' },
+            { value: 'Part Accepted', label: 'Part Accepted' }
+          ]
+        };
+      }
       return {
-        title: 'Filter Pending IQC Lots',
+        title: 'Filter Pending GRN Lots',
         partyOptions: collectParties(pendingJobs.map(j => j.vendorCustomer)),
         partyLabel: 'Party / Supplier',
         dateLabel: 'Received Date Range',
         categoryLabel: 'Type',
         categoryOptions: [],
         statusLabel: 'IQC Result',
-        statusOptions: [
-          { value: 'Accepted', label: 'Accepted' },
-          { value: 'Part Accepted', label: 'Part Accepted' }
-        ]
-      };
-    }
-    if (activeTab === 'GRN_REGISTER') {
-      return {
-        title: 'Filter GRN Register',
-        partyOptions: collectParties(plantGrnList.map(g => g.supplierCustomer)),
-        partyLabel: 'Party / Supplier',
-        dateLabel: 'GRN Date Range',
-        categoryLabel: 'Type',
-        categoryOptions: [],
-        statusLabel: 'IQC Status',
         statusOptions: [
           { value: 'Accepted', label: 'Accepted' },
           { value: 'Part Accepted', label: 'Part Accepted' }
@@ -1009,9 +1019,14 @@ export const StoresView: React.FC = () => {
 
   const getTabTitleSummary = (): string => {
     if (activeTab === 'PENDING') {
+      if (grnViewMode === 'COMPLETED') {
+        return filteredGrnList.length === plantGrnList.length
+          ? `${plantGrnList.length} Completed GRNs`
+          : `${filteredGrnList.length} of ${plantGrnList.length} Completed GRNs`;
+      }
       return filteredPending.length === pendingJobs.length
-        ? `${pendingJobs.length} Pending IQC`
-        : `${filteredPending.length} of ${pendingJobs.length} Pending IQC`;
+        ? `${pendingJobs.length} Pending GRN`
+        : `${filteredPending.length} of ${pendingJobs.length} Pending GRN`;
     }
     if (activeTab === 'TRACKER') {
       return filteredStockGroups.length === stockLedgerData.groups.length
@@ -1027,11 +1042,6 @@ export const StoresView: React.FC = () => {
       return filteredIssuedSlips.length === allIssuedSlips.length
         ? `${allIssuedSlips.length} Issue Slips`
         : `${filteredIssuedSlips.length} of ${allIssuedSlips.length} Issue Slips`;
-    }
-    if (activeTab === 'GRN_REGISTER') {
-      return filteredGrnList.length === plantGrnList.length
-        ? `${plantGrnList.length} GRNs`
-        : `${filteredGrnList.length} of ${plantGrnList.length} GRNs`;
     }
     if (activeTab === 'RETURNS') {
       return filteredReturnSlips.length === plantBalanceReturnSlips.length
@@ -1064,7 +1074,7 @@ export const StoresView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tabs Strip (All 8 Persistent Tabs — Uniform h-8 Pills, Zero Search Collision) */}
+      {/* Canvas Tabs Strip (Uniform h-8 Pills — Pending GRN & GRN Register unified under Inward GRN) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
         <button
           type="button"
@@ -1075,12 +1085,18 @@ export const StoresView: React.FC = () => {
               : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Clock className={`w-3.5 h-3.5 ${activeTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Pending IQC</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {pendingJobs.length}
+          <FileText className={`w-3.5 h-3.5 ${activeTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Inward (GRN)</span>
+          <span
+            className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+              pendingJobs.length > 0
+                ? 'bg-amber-100 text-amber-900'
+                : activeTab === 'PENDING'
+                  ? 'bg-[#f4e5be] text-[#8a6521]'
+                  : 'bg-[#f2f2f3] text-[#777b86]'
+            }`}
+          >
+            {pendingJobs.length > 0 ? `${pendingJobs.length} Pending` : plantGrnList.length}
           </span>
         </button>
 
@@ -1135,24 +1151,6 @@ export const StoresView: React.FC = () => {
             activeTab === 'ISSUED_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
             {allIssuedSlips.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('GRN_REGISTER')}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-            activeTab === 'GRN_REGISTER'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <FileText className={`w-3.5 h-3.5 ${activeTab === 'GRN_REGISTER' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>GRN Register</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'GRN_REGISTER' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {plantGrnList.length}
           </span>
         </button>
 
@@ -1703,10 +1701,61 @@ export const StoresView: React.FC = () => {
       )}
 
       {/* ====================================================================== */}
-      {/* TAB 2: PENDING INWARDS (IQC PASSED • AWAITING STORE INTAKE & GRN)       */}
+      {/* TAB 2: UNIFIED INWARD GRN (PENDING GRN <-> COMPLETED GRN REGISTER)      */}
       {/* ====================================================================== */}
       {activeTab === 'PENDING' && (
-        <div className="p-3 sm:p-4 space-y-3">
+        <>
+          {/* Linked Pending GRN / Completed GRN Register Switcher */}
+          <div className="px-3 sm:px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setGrnViewMode('PENDING')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  grnViewMode === 'PENDING'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <Clock className={`w-3.5 h-3.5 ${grnViewMode === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Pending GRN</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                    pendingJobs.length > 0
+                      ? grnViewMode === 'PENDING'
+                        ? 'bg-[#f4e5be] text-[#8a6521]'
+                        : 'bg-amber-100 text-amber-900'
+                      : 'bg-white text-[#777b86]'
+                  }`}
+                >
+                  {pendingJobs.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setGrnViewMode('COMPLETED')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  grnViewMode === 'COMPLETED'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <CheckCircle2 className={`w-3.5 h-3.5 ${grnViewMode === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Completed (GRN Register)</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                    grnViewMode === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                  }`}
+                >
+                  {plantGrnList.length}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {grnViewMode === 'PENDING' && (
+            <div className="p-3 sm:p-4 space-y-3">
             {filteredPending.length === 0 ? (
               <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
                 <div className="w-10 h-10 rounded-full bg-[#faf3e0] text-[#c09748] flex items-center justify-center mx-auto border border-[#f4e5be]">
@@ -1714,8 +1763,8 @@ export const StoresView: React.FC = () => {
                 </div>
                 <h4 className="font-serif text-base font-normal text-[#17191c]">
                   {pendingJobs.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
-                    ? 'No Matching Pending IQC Lots'
-                    : 'Sabhi IQC Material Process Ho Chuke Hain!'}
+                    ? 'No Matching Pending GRN Lots'
+                    : 'Sabhi Pending GRN Complete Ho Chuke Hain!'}
                 </h4>
                 {pendingJobs.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
                   <button
@@ -1727,7 +1776,7 @@ export const StoresView: React.FC = () => {
                   </button>
                 ) : (
                   <p className="text-xs text-[#777b86] max-w-md mx-auto">
-                    IQC se pass huye saare materials ke official GRN ban chuke hain. Gate Security aur IQC me naya inward test hone par yaha pending jobs turant dikhenge.
+                    IQC se pass huye saare materials ke official GRN ban chuke hain. Complete hote hi records Completed (GRN Register) me move ho jate hain.
                   </p>
                 )}
               </div>
@@ -1765,19 +1814,35 @@ export const StoresView: React.FC = () => {
                           <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
                             {Number(job.totalQty).toLocaleString('en-IN')} {job.uom || 'Pcs'}
                           </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markStoreRecordSeen(`IQC:${job.reportNo}`);
-                                setSelectedPendingJobForView(job);
-                              }}
-                              className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                              title="View IQC Inspection Details & Accept GRN"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View Details</span>
-                            </button>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markStoreRecordSeen(`IQC:${job.reportNo}`);
+                                  setSelectedPendingJobForView(job);
+                                }}
+                                className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                title="View IQC Inspection Details"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span className="hidden xl:inline">Details</span>
+                              </button>
+                              {isStoreIncharge && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markStoreRecordSeen(`IQC:${job.reportNo}`);
+                                    handleOpenGrnForPending(job);
+                                  }}
+                                  className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  title="Accept IQC Lot & Create GRN"
+                                >
+                                  <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                                  <span>Create GRN</span>
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1820,11 +1885,24 @@ export const StoresView: React.FC = () => {
                             markStoreRecordSeen(`IQC:${job.reportNo}`);
                             setSelectedPendingJobForView(job);
                           }}
-                          className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs active:scale-95"
+                          className="h-8.5 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs active:scale-95"
                         >
                           <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>View Details</span>
+                          <span>Details</span>
                         </button>
+                        {isStoreIncharge && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markStoreRecordSeen(`IQC:${job.reportNo}`);
+                              handleOpenGrnForPending(job);
+                            }}
+                            className="flex-1 h-8.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center justify-center gap-1 transition cursor-pointer shadow-2xs active:scale-95"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                            <span>Create GRN</span>
+                          </button>
+                        )}
                         {job.iqcRecord && (
                           <button
                             type="button"
@@ -1832,7 +1910,7 @@ export const StoresView: React.FC = () => {
                               markStoreRecordSeen(`IQC:${job.reportNo}`);
                               downloadStandardIQCPdf(job.iqcRecord);
                             }}
-                            className="h-8.5 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
+                            className="h-8.5 px-3 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
                             title="Download IQC Inspection PDF"
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -1846,13 +1924,11 @@ export const StoresView: React.FC = () => {
                 </div>
               </>
             )}
-        </div>
-      )}
+            </div>
+          )}
 
-      {/* ====================================================================== */}
-      {/* TAB 3: OFFICIAL GRN REGISTER (4 KEY COLUMNS + VIEW DETAILS)            */}
-      {/* ====================================================================== */}
-      {activeTab === 'GRN_REGISTER' && (
+          {/* COMPLETED (GRN REGISTER) SUB-VIEW LINKED UNDER INWARD GRN */}
+          {grnViewMode === 'COMPLETED' && (
         <div className="p-3 sm:p-4 space-y-3">
           {filteredGrnList.length === 0 ? (
             <div className="bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] p-8 text-center text-xs text-[#777b86] space-y-2">
@@ -2032,6 +2108,8 @@ export const StoresView: React.FC = () => {
             </>
           )}
         </div>
+          )}
+        </>
       )}
 
       {/* ====================================================================== */}
