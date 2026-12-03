@@ -86,8 +86,13 @@ export const ProofPhotoUploadSlot: React.FC<ProofPhotoUploadSlotProps> = ({
         </div>
       ) : (
         <div className="rounded-[12px] bg-white border border-[#ececec] p-3 space-y-2.5 text-center">
-          <p className="text-[10.5px] text-[#777b86] leading-snug">{hintText}</p>
-          <div className="grid grid-cols-2 gap-2">
+          <p className="text-[10.5px] text-[#777b86] leading-snug lg:hidden">{hintText}</p>
+          <p className="hidden lg:block text-[10.5px] text-[#777b86] leading-snug">
+            Upload image file from computer (max 2000px crisp JPEG)
+          </p>
+
+          {/* Mobile & Tablet (<1024px): Side-by-side Gallery/File + Camera triggers */}
+          <div className="grid grid-cols-2 gap-2 lg:hidden">
             {/* Gallery / File Picker (no capture attribute so mobile/tablet opens Gallery + chooser) */}
             <label className="px-2.5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-2xs active:scale-95">
               <ImagePlus className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
@@ -108,6 +113,20 @@ export const ProofPhotoUploadSlot: React.FC<ProofPhotoUploadSlotProps> = ({
                 type="file"
                 accept="image/*"
                 capture="environment"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          {/* Desktop (>=1024px): Single clean file upload button (no Camera option) */}
+          <div className="hidden lg:flex justify-center">
+            <label className="w-full px-3.5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-2xs active:scale-95">
+              <ImagePlus className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+              <span>Choose Image File</span>
+              <input
+                type="file"
+                accept="image/*"
                 onChange={handleFileChange}
                 className="hidden"
               />

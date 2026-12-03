@@ -2,7 +2,7 @@
 
 - 2026-12-03: Side-by-Side Gallery/Files & Camera Upload Triggers (`ProofPhotoUploadSlot.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`)
   - Files touched:
-    - `src/portal/components/ProofPhotoUploadSlot.tsx`: Extracted shared PK-OS proof photo uploader providing separate **`Gallery / File`** (`<input type="file" accept="image/*" />` without `capture` so mobile & tablet open gallery/files chooser) and **`Camera`** (`capture="environment"`) buttons side-by-side.
+    - `src/portal/components/ProofPhotoUploadSlot.tsx`: Extracted shared PK-OS proof photo uploader rendering side-by-side **`Gallery / File`** + **`Camera`** buttons strictly on Mobile & Tablet (`<1024px`, `lg:hidden`), and a single clean **`Choose Image File`** button on Desktop (`>=1024px`, `hidden lg:flex`).
     - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx`: Replaced all 5 duplicated proof upload blocks with `<ProofPhotoUploadSlot />` and cleaned unused icon imports.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
 
