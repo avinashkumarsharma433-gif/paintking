@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-03: Full-Height Sidebar Layout (Desktop Header Removed, Slim Mobile Top Bar & Plant Dropdown) (`PortalApp.tsx`, `PortalSidebar.tsx`, `PortalHeader.tsx`)
+  - Files touched:
+    - `src/portal/PortalApp.tsx` (`lg:h-screen lg:overflow-hidden`, `onBackToWebsite`): Switched Desktop shell to fixed full-height flex workspace with independent `<main>` scrolling and passed `onBackToWebsite` into `PortalSidebar`.
+    - `src/portal/components/PortalSidebar.tsx` (`SidebarBody`, `PLANT_SWITCH_OPTIONS`, search `Back to Public Website Link`): Placed PaintKing Logo at top, replaced 2-line Plant pills with a clean single-line `36px` Plant dropdown selector, pinned User Profile (with upward popover for Role/Email/Assigned Plant/Change Password/Sign Out) and `← Main Website` link at bottom, plus isolated refs cleanly across desktop aside & mobile drawer.
+    - `src/portal/components/PortalHeader.tsx` (`lg:hidden`): Converted into a slim `48px` mobile-only top bar with `[☰]` drawer trigger, active module label, compact Plant dropdown, exception pills (`EOD` / Over-run), and profile avatar drawer shortcut.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Declutter ERP Top Header (`PortalHeader.tsx`)
   - Files touched:
     - `src/portal/components/PortalHeader.tsx` (`PortalHeader`, search `Live Exceptions Only`): Removed redundant `OPERATIONS OS` pill, duplicate desktop Plant Scope switcher, static `Single Day Shift (08:30–18:30)` and pulsing `Plant Active` pills, mobile shift toggle clutter, and header bar `role`/email subtext (kept in user dropdown); retains alert badges only when `isPlantDayClosed` (`EOD Locked`) or `openOverrunCount > 0` and uses champagne `#faf3e0` PK-OS styling on mobile plant selector & password submit button.
@@ -52,9 +59,3 @@
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard(false)`, `PHOTO_UPLOAD` view): Removed info banner, `Line Parameter Verification` (`Viscosity`/`Gloss`), and `Inspector Sign-Off & Remarks` clutter from `Upload Manual Photo` mode, keeping strictly (1) prefilled Business Details, (2) 2 proof photo upload fields, and (3) the 2 bottom QC Decision buttons (`Approved` / `Hold`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Fix Inner Checklist Scroll Trapping Across QC Modals (`FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx`: Removed unnecessary `max-h-[580px] sm:max-h-[360px] overflow-y-auto overscroll-contain` wrapper on 6-row `Visual Audit (S1–S5)` so wheel/touch gestures inside the list scroll the parent modal body smoothly.
-    - `src/portal/components/IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`: Changed inner checklist containers from `overscroll-contain` to `overscroll-auto` so non-overflowing or boundary-reached checklists chain scroll smoothly to the outer modal body.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).

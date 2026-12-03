@@ -200,9 +200,8 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">
       <PortalHeader
-        onBackToWebsite={onBackToWebsite}
         onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         activeTabLabel={TAB_LABELS[activeTab] || 'Operations OS'}
       />
@@ -218,6 +217,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           }}
           mobileOpen={mobileNavOpen}
           onCloseMobile={() => setMobileNavOpen(false)}
+          onBackToWebsite={onBackToWebsite}
         />
 
         <main className="flex-1 overflow-y-auto p-3.5 sm:p-6 max-w-7xl mx-auto w-full">
