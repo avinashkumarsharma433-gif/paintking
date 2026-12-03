@@ -113,7 +113,9 @@ export const PainterWorkspaceView: React.FC = () => {
     ? (filteredPainters.find(p => p.id === selectedPainterId) || filteredPainters[0])
     : loggedInPainter;
 
-  const [activeTab, setActiveTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
+  const [activeTab, setActiveTab] = useState<'PENDING' | 'COMPLETED'>(() =>
+    activeSubTab === 'COMPLETED' ? 'COMPLETED' : 'PENDING'
+  );
 
   // Synchronize with sidebar subTab
   useEffect(() => {

@@ -98,11 +98,19 @@ export const QAView: React.FC = () => {
   } = usePortalStore();
 
   const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
+    if (globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
+      return globalSubTab;
+    }
+    if (globalSubTab === 'IQC' || globalSubTab === 'PENDING' || globalSubTab === 'COMPLETED') {
+      return 'IQC';
+    }
     if (currentUser.role === 'FPA_IPQC_INSPECTOR') return 'FPA';
     if (currentUser.role === 'OQC_PDI_INSPECTOR') return 'OQC';
     return 'IQC';
   });
-  const [iqcViewTab, setIqcViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
+  const [iqcViewTab, setIqcViewTab] = useState<'PENDING' | 'COMPLETED'>(() =>
+    globalSubTab === 'COMPLETED' ? 'COMPLETED' : 'PENDING'
+  );
 
   useEffect(() => {
     if (globalSubTab === 'PENDING' || globalSubTab === 'COMPLETED') {

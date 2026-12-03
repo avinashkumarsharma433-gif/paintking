@@ -131,12 +131,17 @@ export const PackingView: React.FC = () => {
     packOqcClearedItem,
     updatePackingSlipBoxes,
     dispatchFgStockFromPacking,
-    activeSubTab: globalSubTab
+    activeSubTab: globalSubTab,
+    setActiveSubTab: setGlobalSubTab
   } = usePortalStore();
 
   const { isUnread: isPkgRecordUnread, markSeen: markPkgRecordSeen } = useSeenRecords('packing', currentUser);
 
-  const [activeSubTab, setActiveSubTab] = useState<'oqc_queue' | 'fg_labels'>('oqc_queue');
+  const [activeSubTab, setActiveSubTab] = useState<'oqc_queue' | 'fg_labels'>(() =>
+    globalSubTab === 'fg_labels' || globalSubTab === 'PACKING_SLIPS' || globalSubTab === 'TRACEABILITY' || globalSubTab === 'PALLET'
+      ? 'fg_labels'
+      : 'oqc_queue'
+  );
   useEffect(() => {
     if (globalSubTab === 'fg_labels' || globalSubTab === 'PACKING_SLIPS' || globalSubTab === 'TRACEABILITY' || globalSubTab === 'PALLET') {
       setActiveSubTab('fg_labels');
@@ -144,6 +149,11 @@ export const PackingView: React.FC = () => {
       setActiveSubTab('oqc_queue');
     }
   }, [globalSubTab]);
+
+  const handleSelectPackingTab = (tab: 'oqc_queue' | 'fg_labels') => {
+    setActiveSubTab(tab);
+    setGlobalSubTab(tab);
+  };
 
   const canPerformPdi =
     currentUser.role === 'SUPER_ADMIN' ||
@@ -509,7 +519,7 @@ export const PackingView: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setActiveSubTab('oqc_queue');
+            handleSelectPackingTab('oqc_queue');
             setIsFilterOpen(false);
           }}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
@@ -532,7 +542,7 @@ export const PackingView: React.FC = () => {
         <button
           type="button"
           onClick={() => {
-            setActiveSubTab('fg_labels');
+            handleSelectPackingTab('fg_labels');
             setIsFilterOpen(false);
           }}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
@@ -562,7 +572,7 @@ export const PackingView: React.FC = () => {
           {activeSubTab === 'oqc_queue' && (
             <button
               type="button"
-              onClick={() => setActiveSubTab('fg_labels')}
+              onClick={() => handleSelectPackingTab('fg_labels')}
               className="px-3 py-1 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold hover:bg-[#faf7ed] cursor-pointer shrink-0"
             >
               Open FG Stock →

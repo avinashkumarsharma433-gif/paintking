@@ -112,7 +112,7 @@ class PortalErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
 }
 
 const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
-  const { currentUser } = usePortalStore();
+  const { currentUser, setActiveSubTab } = usePortalStore();
 
   const [activeTab, setActiveTab] = useState<PortalTab>(() => {
     try {
@@ -153,9 +153,10 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     if (prevUserIdRef.current !== currentUser.id) {
       prevUserIdRef.current = currentUser.id;
       setActiveTab(getDefaultTabForUser(currentUser) as PortalTab);
+      setActiveSubTab(null);
       setMobileNavOpen(false);
     }
-  }, [currentUser]);
+  }, [currentUser, setActiveSubTab]);
 
   useEffect(() => {
     if (!canAccessPortalTab(currentUser, activeTab)) {

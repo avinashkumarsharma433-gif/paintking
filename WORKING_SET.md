@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-03: Persist Active Sub-Tab Across Refresh Across All ERP Modules (`PortalStoreContext.tsx`, `PortalApp.tsx`, `PortalSidebar.tsx`, `StoresView.tsx`, `PackingView.tsx`, `QAView.tsx`, `JobCardsView.tsx`, `GatePassView.tsx`, `PainterWorkspaceView.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx` (`activeSubTab`, `setActiveSubTab`, `clearLocalPortalCache`): Persisted `activeSubTab` to `localStorage` (`pk_portal_active_subtab`) & `?subtab=` URL query param and cleared it on cache reset/logout.
+    - `src/portal/PortalApp.tsx` (`setActiveSubTab`): Cleared stale `activeSubTab` on user switch.
+    - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, `packing.subItems`, `isSubActive`): Aligned default first sub-item of Stores (`Inward GRN & Register` -> `PENDING`) & Packing (`Packing Queue` -> `oqc_queue`) to match each view's Tab #1 and kept `GRN_REGISTER` / `fg_labels` highlights in sync.
+    - `src/portal/views/StoresView.tsx`, `PackingView.tsx`, `QAView.tsx`, `JobCardsView.tsx`, `GatePassView.tsx`, `PainterWorkspaceView.tsx`: Initialized tab state lazily from persisted `activeSubTab` and wired `StoresView` & `PackingView` top/inner pill clicks to `setActiveSubTab` so any chosen tab stays selected across browser refreshes while module entry always defaults to Tab #1.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Link Store Pending GRN & Completed GRN Register Under One Tab (`StoresView.tsx`, `PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/views/StoresView.tsx` (`grnViewMode`, `filteredGrnList`, `pendingJobs`, `activeTab === 'PENDING'`, search `GRN Register`): Renamed `Pending IQC` to `Pending GRN` and unified it with `GRN Register` inside a single `Inward (GRN)` tab (`{pendingJobs.length}` count badge) using the `Pending GRN` / `GRN Register` 2-segment switcher, added direct `+ Create GRN` row action, fixed `filtersByTab.PENDING` lookup in `filteredGrnList`, fixed `receivedReportNos.has(repNo)` check in `inwardPassedJobs`, and preserved `activeSubTab === 'GRN_REGISTER'` navigation.
@@ -53,10 +61,4 @@
     - `src/portal/utils/pdfStandardHeader.ts` (`resolveJobCardTraceability`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `resolveJobCardTraceability`): Extracted single shared chemical/shade/batch/painter/booth resolver covering `storeDemandMrnNo`/`storeMinNo`, `plannedMaterials[].stockBatchId`, `requisitionLines`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; sanitized legacy placeholders (`Multi-Colour / Painter-Wise...`, `<partDescription> Family`, unentered `15s` viscosity in `PHOTO_UPLOAD` mode) and added live context enrichment when downloading PDFs for existing records.
     - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx` (`liveTrace`, search `resolveJobCardTraceability`): Replaced duplicated inline lookup logic with `resolveJobCardTraceability`; fixed `FPAModal` saving `viscositySec: 0` in `PHOTO_UPLOAD` mode and removed hardcoded `'Ramesh Kumar'` / `'Sunil Verma'` / `'Amit Verma'` defaults.
     - `src/portal/views/QAView.tsx`, `src/portal/components/JobCardModal.tsx`, `src/portal/views/PainterWorkspaceView.tsx`: Passed live store context to `downloadStandardFPAPdf` and `downloadStandardIPQCPdf` and cleaned legacy fallback text in `QAView` FPA details modal.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Overhaul Dual-Mode FPA & IPQC PDF Generation and Real IPQC Prefill (`pdfStandardHeader.ts`, `IPQCModal.tsx`)
-  - Files touched:
-    - `src/portal/utils/pdfStandardHeader.ts` (`drawPhotoModeAuditTable`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `drawPhotoModeAuditTable`): Added shared PK-OS `#f2f2f3` 2-col audit table helper for `PHOTO_UPLOAD` mode so FPA and IPQC PDFs render mode-accurate dispositions & proof annex summaries instead of fake S1–S5 `OK` grids or empty 8-slot grids; removed all hardcoded fake batch/shade/operator/QA names (`BAT-PPG-2609-R4`, `THN-2609-02`, `Ramesh Kumar`, `Sunil Verma`, `Rajesh Nair`, `Satish Sharma`, `Vikram Patel`, `Kailash Yadav`) and fake LAB/viscosity defaults across both modes; updated gates (`QUALITY GATE 1` for FPA, `QUALITY GATE 2` for IPQC), fixed dynamic `loggedSlotKey` fallback & Delta-E tolerance coloring, and added multi-line wrapped remarks.
-    - `src/portal/components/IPQCModal.tsx` (`useEffect`, `createEmptyTimeSlots`, `handleSubmit`, search `createEmptyTimeSlots`): Resolved real Paint Description, Colour/Finish, Paint/Thinner batches from `jobCard`, `activeFpa`, `materialRequisitions`, `painterAssignments`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; initialized only active time slot; normalized Adhesion/OverallFinishing checks on submit.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

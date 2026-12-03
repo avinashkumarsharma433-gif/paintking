@@ -149,7 +149,10 @@ export const JobCardsView: React.FC = () => {
   const [nextQuotaInput, setNextQuotaInput] = useState<number>(2000);
 
   // Active filter tab: PRIORITY_QUEUE, REQUISITIONS, BOOTH_FLEET
-  const [activeTab, setActiveTab] = useState<'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET'>('PRIORITY_QUEUE');
+  const [activeTab, setActiveTab] = useState<'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET'>(() => {
+    if (activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') return activeSubTab;
+    return 'PRIORITY_QUEUE';
+  });
 
   // Quality Gates: 1. FPA (Golden Gate), 2. IPQC Line Modal States
   const [showFpaModal, setShowFpaModal] = useState<boolean>(false);

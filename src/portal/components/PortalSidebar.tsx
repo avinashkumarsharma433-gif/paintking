@@ -324,6 +324,8 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                           isActive &&
                           (activeSubTab === sub.subTab ||
                             (!activeSubTab && sIdx === 0) ||
+                            (item.id === 'stores' && sub.subTab === 'PENDING' && activeSubTab === 'GRN_REGISTER') ||
+                            (item.id === 'packing' && sub.subTab === 'fg_labels' && (activeSubTab === 'PACKING_SLIPS' || activeSubTab === 'TRACEABILITY' || activeSubTab === 'PALLET')) ||
                             (item.id === 'qa' && !activeSubTab && sub.subTab === 'IQC'));
                         return (
                           <button
@@ -646,10 +648,10 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       badgeColor: 'bg-amber-50 border border-amber-200 text-amber-800',
       roles: ['DIRECTOR', 'PLANT_HEAD', 'STORES'],
       subItems: [
+        { label: 'Inward GRN & Register', subTab: 'PENDING' },
         { label: 'Stock Tracker', subTab: 'TRACKER' },
         { label: 'Production Demands (MRN)', subTab: 'REQUISITIONS' },
         { label: 'Issued Slips (MIN)', subTab: 'ISSUED_SLIPS' },
-        { label: 'Inward GRN & Register', subTab: 'PENDING' },
         { label: 'Floor Returns (RTN)', subTab: 'RETURNS' },
         { label: 'FG Stock & Billing', subTab: 'FG_DISPATCH' }
       ]
@@ -675,9 +677,8 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       badge: null,
       roles: ['DIRECTOR', 'PLANT_HEAD', 'STORES', 'PRODUCTION', 'QA_QC', 'MANAGER_QA', 'OQC_PDI_INSPECTOR'],
       subItems: [
-        { label: 'Packing Slips & QR', subTab: 'PACKING_SLIPS' },
-        { label: 'Barcode Traceability', subTab: 'TRACEABILITY' },
-        { label: 'Lot Palletization', subTab: 'PALLET' }
+        { label: 'Packing Queue', subTab: 'oqc_queue' },
+        { label: 'FG Stock & Box QR', subTab: 'fg_labels' }
       ]
     },
     {

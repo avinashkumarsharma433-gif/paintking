@@ -177,7 +177,12 @@ export const GatePassView: React.FC = () => {
     setActiveSubTab
   } = usePortalStore();
 
-  const [activeTab, setActiveTab] = useState<'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY'>('INWARD');
+  const [activeTab, setActiveTab] = useState<'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY'>(() => {
+    if (activeSubTab === 'OUTWARD' || activeSubTab === 'GATE_PASS' || activeSubTab === 'MASTER_DIRECTORY') {
+      return activeSubTab;
+    }
+    return 'INWARD';
+  });
 
   useEffect(() => {
     if (

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, useRef } from 'react';
 import {
   UserProfile,
   UserRole,
@@ -677,6 +677,7 @@ export function clearLocalPortalCache(): void {
     }
     localStorage.removeItem('pk_current_user');
     localStorage.removeItem('pk_portal_active_tab');
+    localStorage.removeItem('pk_portal_active_subtab');
     localStorage.removeItem('pk_active_plant');
   } catch {
     // ignore storage errors
@@ -808,7 +809,36 @@ export const PortalProvider: React.FC<{
     return false;
   });
 
-  const [activeSubTab, setActiveSubTab] = useState<string | null>(null);
+  const [activeSubTab, setActiveSubTabState] = useState<string | null>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const urlSub = sp.get('subtab');
+      if (urlSub) return urlSub;
+      return localStorage.getItem('pk_portal_active_subtab');
+    } catch {
+      return null;
+    }
+  });
+
+  const setActiveSubTab = useCallback((subTab: string | null) => {
+    setActiveSubTabState(subTab);
+    try {
+      if (subTab) {
+        localStorage.setItem('pk_portal_active_subtab', subTab);
+      } else {
+        localStorage.removeItem('pk_portal_active_subtab');
+      }
+      const url = new URL(window.location.href);
+      if (subTab) {
+        url.searchParams.set('subtab', subTab);
+      } else {
+        url.searchParams.delete('subtab');
+      }
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // fallback
+    }
+  }, []);
 
   const syncState = (key: string, value: unknown) => {
     localStorage.setItem(key, JSON.stringify(value));

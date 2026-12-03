@@ -96,8 +96,21 @@ export const StoresView: React.FC = () => {
   // 4. RETURNS: Production Balance Return Slips (Discrepancy reconciliation & restock)
   // 5. PENDING (Inward GRN): Linked Pending GRN queue + Completed GRN Register
   // 6. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
-  const [activeTab, setActiveTab] = useState<'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING'>('TRACKER');
-  const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>('PENDING');
+  const [activeTab, setActiveTab] = useState<'TRACKER' | 'REQUISITIONS' | 'ISSUED_SLIPS' | 'RETURNS' | 'FG_DISPATCH' | 'PENDING'>(() => {
+    if (
+      activeSubTab === 'TRACKER' ||
+      activeSubTab === 'REQUISITIONS' ||
+      activeSubTab === 'ISSUED_SLIPS' ||
+      activeSubTab === 'RETURNS' ||
+      activeSubTab === 'FG_DISPATCH'
+    ) {
+      return activeSubTab;
+    }
+    return 'PENDING';
+  });
+  const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>(() =>
+    activeSubTab === 'GRN_REGISTER' ? 'COMPLETED' : 'PENDING'
+  );
 
   // Role Permissions
   const isStoreIncharge = currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'STORES' || currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR';
@@ -150,6 +163,10 @@ export const StoresView: React.FC = () => {
     FG_DISPATCH: { ...DEFAULT_LIST_FILTERS },
     PENDING: { ...DEFAULT_LIST_FILTERS }
   });
+  const handleSelectStoreTab = (tab: StoresTabKey) => {
+    setActiveTab(tab);
+    setActiveSubTab(tab === 'PENDING' && grnViewMode === 'COMPLETED' ? 'GRN_REGISTER' : tab);
+  };
   const activeFilters = filtersByTab[activeTab];
   const activeFilterCount = countActiveFilters(activeFilters);
   const setActiveFilters = (next: ListFilterState) => {
@@ -1078,7 +1095,7 @@ export const StoresView: React.FC = () => {
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
         <button
           type="button"
-          onClick={() => setActiveTab('PENDING')}
+          onClick={() => handleSelectStoreTab('PENDING')}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'PENDING'
               ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1098,7 +1115,7 @@ export const StoresView: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveTab('TRACKER')}
+          onClick={() => handleSelectStoreTab('TRACKER')}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'TRACKER'
               ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1116,7 +1133,7 @@ export const StoresView: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveTab('REQUISITIONS')}
+          onClick={() => handleSelectStoreTab('REQUISITIONS')}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'REQUISITIONS'
               ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1134,7 +1151,7 @@ export const StoresView: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveTab('ISSUED_SLIPS')}
+          onClick={() => handleSelectStoreTab('ISSUED_SLIPS')}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'ISSUED_SLIPS'
               ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1152,7 +1169,7 @@ export const StoresView: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveTab('RETURNS')}
+          onClick={() => handleSelectStoreTab('RETURNS')}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'RETURNS'
               ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1170,7 +1187,7 @@ export const StoresView: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveTab('FG_DISPATCH')}
+          onClick={() => handleSelectStoreTab('FG_DISPATCH')}
           className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'FG_DISPATCH'
               ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1706,7 +1723,10 @@ export const StoresView: React.FC = () => {
             <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => setGrnViewMode('PENDING')}
+                onClick={() => {
+                  setGrnViewMode('PENDING');
+                  setActiveSubTab('PENDING');
+                }}
                 className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                   grnViewMode === 'PENDING'
                     ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
@@ -1730,7 +1750,10 @@ export const StoresView: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setGrnViewMode('COMPLETED')}
+                onClick={() => {
+                  setGrnViewMode('COMPLETED');
+                  setActiveSubTab('GRN_REGISTER');
+                }}
                 className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
                   grnViewMode === 'COMPLETED'
                     ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
