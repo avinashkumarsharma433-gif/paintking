@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Side-by-Side Gallery/Files & Camera Upload Triggers (`ProofPhotoUploadSlot.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`)
+  - Files touched:
+    - `src/portal/components/ProofPhotoUploadSlot.tsx`: Extracted shared PK-OS proof photo uploader providing separate **`Gallery / File`** (`<input type="file" accept="image/*" />` without `capture` so mobile & tablet open gallery/files chooser) and **`Camera`** (`capture="environment"`) buttons side-by-side.
+    - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx`: Replaced all 5 duplicated proof upload blocks with `<ProofPhotoUploadSlot />` and cleaned unused icon imports.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Upgrade QA Photo Upload Max Resolution to `2000×2000px` (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts` (`renderCompressedCanvas`, `uploadCompressedProofToCloudinary`), `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`, search `2000`): Raised max proportional image dimension from `1200px` to `2000px` (`2000×2000px` cap) and JPEG quality from `0.75` to `0.85` so text on uploaded manual sheets remains crisp and legible.
@@ -48,9 +54,3 @@
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, `approvalTime`, `showEditDetails`): Added shared prefilled + editable traceability card in both Software Step 1 and Photo Upload mode displaying all 14 fields (`Date` via `PaintkingDatePicker`, auto `Report No`, `Part Description`, `Part Code`, `Family`, `Customer`, `Work Order Number`, `Paint Description`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity`, `Painter Name`, `Painting Booth`, `Startup Time`, `Approval Time`) with inline `Edit Details` toggle and batch sync into `chemicalBatches`.
     - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`, search `PART CODE, DESC & FAMILY`): Updated Section 1 metadata grid to explicitly print `Family`, `Part Description`, `Paint Batch`, `Thinner Batch`, `Startup Time`, and `Approval Time`.
   - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, `8.62s`).
-
-- 2026-12-03: Organized Cloudinary Folder Hierarchy & Proof Metadata (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
-  - Files touched:
-    - `src/portal/utils/imageCompression.ts` (`buildCloudinaryProofTarget`, `uploadCompressedProofToCloudinary`, `CloudinaryProofUploadOptions`): Organized every Cloudinary upload into `paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<job_card_or_wo>/<proof_type>_<part>_<timestamp>.jpg` (`asset_folder` + `public_id` + searchable `tags` & `context` metadata), with strict segment sanitization.
-    - `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`): Passed plant, gate (`fpa` / `ipqc`), Job Card / WO reference, date, part code, customer, and descriptive proof type (`manual_fpa_sheet`, `tape_master_sample`, `production_piece`, `ipqc_slot_<slot>`) on upload.
-  - Status: Verified path builder + preset behavior, `npm run lint` (`tsc --noEmit`), and `npm run build`.

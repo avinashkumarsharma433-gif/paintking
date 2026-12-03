@@ -12,13 +12,11 @@ import {
   ShieldCheck,
   Target,
   AlertCircle,
-  Camera,
-  Upload,
-  Trash2,
-  Loader2
+  Camera
 } from 'lucide-react';
 import { downloadStandardFPAPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
+import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
 
 interface FPAModalProps {
   isOpen: boolean;
@@ -585,12 +583,8 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   const handlePhotoUpload = async (
     slot: 'manual' | 'tape' | 'piece',
-    e: React.ChangeEvent<HTMLInputElement>
+    file: File
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
     setUploadError(null);
     setUploadingPhotoSlot(slot);
     const proofTypeLabel =
@@ -1273,105 +1267,31 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                         2. Manual Sheet &amp; Piece Photo Proofs
                       </span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {/* Required Manual Sheet + Piece Photo */}
-                        <div className={`rounded-[16px] border p-3 space-y-2 ${
-                          manualReportPhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#c09748]/60'
-                        }`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#17191c]">
-                              Manual FPA Sheet + Piece Photo <span className="text-rose-600">*</span>
-                            </span>
-                            {manualReportPhotoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setManualReportPhotoUrl('')}
-                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          {manualReportPhotoUrl ? (
-                            <img
-                              src={manualReportPhotoUrl}
-                              alt="Manual FPA Sheet Proof"
-                              className="w-full h-36 object-cover rounded-[12px] border border-[#ececec]"
-                            />
-                          ) : (
-                            <label className="flex flex-col items-center justify-center h-32 rounded-[12px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-3 text-center gap-1.5">
-                              {uploadingPhotoSlot === 'manual' ? (
-                                <>
-                                  <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
-                                  <span className="text-[11px] font-semibold text-[#8a6521]">Uploading to Cloudinary...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Upload className="w-5 h-5 text-[#c09748]" />
-                                  <span className="text-[11px] font-semibold text-[#17191c]">Tap to Capture / Upload Photo</span>
-                                  <span className="text-[10px] text-[#777b86]">Auto-compressed &amp; saved on Cloudinary</span>
-                                </>
-                              )}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                onChange={e => handlePhotoUpload('manual', e)}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
-                        </div>
+                        <ProofPhotoUploadSlot
+                          label="Manual FPA Sheet + Piece Photo"
+                          required
+                          photoUrl={manualReportPhotoUrl}
+                          isUploading={uploadingPhotoSlot === 'manual'}
+                          previewAlt="Manual FPA Sheet Proof"
+                          previewHeightClass="h-36"
+                          dashedAccent="gold"
+                          hintText="Gallery se select karein ya Camera se click karein"
+                          onFileSelected={file => handlePhotoUpload('manual', file)}
+                          onRemove={() => setManualReportPhotoUrl('')}
+                        />
 
-                        {/* Optional Separate Production Piece Photo */}
-                        <div className={`rounded-[16px] border p-3 space-y-2 ${
-                          productionPiecePhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#dcdfe4]'
-                        }`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#17191c]">
-                              Separate Piece Close-up <span className="text-[#777b86] font-normal">(Optional)</span>
-                            </span>
-                            {productionPiecePhotoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setProductionPiecePhotoUrl('')}
-                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          {productionPiecePhotoUrl ? (
-                            <img
-                              src={productionPiecePhotoUrl}
-                              alt="Production Piece Close-up"
-                              className="w-full h-36 object-cover rounded-[12px] border border-[#ececec]"
-                            />
-                          ) : (
-                            <label className="flex flex-col items-center justify-center h-32 rounded-[12px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-3 text-center gap-1.5">
-                              {uploadingPhotoSlot === 'piece' ? (
-                                <>
-                                  <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
-                                  <span className="text-[11px] font-semibold text-[#8a6521]">Uploading to Cloudinary...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Camera className="w-5 h-5 text-[#777b86]" />
-                                  <span className="text-[11px] font-semibold text-[#17191c]">Optional Extra Piece Photo</span>
-                                  <span className="text-[10px] text-[#777b86]">If shot separately from sheet</span>
-                                </>
-                              )}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                onChange={e => handlePhotoUpload('piece', e)}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
-                        </div>
+                        <ProofPhotoUploadSlot
+                          label="Separate Piece Close-up"
+                          optionalTag="(Optional)"
+                          photoUrl={productionPiecePhotoUrl}
+                          isUploading={uploadingPhotoSlot === 'piece'}
+                          previewAlt="Production Piece Close-up"
+                          previewHeightClass="h-36"
+                          dashedAccent="neutral"
+                          hintText="Agar piece ki alag close-up photo chahiye"
+                          onFileSelected={file => handlePhotoUpload('piece', file)}
+                          onRemove={() => setProductionPiecePhotoUrl('')}
+                        />
                       </div>
                     </div>
 
@@ -1819,103 +1739,31 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {/* Mandatory Upload 1: Tape Impression + Master Sample Photo */}
-                        <div className={`rounded-[14px] border p-2.5 space-y-2 ${
-                          tapeSamplePhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#c09748]/60'
-                        }`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#17191c]">
-                              1. Tape Impression + Master Sample <span className="text-rose-600">*</span>
-                            </span>
-                            {tapeSamplePhotoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setTapeSamplePhotoUrl('')}
-                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          {tapeSamplePhotoUrl ? (
-                            <img
-                              src={tapeSamplePhotoUrl}
-                              alt="Tape Impression + Master Sample"
-                              className="w-full h-28 object-cover rounded-[10px] border border-[#ececec]"
-                            />
-                          ) : (
-                            <label className="flex flex-col items-center justify-center h-24 rounded-[10px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-2 text-center gap-1">
-                              {uploadingPhotoSlot === 'tape' ? (
-                                <>
-                                  <Loader2 className="w-4 h-4 text-[#c09748] animate-spin" />
-                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Uploading...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Upload className="w-4 h-4 text-[#c09748]" />
-                                  <span className="text-[11px] font-semibold text-[#17191c]">Upload Tape + Master Photo</span>
-                                </>
-                              )}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                onChange={e => handlePhotoUpload('tape', e)}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
-                        </div>
+                        <ProofPhotoUploadSlot
+                          label="1. Tape Impression + Master Sample"
+                          required
+                          photoUrl={tapeSamplePhotoUrl}
+                          isUploading={uploadingPhotoSlot === 'tape'}
+                          previewAlt="Tape Impression + Master Sample"
+                          previewHeightClass="h-28"
+                          dashedAccent="gold"
+                          hintText="Gallery se select karein ya Camera se click karein"
+                          onFileSelected={file => handlePhotoUpload('tape', file)}
+                          onRemove={() => setTapeSamplePhotoUrl('')}
+                        />
 
-                        {/* Mandatory Upload 2: Production Piece(s) Photo */}
-                        <div className={`rounded-[14px] border p-2.5 space-y-2 ${
-                          productionPiecePhotoUrl ? 'bg-[#faf7ed]/50 border-[#f4e5be]' : 'bg-[#fafafb] border-dashed border-[#c09748]/60'
-                        }`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#17191c]">
-                              2. Production Piece(s) Photo <span className="text-rose-600">*</span>
-                            </span>
-                            {productionPiecePhotoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setProductionPiecePhotoUrl('')}
-                                className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                Remove
-                              </button>
-                            )}
-                          </div>
-                          {productionPiecePhotoUrl ? (
-                            <img
-                              src={productionPiecePhotoUrl}
-                              alt="Production Piece(s)"
-                              className="w-full h-28 object-cover rounded-[10px] border border-[#ececec]"
-                            />
-                          ) : (
-                            <label className="flex flex-col items-center justify-center h-24 rounded-[10px] bg-white border border-[#ececec] hover:border-[#c09748] cursor-pointer transition p-2 text-center gap-1">
-                              {uploadingPhotoSlot === 'piece' ? (
-                                <>
-                                  <Loader2 className="w-4 h-4 text-[#c09748] animate-spin" />
-                                  <span className="text-[10.5px] font-semibold text-[#8a6521]">Uploading...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Camera className="w-4 h-4 text-[#c09748]" />
-                                  <span className="text-[11px] font-semibold text-[#17191c]">Upload Production Piece Photo</span>
-                                </>
-                              )}
-                              <input
-                                type="file"
-                                accept="image/*"
-                                capture="environment"
-                                onChange={e => handlePhotoUpload('piece', e)}
-                                className="hidden"
-                              />
-                            </label>
-                          )}
-                        </div>
+                        <ProofPhotoUploadSlot
+                          label="2. Production Piece(s) Photo"
+                          required
+                          photoUrl={productionPiecePhotoUrl}
+                          isUploading={uploadingPhotoSlot === 'piece'}
+                          previewAlt="Production Piece(s)"
+                          previewHeightClass="h-28"
+                          dashedAccent="gold"
+                          hintText="Gallery se select karein ya Camera se click karein"
+                          onFileSelected={file => handlePhotoUpload('piece', file)}
+                          onRemove={() => setProductionPiecePhotoUrl('')}
+                        />
                       </div>
                     </div>
 

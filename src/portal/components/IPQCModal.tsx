@@ -11,15 +11,13 @@ import {
   ArrowRight,
   Camera,
   FileText,
-  Upload,
-  Trash2,
-  Loader2,
   AlertTriangle,
   AlertCircle,
   Lock
 } from 'lucide-react';
 import { downloadStandardIPQCPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
+import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
 
 interface IPQCModalProps {
   isOpen: boolean;
@@ -377,11 +375,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
     }));
   };
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
+  const handlePhotoUpload = async (file: File) => {
     setUploadError(null);
     setIsCompressingPhoto(true);
     try {
@@ -832,52 +826,23 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                   </div>
 
                   {/* Manual IPQC Photo Upload */}
-                  <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
-                        2. Manual IPQC Sheet / Piece Photo <span className="text-rose-600">*</span>
-                      </span>
-                      {ipqcPhotoUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setIpqcPhotoUrl('')}
-                          className="text-[10.5px] text-rose-600 hover:text-rose-800 font-semibold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          Remove
-                        </button>
-                      )}
-                    </div>
-
-                    {ipqcPhotoUrl ? (
-                      <img
-                        src={ipqcPhotoUrl}
-                        alt="Manual IPQC Sheet and Piece Photo"
-                        className="w-full max-h-52 object-cover rounded-[14px] border border-[#ececec]"
-                      />
-                    ) : (
-                      <label className="flex flex-col items-center justify-center h-36 rounded-[14px] bg-[#fafafb] border border-dashed border-[#c09748]/70 hover:border-[#c09748] cursor-pointer transition p-4 text-center gap-1.5">
-                        {isCompressingPhoto ? (
-                          <>
-                            <Loader2 className="w-5 h-5 text-[#c09748] animate-spin" />
-                            <span className="text-xs font-semibold text-[#8a6521]">Compressing &amp; uploading to Cloudinary...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Upload className="w-5 h-5 text-[#c09748]" />
-                            <span className="text-xs font-semibold text-[#17191c]">Tap to Capture / Upload Manual IPQC Sheet &amp; Piece Photo</span>
-                            <span className="text-[10.5px] text-[#777b86]">Auto-compressed (~2000px crisp JPEG) &amp; saved on Cloudinary</span>
-                          </>
-                        )}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          onChange={handlePhotoUpload}
-                          className="hidden"
-                        />
-                      </label>
-                    )}
+                  <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2">
+                    <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                      2. Manual IPQC Proof
+                    </span>
+                    <ProofPhotoUploadSlot
+                      label="Manual IPQC Sheet / Piece Photo"
+                      required
+                      photoUrl={ipqcPhotoUrl}
+                      isUploading={isCompressingPhoto}
+                      uploadingText="Compressing & uploading to Cloudinary..."
+                      previewAlt="Manual IPQC Sheet and Piece Photo"
+                      previewHeightClass="max-h-52"
+                      dashedAccent="gold"
+                      hintText="Gallery/Files se select karein ya Camera se photo click karein (~2000px crisp JPEG)"
+                      onFileSelected={handlePhotoUpload}
+                      onRemove={() => setIpqcPhotoUrl('')}
+                    />
                   </div>
 
                   {/* Inspector, Supervisor & Remarks */}
