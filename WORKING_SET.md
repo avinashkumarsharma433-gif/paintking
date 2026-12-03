@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Clean Decluttered FPA Traceability Card (`FPAModal.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Edit FPA Header Details`): Removed duplicate card subheader banner and `•`-concatenated truncation fields; restored clean 4-column summary (`Part & Code`, `Colour / Finish`, `Painter & Booth`, `Paint Spec`) + conditional metadata chips (`Date`, `Family`, `Paint`, `Thinner`) + compact `Edit` pill toggle + 3-col `Viscosity / Startup Time / Approval Time` row.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Streamlined FPA Header Pill Bar (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (header stepper bar, search `Upload Manual Photo`): Removed top duplicate 2-button mode bar (`Create FPA in Software` / `Upload Manual Sheet + Photo`), kept connected `1 — 2` software steps, and placed standalone unlinked `Upload Manual Photo` pill directly after step 2 on the same row.
@@ -51,9 +56,4 @@
 - 2026-12-03: OQC `Ready Lots` Dashboard & 2-Step Batch Inspection Modal Redesign (`QAView.tsx`)
   - Files touched:
     - `src/portal/views/QAView.tsx` (`activeOqcGroupJcNo`, `oqcBatchStep`, `submitBatchOqcItems`, `oqcViewTab === 'PENDING'`, search `1-Model OQC`): Replaced inline multi-card OQC `Ready Lots` queue with a clean 4-column Desktop `table-fixed` queue + Mobile/Tablet cards (`<1024px`) and a dedicated 2-step PK-OS Batch OQC Inspection modal supporting both 1-click dedicated per-model reports (`1-Model OQC` per card) and combined multi-model selection (`Create OQC Report (N Selected)`), keeping remaining models open in queue.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
-
-- 2026-12-03: Outgoing Quality Control (`OQCModal.tsx`) 2-Step PK-OS Editorial Redesign
-  - Files touched:
-    - `src/portal/components/OQCModal.tsx` (`OQCModal`, `handleSubmit`, search `Outgoing Quality Control (OQC)`): Upgraded to compact `h-[100dvh] sm:max-h-[90dvh] sm:max-w-3xl` editorial shell with `body`/`html`/`<main>` scroll-lock `useEffect` + `overscroll-contain`, sticky header (`GATE 3 • PK-QA-OQC-001` replacing `QUALITY GATE 4`) + connected 2-pill stepper (`1. Visual & ΔE` | `2. Lot & Sign-Off`); replaced horizontal 9-col tables with S1–S5 sample pill switchers + unified white `divide-y` 11-point Visual checklist card + optional FPA/IPQC-linked Spectrometer `ΔE` card (blank defaults, no fake `42.15/0.38` when omitted); Step 2 `Lot Sampling & Disposition` (`Accepted | Hold | Rejected` segmented pill, clamped rejected qty) + clean `Authorization & Sign-Off` card; sticky footer with `key`s and `currentStep !== 2` submit guard.
   - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
