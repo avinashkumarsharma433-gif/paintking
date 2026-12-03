@@ -1,6 +1,6 @@
 /**
  * Browser-native canvas image compression & organized Cloudinary upload utility for PaintKing PK-OS.
- * Compresses images proportionally (max 1200px) to JPEG (~0.75 quality) and uploads to structured folders:
+ * Compresses images proportionally (max 2000px) to JPEG (~0.85 quality) and uploads to structured folders:
  *   paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<job_card_or_wo>/<proof_type>_<part>_<timestamp>.jpg
  */
 export interface CompressImageOptions {
@@ -80,8 +80,8 @@ const renderCompressedCanvas = (
   file: File,
   options: CompressImageOptions = {}
 ): Promise<{ canvas: HTMLCanvasElement; quality: number }> => {
-  const maxDimension = options.maxDimension ?? 1200;
-  const quality = options.quality ?? 0.75;
+  const maxDimension = options.maxDimension ?? 2000;
+  const quality = options.quality ?? 0.85;
 
   return new Promise((resolve, reject) => {
     if (!file || !file.type.startsWith('image/')) {
@@ -175,7 +175,7 @@ export const compressImageToBlob = async (
 };
 
 /**
- * Compresses the image in-browser (`max 1200px`, JPEG `0.75`) and uploads directly to an
+ * Compresses the image in-browser (`max 2000px`, JPEG `0.85`) and uploads directly to an
  * organized Cloudinary folder (`paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<ref>`),
  * returning the permanent public HTTPS `secure_url`.
  */

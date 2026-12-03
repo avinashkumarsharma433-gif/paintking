@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Upgrade QA Photo Upload Max Resolution to `2000×2000px` (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
+  - Files touched:
+    - `src/portal/utils/imageCompression.ts` (`renderCompressedCanvas`, `uploadCompressedProofToCloudinary`), `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`, search `2000`): Raised max proportional image dimension from `1200px` to `2000px` (`2000×2000px` cap) and JPEG quality from `0.75` to `0.85` so text on uploaded manual sheets remains crisp and legible.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Optional Gloss Value (60° GU) in FPA Form, PDF & Details (`portalTypes.ts`, `FPAModal.tsx`, `pdfStandardHeader.ts`, `QAView.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`FPARecord.glossGU`): Added optional `glossGU?: number` field.
@@ -49,12 +54,3 @@
     - `src/portal/utils/imageCompression.ts` (`buildCloudinaryProofTarget`, `uploadCompressedProofToCloudinary`, `CloudinaryProofUploadOptions`): Organized every Cloudinary upload into `paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<job_card_or_wo>/<proof_type>_<part>_<timestamp>.jpg` (`asset_folder` + `public_id` + searchable `tags` & `context` metadata), with strict segment sanitization.
     - `src/portal/components/FPAModal.tsx` (`handlePhotoUpload`), `src/portal/components/IPQCModal.tsx` (`handlePhotoUpload`): Passed plant, gate (`fpa` / `ipqc`), Job Card / WO reference, date, part code, customer, and descriptive proof type (`manual_fpa_sheet`, `tape_master_sample`, `production_piece`, `ipqc_slot_<slot>`) on upload.
   - Status: Verified path builder + preset behavior, `npm run lint` (`tsc --noEmit`), and `npm run build`.
-
-- 2026-12-03: Dual FPA & IPQC Mode (`SOFTWARE_FORM` vs `PHOTO_UPLOAD`) with Zero-Dependency Image Compression (`FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `pdfStandardHeader.ts`)
-  - Files touched:
-    - `src/portal/utils/imageCompression.ts` (`compressImageToDataUrl`): Added zero-dependency HTML5 `<canvas>` JPEG image compressor (max `1200px` dimension, `0.75` JPEG quality) for lightweight `localStorage` and Supabase `pk_portal_state` persistence.
-    - `src/portal/types/portalTypes.ts` & `src/portal/context/PortalStoreContext.tsx` (`FPARecord`, `IPQCRecord`, `createFPARecord`, search `PHOTO_UPLOAD`): Added `submissionMode`, `manualDecision`, `manualReportPhotoUrl`, `tapeSamplePhotoUrl`, `productionPiecePhotoUrl`, and `ipqcPhotoUrl` fields while keeping legacy records backward-compatible (`SOFTWARE_FORM`), and updated `createFPARecord` so `PHOTO_UPLOAD` approvals unlock Job Card `fpaStatus = 'Approved'` cleanly.
-    - `src/portal/components/FPAModal.tsx` (`submissionMode`, `hasSoftwareProofPhotos`, `handlePhotoUpload`, search `Upload Manual Sheet + Photo`): Added clean 2-mode pill toggle (`Create FPA in Software` vs `Upload Manual Sheet + Photo`); in `PHOTO_UPLOAD`, inspector uploads compressed manual sheet + piece photo, selects `Approved` / `Hold`, and submits directly; in `SOFTWARE_FORM` Step 2, added mandatory compressed image uploads for both `Tape Impression + Master Sample` and `Production Piece(s)` blocking release until both are attached.
-    - `src/portal/components/IPQCModal.tsx` (`activeFpa`, `enforcedSubmissionMode`, `ipqcPhotoUrl`, search `enforcedSubmissionMode`): Resolved linked FPA by `jobCardNo`, `woNo`, or `customer + partCode` and automatically enforced `PHOTO_UPLOAD` IPQC when FPA used `PHOTO_UPLOAD`, or strictly enforced `SOFTWARE_FORM` IPQC inheriting Master L/a/b when FPA used `SOFTWARE_FORM` (disallowing photo-only bypass).
-    - `src/portal/utils/pdfStandardHeader.ts` (`appendProofPhotosPage`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`) & `src/portal/views/QAView.tsx` (`selectedFpaToView`, `selectedReportToView`): Added Page 2 photographic proof annex rendering all attached compressed proof photos in FPA & IPQC PDFs, added mode badges and proof image previews in `QAView` details modals, and verified Gate 4 OQC sets `deltaSource === 'None'` cleanly when IPQC was `PHOTO_UPLOAD`.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, 8.84s).

@@ -387,8 +387,8 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
     try {
       const activeSlotLabel = manualSlotLabel.trim() || TIME_SLOTS.find(s => s.key === activeSlotKey)?.label || activeSlotKey;
       const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
-        maxDimension: 1200,
-        quality: 0.75,
+        maxDimension: 2000,
+        quality: 0.85,
         plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
         category: 'ipqc',
         referenceNo: jobCard?.jobCardNo || woNo || 'ipqc_lot',
@@ -866,7 +866,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                           <>
                             <Upload className="w-5 h-5 text-[#c09748]" />
                             <span className="text-xs font-semibold text-[#17191c]">Tap to Capture / Upload Manual IPQC Sheet &amp; Piece Photo</span>
-                            <span className="text-[10.5px] text-[#777b86]">Auto-compressed (~1200px JPEG) &amp; saved on Cloudinary</span>
+                            <span className="text-[10.5px] text-[#777b86]">Auto-compressed (~2000px crisp JPEG) &amp; saved on Cloudinary</span>
                           </>
                         )}
                         <input

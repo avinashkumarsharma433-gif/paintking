@@ -602,8 +602,8 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
     try {
       const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
-        maxDimension: 1200,
-        quality: 0.75,
+        maxDimension: 2000,
+        quality: 0.85,
         plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
         category: 'fpa',
         referenceNo: jobCardNo || woNo || 'fpa_lot',
