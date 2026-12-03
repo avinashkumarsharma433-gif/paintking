@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, PreProductionInspectionRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog } from '../types/portalTypes';
+import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
@@ -2549,13 +2549,28 @@ export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
 
   // =========================================================================
   // TABLE 3: CIELAB SPECTROMETER COLORIMETRIC DELTA-E TEST ACROSS S1 TO S5
-  // Columns aligned with Table 1:
-  // SR: 14-23 (9mm)
-  // PARAMETER: 23-56 (33mm)
-  // MASTER TARGET: 56-92 (36mm)
-  // INSTRUMENT: 92-126 (34mm)
-  // S1-S5: 126-196 (70mm => 14mm each)
   // =========================================================================
+  const hasFpaDelta =
+    fpa.requiresDeltaE !== false &&
+    (fpa.deltaE !== undefined || Boolean(fpa.deltaSamples?.deltaE?.length));
+
+  if (!hasFpaDelta) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(23, 25, 28);
+    doc.text('3. CIELAB SPECTROPHOTOMETER COLOR DELTA TEST (OPTIONAL / PARTY-SPECIFIC)', 14, currentY);
+
+    currentY += 4.5;
+    doc.setDrawColor(...TABLE_BORDER_COLOR);
+    doc.setFillColor(242, 242, 243);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.roundedRect(14, currentY, 182, 10, 2, 2, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 105, 115);
+    doc.text('NOT APPLICABLE / SKIPPED IN FPA - Visual (5/5) & Cross-Cut 5B Adhesion Verified Only', 105, currentY + 6.2, { align: 'center' });
+    currentY += 15.0;
+  } else {
   const deltaLimit = fpa.deltaToleranceLimit !== undefined ? Number(fpa.deltaToleranceLimit) : 0.70;
   const masterL = (Number(fpa.masterLab?.masterL ?? fpa.masterL ?? 42.00)).toFixed(2);
   const masterA = (Number(fpa.masterLab?.masterA ?? fpa.masterA ?? 54.00)).toFixed(2);
@@ -2722,6 +2737,7 @@ export const downloadStandardFPAPdf = (fpa: FPARecord): void => {
   }
 
   currentY += 9.0;
+  }
 
   // =========================================================================
   // SECTION 4: REMARKS & JOINT AUTHORIZATION SIGN-OFF BLOCK (4 COLUMNS)
@@ -3081,23 +3097,31 @@ export const downloadStandardIPQCPdf = (ipqc: IPQCRecord): void => {
   currentY += 5.0;
 
   // Master LAB benchmark values for Specification column
+  const includeColorimetry =
+    ipqc.requiresDeltaE !== false &&
+    (ipqc.deltaE !== undefined || ipqc.L !== undefined);
   const masterLVal = ipqc.masterL !== undefined ? Number(ipqc.masterL).toFixed(2) : '42.00';
   const masterAVal = ipqc.masterA !== undefined ? Number(ipqc.masterA).toFixed(2) : '54.00';
   const masterBVal = ipqc.masterB !== undefined ? Number(ipqc.masterB).toFixed(2) : '28.00';
 
-  // Parameter Rows Definition
-  const parameters = [
-    { sr: '1', name: 'Bubble', spec: 'Not Allowed', tech: 'Visual', field: 'bubble', defaultVal: 'OK' },
-    { sr: '2', name: 'Dust Spot', spec: 'Not Allowed', tech: 'Visual', field: 'dustSpot', defaultVal: 'OK' },
-    { sr: '3', name: 'Over Paint', spec: 'Not Allowed', tech: 'Visual', field: 'overPaint', defaultVal: 'OK' },
-    { sr: '4', name: 'Paint Missing', spec: 'Not Allowed', tech: 'Visual', field: 'paintMissing', defaultVal: 'OK' },
-    { sr: '5', name: 'Master - L', spec: masterLVal, tech: 'Spectrometer', field: 'L', defaultVal: '42.15' },
-    { sr: '6', name: 'Master - A', spec: masterAVal, tech: 'Spectrometer', field: 'a', defaultVal: '54.30' },
-    { sr: '7', name: 'Master - B', spec: masterBVal, tech: 'Spectrometer', field: 'b', defaultVal: '28.10' },
-    { sr: '8', name: 'DeltaE (Delta Value)', spec: '<= 0.70', tech: 'Spectrometer', field: 'deltaE', defaultVal: '0.40' },
-    { sr: '9', name: 'Overall Finishing', spec: 'Perfect', tech: 'Visual', field: 'overallFinishing', defaultVal: 'OK' },
-    { sr: '10', name: 'Adhesion Test', spec: 'Perfect', tech: 'Physical', field: 'adhesionTest', defaultVal: '100% (Pass)' }
+  // Parameter Rows Definition (Exclude Spectrometer LAB/ΔE when skipped in FPA)
+  const rawParameters = [
+    { name: 'Bubble', spec: 'Not Allowed', tech: 'Visual', field: 'bubble', defaultVal: 'OK' },
+    { name: 'Dust Spot', spec: 'Not Allowed', tech: 'Visual', field: 'dustSpot', defaultVal: 'OK' },
+    { name: 'Over Paint', spec: 'Not Allowed', tech: 'Visual', field: 'overPaint', defaultVal: 'OK' },
+    { name: 'Paint Missing', spec: 'Not Allowed', tech: 'Visual', field: 'paintMissing', defaultVal: 'OK' },
+    ...(includeColorimetry
+      ? [
+          { name: 'Master - L', spec: masterLVal, tech: 'Spectrometer', field: 'L', defaultVal: '42.15' },
+          { name: 'Master - A', spec: masterAVal, tech: 'Spectrometer', field: 'a', defaultVal: '54.30' },
+          { name: 'Master - B', spec: masterBVal, tech: 'Spectrometer', field: 'b', defaultVal: '28.10' },
+          { name: 'DeltaE (Delta Value)', spec: '<= 0.70', tech: 'Spectrometer', field: 'deltaE', defaultVal: '0.40' }
+        ]
+      : []),
+    { name: 'Overall Finishing', spec: 'Perfect', tech: 'Visual', field: 'overallFinishing', defaultVal: 'OK' },
+    { name: 'Adhesion Test', spec: 'Perfect', tech: 'Physical', field: 'adhesionTest', defaultVal: '100% (Pass)' }
   ];
+  const parameters = rawParameters.map((p, idx) => ({ ...p, sr: String(idx + 1) }));
 
   const rowHeight = 5.8;
 
@@ -3288,525 +3312,6 @@ export const downloadStandardIPQCPdf = (ipqc: IPQCRecord): void => {
 
   doc.save(`PaintKing_IPQC_Report_${ipqc.reportNo}.pdf`);
 };
-
-/**
- * =========================================================================
- * OFFICIAL PRE-PRODUCTION INSPECTION REPORT (PIR) PDF (PK-QA-PIR-001)
- * Vertical / Portrait A4 Layout (Quality Gate 1: Substrate Cleaning & Pre-Treatment)
- * Follows PaintKing Universal Standard: Light-Grey Headers (#f2f2f3),
- * 8 Critical Checkpoints, Substrate Verification, ISO 9001:2015 footer.
- * =========================================================================
- */
-export const downloadStandardPreProductionPdf = (pir: PreProductionInspectionRecord): void => {
-  const doc = new jsPDF({
-    orientation: 'portrait',
-    unit: 'mm',
-    format: 'a4'
-  });
-
-  const liveTimestamp = new Date().toLocaleString('en-IN');
-  const TABLE_BORDER_COLOR = [180, 185, 195] as const;
-  const TABLE_LINE_WIDTH = 0.45;
-  const FOOTER_RESERVED_Y = 270;
-
-  // Sanitize non-ASCII chars
-  const sanitizePdfText = (txt: string) => {
-    if (!txt) return '';
-    return txt
-      .replace(/ΔE/g, 'Delta E')
-      .replace(/Δ/g, 'Delta ')
-      .replace(/≤/g, '<=')
-      .replace(/≥/g, '>=')
-      .replace(/±/g, '+/-');
-  };
-
-  const cleanText = (name: string) => {
-    if (!name) return '';
-    return name.replace(/^\[.*?\]\s*/g, '').replace(/\[.*?\]/g, '').trim();
-  };
-
-  // 1. Standard Header
-  const startY = drawStandardPdfHeader(doc);
-
-  // Document Title (Matching IQC Exactly - without unwanted doc string)
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(23, 25, 28);
-  doc.text('PRE-PRODUCTION SUBSTRATE & PRE-TREATMENT INSPECTION REPORT', 14, startY + 5);
-
-  // 2. Metadata Grid (3 Structured Rows - Exactly like IQC Grid)
-  const metaY = startY + 8.5;
-  const metaBoxHeight = 44;
-  doc.setDrawColor(220, 222, 228);
-  doc.setFillColor(250, 250, 251);
-  doc.roundedRect(14, metaY, 182, metaBoxHeight, 3, 3, 'FD');
-
-  const metaCol1X = 20;
-  const metaCol2X = 80;
-  const metaCol3X = 140;
-
-  const drawMetaField = (
-    label: string,
-    value: string,
-    x: number,
-    labelY: number,
-    valueY: number,
-    maxWidth: number = 52
-  ) => {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.0);
-    doc.setTextColor(23, 25, 28);
-    doc.text(label, x, labelY);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.0);
-    doc.setTextColor(100, 105, 115);
-
-    const cleanVal = (value || '-').trim();
-    const allLines: string[] = doc.splitTextToSize(cleanVal, maxWidth);
-
-    if (allLines.length <= 1) {
-      doc.text(allLines[0] || '-', x, valueY);
-    } else if (allLines.length === 2) {
-      doc.text(allLines[0], x, valueY - 1.2);
-      doc.text(allLines[1], x, valueY + 2.2);
-    } else {
-      doc.text(allLines[0], x, valueY - 1.2);
-      let line2 = allLines[1];
-      while (line2.length > 0 && doc.getTextWidth(line2 + '...') > maxWidth) {
-        line2 = line2.slice(0, -1);
-      }
-      doc.text(line2 + '...', x, valueY + 2.2);
-    }
-  };
-
-  // Row 1: REPORT NO. (JOB CARD) | INSPECTION DATE | PRODUCTION PLANT
-  const reportDisplay = pir.jobCardNo ? `${pir.reportNo} (${pir.jobCardNo})` : pir.reportNo;
-  drawMetaField('REPORT NO. (JOB CARD REF)', reportDisplay, metaCol1X, metaY + 5.5, metaY + 11.0, 54);
-  drawMetaField('INSPECTION DATE', formatDateDDMMYYYY(pir.date), metaCol2X, metaY + 5.5, metaY + 11.0, 54);
-  drawMetaField('PRODUCTION UNIT / PLANT', `${pir.plant || 'Main'} Unit`, metaCol3X, metaY + 5.5, metaY + 11.0, 48);
-
-  // Row 2: WORK ORDER NO. | CUSTOMER / PARTY NAME | SUBSTRATE MATERIAL
-  drawMetaField('WORK ORDER NO.', pir.workOrderNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('CUSTOMER / PARTY NAME', pir.customer || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('SUBSTRATE MATERIAL', cleanText(pir.substrateMaterial || 'ABS Plastic'), metaCol3X, metaY + 18.5, metaY + 24.0, 48);
-
-  // Row 3: PART CODE & DESCRIPTION | COLOR / FINISH | STORES ISSUED & ACCEPTED
-  const partCodeDesc = `${pir.partCode || '—'} - ${cleanText(pir.partDescription || 'Component')}`;
-  const qtySummary = `${pir.acceptedQty?.toLocaleString() || 0} / ${pir.issuedQty?.toLocaleString() || 0} Pcs ${pir.rejectedQty > 0 ? `(${pir.rejectedQty} Rej)` : '(100% OK)'}`;
-  drawMetaField('PART CODE & DESCRIPTION', partCodeDesc, metaCol1X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('COLOR / COATING SHADE', pir.color || 'Standard Shade', metaCol2X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('CLEAN ACCEPTED / ISSUED', qtySummary, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
-
-  let currentY = metaY + metaBoxHeight + 10;
-
-  const checkPageOverflow = (neededHeight: number) => {
-    if (currentY + neededHeight > FOOTER_RESERVED_Y) {
-      doc.addPage();
-      const nextStartY = drawStandardPdfHeader(doc);
-      currentY = nextStartY + 8;
-      return true;
-    }
-    return false;
-  };
-
-  // =========================================================================
-  // TABLE 1: SUBSTRATE PIECE QUANTITY RECONCILIATION
-  // =========================================================================
-  checkPageOverflow(32);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(23, 25, 28);
-  doc.text('1. SUBSTRATE PIECE QUANTITY RECONCILIATION & COUNT', 14, currentY);
-
-  currentY += 4.5;
-  const inwTableStartY = currentY;
-  const inwColX = [14, 26, 106, 136, 166, 196]; // Column vertical lines (Exact IQC Table 1 layout)
-
-  // Table 1 Header
-  const row1H = 9.0;
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 6.2, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY, 196, currentY);
-  doc.line(14, currentY + 6.2, 196, currentY + 6.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(23, 25, 28);
-  doc.text('SR.', 20, currentY + 4.3, { align: 'center' });
-  doc.text('SUBSTRATE DESCRIPTION & CODE', 28, currentY + 4.3);
-  doc.text('STORES ISSUED', 121, currentY + 4.3, { align: 'center' });
-  doc.text('100% INSPECTED', 151, currentY + 4.3, { align: 'center' });
-  doc.text('RECONCILIATION', 181, currentY + 4.3, { align: 'center' });
-
-  currentY += 6.2;
-
-  // Row 1 - Multi-line with wrap (No ellipsis truncation)
-  doc.setFillColor(255, 255, 255);
-  doc.rect(14, currentY, 182, row1H, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY + row1H, 196, currentY + row1H);
-
-  doc.setTextColor(23, 25, 28);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.text('1', 20, currentY + 5.5, { align: 'center' });
-
-  const rawSubName = `${pir.partCode || ''} ${cleanText(pir.partDescription || 'Component Substrates')}`.trim();
-  const subLines = doc.splitTextToSize(rawSubName, 76);
-  if (subLines.length === 1) {
-    doc.text(subLines[0], 28, currentY + 5.5);
-  } else {
-    doc.text(subLines[0], 28, currentY + 3.8);
-    doc.text(subLines.slice(1).join(' '), 28, currentY + 7.2);
-  }
-
-  doc.text(`${pir.issuedQty || 0} Pcs`, 121, currentY + 5.5, { align: 'center' });
-  doc.text(`${pir.inspectedQty || pir.issuedQty || 0} Pcs`, 151, currentY + 5.5, { align: 'center' });
-
-  if (pir.rejectedQty > 0) {
-    doc.setTextColor(220, 38, 38);
-    doc.text(`-${pir.rejectedQty} Rej`, 181, currentY + 5.5, { align: 'center' });
-  } else {
-    doc.setTextColor(16, 116, 55);
-    doc.text('100% Match', 181, currentY + 5.5, { align: 'center' });
-  }
-
-  currentY += row1H;
-
-  // Table 1 Summary Row
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 6.5, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY + 6.5, 196, currentY + 6.5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.0);
-  doc.setTextColor(23, 25, 28);
-  doc.text('CLEAN ACCEPTED FOR PRODUCTION:', 28, currentY + 4.4);
-  doc.text(`${pir.issuedQty || 0} Pcs`, 121, currentY + 4.4, { align: 'center' });
-
-  doc.setTextColor(16, 116, 55);
-  doc.text(`${pir.acceptedQty || 0} Pcs OK`, 151, currentY + 4.4, { align: 'center' });
-
-  if (pir.rejectedQty > 0) {
-    doc.setTextColor(220, 38, 38);
-    doc.text(`${pir.rejectedQty} Scrap/Hold`, 181, currentY + 4.4, { align: 'center' });
-  } else {
-    doc.setTextColor(16, 116, 55);
-    doc.text('Nil Rejection', 181, currentY + 4.4, { align: 'center' });
-  }
-
-  currentY += 6.5;
-
-  // Draw Vertical lines for Table 1
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  inwColX.forEach(x => {
-    doc.line(x, inwTableStartY, x, currentY);
-  });
-
-  currentY += 12; // Generous Spacing between Table 1 and Table 2
-
-  // =========================================================================
-  // TABLE 2: 8 CRITICAL SUBSTRATE & PRE-TREATMENT CHECKPOINTS (IQC TABLE 2 LAYOUT)
-  // =========================================================================
-  checkPageOverflow(70);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(23, 25, 28);
-  doc.text('2. 8 CRITICAL SUBSTRATE & PRE-TREATMENT CHECKPOINTS', 14, currentY);
-
-  currentY += 4.5;
-  const aspTableStartY = currentY;
-  const aspColX = [14, 24, 76, 162, 179, 196]; // Column markers: SR(10), Parameter(52), Standard/Method(86), Impact(17), Result(17)
-
-  // Table 2 Header
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 6.2, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY, 196, currentY);
-  doc.line(14, currentY + 6.2, 196, currentY + 6.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(23, 25, 28);
-  doc.text('SR.', 19, currentY + 4.3, { align: 'center' });
-  doc.text('CHECKPOINT / PARAMETER', 26, currentY + 4.3);
-  doc.text('ACCEPTANCE STANDARD & METHOD', 78, currentY + 4.3);
-  doc.text('IMPACT', 170.5, currentY + 4.3, { align: 'center' });
-  doc.text('RESULT', 187.5, currentY + 4.3, { align: 'center' });
-
-  currentY += 6.2;
-
-  const checkpointsList = [
-    {
-      sr: 1,
-      aspect: 'Physical Condition & Transit Scuffs',
-      standard: 'Zero cracks, dents, deep scuffs, deformation or transit damage',
-      impact: 'Critical' as const,
-      result: pir.physicalCondition
-    },
-    {
-      sr: 2,
-      aspect: 'Burrs, Flash & Sink Marks',
-      standard: 'Smooth clean edges, clean parting lines, zero mold sink marks on face',
-      impact: 'Critical' as const,
-      result: pir.burrsFlashSinkMarks
-    },
-    {
-      sr: 3,
-      aspect: 'Oil, Grease & Mold Release Agent',
-      standard: '100% Free from silicone, grease, machining oil or mold chemicals',
-      impact: 'Critical' as const,
-      result: pir.oilGreaseChemical
-    },
-    {
-      sr: 4,
-      aspect: 'Cleaning & Pre-Treatment (IPA)',
-      standard: 'Wiped with Isopropyl alcohol (IPA) to strip all contaminants',
-      impact: 'Major' as const,
-      result: pir.cleaningIpaWiping
-    },
-    {
-      sr: 5,
-      aspect: 'Static Charge De-Dusting',
-      standard: 'Ionized air blown to eliminate static charge & all dust particles',
-      impact: 'Major' as const,
-      result: pir.staticDedusting
-    },
-    {
-      sr: 6,
-      aspect: 'Masking & Protection Accuracy',
-      standard: 'Precision masking tape applied strictly per drawing boundary',
-      impact: 'Major' as const,
-      result: pir.maskingProtection || 'N/A'
-    },
-    {
-      sr: 7,
-      aspect: 'Jigging & Hanging Orientation',
-      standard: 'Firm hook clamping, stable positioning, zero part-to-part contact',
-      impact: 'Critical' as const,
-      result: pir.jiggingOrientation
-    },
-    {
-      sr: 8,
-      aspect: 'Quantity Count Verification',
-      standard: 'Physical piece count matches issuance from Stores (Rejections segregated)',
-      impact: 'Major' as const,
-      result: pir.quantityVerification
-    }
-  ];
-
-  checkpointsList.forEach((cp, idx) => {
-    const isEven = idx % 2 === 0;
-
-    // Check line wrapping for both aspect and standard
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.5);
-    const aspectLines: string[] = doc.splitTextToSize(cp.aspect, 50);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.2);
-    const standardLines: string[] = doc.splitTextToSize(cp.standard, 83);
-
-    const maxLines = Math.max(aspectLines.length, standardLines.length);
-    const rowH = maxLines > 1 ? 8.2 : 6.2;
-
-    doc.setFillColor(isEven ? 255 : 250, isEven ? 255 : 250, isEven ? 255 : 251);
-    doc.rect(14, currentY, 182, rowH, 'F');
-    doc.setDrawColor(...TABLE_BORDER_COLOR);
-    doc.setLineWidth(TABLE_LINE_WIDTH);
-    doc.line(14, currentY + rowH, 196, currentY + rowH);
-
-    // Sr
-    doc.setTextColor(23, 25, 28);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
-    doc.text(String(cp.sr), 19, currentY + (rowH / 2) + 1.2, { align: 'center' });
-
-    // Aspect lines (no ellipsis truncation, multi-line wrap)
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.3);
-    if (aspectLines.length === 1) {
-      doc.text(aspectLines[0], 26, currentY + (rowH / 2) + 1.2);
-    } else {
-      doc.text(aspectLines[0], 26, currentY + 3.2);
-      doc.text(aspectLines.slice(1).join(' '), 26, currentY + 6.6);
-    }
-
-    // Standard lines (no ellipsis truncation, multi-line wrap)
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.0);
-    if (standardLines.length === 1) {
-      doc.text(standardLines[0], 78, currentY + (rowH / 2) + 1.2);
-    } else {
-      doc.text(standardLines[0], 78, currentY + 3.2);
-      doc.text(standardLines.slice(1).join(' '), 78, currentY + 6.6);
-    }
-
-    // Impact Badge
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.6);
-    if (cp.impact === 'Critical') {
-      doc.setTextColor(185, 28, 28);
-    } else {
-      doc.setTextColor(192, 151, 72);
-    }
-    doc.text(cp.impact, 170.5, currentY + (rowH / 2) + 1.2, { align: 'center' });
-
-    // Result Badge
-    const resStr = String(cp.result || 'Pass').trim();
-    if (resStr.toLowerCase() === 'pass') {
-      doc.setTextColor(16, 116, 55);
-      doc.text('Pass', 187.5, currentY + (rowH / 2) + 1.2, { align: 'center' });
-    } else if (resStr.toLowerCase() === 'fail') {
-      doc.setTextColor(220, 38, 38);
-      doc.text('Fail', 187.5, currentY + (rowH / 2) + 1.2, { align: 'center' });
-    } else {
-      doc.setTextColor(119, 123, 134);
-      doc.text('N/A', 187.5, currentY + (rowH / 2) + 1.2, { align: 'center' });
-    }
-
-    currentY += rowH;
-  });
-
-  // Draw Vertical lines for Table 2
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  aspColX.forEach(x => {
-    doc.line(x, aspTableStartY, x, currentY);
-  });
-
-  currentY += 12; // Generous Spacing before CAPA / Disposition Block
-
-  // =========================================================================
-  // SECTION 3: PRE-TREATMENT CAPA & QUALITY DISPOSITION BLOCK (IQC SECTION 4 FORMAT)
-  // =========================================================================
-  const isBatchApproved = pir.overallResult === 'Passed';
-  const preTreatmentText = '100% Substrates cleaned with Isopropyl alcohol (IPA), ionized air blown for de-dusting';
-  const rawSubDefectText = pir.rejectedQty > 0
-    ? `${pir.rejectedQty} pieces segregated: ${pir.rejectionReason || 'Raw substrate defect'}`
-    : 'Nil - All pieces pass visual, dimensional & surface check';
-  const gateReleaseActionText = isBatchApproved
-    ? 'Substrates released to Production Line. Authorized for Gate 2 (First Part Approval / FPA test spray).'
-    : 'Batch on QC HOLD. Corrective cleaning / vendor replacement required prior to spray application.';
-  const dispText = `[${(pir.overallResult || 'PASSED').toUpperCase()}] ${pir.remarks || (isBatchApproved ? 'Zero flash, oil or burrs observed. Pre-treatment verified OK.' : 'Substrates held due to defects.')}`;
-
-  const textWrapWidth = 136;
-  const preLines = doc.splitTextToSize(preTreatmentText, textWrapWidth);
-  const rawLines = doc.splitTextToSize(rawSubDefectText, textWrapWidth);
-  const gateLines = doc.splitTextToSize(gateReleaseActionText, textWrapWidth);
-  const dispLines = doc.splitTextToSize(dispText, textWrapWidth);
-
-  const getSectionHeight = (lines: string[]) => Math.max(1, lines.length) * 3.4 + 2.2;
-  const hPre = getSectionHeight(preLines);
-  const hRaw = getSectionHeight(rawLines);
-  const hGate = getSectionHeight(gateLines);
-  const hDisp = getSectionHeight(dispLines);
-
-  const capaBoxHeight = hPre + hRaw + hGate + hDisp + 4.0;
-
-  checkPageOverflow(capaBoxHeight + 24);
-
-  doc.setDrawColor(220, 222, 228);
-  doc.setFillColor(250, 250, 251);
-  doc.roundedRect(14, currentY, 182, capaBoxHeight, 2.5, 2.5, 'FD');
-
-  let rowY = currentY + 4.8;
-
-  // Row 1: Pre-Treatment Method
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(119, 123, 134);
-  doc.text('PRE-TREATMENT AUDIT:', 18, rowY);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.0);
-  doc.setTextColor(23, 25, 28);
-  doc.text(preLines, 55, rowY);
-  rowY += hPre;
-
-  // Row 2: Raw Substrate Segregation
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(119, 123, 134);
-  doc.text('REJECTIONS / SCRAP:', 18, rowY);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.0);
-  doc.setTextColor(pir.rejectedQty > 0 ? 220 : 23, pir.rejectedQty > 0 ? 38 : 25, pir.rejectedQty > 0 ? 38 : 28);
-  doc.text(rawLines, 55, rowY);
-  rowY += hRaw;
-
-  // Row 3: Quality Gate 1 Release Action
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(119, 123, 134);
-  doc.text('GATE 1 RELEASE ACTION:', 18, rowY);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.0);
-  doc.setTextColor(23, 25, 28);
-  doc.text(gateLines, 55, rowY);
-  rowY += hGate;
-
-  // Row 4: Remarks / Quality Disposition
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(119, 123, 134);
-  doc.text('QUALITY DISPOSITION:', 18, rowY);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.0);
-  if (isBatchApproved) {
-    doc.setTextColor(16, 116, 55); // Green
-  } else {
-    doc.setTextColor(220, 38, 38); // Red
-  }
-  doc.text(dispLines, 55, rowY);
-
-  currentY += capaBoxHeight + 8.0;
-
-  // =========================================================================
-  // SECTION 4: 3-TIER JOINT AUTHORIZATION SIGN-OFF BLOCK
-  // =========================================================================
-  checkPageOverflow(24);
-  doc.setDrawColor(220, 222, 228);
-  doc.setFillColor(255, 255, 255);
-  doc.roundedRect(14, currentY, 182, 19, 2, 2, 'FD');
-
-  const signColW = 182 / 3;
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.8);
-  doc.setTextColor(119, 123, 134);
-  doc.text('SUBSTRATE INSPECTOR:', 18, currentY + 5.2);
-  doc.text('PRODUCTION FLOOR SUPERVISOR:', 18 + signColW, currentY + 5.2);
-  doc.text('QA RELEASE ENGINEER:', 18 + signColW * 2, currentY + 5.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setTextColor(23, 25, 28);
-  doc.text(pir.inspectedBy || 'Kailash Yadav (Line Inspector)', 18, currentY + 11.0);
-  doc.text(pir.productionSupervisor || 'Vikram Patel (Shift A Lead)', 18 + signColW, currentY + 11.0);
-  doc.text(pir.qaEngineer || 'Amit Verma (Lead QA Auditor)', 18 + signColW * 2, currentY + 11.0);
-
-  // 4. Standard Footer
-  drawStandardPdfFooter(
-    doc,
-    1,
-    1,
-    'PAINTKING • Pre-Production Inspection Report (Doc: PK-QA-PIR-001 • Rev.00) • ISO 9001:2015 and IATF 16949 Certified',
-    liveTimestamp,
-    false
-  );
-
-  doc.save(`PaintKing_PreProduction_Report_${pir.reportNo}.pdf`);
-};
-
 
 /**
  * Official Shop Floor Production Job Card Handover Slip PDF

@@ -1351,8 +1351,8 @@ export const StoresView: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + Actions */}
-              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + Actions */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                     <tr>
@@ -1428,8 +1428,8 @@ export const StoresView: React.FC = () => {
                 </table>
               </div>
 
-              {/* MOBILE VIEW (<640px): Clean Balanced 4-Row Card Layout */}
-              <div className="sm:hidden space-y-2.5">
+              {/* MOBILE & TABLET VIEW (<1024px): Clean Balanced Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                 {filteredRequisitions.map((req, idx) => {
                   const canIssue = req.status === 'Pending Store Issue' || req.status === 'Partially Issued';
                   const isUnread = Boolean(req.mrnNo) && isStoreRecordUnread(`MRN:${req.mrnNo}`);
@@ -1553,16 +1553,16 @@ export const StoresView: React.FC = () => {
       {/* ====================================================================== */}
       {activeTab === 'ISSUED_SLIPS' && (
         <div className="p-3 sm:p-4 space-y-3">
-          {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
-          <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+          {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
+          <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
             <table className="w-full table-fixed text-left text-xs">
-              <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+              <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                 <tr>
                   <th className="py-2.5 px-3 w-[20%]">MIN SLIP NO</th>
-                  <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
-                  <th className="py-2.5 px-3 w-[31%]">PARTY NAME</th>
-                  <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
-                  <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                  <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
+                  <th className="py-2.5 px-3 w-[30%]">PARTY NAME</th>
+                  <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
+                  <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1627,10 +1627,10 @@ export const StoresView: React.FC = () => {
             </table>
           </div>
 
-          {/* MOBILE VIEW (<640px): Ultra-Clean 4-Key Cards */}
-          <div className="sm:hidden space-y-2.5">
+          {/* MOBILE & TABLET VIEW (<1024px): Ultra-Clean 4-Key Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
             {filteredIssuedSlips.length === 0 ? (
-              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+              <div className="md:col-span-2 p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
                 <div>
                   {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
                     ? 'Active search/filters se koi MIN slip match nahi hui.'
@@ -1733,16 +1733,16 @@ export const StoresView: React.FC = () => {
               </div>
             ) : (
               <>
-                {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
-                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
+                <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
                   <table className="w-full table-fixed text-left text-xs">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                       <tr>
                         <th className="py-2.5 px-3 w-[20%]">IQC REF</th>
-                        <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
-                        <th className="py-2.5 px-3 w-[31%]">PARTY NAME</th>
-                        <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
-                        <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                        <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
+                        <th className="py-2.5 px-3 w-[30%]">PARTY NAME</th>
+                        <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
+                        <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1786,8 +1786,8 @@ export const StoresView: React.FC = () => {
                   </table>
                 </div>
 
-                {/* MOBILE VIEW (<640px): Clean 4-Key Responsive Cards */}
-                <div className="sm:hidden space-y-2.5">
+                {/* MOBILE & TABLET VIEW (<1024px): Clean 4-Key Responsive Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                   {filteredPending.map((job, idx) => {
                     const isUnread = Boolean(job.reportNo) && isStoreRecordUnread(`IQC:${job.reportNo}`);
                     return (
@@ -1873,16 +1873,16 @@ export const StoresView: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* TABLET & DESKTOP VIEW (>=640px): Zero-Scroll 4 Key Details + View Details */}
-              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+              {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4 Key Details + View Details */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
                 <table className="w-full table-fixed text-left text-xs">
-                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[21%]">GRN NO</th>
-                      <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[30%]">PARTY NAME</th>
-                      <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
-                      <th className="py-2.5 px-3 w-[20%] text-right">ACTION</th>
+                      <th className="py-2.5 px-3 w-[20%]">GRN NO</th>
+                      <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
+                      <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1952,8 +1952,8 @@ export const StoresView: React.FC = () => {
                 </table>
               </div>
 
-              {/* MOBILE VIEW (<640px): Ultra-Clean 4-Key Cards */}
-              <div className="sm:hidden space-y-2.5">
+              {/* MOBILE & TABLET VIEW (<1024px): Ultra-Clean 4-Key Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                 {filteredGrnList.map(grn => {
                   const totalReceivedQty =
                     grn.items && grn.items.length > 0
@@ -2064,16 +2064,16 @@ export const StoresView: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
-              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
                 <table className="w-full table-fixed text-left text-xs">
-                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                     <tr>
                       <th className="py-2.5 px-3 w-[20%]">RTN SLIP NO</th>
-                      <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[31%]">PARTY / RETURNED BY</th>
-                      <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
-                      <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                      <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[30%]">PARTY / RETURNED BY</th>
+                      <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -2133,8 +2133,8 @@ export const StoresView: React.FC = () => {
                 </table>
               </div>
 
-              {/* MOBILE VIEW (<640px): Balanced 4-Row Cards (Matches Stock Ledger & Floor Demands) */}
-              <div className="sm:hidden space-y-2.5">
+              {/* MOBILE & TABLET VIEW (<1024px): Balanced 4-Row Cards (Matches Stock Ledger & Floor Demands) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                 {filteredReturnSlips.map((slip, idx) => {
                   const isPending = slip.status === 'Pending Store Verification';
                   const isDiscrepant = slip.status === 'Discrepancy Flagged';
@@ -2266,8 +2266,8 @@ export const StoresView: React.FC = () => {
               </div>
             ) : (
               <>
-                {/* TABLET & DESKTOP VIEW (>=640px): Zero-Scroll Checkbox + 4 Key Details + Actions */}
-                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                {/* DESKTOP VIEW (>=1024px): Zero-Scroll Checkbox + 4 Key Details + Actions */}
+                <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
                   <table className="w-full table-fixed text-left text-xs">
                     <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                       <tr>
@@ -2377,8 +2377,8 @@ export const StoresView: React.FC = () => {
                   </table>
                 </div>
 
-                {/* MOBILE VIEW (<640px): Clean 4-Key Card Layout */}
-                <div className="sm:hidden space-y-2.5">
+                {/* MOBILE & TABLET VIEW (<1024px): Clean 4-Key Card Layout */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                   {filteredFgSlips.map(slip => {
                     const okQty = slip.packedOkQty ?? slip.packedQty ?? 0;
                     const dispQty = slip.dispatchedQty || 0;

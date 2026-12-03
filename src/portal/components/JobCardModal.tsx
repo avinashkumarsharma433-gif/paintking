@@ -8,7 +8,6 @@ import {
   CoatingProcessStage,
   DailyMaterialConsumptionSnapshot,
   JobCardDailyTargetRecord,
-  PreProductionInspectionRecord,
   FPARecord,
   IPQCRecord,
   PainterAssignment,
@@ -64,13 +63,11 @@ import { TypeableDropdown } from './TypeableDropdown';
 import { matchesPlant } from '../utils/portalAuth';
 import { 
   downloadStandardJobCardPdf,
-  downloadStandardPreProductionPdf,
   downloadStandardFPAPdf,
   downloadStandardIPQCPdf,
   downloadStandardProductionOfferingPdf
 } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from './BalanceReturnModal';
-import { PreProductionInspectionModal } from './PreProductionInspectionModal';
 import { ReassignPainterModal } from './ReassignPainterModal';
 import { FPAModal } from './FPAModal';
 import { IPQCModal } from './IPQCModal';
@@ -262,7 +259,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     paintingBooths,
     getPainterActiveJobCount,
     balanceReturnSlips,
-    preProductionReports,
     fpaRecords,
     ipqcRecords,
     painterAssignments,
@@ -600,16 +596,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   const [reassigningAssignment, setReassigningAssignment] = useState<PainterAssignment | null>(null);
 
   // Quality Gates Modals State
-  const [showPirModal, setShowPirModal] = useState<boolean>(false);
   const [showFpaModal, setShowFpaModal] = useState<boolean>(false);
   const [showIpqcModal, setShowIpqcModal] = useState<boolean>(false);
 
   // Quality Records & Live Status for Current Job Card
-  const activePirRecord = useMemo(() => {
-    return preProductionReports.find(r => r.jobCardNo === jobCardNo);
-  }, [preProductionReports, jobCardNo]);
-  const isPirPassed = activePirRecord?.overallResult === 'Passed';
-
   const activeFpaRecord = useMemo(() => {
     return fpaRecords.find(r => r.jobCardNo === jobCardNo);
   }, [fpaRecords, jobCardNo]);
@@ -2572,7 +2562,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   };
 
   // =========================================================================
-  // RENDER DEDICATED QUALITY CONTROL GATES (PIR • FPA • IPQC)
+  // RENDER DEDICATED QUALITY CONTROL GATES (FPA • IPQC)
   // =========================================================================
   const renderQualityTabContent = () => {
     return (
@@ -2597,33 +2587,24 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             {/* Overall Gate Clearance Status */}
             <div className="flex flex-wrap items-center gap-2">
               <span className={`px-3 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1.5 border ${
-                isPirPassed 
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}>
-                {isPirPassed ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />}
-                <span>Gate 1 (PIR): {isPirPassed ? 'Passed' : 'Pending'}</span>
-              </span>
-
-              <span className={`px-3 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1.5 border ${
                 isFpaApproved 
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
                   : 'bg-blue-50 text-blue-800 border-blue-200'
               }`}>
                 {isFpaApproved ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <Sparkles className="w-3.5 h-3.5 text-blue-600" />}
-                <span>Gate 2 (FPA): {isFpaApproved ? 'Approved' : 'Pending'}</span>
+                <span>Gate 1 (FPA): {isFpaApproved ? 'Approved' : 'Pending'}</span>
               </span>
 
               <span className="px-3 py-1 rounded-full text-xs font-mono font-bold flex items-center gap-1.5 border bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]">
                 <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>Gate 3 (IPQC): {activeIpqcRecords.length} Audits</span>
+                <span>Gate 2 (IPQC): {activeIpqcRecords.length} Audits</span>
               </span>
             </div>
           </div>
         </div>
 
         {/* ========================================================================= */}
-        {/* GATE 1: PRE-PRODUCTION INSPECTION REPORT (PIR / PK-QA-PIR-001)            */}
+        {/* GATE 1: FIRST PART APPROVAL (FPA - GOLDEN GATE / PK-QA-FPA-001)            */}
         {/* ========================================================================= */}
         <div className="bg-white p-5 sm:p-6 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f2f2f3]">
@@ -2634,165 +2615,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
               <div>
                 <div className="flex items-center gap-2">
                   <h4 className="font-serif font-normal text-base sm:text-lg text-[#17191c]">
-                    Gate 1: Pre-Production QC Inspection (PIR)
-                  </h4>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-gray-100 text-gray-700 border border-gray-200">
-                    Doc: PK-QA-PIR-001
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86]">
-                  Raw Substrates & Chemical Batch Verification before loading conveyor
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              {activePirRecord ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => downloadStandardPreProductionPdf(activePirRecord)}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-                    title="Download Official PIR PDF"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[#8a6521]" />
-                    <span>Download PIR PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowPirModal(true)}
-                    className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-                  >
-                    <Edit3 className="w-3.5 h-3.5 text-[#777b86]" />
-                    <span>Edit / Re-Inspect</span>
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowPirModal(true)}
-                  className="px-4 py-2 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Perform Gate 1 Check (PIR)</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {activePirRecord ? (
-            <div className="space-y-4">
-              {/* Report Metadata Strip */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] font-mono uppercase block">Report Number</span>
-                  <span className="font-mono font-bold text-[#17191c]">{activePirRecord.reportNo}</span>
-                </div>
-                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] font-mono uppercase block">Inspection Date</span>
-                  <span className="font-mono font-bold text-[#17191c]">{activePirRecord.date}</span>
-                </div>
-                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] font-mono uppercase block">Inspector / QA</span>
-                  <span className="font-semibold text-[#17191c]">{activePirRecord.inspectedBy} / {activePirRecord.qaEngineer}</span>
-                </div>
-                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] font-mono uppercase block">Overall Result</span>
-                  <span className={`inline-block font-mono font-bold ${activePirRecord.overallResult === 'Passed' ? 'text-emerald-700' : 'text-amber-700'}`}>
-                    ● {activePirRecord.overallResult.toUpperCase()}
-                  </span>
-                </div>
-              </div>
-
-              {/* Quantities Verified */}
-              <div className="p-3.5 rounded-[18px] bg-gradient-to-r from-[#faf7ed] to-white border border-[#f4e5be] flex flex-wrap items-center justify-between gap-4 text-xs">
-                <div>
-                  <span className="text-[10.5px] font-mono font-bold uppercase text-[#8a6521]">Substrate Material:</span>{' '}
-                  <strong className="text-[#17191c]">{activePirRecord.substrateMaterial}</strong>
-                </div>
-                <div className="flex items-center gap-4 font-mono">
-                  <span>Issued: <strong>{activePirRecord.issuedQty}</strong></span>
-                  <span>•</span>
-                  <span>Inspected: <strong>{activePirRecord.inspectedQty}</strong></span>
-                  <span>•</span>
-                  <span className="text-emerald-700 font-bold">Accepted: {activePirRecord.acceptedQty}</span>
-                  {activePirRecord.rejectedQty > 0 && (
-                    <>
-                      <span>•</span>
-                      <span className="text-rose-700 font-bold">Rejected: {activePirRecord.rejectedQty}</span>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* 8 Critical Substrate Checkpoints */}
-              <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#777b86] font-mono block mb-2">
-                  8 Critical Pre-Production Checkpoints (ASTM / IATF Standard)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
-                  {[
-                    { label: '1. Physical Condition (No Dents)', val: activePirRecord.physicalCondition },
-                    { label: '2. Burrs, Flash & Sink Marks', val: activePirRecord.burrsFlashSinkMarks },
-                    { label: '3. Oil / Grease Free', val: activePirRecord.oilGreaseChemical },
-                    { label: '4. IPA Chemical Wipe Clean', val: activePirRecord.cleaningIpaWiping },
-                    { label: '5. Ionized Static Dedusting', val: activePirRecord.staticDedusting },
-                    { label: '6. Masking & Hole Plugging', val: activePirRecord.maskingProtection },
-                    { label: '7. Jigging & Hanging Orientation', val: activePirRecord.jiggingOrientation },
-                    { label: '8. Physical Qty Verification', val: activePirRecord.quantityVerification },
-                  ].map((chk, cIdx) => (
-                    <div key={cIdx} className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#777b86] truncate" title={chk.label}>{chk.label}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                        chk.val === 'Pass' 
-                          ? 'bg-emerald-100 text-emerald-800' 
-                          : chk.val === 'N/A'
-                          ? 'bg-gray-100 text-gray-700'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}>
-                        {chk.val}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="p-6 rounded-[20px] bg-amber-50/50 border border-dashed border-amber-300 text-center space-y-3">
-              <div className="w-10 h-10 rounded-full bg-amber-100 border border-amber-200 flex items-center justify-center mx-auto text-amber-700">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div>
-                <h5 className="font-bold text-sm text-[#17191c]">Gate 1 Inspection Pending</h5>
-                <p className="text-xs text-[#777b86] max-w-md mx-auto mt-1">
-                  Raw substrates received from Store must be verified for flash, burrs, transit scratches, and degreased with IPA before conveyor hanging.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPirModal(true)}
-                className="px-5 py-2 rounded-full bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition inline-flex items-center gap-1.5 cursor-pointer active:scale-95"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Perform Gate 1 Substrate Check (PIR)</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* ========================================================================= */}
-        {/* GATE 2: FIRST PART APPROVAL (FPA - GOLDEN GATE / PK-QA-FPA-001)            */}
-        {/* ========================================================================= */}
-        <div className="bg-white p-5 sm:p-6 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f2f2f3]">
-            <div className="flex items-center gap-2.5">
-              <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] font-mono font-bold text-xs flex items-center justify-center border border-[#f4e5be]">
-                G2
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="font-serif font-normal text-base sm:text-lg text-[#17191c]">
-                    Gate 2: First Part Approval (FPA - Golden Gate)
+                    Gate 1: First Part Approval (FPA - Golden Gate)
                   </h4>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-gray-100 text-gray-700 border border-gray-200">
                     Doc: PK-QA-FPA-001
@@ -2847,10 +2670,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     Spectrophotometer &Delta;E
                   </span>
                   <span className="font-mono font-bold text-2xl text-emerald-900 block">
-                    {activeFpaRecord.deltaE !== undefined ? Number(activeFpaRecord.deltaE).toFixed(2) : '0.42'}
+                    {activeFpaRecord.requiresDeltaE !== false && activeFpaRecord.deltaE !== undefined
+                      ? Number(activeFpaRecord.deltaE).toFixed(2)
+                      : 'N/A'}
                   </span>
                   <span className="text-[10px] font-mono text-emerald-700 block">
-                    Tolerance &lt; 1.00 (Pass)
+                    {activeFpaRecord.requiresDeltaE !== false && activeFpaRecord.deltaE !== undefined
+                      ? `Tolerance <= ${(activeFpaRecord.deltaToleranceLimit ?? 0.70).toFixed(2)} (Pass)`
+                      : 'Skipped (Visual Only)'}
                   </span>
                 </div>
 
@@ -2944,18 +2771,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         </div>
 
         {/* ========================================================================= */}
-        {/* GATE 3: IN-PROCESS QUALITY CONTROL (IPQC / PK-QA-IPQ-001)                 */}
+        {/* GATE 2: IN-PROCESS QUALITY CONTROL (IPQC / PK-QA-IPQ-001)                 */}
         {/* ========================================================================= */}
         <div className="bg-white p-5 sm:p-6 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f2f2f3]">
             <div className="flex items-center gap-2.5">
               <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] font-mono font-bold text-xs flex items-center justify-center border border-[#f4e5be]">
-                G3
+                G2
               </span>
               <div>
                 <div className="flex items-center gap-2">
                   <h4 className="font-serif font-normal text-base sm:text-lg text-[#17191c]">
-                    Gate 3: In-Process Quality Control (IPQC Line Audits)
+                    Gate 2: In-Process Quality Control (IPQC Line Audits)
                   </h4>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-gray-100 text-gray-700 border border-gray-200">
                     Doc: PK-QA-IPQ-001
@@ -3247,18 +3074,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>3. Quality Control Gates (PIR • FPA • IPQC)</span>
+                <span>3. Quality Control Gates (FPA • IPQC)</span>
                 {isFpaApproved ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                     ✓ FPA Approved
                   </span>
-                ) : isPirPassed ? (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                    Gate 2: FPA Due
-                  </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                    Gate 1: PIR Due
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                    Gate 1: FPA Due
                   </span>
                 )}
               </button>
@@ -3271,29 +3094,23 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             <div className={`p-3.5 rounded-[20px] border shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
               isFpaApproved
                 ? 'bg-emerald-50/70 border-emerald-200'
-                : isPirPassed
-                ? 'bg-blue-50/70 border-blue-200'
-                : 'bg-amber-50/70 border-amber-200'
+                : 'bg-blue-50/70 border-blue-200'
             }`}>
               <div className="flex items-center gap-2.5">
                 {isFpaApproved ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                ) : isPirPassed ? (
-                  <Sparkles className="w-4 h-4 text-blue-700 shrink-0" />
                 ) : (
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                  <Sparkles className="w-4 h-4 text-blue-700 shrink-0" />
                 )}
                 <div className="text-xs">
                   <span className="font-bold text-[#17191c]">
                     {isFpaApproved
                       ? `Quality Cleared (${activeFpaRecord?.reportNo || 'FPA Approved'})`
-                      : isPirPassed
-                      ? `Gate 1 PIR Cleared (${activePirRecord?.reportNo}) • Gate 2 FPA Pending`
-                      : 'Gate 1 Pre-Production Inspection (PIR) Pending'}
+                      : 'Gate 1 First Part Approval (FPA) Pending'}
                   </span>
                   <span className="text-[#777b86] ml-2 hidden sm:inline">
                     {isFpaApproved
-                      ? `ΔE: ${activeFpaRecord?.deltaE ?? '0.42'} • Adhesion: ${activeFpaRecord?.crossHatchAdhesion ?? '5B'}`
+                      ? `${activeFpaRecord?.requiresDeltaE !== false && activeFpaRecord?.deltaE !== undefined ? `ΔE: ${activeFpaRecord.deltaE} • ` : ''}Adhesion: ${activeFpaRecord?.crossHatchAdhesion ?? '5B'}`
                       : 'Complete quality gates in Tab 4 before mass line release.'}
                   </span>
                 </div>
@@ -5974,17 +5791,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         />
       )}
 
-      {/* Quality Control Gate 1: Pre-Production Inspection (PIR) Modal */}
-      {showPirModal && (
-        <PreProductionInspectionModal
-          isOpen={showPirModal}
-          onClose={() => setShowPirModal(false)}
-          jobCard={currentJcForModals}
-          onSuccess={() => setShowPirModal(false)}
-        />
-      )}
-
-      {/* Quality Control Gate 2: First Part Approval (FPA Golden Sample) Modal */}
+      {/* Quality Control Gate 1: First Part Approval (FPA Golden Sample) Modal */}
       {showFpaModal && (
         <FPAModal
           isOpen={showFpaModal}

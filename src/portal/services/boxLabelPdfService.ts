@@ -1,6 +1,29 @@
 import { jsPDF } from 'jspdf';
 import { PlantLocation } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from '../utils/paintkingLogoBase64';
+import { buildBoxQrPayload, encodeQrMatrix } from '../utils/qrCodeGenerator';
+
+function drawQrCodeVector(doc: jsPDF, payload: string, x: number, y: number, sizeMm: number) {
+  const matrix = encodeQrMatrix(payload);
+  const count = matrix.length;
+  const pad = sizeMm * 0.08;
+  const drawSize = sizeMm - pad * 2;
+  const cell = drawSize / count;
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(220, 205, 175);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(x, y, sizeMm, sizeMm, 1.0, 1.0, 'FD');
+
+  doc.setFillColor(23, 25, 28);
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (matrix[r][c]) {
+        doc.rect(x + pad + c * cell, y + pad + r * cell, cell + 0.03, cell + 0.03, 'F');
+      }
+    }
+  }
+}
 
 export interface BoxLabelItem {
   globalBoxNumber: number; // Continuous sequential counter (e.g. 1, 2, 3...)
@@ -250,63 +273,34 @@ function renderCompactStickerCell(doc: jsPDF, box: BoxLabelItem, x: number, y: n
   doc.setLineWidth(0.4);
   doc.roundedRect(heroCardX, heroCardY, heroCardW, heroCardH, 2.0, 2.0, 'FD');
 
-  // Divider
-  doc.setDrawColor(220, 205, 175);
-  doc.setLineWidth(0.25);
-  doc.line(heroCardX + 31, heroCardY + 1.8, heroCardX + 31, heroCardY + heroCardH - 1.8);
-
-  // Left: Box Qty
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(5.0);
+  doc.setFontSize(4.6);
   doc.setTextColor(138, 101, 33);
-  doc.text('BOX QUANTITY:', heroCardX + 2.5, heroCardY + 4.8);
+  doc.text('BOX QUANTITY:', heroCardX + 2.5, heroCardY + 4.3);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13.5);
+  doc.setFontSize(11.8);
   doc.setTextColor(23, 25, 28);
-  doc.text(`${box.boxQty} PCS`, heroCardX + 2.5, heroCardY + 12.8);
+  doc.text(`${box.boxQty} PCS`, heroCardX + 2.5, heroCardY + 10.0);
 
-  // Middle: Total Lot Size
-  const lotX = heroCardX + 33.5;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(4.8);
+  doc.setFontSize(4.3);
   doc.setTextColor(119, 123, 134);
-  doc.text('TOTAL LOT SIZE:', lotX, heroCardY + 4.8);
+  doc.text(`TOTAL LOT: ${box.totalLotQty} PCS`, heroCardX + 2.5, heroCardY + 13.4);
 
+  doc.setFillColor(250, 243, 224);
+  doc.setDrawColor(192, 151, 72);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(heroCardX + 2.5, heroCardY + 14.2, 25.5, 2.6, 0.9, 0.9, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.0);
-  doc.setTextColor(23, 25, 28);
-  doc.text(`${box.totalLotQty} PCS`, lotX, heroCardY + 10.2);
+  doc.setFontSize(3.8);
+  doc.setTextColor(138, 101, 33);
+  doc.text('OQC PASSED • VERIFIED', heroCardX + 15.25, heroCardY + 16.0, { align: 'center' });
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(4.0);
-  doc.setTextColor(119, 123, 134);
-  doc.text('100% INSPECTED', lotX, heroCardY + 14.5);
-
-  // Right: Circular QC Passed Stamp (pure text, no tick)
-  const cX = heroCardX + heroCardW - 8.0;
-  const cY = heroCardY + 8.8;
-  const oR = 5.6;
-  const iR = 4.6;
-
-  doc.setFillColor(236, 253, 245);
-  doc.setDrawColor(5, 150, 105);
-  doc.setLineWidth(0.4);
-  doc.circle(cX, cY, oR, 'FD');
-
-  doc.setDrawColor(16, 185, 129);
-  doc.setLineWidth(0.2);
-  doc.circle(cX, cY, iR, 'S');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(4, 120, 87);
-  doc.text('QC', cX, cY - 0.2, { align: 'center' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(3.4);
-  doc.setTextColor(5, 150, 105);
-  doc.text('PASSED', cX, cY + 3.0, { align: 'center' });
+  const qrSize = 15.3;
+  const qrX = heroCardX + heroCardW - qrSize - 1.1;
+  const qrY = heroCardY + (heroCardH - qrSize) / 2;
+  drawQrCodeVector(doc, buildBoxQrPayload(box), qrX, qrY, qrSize);
 }
 
 function renderSingleBoxLabelPage(doc: jsPDF, box: BoxLabelItem) {
@@ -465,48 +459,23 @@ function renderSingleBoxLabelPage(doc: jsPDF, box: BoxLabelItem) {
   doc.setTextColor(23, 25, 28);
   doc.text(`${box.boxQty} PCS`, heroCardX + 4.5, heroCardY + 14.2);
 
-  // Middle Column: Total Lot Size (Cleanly positioned between dividers)
-  const lotColX = heroCardX + 54;
+  // Middle Column: Total Lot Size
+  const lotColX = heroCardX + 48;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.0);
+  doc.setFontSize(5.5);
   doc.setTextColor(119, 123, 134);
   doc.text('TOTAL LOT SIZE:', lotColX, heroCardY + 5.5);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(`${box.totalLotQty} PCS`, lotColX, heroCardY + 12.0);
+  doc.text(`${box.totalLotQty} PCS`, lotColX, heroCardY + 11.5);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(4.8);
-  doc.setTextColor(119, 123, 134);
-  doc.text('100% INSPECTED', lotColX, heroCardY + 16.5);
+  doc.setFontSize(4.6);
+  doc.setTextColor(138, 101, 33);
+  doc.text('OQC PASSED • VERIFIED', lotColX, heroCardY + 16.5);
 
-  // Far Right: Authentic Circular "QC PASSED" Green Sticker Stamp (Pure Text, No Tick)
-  const circleCenterX = heroCardX + heroCardW - 10.5;
-  const circleCenterY = heroCardY + 10.0;
-  const outerR = 7.0;
-  const innerR = 5.8;
-
-  // Outer green fill circle with border
-  doc.setFillColor(236, 253, 245); // emerald-50
-  doc.setDrawColor(5, 150, 105);   // emerald-600
-  doc.setLineWidth(0.5);
-  doc.circle(circleCenterX, circleCenterY, outerR, 'FD');
-
-  // Inner circular ring
-  doc.setDrawColor(16, 185, 129);  // emerald-500
-  doc.setLineWidth(0.25);
-  doc.circle(circleCenterX, circleCenterY, innerR, 'S');
-
-  // Centered Badge Text inside circle (No tickmark)
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.0);
-  doc.setTextColor(4, 120, 87);
-  doc.text('QC', circleCenterX, circleCenterY - 0.4, { align: 'center' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(4.2);
-  doc.setTextColor(5, 150, 105);
-  doc.text('PASSED', circleCenterX, circleCenterY + 3.4, { align: 'center' });
+  const singleQrSize = 17.0;
+  drawQrCodeVector(doc, buildBoxQrPayload(box), heroCardX + heroCardW - singleQrSize - 1.5, heroCardY + 1.5, singleQrSize);
 }

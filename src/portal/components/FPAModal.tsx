@@ -2,23 +2,16 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { JobCard, FPARecord, FPAVisualCheckRow, FPADeltaValueRow, FPAMasterLab } from '../types/portalTypes';
 import { 
-  Sparkles, 
   CheckCircle2, 
   X, 
   Download, 
-  Printer, 
   AlertTriangle, 
-  Layers, 
-  Gauge, 
-  FlaskConical, 
   Check, 
-  ShieldCheck,
-  Clock,
-  FileCheck,
-  ClipboardList,
-  ArrowRight,
+  ChevronRight,
   ArrowLeft,
-  Target
+  ShieldCheck,
+  Target,
+  AlertCircle
 } from 'lucide-react';
 import { downloadStandardFPAPdf } from '../utils/pdfStandardHeader';
 
@@ -59,8 +52,37 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     return false;
   }, [jobCard, matchingRequisition]);
 
-  // Wizard Step State (1: Identification, 2: Visual 5 Samples, 3: Adhesion & Delta-E, 4: Sign-offs)
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  // Wizard Step State (1: Line & Visual 5-Samples, 2: Adhesion, Delta-E & Sign-Off)
+  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
+
+  // Lock background page & <main> scroll whenever FPA modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
+    const mainEl = document.querySelector('main');
+    const prevMainOverflow = mainEl ? mainEl.style.overflowY : '';
+    const prevMainOverscroll = mainEl ? mainEl.style.overscrollBehavior : '';
+
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    if (mainEl) {
+      mainEl.style.overflowY = 'hidden';
+      mainEl.style.overscrollBehavior = 'none';
+    }
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
+      if (mainEl) {
+        mainEl.style.overflowY = prevMainOverflow;
+        mainEl.style.overscrollBehavior = prevMainOverscroll;
+      }
+    };
+  }, [isOpen]);
 
   // Form State
   const [date, setDate] = useState<string>(new Date().toISOString().split('T')[0]);
@@ -79,7 +101,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   const [painter, setPainter] = useState<string>('');
   const [booth, setBooth] = useState<string>('');
   const [startupTime, setStartupTime] = useState<string>('08:30 AM');
-  const [approvalTime, setApprovalTime] = useState<string>('09:15 AM');
   const [viscositySec, setViscositySec] = useState<number>(15);
 
   // 1. Visual Checks Matrix (A. Bubble, B. Dust Spot, C. Over Paint, D. Paint Missing, E. Colour, F. Overall Finishing across S1..S5)
@@ -92,26 +113,20 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     overallFinishing: ['Pass', 'Pass', 'Pass', 'Pass', 'Pass']
   });
 
-  // Overall sample ratings
-  const [sample1, setSample1] = useState<'Pass' | 'Fail'>('Pass');
-  const [sample2, setSample2] = useState<'Pass' | 'Fail'>('Pass');
-  const [sample3, setSample3] = useState<'Pass' | 'Fail'>('Pass');
-  const [sample4, setSample4] = useState<'Pass' | 'Fail'>('Pass');
-  const [sample5, setSample5] = useState<'Pass' | 'Fail'>('Pass');
-
   // 2. Adhesion Test & Tape Impression
   const [crossCutTest, setCrossCutTest] = useState<'Pass' | 'Fail'>('Pass');
   const [tapeTest, setTapeTest] = useState<'Pass' | 'Fail'>('Pass');
   const [adhesionPercent, setAdhesionPercent] = useState<number>(100);
 
-  // 3. MASTER LAB TARGET VALUES (OEM Standard Plaque / Target Shade)
+  // 3. OPTIONAL SPECTROMETER DELTA-E CHECKLIST (Only enabled for parties requiring ΔE)
+  const [includeDeltaE, setIncludeDeltaE] = useState<boolean>(false);
   const [masterL, setMasterL] = useState<number | string>(42.00);
   const [masterA, setMasterA] = useState<number | string>(54.00);
   const [masterB, setMasterB] = useState<number | string>(28.00);
   const [masterPlaqueRef, setMasterPlaqueRef] = useState<string>('OEM Approved Master Plaque #01');
   const [deltaToleranceLimit, setDeltaToleranceLimit] = useState<number>(0.70);
 
-  // 3. CIELAB Spectrometer Delta Values for 5 Samples (Manual Direct Inputs - No Auto Math)
+  // 3. CIELAB Spectrometer Delta Values for 5 Samples
   const [deltaSamples, setDeltaSamples] = useState<FPADeltaValueRow>({
     L: [42.15, 42.10, 42.20, 42.18, 42.12],
     a: [54.30, 54.25, 54.35, 54.28, 54.32],
@@ -124,7 +139,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   const [acceptanceProductionIncharge, setAcceptanceProductionIncharge] = useState<string>('Sunil Verma (Prod. Incharge)');
   const [qcEngineer, setQcEngineer] = useState<string>(currentUser?.name || 'Amit Verma (QA Engineer)');
   const [managerQAApproval, setManagerQAApproval] = useState<boolean>(true);
-  const [remarks, setRemarks] = useState<string>('Visual 5/5 OK, Cross-Cut 100% adhesion verified, Spectrometer Delta-E compliant across all 5 samples vs Master Plaque. Approved for production.');
+  const [remarks, setRemarks] = useState<string>('');
 
   // Result state after creation
   const [createdFpa, setCreatedFpa] = useState<FPARecord | null>(null);
@@ -149,7 +164,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       const allChems: Array<{ name: string; type: string; batchNo: string }> = [];
 
       issued.forEach(m => {
-        // Skip substrates or non-chemical items if any
         if (m.materialType === 'substrate' || /substrate|molded|raw piece|bezel|panel/i.test(m.itemDescription)) {
           return;
         }
@@ -163,7 +177,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         }
       });
 
-      // Check specifically if paint, thinner, hardener exist in this job card
       const paintMat = issued.find(m => 
         m.materialType === 'paint' || 
         /paint|basecoat|topcoat|pu coat/i.test(m.itemDescription)
@@ -183,7 +196,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       const resolvedThinnerBatch = jobCard.thinnerBatch || thinnerMat?.batchNo || thinnerMat?.batchLines?.[0]?.supplierBatchNo || '';
       const resolvedHardenerBatch = jobCard.hardenerBatch || hardenerMat?.batchNo || hardenerMat?.batchLines?.[0]?.supplierBatchNo || '';
 
-      // If allChems is empty but job card has a single direct batch field, include only that
       if (allChems.length === 0) {
         if (resolvedPaintBatch) {
           allChems.push({ name: jobCard.paintDescription || 'Paint Basecoat', type: 'paint', batchNo: resolvedPaintBatch });
@@ -210,9 +222,12 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         setViscositySec(15);
       }
       setStartupTime(jobCard.issueTime || jobCard.startTime || '08:30 AM');
-      setApprovalTime(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
       setDeltaToleranceLimit(0.70);
+      setIncludeDeltaE(false);
+      setDate(new Date().toISOString().split('T')[0]);
+      setRemarks('');
       setCreatedFpa(null);
+      setDownloadError(null);
       setCurrentStep(1);
     }
   }, [jobCard, isOpen]);
@@ -234,11 +249,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       colour: [status, status, status, status, status],
       overallFinishing: [status, status, status, status, status]
     });
-    setSample1(status);
-    setSample2(status);
-    setSample3(status);
-    setSample4(status);
-    setSample5(status);
   };
 
   const toggleVisualCell = (key: keyof FPAVisualCheckRow, index: number) => {
@@ -249,19 +259,29 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     });
   };
 
-  // Validation
-  const isDeltaEPass = deltaSamples.deltaE.every(d => Number(d) <= (deltaToleranceLimit || 0.70));
+  // Validation & Live Metrics
+  const isDeltaEPass = !includeDeltaE || deltaSamples.deltaE.every(d => d !== '' && !isNaN(Number(d)) && Number(d) <= (deltaToleranceLimit || 0.70));
   const isAdhesionPass = adhesionPercent === 100 && crossCutTest === 'Pass' && tapeTest === 'Pass';
-  const isAllVisualPass = Object.values(visualChecks).every((row: any) => Array.isArray(row) && row.every((val: any) => val === 'Pass'));
+  const visualRows = Object.values(visualChecks) as Array<Array<'Pass' | 'Fail'>>;
+  const totalVisualChecksCount = visualRows.reduce((acc, row) => acc + row.length, 0);
+  const passedVisualChecksCount = visualRows.reduce(
+    (acc, row) => acc + row.filter(v => v === 'Pass').length,
+    0
+  );
+  const isAllVisualPass = passedVisualChecksCount === totalVisualChecksCount;
   const isEligibleForApproval = isDeltaEPass && isAdhesionPass && isAllVisualPass;
+
+  const getSampleOverallStatus = (sampleIdx: number): 'Pass' | 'Fail' => {
+    return visualRows.every(row => row[sampleIdx] === 'Pass') ? 'Pass' : 'Fail';
+  };
 
   const handleDownloadPdf = (record: FPARecord) => {
     try {
       setDownloadError(null);
       downloadStandardFPAPdf(record);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to download FPA PDF:', err);
-      setDownloadError(err?.message || 'Error generating PDF. Please check console.');
+      setDownloadError(err instanceof Error ? err.message : 'Error generating PDF. Please check console.');
     }
   };
 
@@ -269,6 +289,10 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (currentStep !== 2) {
+      setCurrentStep(2);
+      return;
+    }
 
     const masterLabData: FPAMasterLab = {
       masterL,
@@ -277,10 +301,16 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       masterPlaqueRef
     };
 
-    // Auto-stamp exact live system approval time when submitted
     const liveApprovalTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const resolvedRemarks =
+      remarks.trim() ||
+      (isEligibleForApproval
+        ? includeDeltaE
+          ? 'Visual 5/5 OK, Cross-Cut 100% adhesion verified, Spectrometer Delta-E compliant across all 5 samples vs Master Plaque. Approved for mass production.'
+          : 'Visual 5/5 OK and Cross-Cut 100% adhesion verified. Spectrometer ΔE skipped (N/A for party). Approved for mass production.'
+        : 'FPA parameters flagged under tolerance/visual check. Held pending corrective adjustment.');
 
-    const fpaData = {
+    const fpaData: Omit<FPARecord, 'reportNo' | 'overallResult'> = {
       date,
       plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
       woNo,
@@ -301,21 +331,22 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       approvalTime: isEligibleForApproval ? liveApprovalTime : 'Under Review / Hold',
       viscositySec: Number(viscositySec),
       visualChecks,
-      sample1,
-      sample2,
-      sample3,
-      sample4,
-      sample5,
-      masterLab: masterLabData,
-      masterL,
-      masterA,
-      masterB,
-      deltaSamples,
-      L: Number(deltaSamples.L[0]) || 42.15,
-      a: Number(deltaSamples.a[0]) || 54.30,
-      b: Number(deltaSamples.b[0]) || 28.10,
-      deltaE: Number(deltaSamples.deltaE[0]) || 0.38,
-      deltaToleranceLimit: Number(deltaToleranceLimit) || 0.70,
+      sample1: getSampleOverallStatus(0),
+      sample2: getSampleOverallStatus(1),
+      sample3: getSampleOverallStatus(2),
+      sample4: getSampleOverallStatus(3),
+      sample5: getSampleOverallStatus(4),
+      requiresDeltaE: includeDeltaE,
+      masterLab: includeDeltaE ? masterLabData : undefined,
+      masterL: includeDeltaE ? masterL : undefined,
+      masterA: includeDeltaE ? masterA : undefined,
+      masterB: includeDeltaE ? masterB : undefined,
+      deltaSamples: includeDeltaE ? deltaSamples : undefined,
+      L: includeDeltaE ? (Number(deltaSamples.L[0]) || 42.15) : undefined,
+      a: includeDeltaE ? (Number(deltaSamples.a[0]) || 54.30) : undefined,
+      b: includeDeltaE ? (Number(deltaSamples.b[0]) || 28.10) : undefined,
+      deltaE: includeDeltaE ? (Number(deltaSamples.deltaE[0]) || 0.38) : undefined,
+      deltaToleranceLimit: includeDeltaE ? (Number(deltaToleranceLimit) || 0.70) : undefined,
       adhesionPercent: Number(adhesionPercent),
       crossCutTest,
       tapeTest,
@@ -324,8 +355,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       acceptanceProductionIncharge,
       qcEngineer,
       managerQAApproval,
-      remarks,
-      overallResult: (isEligibleForApproval ? 'Approved' : 'Hold') as 'Approved' | 'Hold' | 'Rejected'
+      remarks: resolvedRemarks
     };
 
     const generatedRecord = createFPARecord(fpaData);
@@ -336,828 +366,833 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     }
   };
 
-  const stepsList = [
-    { num: 1, part: 'Part 1', title: 'Job & Paint Data', subtitle: 'Line Parameters & MIN', icon: Layers },
-    { num: 2, part: 'Part 2', title: 'Visual 5-Samples', subtitle: 'Surface Checkpoints', icon: ClipboardList },
-    { num: 3, part: 'Part 3', title: 'Adhesion & Delta-E', subtitle: 'ASTM 5B & Colorimetry', icon: ShieldCheck },
-    { num: 4, part: 'Part 4', title: 'Release & Sign-Off', subtitle: 'Authorization & Samples', icon: FileCheck }
-  ];
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-[24px] max-w-4xl w-full p-5 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150 relative text-xs">
-        
-        {/* Top Close Button */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition z-10 active:scale-95"
-          title="Close"
-        >
-          <X className="w-4 h-4" />
-        </button>
+    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none">
+      <div className="bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
 
-        {/* ========================================================================= */}
-        {/* VIEW 1: SUCCESS CONFIRMATION & OFFICIAL FPA PRINTABLE READY              */}
-        {/* ========================================================================= */}
+        {/* ================================================================= */}
+        {/* VIEW 1: SUCCESS CONFIRMATION & OFFICIAL FPA PRINTABLE READY       */}
+        {/* ================================================================= */}
         {createdFpa ? (
-          <div className="space-y-4 animate-in fade-in duration-150">
-            <div className="p-5 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-[#c09748] text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-bold text-[10px] font-mono">
-                      ✓ FPA GOLDEN GATE APPROVED
-                    </span>
-                    <span className="font-mono text-xs text-[#8a6521] font-bold">
-                      {createdFpa.reportNo}
-                    </span>
-                  </div>
-                  <h3 className="font-serif font-normal text-lg text-[#17191c] mt-0.5">
-                    First Part Approval Report Generated & Signed!
+          <>
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3 bg-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+                    FPA Report Generated
                   </h3>
-                  <p className="text-xs text-[#777b86]">
-                    Job Card <strong>{createdFpa.jobCardNo}</strong> is cleared for mass production. Standard Excel Format (Issue Date: 01.01.2021 | Rev: 02) with <strong>Master LAB ({createdFpa.masterL}, {createdFpa.masterA}, {createdFpa.masterB})</strong> and <strong>5-Sample Spectrometer Table</strong> is ready.
-                  </p>
+                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                    {createdFpa.reportNo}
+                  </span>
                 </div>
+                <p className="text-[11px] text-[#777b86] truncate mt-0.5">
+                  {createdFpa.customer} • {createdFpa.jobCardNo}
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-auto">
+            <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-3.5 text-xs">
+              <div className={`p-4 rounded-[18px] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                createdFpa.overallResult === 'Approved'
+                  ? 'bg-[#faf7ed] border-[#f4e5be]'
+                  : 'bg-amber-50/70 border-amber-200'
+              }`}>
+                <div className="flex items-start gap-3">
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                    createdFpa.overallResult === 'Approved'
+                      ? 'bg-[#c09748] text-white'
+                      : 'bg-amber-600 text-white'
+                  }`}>
+                    {createdFpa.overallResult === 'Approved' ? <CheckCircle2 className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
+                  </div>
+                  <div>
+                    <strong className="text-sm font-serif font-normal text-[#17191c] block">
+                      {createdFpa.overallResult === 'Approved'
+                        ? 'Golden Gate Approved — Ready for Mass Run'
+                        : 'FPA Saved on Hold — QC Review Required'}
+                    </strong>
+                    <p className="text-[11px] text-[#777b86] mt-0.5 leading-relaxed">
+                      {createdFpa.requiresDeltaE !== false && createdFpa.deltaE !== undefined
+                        ? `Master LAB (${createdFpa.masterL}, ${createdFpa.masterA}, ${createdFpa.masterB}) & 5-Sample Spectrometer Table recorded.`
+                        : 'Visual (5/5) & Cross-Cut 5B Adhesion recorded (Spectrometer ΔE N/A — skipped in IPQC).'}
+                    </p>
+                  </div>
+                </div>
                 <button
                   type="button"
                   onClick={() => handleDownloadPdf(createdFpa)}
-                  className="px-4 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                  className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shrink-0 self-start sm:self-auto active:scale-95"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
                   <span>Download FPA PDF</span>
                 </button>
               </div>
-            </div>
 
-            {downloadError && (
-              <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-                ⚠️ {downloadError}
+              {downloadError && (
+                <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>{downloadError}</span>
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-[16px] bg-amber-50/60 border border-amber-200/80 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="text-[11px] text-amber-900 leading-relaxed">
+                  <strong>Physical 3M Tape Note:</strong> Printed FPA PDF ke Section 2 mein <strong>[ Tape Impression ]</strong> box diya gaya hai — file archive karne se pehle peeled cross-cut test tape wahan chipkayein.
+                </div>
               </div>
-            )}
 
-            {/* Printout Notice Box */}
-            <div className="p-4 rounded-[18px] bg-amber-50/70 border border-amber-200/80 flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-              <div className="text-xs text-amber-900 space-y-1">
-                <p className="font-bold">Mandatory Physical Step: 3M Tape Sticking</p>
-                <p className="text-amber-800 leading-relaxed">
-                  Please print this generated FPA PDF. The PDF contains the dedicated <strong>[ Tape impression ]</strong> box in Section 2 where the QC inspector must physically stick the peeled 3M cross-cut test tape before archiving the file.
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-[18px] bg-[#fafafb] border border-[#ececec] space-y-2">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-2.5 font-mono text-[11px]">
                 <div>
-                  <span className="text-[#777b86] block text-[9px] uppercase">Job Card</span>
+                  <span className="text-[#777b86] block text-[10px] font-sans">Job Card</span>
                   <strong>{createdFpa.jobCardNo}</strong>
                 </div>
                 <div>
-                  <span className="text-[#777b86] block text-[9px] uppercase">Master Ref</span>
-                  <strong className="text-[#8a6521]">L:{createdFpa.masterL} a:{createdFpa.masterA} b:{createdFpa.masterB}</strong>
+                  <span className="text-[#777b86] block text-[10px] font-sans">Spectro ΔE</span>
+                  <strong className="text-[#8a6521]">
+                    {createdFpa.requiresDeltaE !== false && createdFpa.deltaE !== undefined
+                      ? `ΔE ${createdFpa.deltaE}`
+                      : 'Skipped (N/A)'}
+                  </strong>
                 </div>
                 <div>
-                  <span className="text-[#777b86] block text-[9px] uppercase">Tape Adhesion</span>
-                  <strong className="text-emerald-700">{createdFpa.adhesionPercent}% (ASTM 5B)</strong>
+                  <span className="text-[#777b86] block text-[10px] font-sans">Adhesion</span>
+                  <strong className="text-[#8a6521]">{createdFpa.adhesionPercent}% (5B)</strong>
                 </div>
                 <div>
-                  <span className="text-[#777b86] block text-[9px] uppercase">QA Incharge</span>
-                  <strong>{createdFpa.qcEngineer}</strong>
+                  <span className="text-[#777b86] block text-[10px] font-sans">QA Incharge</span>
+                  <strong className="font-sans truncate block">{createdFpa.qcEngineer}</strong>
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[#ececec]">
+            <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex justify-end">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-semibold text-xs transition cursor-pointer shadow-2xs active:scale-95"
+                className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-semibold text-xs transition cursor-pointer active:scale-95"
               >
-                Return to Floor Operations
+                Done
               </button>
             </div>
-          </div>
+          </>
         ) : !isMaterialIssued ? (
-          <div className="p-8 bg-[#fafafb] border-2 border-dashed border-rose-300 rounded-[24px] text-center space-y-4 my-4 animate-in fade-in duration-200">
-            <div className="w-14 h-14 rounded-full bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center mx-auto shadow-xs">
-              <AlertTriangle className="w-7 h-7 text-rose-600" />
-            </div>
-            <div className="space-y-1">
-              <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-rose-100 text-rose-900 border border-rose-300 uppercase">
-                GATE 2 FPA QUALITY LOCK
-              </span>
-              <h3 className="text-xl font-serif font-bold text-[#17191c] pt-1">
-                Material Issue Verification Required
+          <>
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3 bg-white flex items-center justify-between gap-3">
+              <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight">
+                First Part Approval (FPA)
               </h3>
-              <p className="text-sm font-semibold text-rose-700 max-w-lg mx-auto">
-                Cannot perform First Part Approval: no material issued to this job card yet.
-              </p>
-            </div>
-            <p className="text-xs text-[#777b86] max-w-md mx-auto leading-relaxed">
-              PaintKing QA protocol strictly prohibits spraying or approving FPA without an official Material Issue Note (MIN) and verified chemical batches from the Store Desk.
-            </p>
-            <div className="pt-2 flex items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2.5 rounded-full bg-[#17191c] hover:bg-black text-[#c09748] font-bold text-xs cursor-pointer shadow-xs transition active:scale-95"
+                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95"
+                title="Close"
               >
-                Return to Floor Operations
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
-        ) : (
-          /* ========================================================================= */
-          /* VIEW 2: MULTI-STEP WIZARD (PARTS KE ANDAR FILL KARNA)                     */
-          /* ========================================================================= */
-          <form onSubmit={handleSubmit} className="space-y-4">
-            
-            {/* MODAL HEADER (IQC & PIR STANDARD) */}
-            <div className="text-center space-y-1.5 pb-2 pr-8 sm:pr-0 border-b border-[#f0f0f2]">
-              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-xs font-mono font-bold uppercase tracking-wider">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                DOC NO: PK-QA-FPA-001 • REV: 02 • QUALITY GATE 2 RELEASE
+            <div className="p-6 sm:p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center mx-auto">
+                <AlertTriangle className="w-6 h-6" />
               </div>
-              <h2 className="text-xl sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight">
-                First Part Approval (FPA) Inspection Report
-              </h2>
-              <p className="text-xs text-[#777b86] max-w-xl mx-auto">
-                First piece spray audit: CIELAB spectrophotometer &Delta;E &le; {deltaToleranceLimit.toFixed(2)}, ASTM 5B cross-cut adhesion &amp; 5-sample surface verification before mass run.
-              </p>
+              <div className="space-y-1.5">
+                <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold bg-rose-100 text-rose-900 border border-rose-200 uppercase">
+                  Gate 1 FPA Quality Lock
+                </span>
+                <h4 className="text-lg font-serif text-[#17191c]">Material Issue Verification Required</h4>
+                <p className="text-xs font-semibold text-rose-700 max-w-md mx-auto">
+                  Is job card ko Store se Material Issue Note (MIN) aur chemical batch issue hone ke baad hi FPA run hoga.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-semibold text-xs cursor-pointer transition active:scale-95"
+              >
+                Close
+              </button>
             </div>
+          </>
+        ) : (
+          /* ================================================================= */
+          /* VIEW 2: PK-OS 2-STEP WIZARD (IDENTICAL TO MASTER IQC SHELL)       */
+          /* ================================================================= */
+          <>
+            {/* 1. COMPACT POPUP HEADER + CONNECTED 2-PILL STEPPER */}
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3 bg-white space-y-2.5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+                      First Part Approval (FPA)
+                    </h3>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border shrink-0 ${
+                      isEligibleForApproval
+                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                        : 'bg-rose-50 text-rose-800 border-rose-200'
+                    }`}>
+                      {isEligibleForApproval ? 'Golden Gate Ready' : 'Hold Flagged'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#777b86] truncate mt-0.5">
+                    {customer || 'Customer'} • <span className="font-mono font-semibold text-[#17191c]">{jobCardNo || '-'}</span>
+                    {woNo && <span className="hidden sm:inline"> • WO <span className="font-mono">#{woNo}</span></span>}
+                  </p>
+                </div>
 
-            {/* 4-PART RESPONSIVE STEPPER CARDS (EXACT MATCH WITH PIR / IQC DESIGN) */}
-            <div className="py-1 sm:py-2">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 w-full">
-                {stepsList.map(s => {
-                  const isActive = currentStep === s.num;
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+                  title="Close Form"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Connected 2-Pill Stepper */}
+              <div className="flex items-center gap-2">
+                {[
+                  { num: 1 as const, label: `1. Line & Visual (${passedVisualChecksCount}/${totalVisualChecksCount})` },
+                  { num: 2 as const, label: '2. Adhesion, ΔE & Release' }
+                ].map((st, idx, arr) => {
+                  const isActive = currentStep === st.num;
+                  const isDone = currentStep > st.num;
                   return (
-                    <button
-                      key={s.num}
-                      type="button"
-                      onClick={() => setCurrentStep(s.num as any)}
-                      className={`p-2.5 sm:p-3 rounded-[14px] text-left transition cursor-pointer border flex flex-col justify-between ${
-                        isActive
-                          ? 'bg-[#faf3e0]/60 border-[#c09748] shadow-2xs ring-1 ring-[#c09748]/30'
-                          : 'bg-[#fafafb] border-[#e2e4e9] hover:border-[#cbd0d8]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className={`w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center ${
-                          isActive ? 'bg-[#c09748] text-white shadow-2xs' : 'bg-gray-200 text-[#777b86]'
+                    <React.Fragment key={st.num}>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentStep(st.num)}
+                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
+                          isActive
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                            : isDone
+                            ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
+                            : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                        }`}
+                      >
+                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
+                          isActive
+                            ? 'bg-[#c09748] text-white'
+                            : isDone
+                            ? 'bg-[#8a6521] text-white'
+                            : 'bg-gray-200 text-[#777b86]'
                         }`}>
-                          {s.num}
+                          {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
                         </span>
-                        <span className="text-[11px] font-mono text-[#777b86]">{s.part}</span>
-                      </div>
-                      <div>
-                        <div className="text-xs font-bold text-[#17191c] truncate">{s.title}</div>
-                        <div className="text-[11px] text-[#777b86] truncate">{s.subtitle}</div>
-                      </div>
-                    </button>
+                        <span className="truncate">{st.label}</span>
+                      </button>
+                      {idx < arr.length - 1 && (
+                        <div className="w-4 sm:w-8 h-px bg-[#dcdfe4] shrink-0" />
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </div>
             </div>
 
-            {/* ========================================================================= */}
-            {/* STEP 1: PRODUCTION LINE & PAINT IDENTIFICATION (AUTO-FILLED)              */}
-            {/* ========================================================================= */}
-            {currentStep === 1 && (
-              <div className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3.5 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between pb-1 border-b border-[#ececec]">
-                  <span className="text-[11px] font-bold text-[#c09748] uppercase tracking-wider font-mono flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-[#c09748]" />
-                    <span>Part 1: Header, Line & Paint Parameters</span>
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] text-[#777b86]">
-                      Active Plant: <strong className="text-[#17191c] font-medium">{activePlant}</strong>
-                    </span>
-                    <span className="text-[10px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full font-semibold">
-                      ✓ Auto-Loaded
-                    </span>
-                  </div>
-                </div>
+            {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
+            <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="flex-1 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 py-4 space-y-3.5 text-xs">
 
-                {/* Row 1: Locked Job Card, Customer & Work Order */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-bold text-[#17191c] uppercase mb-1">
-                      Active Job Card (Locked):
-                    </label>
-                    <div className="w-full p-2.5 rounded-[12px] bg-white border border-[#c09748] text-xs font-bold text-[#17191c] flex items-center justify-between shadow-2xs">
-                      <span className="truncate">{jobCardNo || 'N/A'}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] text-[10px] font-mono shrink-0">
-                        Locked
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Customer / Party Name</label>
-                    <input
-                      type="text"
-                      value={customer}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Work Order No</label>
-                    <input
-                      type="text"
-                      value={woNo}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-mono font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-                </div>
-
-                {/* Row 2: Part Code, Part Description & Color */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Part Code</label>
-                    <input
-                      type="text"
-                      value={partCode}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-mono font-bold text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Part Description</label>
-                    <input
-                      type="text"
-                      value={partDescription}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Color / Finish</label>
-                    <input
-                      type="text"
-                      value={color}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-                </div>
-
-                {/* Row 3: Paint Description & Floor Viscosity */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Paint / Coating Description</label>
-                    <input
-                      type="text"
-                      value={paintDescription}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-semibold text-[#777b86]">Viscosity (Ford Cup 4 sec)</label>
-                      <span className="text-[9px] font-mono text-emerald-800 bg-emerald-50 px-1 py-0.2 rounded font-semibold">
-                        Floor Check
-                      </span>
-                    </div>
-                    <input
-                      type="number"
-                      value={viscositySec}
-                      onChange={e => setViscositySec(Number(e.target.value))}
-                      className="w-full p-2.5 rounded-[12px] bg-white border-2 border-[#c09748] text-xs font-mono font-bold text-[#17191c] outline-none"
-                      required
-                    />
-                  </div>
-                </div>
-
-                {/* Dynamic Chemical Batches Grid: Show ONLY materials genuinely issued to this Job Card */}
-                {chemicalBatches.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-[10px] font-bold text-[#17191c] uppercase font-mono">
-                        Issued Materials & Batch Traceability ({chemicalBatches.length} item{chemicalBatches.length > 1 ? 's' : ''}):
-                      </label>
-                      <span className="text-[9px] font-mono font-bold text-[#8a6521] bg-[#faf7ed] border border-[#f4e5be] px-2 py-0.5 rounded-full">
-                        Job Card Issued
-                      </span>
-                    </div>
-                    <div className={`grid grid-cols-1 sm:grid-cols-${Math.min(chemicalBatches.length, 4)} gap-2.5`}>
-                      {chemicalBatches.map((cb, idx) => (
-                        <div key={idx} className="p-2.5 rounded-[14px] bg-white border border-[#ececec] space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-semibold text-[#777b86] truncate max-w-[140px]" title={cb.name}>
-                              {cb.name}
-                            </span>
-                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-[#f4f4f6] text-[#777b86]">
-                              {cb.type}
-                            </span>
-                          </div>
-                          <div className="font-mono font-bold text-xs text-[#17191c] bg-[#fafafb] px-2 py-1 rounded-[8px] border border-[#ececec]">
-                            {cb.batchNo}
-                          </div>
+                {/* ========================================================= */}
+                {/* STEP 1: CONTEXT + LINE PARAMS + 5-SAMPLE VISUAL MATRIX    */}
+                {/* ========================================================= */}
+                {currentStep === 1 && (
+                  <div className="space-y-3.5 animate-in fade-in duration-150">
+                    {/* Auto-Loaded Context & Batch Traceability Strip */}
+                    <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-start">
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] font-semibold text-[#777b86] block">Part &amp; Code</span>
+                          <strong className="text-[#17191c] truncate block" title={`${partCode} - ${partDescription}`}>
+                            {partCode || partDescription || '-'}
+                          </strong>
                         </div>
-                      ))}
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] font-semibold text-[#777b86] block">Colour / Finish</span>
+                          <strong className="text-[#8a6521] truncate block">{color || '-'}</strong>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] font-semibold text-[#777b86] block">Painter &amp; Booth</span>
+                          <span className="font-semibold text-[#17191c] truncate block">{painter} • {booth}</span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] font-semibold text-[#777b86] block">Paint Spec</span>
+                          <span className="text-[#17191c] truncate block" title={paintDescription}>{paintDescription}</span>
+                        </div>
+                      </div>
+
+                      {chemicalBatches.length > 0 && (
+                        <div className="pt-2 border-t border-[#ececec] flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-mono font-bold text-[#777b86] uppercase mr-1">Batches:</span>
+                          {chemicalBatches.map((cb, idx) => (
+                            <span
+                              key={idx}
+                              title={`${cb.name} (${cb.type})`}
+                              className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10.5px] font-mono font-semibold text-[#17191c]"
+                            >
+                              {cb.type}: <strong className="text-[#8a6521]">{cb.batchNo}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Editable Line Inputs */}
+                      <div className="pt-2 border-t border-[#ececec] grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">
+                            Viscosity (Ford Cup 4 sec) <span className="text-[#c09748]">*</span>
+                          </label>
+                          <input
+                            type="number"
+                            value={viscositySec}
+                            onChange={e => setViscositySec(Number(e.target.value))}
+                            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] font-mono text-xs font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">
+                            Startup / Spray Time <span className="text-[#c09748]">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            value={startupTime}
+                            onChange={e => setStartupTime(e.target.value)}
+                            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Unified Editorial Visual Checklist Card (S1 - S5) */}
+                    <div className="rounded-[18px] border border-[#ececec] bg-white overflow-hidden">
+                      <div className="px-3.5 py-2.5 bg-white border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-5.5 h-5.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono font-bold text-[10.5px] flex items-center justify-center shrink-0">
+                            6
+                          </span>
+                          <span className="text-xs font-semibold text-[#17191c] truncate">Visual Audit (S1–S5)</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                            isAllVisualPass
+                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}>
+                            {passedVisualChecksCount}/{totalVisualChecksCount} OK
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setAllVisualChecks('Pass')}
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition flex items-center gap-1 cursor-pointer active:scale-95 ${
+                            isAllVisualPass
+                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              : 'bg-[#fafafb] hover:bg-[#faf3e0] text-[#17191c] hover:text-[#8a6521] border-[#dcdfe4]'
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>Mark All OK</span>
+                        </button>
+                      </div>
+
+                      <div className="max-h-[580px] sm:max-h-[360px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                        {[
+                          { key: 'bubble' as keyof FPAVisualCheckRow, title: 'Bubble', desc: 'Solvent pop / air traps' },
+                          { key: 'dustSpot' as keyof FPAVisualCheckRow, title: 'Dust Spot', desc: 'Particle nibs / contamination' },
+                          { key: 'overPaint' as keyof FPAVisualCheckRow, title: 'Over Paint', desc: 'Runs, sagging & buildup' },
+                          { key: 'paintMissing' as keyof FPAVisualCheckRow, title: 'Paint Missing', desc: 'Dry spray / bare edges' },
+                          { key: 'colour' as keyof FPAVisualCheckRow, title: 'Colour Match', desc: 'Visual shade uniformity' },
+                          { key: 'overallFinishing' as keyof FPAVisualCheckRow, title: 'Overall Finishing', desc: 'Orange peel, gloss & texture' }
+                        ].map((row, rIdx) => {
+                          const values = visualChecks[row.key];
+                          const rowFailCount = values.filter(v => v === 'Fail').length;
+                          return (
+                            <div
+                              key={row.key}
+                              className={`px-3.5 py-2.5 transition-colors ${
+                                rowFailCount > 0 ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/70'
+                              }`}
+                            >
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <span className="w-5 h-5 mt-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[10px] flex items-center justify-center shrink-0">
+                                    {String.fromCharCode(65 + rIdx)}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-[12.5px] font-semibold text-[#17191c] leading-snug">{row.title}</div>
+                                    <p className="text-[11px] text-[#777b86] leading-snug">{row.desc}</p>
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-5 gap-1.5 sm:w-[270px] shrink-0 pl-7.5 sm:pl-0">
+                                  {values.map((val, sampleIdx) => {
+                                    const isOk = val === 'Pass';
+                                    return (
+                                      <button
+                                        key={sampleIdx}
+                                        type="button"
+                                        onClick={() => toggleVisualCell(row.key, sampleIdx)}
+                                        title={`S${sampleIdx + 1}: Click to toggle`}
+                                        className={`h-7 rounded-full font-mono text-[10.5px] font-bold transition cursor-pointer border active:scale-95 ${
+                                          isOk
+                                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] hover:bg-[#f4e5be]/70'
+                                            : 'bg-rose-100 text-rose-800 border-rose-300'
+                                        }`}
+                                      >
+                                        S{sampleIdx + 1}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 )}
 
-                {/* Row 4: Painter Name, Painting Booth, Startup Time (Approval Time is Auto-Stamped at Release) */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-semibold text-[#777b86]">Painter Name</label>
-                      <span className="text-[9px] font-mono text-[#8a6521] bg-[#faf7ed] px-1 rounded">Job Card</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={painter}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
+                {/* ========================================================= */}
+                {/* STEP 2: ADHESION, MASTER LAB & 5-SAMPLE ΔE, SIGN-OFF      */}
+                {/* ========================================================= */}
+                {currentStep === 2 && (
+                  <div className="space-y-3.5 animate-in fade-in duration-100">
+                    {/* 2A. ASTM 5B Adhesion Test Card */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
+                      <div className="px-3.5 py-2.5 bg-[#fafafb]/80 border-b border-[#f2f2f3] flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
+                          ASTM 5B Cross-Cut &amp; 3M Tape Adhesion
+                        </span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                          isAdhesionPass
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                            : 'bg-rose-100 text-rose-800 border-rose-200'
+                        }`}>
+                          {isAdhesionPass ? '100% Intact (5B)' : 'Adhesion Failed'}
+                        </span>
+                      </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-semibold text-[#777b86]">Painting Booth</label>
-                      <span className="text-[9px] font-mono text-[#8a6521] bg-[#faf7ed] px-1 rounded">Job Card</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={booth}
-                      readOnly
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-medium text-[#17191c] outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-[10px] font-semibold text-[#777b86]">Startup / Spray Time</label>
-                      <span className="text-[9px] font-mono text-[#8a6521] bg-[#faf7ed] px-1 rounded">Line Issue</span>
-                    </div>
-                    <input
-                      type="text"
-                      value={startupTime}
-                      onChange={e => setStartupTime(e.target.value)}
-                      className="w-full p-2.5 rounded-[12px] bg-white border border-[#ececec] text-xs text-[#17191c] outline-none font-mono focus:border-[#c09748]"
-                      required
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ========================================================================= */}
-            {/* STEP 2: VISUAL TEST MATRIX (A-F across S1 to S5)                          */}
-            {/* ========================================================================= */}
-            {currentStep === 2 && (
-              <div className="p-4 rounded-[20px] bg-white border border-[#ececec] space-y-3 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-[#c09748] uppercase tracking-wider font-mono flex items-center gap-1.5">
-                    <ClipboardList className="w-4 h-4 text-[#c09748]" />
-                    <span>Step 2: Visual Test Checklist (5 Samples: S1 - S5)</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setAllVisualChecks('Pass')}
-                    className="px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold transition flex items-center gap-1 cursor-pointer"
-                  >
-                    <Check className="w-3 h-3 text-emerald-700" />
-                    <span>✓ Quick Mark: All 5 Samples OK</span>
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto border border-[#ececec] rounded-[14px]">
-                  <table className="w-full text-[11px] text-left">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] font-bold text-[10px] border-b border-[#ececec]">
-                      <tr>
-                        <th className="py-2.5 px-3 w-1/3">Visual Parameter</th>
-                        {['S1', 'S2', 'S3', 'S4', 'S5'].map((s, idx) => (
-                          <th key={idx} className="py-2.5 px-2 text-center">{s}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f2f2f3]">
-                      {[
-                        { key: 'bubble' as keyof FPAVisualCheckRow, label: 'A. Bubble (Solvent Pop / Air)' },
-                        { key: 'dustSpot' as keyof FPAVisualCheckRow, label: 'B. Dust Spot / Particle Nibs' },
-                        { key: 'overPaint' as keyof FPAVisualCheckRow, label: 'C. Over Paint / Runs / Sagging' },
-                        { key: 'paintMissing' as keyof FPAVisualCheckRow, label: 'D. Paint Missing / Dry Spray' },
-                        { key: 'colour' as keyof FPAVisualCheckRow, label: 'E. Colour Shade Match' },
-                        { key: 'overallFinishing' as keyof FPAVisualCheckRow, label: 'F. Overall Finishing & Texture' }
-                      ].map((row) => (
-                        <tr key={row.key} className="hover:bg-[#fafafb]">
-                          <td className="py-2 px-3 font-semibold text-[#17191c]">{row.label}</td>
-                          {visualChecks[row.key].map((val, sampleIdx) => (
-                            <td key={sampleIdx} className="py-2 px-2 text-center">
+                      <div className="p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                        <div>
+                          <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">Cross-Cut Grid</label>
+                          <div className="grid grid-cols-2 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-8.5 items-center">
+                            {(['Pass', 'Fail'] as const).map(opt => (
                               <button
+                                key={opt}
                                 type="button"
-                                onClick={() => toggleVisualCell(row.key, sampleIdx)}
-                                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${
-                                  val === 'Pass' 
-                                    ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                                    : 'bg-rose-100 text-rose-900 border border-rose-300'
+                                onClick={() => setCrossCutTest(opt)}
+                                className={`h-full rounded-full text-[11px] font-bold cursor-pointer transition ${
+                                  crossCutTest === opt
+                                    ? opt === 'Pass'
+                                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                      : 'bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs'
+                                    : 'text-[#777b86] hover:text-[#17191c]'
                                 }`}
                               >
-                                {val === 'Pass' ? 'OK' : 'NOT OK'}
+                                {opt === 'Pass' ? 'OK' : 'Flaked'}
                               </button>
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
+                            ))}
+                          </div>
+                        </div>
 
-            {/* ========================================================================= */}
-            {/* STEP 3: ADHESION & DIRECT 5-SAMPLE SPECTROMETER DELTA-E INPUTS            */}
-            {/* ========================================================================= */}
-            {currentStep === 3 && (
-              <div className="space-y-3.5 animate-in fade-in duration-150">
-                {/* 3A: Adhesion Card */}
-                <div className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-[#c09748] uppercase tracking-wider font-mono flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>3A. Adhesion Test (ASTM 5B Cross Cut)</span>
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                      100% Cross-Cut Required
-                    </span>
-                  </div>
+                        <div>
+                          <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">3M Tape Pull Test</label>
+                          <div className="grid grid-cols-2 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-8.5 items-center">
+                            {(['Pass', 'Fail'] as const).map(opt => (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => setTapeTest(opt)}
+                                className={`h-full rounded-full text-[11px] font-bold cursor-pointer transition ${
+                                  tapeTest === opt
+                                    ? opt === 'Pass'
+                                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                      : 'bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs'
+                                    : 'text-[#777b86] hover:text-[#17191c]'
+                                }`}
+                              >
+                                {opt === 'Pass' ? 'Intact' : 'Peeled'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-center">
-                    <div>
-                      <label className="block text-[9px] text-[#777b86] font-semibold mb-0.5">Cross-Cut Status</label>
-                      <select
-                        value={crossCutTest}
-                        onChange={e => setCrossCutTest(e.target.value as any)}
-                        className="w-full p-2 rounded-[12px] bg-white border border-[#ececec] text-xs font-semibold text-[#17191c]"
-                      >
-                        <option value="Pass">OK (Zero Flaking)</option>
-                        <option value="Fail">NOT OK (Flaked)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[9px] text-[#777b86] font-semibold mb-0.5">3M Tape Pull Test</label>
-                      <select
-                        value={tapeTest}
-                        onChange={e => setTapeTest(e.target.value as any)}
-                        className="w-full p-2 rounded-[12px] bg-white border border-[#ececec] text-xs font-semibold text-[#17191c]"
-                      >
-                        <option value="Pass">OK (100% Intact)</option>
-                        <option value="Fail">NOT OK (Peeled)</option>
-                      </select>
-                    </div>
-                    {/* Simulated Physical Tape Box */}
-                    <div className="p-2 rounded-[12px] bg-white border-2 border-dashed border-[#c09748]/50 text-center space-y-0.5">
-                      <span className="text-[10px] font-mono font-bold text-[#8a6521] block">
-                        [ Tape Impression Box ]
-                      </span>
-                      <p className="text-[9px] text-[#777b86]">
-                        Reserved space on PDF to stick physical 3M tape
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3B: Delta Value Test (Master LAB + Spectrometer 5-Samples Entry Table) */}
-                <div className="p-4 rounded-[20px] bg-white border border-[#ececec] space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                      <span className="text-[10.5px] font-bold text-[#c09748] uppercase tracking-wider font-mono flex items-center gap-1">
-                        <FlaskConical className="w-3.5 h-3.5 text-[#c09748]" />
-                        <span>3B. Master Standard LAB & 5-Sample Spectrometer Delta-E Table</span>
-                      </span>
-                      <p className="text-[10px] text-[#777b86] mt-0.5">
-                        Feed Master Plaque Reference & direct readings for S1..S5. Evaluated against Client ΔE Tolerance Limit.
-                      </p>
-                    </div>
-                    <span className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] self-start sm:self-auto ${
-                      isDeltaEPass ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-red-600 text-white'
-                    }`}>
-                      {isDeltaEPass ? `✓ Delta-E PASS (≤ ${deltaToleranceLimit.toFixed(2)})` : `🚨 REJECT (> ${deltaToleranceLimit.toFixed(2)})`}
-                    </span>
-                  </div>
-
-                  {/* MASTER LAB FEED STRIP WITH INLINE TOLERANCE LIMIT */}
-                  <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-[#8a6521] uppercase font-mono flex items-center gap-1">
-                        <Target className="w-3.5 h-3.5 text-[#c09748]" />
-                        <span>Master Standard Shade Reference (Target Plaque)</span>
-                      </span>
-                      <span className="text-[9.5px] font-mono text-[#8a6521]">Master Plaque Reference Code</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                      <div>
-                        <label className="block text-[9px] font-bold text-[#8a6521] mb-0.5">Master L*</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={masterL}
-                          onChange={e => setMasterL(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-[#f4e5be] text-xs font-mono font-bold text-[#17191c] outline-none focus:border-[#c09748]"
-                          placeholder="42.00"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] font-bold text-[#8a6521] mb-0.5">Master a*</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={masterA}
-                          onChange={e => setMasterA(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-[#f4e5be] text-xs font-mono font-bold text-[#17191c] outline-none focus:border-[#c09748]"
-                          placeholder="54.00"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] font-bold text-[#8a6521] mb-0.5">Master b*</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={masterB}
-                          onChange={e => setMasterB(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-[#f4e5be] text-xs font-mono font-bold text-[#17191c] outline-none focus:border-[#c09748]"
-                          placeholder="28.00"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[9px] font-bold text-[#8a6521] mb-0.5">ΔE Tolerance Limit (≤)</label>
-                        <input
-                          type="number"
-                          step="0.05"
-                          min={0.10}
-                          max={5.00}
-                          value={deltaToleranceLimit}
-                          onChange={e => setDeltaToleranceLimit(Math.max(0.01, Number(e.target.value)))}
-                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border-2 border-[#c09748] text-xs font-mono font-bold text-[#17191c] outline-none"
-                          placeholder="0.70"
-                          required
-                        />
-                      </div>
-                      <div className="col-span-2 sm:col-span-1">
-                        <label className="block text-[9px] font-bold text-[#8a6521] mb-0.5">Master Plaque / Sample Ref</label>
-                        <input
-                          type="text"
-                          value={masterPlaqueRef}
-                          onChange={e => setMasterPlaqueRef(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-[#f4e5be] text-xs font-semibold text-[#17191c] outline-none focus:border-[#c09748]"
-                          placeholder="OEM Approved Plaque #01"
-                          required
-                        />
+                        <div>
+                          <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">Adhesion % (Req: 100%)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={adhesionPercent}
+                            onChange={e => setAdhesionPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                            className={`w-full h-8.5 px-3 rounded-[12px] border font-mono text-xs font-bold focus:outline-none ${
+                              adhesionPercent === 100
+                                ? 'bg-white border-[#dcdfe4] text-[#17191c] focus:border-[#c09748]'
+                                : 'bg-rose-50/40 border-rose-300 text-rose-800'
+                            }`}
+                            required
+                          />
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* 5-SAMPLE TABLE */}
-                  <div className="overflow-x-auto border border-[#ececec] rounded-[14px]">
-                    <table className="w-full text-[11px] text-left">
-                      <thead className="bg-[#f2f2f3] text-[#17191c] font-bold text-[10px] border-b border-[#ececec]">
-                        <tr>
-                          <th className="py-2.5 px-3 w-[22%]">Parameter</th>
-                          <th className="py-2.5 px-2 text-center w-[14%] text-[#8a6521] bg-[#faf3e0]/80">Master Ref</th>
-                          <th className="py-2.5 px-2 text-center w-[12%]">Tech</th>
-                          {['S1', 'S2', 'S3', 'S4', 'S5'].map((s, idx) => (
-                            <th key={idx} className="py-2.5 px-2 text-center w-[10.4%]">{s}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#f2f2f3]">
-                        {/* Row A: L */}
-                        <tr className="hover:bg-[#fafafb]">
-                          <td className="py-2 px-3 font-semibold text-[#17191c]">A. L (Lightness)</td>
-                          <td className="py-2 px-2 text-center font-mono font-bold text-[#8a6521] bg-[#faf7ed]/50">{masterL}</td>
-                          <td className="py-2 px-2 text-center text-[#777b86] font-mono text-[10px]">Spectrometer</td>
-                          {[0, 1, 2, 3, 4].map(sIdx => (
-                            <td key={sIdx} className="py-1.5 px-1.5 text-center">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={deltaSamples.L[sIdx]}
-                                onChange={e => handleDeltaCellChange('L', sIdx, e.target.value)}
-                                className="w-full text-center px-1 py-1 rounded-[8px] bg-[#fafafb] border border-[#dcdfe4] text-xs font-mono font-bold text-[#17191c] outline-none focus:border-[#c09748]"
-                                placeholder="42.15"
-                                required
-                              />
-                            </td>
-                          ))}
-                        </tr>
+                    {/* 2B. Optional Master LAB & 5-Sample Spectrometer Readings */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
+                      <div className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 ${
+                        includeDeltaE ? 'bg-[#faf7ed]/80 border-b border-[#f4e5be]' : 'bg-[#fafafb]'
+                      }`}>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Target className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                          <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono truncate">
+                            Spectrometer ΔE Check
+                          </span>
+                          <span className="text-[10.5px] text-[#777b86] shrink-0">(Optional)</span>
+                        </div>
 
-                        {/* Row B: A */}
-                        <tr className="hover:bg-[#fafafb]">
-                          <td className="py-2 px-3 font-semibold text-[#17191c]">B. A (Red / Green)</td>
-                          <td className="py-2 px-2 text-center font-mono font-bold text-[#8a6521] bg-[#faf7ed]/50">{masterA}</td>
-                          <td className="py-2 px-2 text-center text-[#777b86] font-mono text-[10px]">Spectrometer</td>
-                          {[0, 1, 2, 3, 4].map(sIdx => (
-                            <td key={sIdx} className="py-1.5 px-1.5 text-center">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={deltaSamples.a[sIdx]}
-                                onChange={e => handleDeltaCellChange('a', sIdx, e.target.value)}
-                                className="w-full text-center px-1 py-1 rounded-[8px] bg-[#fafafb] border border-[#dcdfe4] text-xs font-mono font-bold text-[#17191c] outline-none focus:border-[#c09748]"
-                                placeholder="54.30"
-                                required
-                              />
-                            </td>
-                          ))}
-                        </tr>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {includeDeltaE && (
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              isDeltaEPass
+                                ? 'bg-white text-[#8a6521] border-[#f4e5be]'
+                                : 'bg-rose-100 text-rose-800 border-rose-300'
+                            }`}>
+                              {isDeltaEPass ? `Pass (≤ ${deltaToleranceLimit.toFixed(2)})` : `Exceeds (> ${deltaToleranceLimit.toFixed(2)})`}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setIncludeDeltaE(prev => !prev)}
+                            className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold border cursor-pointer transition active:scale-95 ${
+                              includeDeltaE
+                                ? 'bg-white hover:bg-rose-50 text-[#777b86] hover:text-rose-700 border-[#dcdfe4]'
+                                : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                            }`}
+                          >
+                            {includeDeltaE ? 'Skip ΔE' : '+ Add ΔE Check'}
+                          </button>
+                        </div>
+                      </div>
 
-                        {/* Row C: B */}
-                        <tr className="hover:bg-[#fafafb]">
-                          <td className="py-2 px-3 font-semibold text-[#17191c]">C. B (Yellow / Blue)</td>
-                          <td className="py-2 px-2 text-center font-mono font-bold text-[#8a6521] bg-[#faf7ed]/50">{masterB}</td>
-                          <td className="py-2 px-2 text-center text-[#777b86] font-mono text-[10px]">Spectrometer</td>
-                          {[0, 1, 2, 3, 4].map(sIdx => (
-                            <td key={sIdx} className="py-1.5 px-1.5 text-center">
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={deltaSamples.b[sIdx]}
-                                onChange={e => handleDeltaCellChange('b', sIdx, e.target.value)}
-                                className="w-full text-center px-1 py-1 rounded-[8px] bg-[#fafafb] border border-[#dcdfe4] text-xs font-mono font-bold text-[#17191c] outline-none focus:border-[#c09748]"
-                                placeholder="28.10"
-                                required
-                              />
-                            </td>
-                          ))}
-                        </tr>
+                      {!includeDeltaE ? (
+                        <div className="px-3.5 py-2.5 text-[11px] text-[#777b86] border-t border-[#f2f2f3]">
+                          Is party ke liye Spectrometer ΔE optional rakha gaya hai — skip karne par IPQC mein bhi ΔE nahi pucha jayega.
+                        </div>
+                      ) : (
+                      <div className="p-3.5 space-y-3">
+                        {/* Master Target LAB Row */}
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-[#8a6521] mb-1">Master L*</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={masterL}
+                              onChange={e => setMasterL(e.target.value)}
+                              className="w-full h-8 px-2.5 rounded-[10px] bg-[#faf7ed]/40 border border-[#f4e5be] text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-[#8a6521] mb-1">Master a*</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={masterA}
+                              onChange={e => setMasterA(e.target.value)}
+                              className="w-full h-8 px-2.5 rounded-[10px] bg-[#faf7ed]/40 border border-[#f4e5be] text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-[#8a6521] mb-1">Master b*</label>
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={masterB}
+                              onChange={e => setMasterB(e.target.value)}
+                              className="w-full h-8 px-2.5 rounded-[10px] bg-[#faf7ed]/40 border border-[#f4e5be] text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-[#8a6521] mb-1">Max ΔE Limit</label>
+                            <input
+                              type="number"
+                              step="0.05"
+                              min={0.10}
+                              max={5.00}
+                              value={deltaToleranceLimit}
+                              onChange={e => setDeltaToleranceLimit(Math.max(0.01, Number(e.target.value)))}
+                              className="w-full h-8 px-2.5 rounded-[10px] bg-white border border-[#c09748] text-xs font-mono font-bold text-[#17191c] focus:outline-none"
+                              required
+                            />
+                          </div>
+                          <div className="col-span-2 sm:col-span-1">
+                            <label className="block text-[10px] font-semibold text-[#8a6521] mb-1">Plaque Ref</label>
+                            <input
+                              type="text"
+                              value={masterPlaqueRef}
+                              onChange={e => setMasterPlaqueRef(e.target.value)}
+                              className="w-full h-8 px-2.5 rounded-[10px] bg-white border border-[#f4e5be] text-xs font-medium text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                        </div>
 
-                        {/* Row D: Delta E (Direct Input evaluated against dynamic tolerance) */}
-                        <tr className="bg-[#faf7ed]/60">
-                          <td className="py-2 px-3 font-bold text-[#8a6521]">D. ΔE (Delta Value)</td>
-                          <td className="py-2 px-2 text-center font-mono font-bold text-[#8a6521] bg-[#faf3e0]/80">Limit ≤ {deltaToleranceLimit.toFixed(2)}</td>
-                          <td className="py-2 px-2 text-center text-[#8a6521] font-mono text-[10px]">Spectrometer</td>
+                        {/* Mobile (< 640px): Card Rows per Sample S1..S5 (Zero Horizontal Scroll) */}
+                        <div className="sm:hidden divide-y divide-[#f2f2f3] rounded-[14px] border border-[#ececec] bg-[#fafafb]/60">
                           {[0, 1, 2, 3, 4].map(sIdx => {
                             const valNum = Number(deltaSamples.deltaE[sIdx]);
-                            const isCellPass = !isNaN(valNum) && valNum <= deltaToleranceLimit;
+                            const isCellPass = deltaSamples.deltaE[sIdx] !== '' && !isNaN(valNum) && valNum <= deltaToleranceLimit;
                             return (
-                              <td key={sIdx} className="py-1.5 px-1.5 text-center">
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={deltaSamples.deltaE[sIdx]}
-                                  onChange={e => handleDeltaCellChange('deltaE', sIdx, e.target.value)}
-                                  className={`w-full text-center px-1 py-1 rounded-[8px] border text-xs font-mono font-bold outline-none ${
-                                    isCellPass
-                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                                      : 'bg-rose-50 border-rose-300 text-rose-900'
-                                  }`}
-                                  placeholder="0.38"
-                                  required
-                                />
-                              </td>
+                              <div key={sIdx} className="p-2.5 space-y-1.5">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-mono font-bold text-[11px] text-[#8a6521]">Sample S{sIdx + 1}</span>
+                                  <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${
+                                    isCellPass ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-rose-100 text-rose-800 border-rose-300'
+                                  }`}>
+                                    {isCellPass ? 'OK' : 'Exceeds'}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                  {(['L', 'a', 'b', 'deltaE'] as const).map(paramKey => (
+                                    <div key={paramKey}>
+                                      <label className="block text-[9.5px] text-[#777b86] font-semibold mb-0.5">
+                                        {paramKey === 'deltaE' ? 'ΔE' : `${paramKey}*`}
+                                      </label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={deltaSamples[paramKey][sIdx]}
+                                        onChange={e => handleDeltaCellChange(paramKey, sIdx, e.target.value)}
+                                        className={`w-full h-7.5 px-1.5 text-center rounded-[8px] border font-mono text-[11px] font-bold focus:outline-none ${
+                                          paramKey === 'deltaE'
+                                            ? isCellPass
+                                              ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
+                                              : 'bg-rose-50 border-rose-300 text-rose-900'
+                                            : 'bg-white border-[#dcdfe4] text-[#17191c] focus:border-[#c09748]'
+                                        }`}
+                                        required
+                                      />
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
                             );
                           })}
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
+                        </div>
 
-            {/* ========================================================================= */}
-            {/* STEP 4: SIGNATURES & FINAL PRODUCTION RELEASE                             */}
-            {/* ========================================================================= */}
-            {currentStep === 4 && (
-              <div className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 animate-in fade-in duration-150">
-                <span className="text-[11px] font-bold text-[#c09748] uppercase tracking-wider font-mono flex items-center gap-1.5">
-                  <FileCheck className="w-4 h-4 text-[#c09748]" />
-                  <span>Step 4: Department Acceptance Signatures & Line Clearance</span>
-                </span>
+                        {/* Tablet & Desktop (>= 640px): Clean Zero-Overflow Grid */}
+                        <div className="hidden sm:block rounded-[14px] border border-[#ececec] overflow-hidden">
+                          <table className="w-full table-fixed text-[11px] text-left">
+                            <thead className="bg-[#f2f2f3] text-[#17191c] font-bold text-[10px] border-b border-[#ececec]">
+                              <tr>
+                                <th className="py-2 px-3 w-[22%]">Parameter</th>
+                                <th className="py-2 px-2 text-center w-[13%] text-[#8a6521] bg-[#faf3e0]/80">Master</th>
+                                {['S1', 'S2', 'S3', 'S4', 'S5'].map((s, idx) => (
+                                  <th key={idx} className="py-2 px-1.5 text-center w-[13%]">{s}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#f2f2f3]">
+                              {([
+                                { key: 'L' as const, label: 'L* (Lightness)', masterVal: masterL },
+                                { key: 'a' as const, label: 'a* (Red/Green)', masterVal: masterA },
+                                { key: 'b' as const, label: 'b* (Yellow/Blue)', masterVal: masterB }
+                              ]).map(row => (
+                                <tr key={row.key} className="hover:bg-[#fafafb]">
+                                  <td className="py-1.5 px-3 font-semibold text-[#17191c]">{row.label}</td>
+                                  <td className="py-1.5 px-2 text-center font-mono font-bold text-[#8a6521] bg-[#faf7ed]/50">{row.masterVal}</td>
+                                  {[0, 1, 2, 3, 4].map(sIdx => (
+                                    <td key={sIdx} className="py-1.5 px-1.5">
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={deltaSamples[row.key][sIdx]}
+                                        onChange={e => handleDeltaCellChange(row.key, sIdx, e.target.value)}
+                                        className="w-full text-center px-1 py-1 rounded-[8px] bg-[#fafafb] border border-[#dcdfe4] text-xs font-mono font-bold text-[#17191c] focus:bg-white focus:border-[#c09748] focus:outline-none"
+                                        required
+                                      />
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                              <tr className="bg-[#faf7ed]/60">
+                                <td className="py-1.5 px-3 font-bold text-[#8a6521]">ΔE Value</td>
+                                <td className="py-1.5 px-2 text-center font-mono font-bold text-[#8a6521] bg-[#faf3e0]/80">≤ {deltaToleranceLimit.toFixed(2)}</td>
+                                {[0, 1, 2, 3, 4].map(sIdx => {
+                                  const valNum = Number(deltaSamples.deltaE[sIdx]);
+                                  const isCellPass = deltaSamples.deltaE[sIdx] !== '' && !isNaN(valNum) && valNum <= deltaToleranceLimit;
+                                  return (
+                                    <td key={sIdx} className="py-1.5 px-1.5">
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={deltaSamples.deltaE[sIdx]}
+                                        onChange={e => handleDeltaCellChange('deltaE', sIdx, e.target.value)}
+                                        className={`w-full text-center px-1 py-1 rounded-[8px] border text-xs font-mono font-bold focus:outline-none ${
+                                          isCellPass
+                                            ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
+                                            : 'bg-rose-50 border-rose-300 text-rose-900'
+                                        }`}
+                                        required
+                                      />
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                      )}
+                    </div>
 
-                <div>
-                  <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Quality Engineer Comments & Release Notes</label>
-                  <input
-                    type="text"
-                    value={remarks}
-                    onChange={e => setRemarks(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-[12px] bg-white border border-[#ececec] text-xs text-[#17191c] outline-none font-medium"
-                    required
-                  />
-                </div>
+                    {/* 2C. Release Remarks & Department Sign-Off */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] divide-y divide-[#f2f2f3] overflow-hidden">
+                      <div className="p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
+                            Line Clearance &amp; Sign-Offs
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setManagerQAApproval(prev => !prev)}
+                            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border cursor-pointer transition ${
+                              managerQAApproval
+                                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                                : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                            }`}
+                          >
+                            QA Head Sign: {managerQAApproval ? 'Approved' : 'Pending'}
+                          </button>
+                        </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-0.5">Acceptance Painter</label>
-                    <input
-                      type="text"
-                      value={acceptancePainter}
-                      onChange={e => setAcceptancePainter(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-semibold text-[#17191c]"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-0.5">Production Incharge</label>
-                    <input
-                      type="text"
-                      value={acceptanceProductionIncharge}
-                      onChange={e => setAcceptanceProductionIncharge(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-semibold text-[#17191c]"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-0.5">Prepared By (QA Eng.)</label>
-                    <input
-                      type="text"
-                      value={qcEngineer}
-                      onChange={e => setQcEngineer(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-[12px] bg-white border border-[#ececec] text-xs font-semibold text-[#17191c]"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-[#777b86] mb-0.5">Approved By (QA Head)</label>
-                    <div className="flex items-center gap-2 pt-1.5">
-                      <input
-                        type="checkbox"
-                        id="managerQAApproval"
-                        checked={managerQAApproval}
-                        onChange={e => setManagerQAApproval(e.target.checked)}
-                        className="w-4 h-4 accent-[#c09748] rounded cursor-pointer"
-                      />
-                      <label htmlFor="managerQAApproval" className="text-xs font-bold text-[#17191c] cursor-pointer">
-                        Manager QA Sign
-                      </label>
+                        <input
+                          type="text"
+                          value={remarks}
+                          onChange={e => setRemarks(e.target.value)}
+                          placeholder={
+                            isEligibleForApproval
+                              ? 'Optional QA remarks (default: 5/5 OK, ASTM 5B 100%, ΔE compliant)...'
+                              : 'Hold reason / corrective note likhein...'
+                          }
+                          className="w-full h-9 px-3 rounded-[12px] border border-[#ececec] bg-[#fafafb] text-xs text-[#17191c] placeholder:text-[#979799] focus:bg-white focus:border-[#c09748] focus:outline-none transition"
+                        />
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">Acceptance Painter</label>
+                            <input
+                              type="text"
+                              value={acceptancePainter}
+                              onChange={e => setAcceptancePainter(e.target.value)}
+                              className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">Production Incharge</label>
+                            <input
+                              type="text"
+                              value={acceptanceProductionIncharge}
+                              onChange={e => setAcceptanceProductionIncharge(e.target.value)}
+                              className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">QA Engineer</label>
+                            <input
+                              type="text"
+                              value={qcEngineer}
+                              onChange={e => setQcEngineer(e.target.value)}
+                              className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              required
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {!isEligibleForApproval && (
+                        <div className="px-3.5 py-2.5 bg-rose-50/60 flex items-center gap-2 text-[11px] text-rose-800">
+                          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                          <span>
+                            Visual, 100% Adhesion, ya ΔE limit pass na hone par yeh report <strong>Hold</strong> status mein save hogi.
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* Footer Navigation & Submit Controls */}
-            <div className="flex items-center justify-between pt-2 border-t border-[#ececec]">
-              <div>
-                {currentStep > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(prev => (prev - 1) as any)}
-                    className="px-4 py-2 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#17191c] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Previous Step</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#17191c] text-xs font-semibold transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
                 )}
               </div>
 
-              <div>
-                {currentStep < 4 ? (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(prev => (prev + 1) as any)}
-                    className="px-5 py-2 rounded-full bg-[#17191c] hover:bg-black text-white text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-xs"
-                  >
-                    <span>Next: {stepsList[currentStep].title}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+              {/* 3. STICKY 1-ROW POPUP FOOTER */}
+              <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
+                {currentStep === 1 ? (
+                  <>
+                    <button
+                      key="fpa-cancel-btn"
+                      type="button"
+                      onClick={onClose}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      key="fpa-next-btn"
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setCurrentStep(2);
+                      }}
+                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                    >
+                      <span>Next: Lab &amp; Sign-Off</span>
+                      <ChevronRight className="w-4 h-4 text-[#c09748]" />
+                    </button>
+                  </>
                 ) : (
-                  <button
-                    type="submit"
-                    className={`px-6 py-2.5 rounded-full font-bold text-xs shadow-xs transition flex items-center gap-2 cursor-pointer active:scale-95 ${
-                      isEligibleForApproval
-                        ? 'bg-[#c09748] hover:bg-[#a97e35] text-white'
-                        : 'bg-amber-600 hover:bg-amber-700 text-white'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>{isEligibleForApproval ? '✓ Approve & Release for Mass Production' : '⚠️ Submit as Hold (QC Flag)'}</span>
-                  </button>
+                  <>
+                    <button
+                      key="fpa-back-btn"
+                      type="button"
+                      onClick={() => setCurrentStep(1)}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
+                    <button
+                      key="fpa-submit-btn"
+                      type="submit"
+                      className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
+                        isEligibleForApproval
+                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200'
+                      }`}
+                    >
+                      <Check className={`w-4 h-4 ${isEligibleForApproval ? 'text-[#c09748]' : 'text-amber-700'}`} />
+                      <span>{isEligibleForApproval ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
+                    </button>
+                  </>
                 )}
               </div>
-            </div>
-          </form>
+            </form>
+          </>
         )}
       </div>
     </div>

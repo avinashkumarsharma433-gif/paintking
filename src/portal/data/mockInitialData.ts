@@ -22,7 +22,6 @@ import {
   PlantDayEndClosure,
   MaterialRequisitionNote,
   PainterProfile,
-  PreProductionInspectionRecord,
   PlantHeadPriorityAssignment,
   PaintingBooth,
   StockBatch,
@@ -123,7 +122,6 @@ export const INITIAL_USER_PROFILES: UserProfile[] = [
 export const INITIAL_UNIVERSAL_JOBS: UniversalJobRecord[] = [];
 export const INITIAL_GRN_DATA: GoodsReceiptNote[] = [];
 export const INITIAL_JOB_CARDS: JobCard[] = [];
-export const INITIAL_PRE_PRODUCTION_REPORTS: PreProductionInspectionRecord[] = [];
 export const INITIAL_FPA_RECORDS: FPARecord[] = [];
 export const INITIAL_PAINT_MIXING: PaintMixingRecord[] = [];
 export const INITIAL_IQC_RECORDS: IQCInspectionRecord[] = [];

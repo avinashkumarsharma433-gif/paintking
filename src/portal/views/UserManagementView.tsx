@@ -411,7 +411,7 @@ export const UserManagementView: React.FC = () => {
         )}
 
         {/* Desktop 4-Column Summary Table */}
-        <div className="hidden sm:block overflow-x-auto">
+        <div className="hidden lg:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#fafafb] border-b border-[#ececec] text-[10px] font-mono uppercase tracking-wider text-[#777b86]">
@@ -513,8 +513,8 @@ export const UserManagementView: React.FC = () => {
           </table>
         </div>
 
-        {/* Mobile Cards (<640px) */}
-        <div className="sm:hidden p-3 space-y-3">
+        {/* Mobile & Tablet Cards (<1024px) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 lg:hidden">
           {filteredUsers.map(account => (
             <div key={account.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5">
               <div className="flex items-start justify-between gap-2">

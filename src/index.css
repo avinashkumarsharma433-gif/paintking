@@ -191,16 +191,16 @@ a {
 
 /* Scrollbar styling */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #fafafb;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #dcdce0;
+  background: #d1d3d9;
   border-radius: 9999px;
 }
 

@@ -36,7 +36,6 @@ import {
   MaterialRequisitionNote,
   PainterProfile,
   PainterJobStatus,
-  PreProductionInspectionRecord,
   PlantHeadPriorityAssignment,
   ProductionPriorityLevel,
   JobCardNature,
@@ -92,7 +91,6 @@ import {
   INITIAL_GRN_DATA,
   INITIAL_IQC_RECORDS,
   INITIAL_JOB_CARDS,
-  INITIAL_PRE_PRODUCTION_REPORTS,
   INITIAL_FPA_RECORDS,
   INITIAL_PAINT_MIXING,
   INITIAL_IPQC_RECORDS,
@@ -280,8 +278,6 @@ interface PortalContextType {
     rating: number;
   };
 
-  preProductionReports: PreProductionInspectionRecord[];
-  addPreProductionReport: (report: PreProductionInspectionRecord) => void;
   fpaRecords: FPARecord[];
   paintMixing: PaintMixingRecord[];
   ipqcRecords: IPQCRecord[];
@@ -635,7 +631,6 @@ const TRANSACTIONAL_STORAGE_KEYS = [
   'pk_material_requisitions',
   'pk_iqc_data',
   'pk_jobcards_data',
-  'pk_pir_data',
   'pk_fpa_data',
   'pk_pmx_data',
   'pk_ipqc_data',
@@ -996,7 +991,6 @@ export const PortalProvider: React.FC<{
           }
           if (Array.isArray(remote.pk_painters)) setPainters((remote.pk_painters as PainterProfile[]).map(p => ({ ...p, plant: (p.plant as PlantLocation) || 'Haridwar' })));
           if (Array.isArray(remote.pk_painting_booths)) setPaintingBooths((remote.pk_painting_booths as PaintingBooth[]).map(b => ({ ...b, plant: (b.plant as PlantLocation) || 'Haridwar' })));
-          if (Array.isArray(remote.pk_pir_data)) setPreProductionReports(remote.pk_pir_data as PreProductionInspectionRecord[]);
           if (Array.isArray(remote.pk_fpa_data)) setFpaRecords(remote.pk_fpa_data as FPARecord[]);
           if (Array.isArray(remote.pk_pmx_data)) setPaintMixing(remote.pk_pmx_data as PaintMixingRecord[]);
           if (Array.isArray(remote.pk_ipqc_data)) setIpqcRecords(remote.pk_ipqc_data as IPQCRecord[]);
@@ -1164,12 +1158,6 @@ export const PortalProvider: React.FC<{
           await persistRemoteState('pk_stock_batches', restoredBatches, currentUser?.name);
 
           if (removedShraddhaCardNos.size > 0) {
-            const basePir = remote && Array.isArray(remote.pk_pir_data) ? (remote.pk_pir_data as PreProductionInspectionRecord[]) : preProductionReports;
-            const keptPir = basePir.filter(x => !removedShraddhaCardNos.has(x.jobCardNo));
-            setPreProductionReports(keptPir);
-            localStorage.setItem('pk_pir_data', JSON.stringify(keptPir));
-            await persistRemoteState('pk_pir_data', keptPir, currentUser?.name);
-
             const baseFpa = remote && Array.isArray(remote.pk_fpa_data) ? (remote.pk_fpa_data as FPARecord[]) : fpaRecords;
             const keptFpa = baseFpa.filter(x => !removedShraddhaCardNos.has(x.jobCardNo));
             setFpaRecords(keptFpa);
@@ -2391,10 +2379,6 @@ export const PortalProvider: React.FC<{
     }));
   };
 
-  const [preProductionReports, setPreProductionReports] = useState<PreProductionInspectionRecord[]>(() => {
-    return mergeByUniqueKey(localStorage.getItem('pk_pir_data'), INITIAL_PRE_PRODUCTION_REPORTS, 'reportNo');
-  });
-
   const [fpaRecords, setFpaRecords] = useState<FPARecord[]>(() => {
     return mergeByUniqueKey(localStorage.getItem('pk_fpa_data'), INITIAL_FPA_RECORDS, 'reportNo');
   });
@@ -2533,10 +2517,6 @@ export const PortalProvider: React.FC<{
   useEffect(() => {
     syncState('pk_painters', painters);
   }, [painters]);
-
-  useEffect(() => {
-    syncState('pk_pir_data', preProductionReports);
-  }, [preProductionReports]);
 
   useEffect(() => {
     syncState('pk_fpa_data', fpaRecords);
@@ -3157,7 +3137,6 @@ export const PortalProvider: React.FC<{
     ...latestJobCardsRef.current.map(j => j.jobCardNo),
     ...materialRequisitions.map(r => r.jobCardNo),
     ...latestAssignmentsRef.current.map(a => a.masterJobCardNo || a.masterJobCardId || ''),
-    ...preProductionReports.map(p => p.jobCardNo),
     ...fpaRecords.map(f => f.jobCardNo),
     ...ipqcRecords.map(i => i.jobCardNo),
     ...qualityReleases.map(q => q.jobCardNo),
@@ -3314,7 +3293,6 @@ export const PortalProvider: React.FC<{
     latestReqsRef.current = latestReqsRef.current.filter(r => !removedCardNos.has(r.jobCardNo));
     setMaterialRequisitions(prev => prev.filter(r => !removedCardNos.has(r.jobCardNo)));
     setBalanceReturnSlips(prev => prev.filter(rtn => !removedCardNos.has(rtn.jobCardNo)));
-    setPreProductionReports(prev => prev.filter(x => !removedCardNos.has(x.jobCardNo)));
     setFpaRecords(prev => prev.filter(x => !removedCardNos.has(x.jobCardNo)));
     setIpqcRecords(prev => prev.filter(x => !x.jobCardNo || !removedCardNos.has(x.jobCardNo)));
     setQualityReleases(prev => prev.filter(x => !x.jobCardNo || !removedCardNos.has(x.jobCardNo)));
@@ -4232,12 +4210,19 @@ export const PortalProvider: React.FC<{
         (woNo && r.woNo === woNo) ||
         (partCode && r.partCode === partCode && (!color || r.color === color))
     );
-    if (matchIpqc) {
+    const ipqcRawSlots = matchIpqc
+      ? (Object.values(matchIpqc.timeSlots || {}) as Array<IPQCSlotObservation | undefined>)
+      : [];
+    const hasIpqcDeltaE = Boolean(
+      matchIpqc &&
+        matchIpqc.requiresDeltaE !== false &&
+        (matchIpqc.deltaE !== undefined || ipqcRawSlots.some(s => s && s.deltaE !== '' && s.deltaE !== undefined))
+    );
+    if (matchIpqc && hasIpqcDeltaE) {
       const mL = matchIpqc.masterL ?? 42.0;
       const mA = matchIpqc.masterA ?? 54.0;
       const mB = matchIpqc.masterB ?? 28.0;
-      const rawSlots = Object.values(matchIpqc.timeSlots || {}) as Array<IPQCSlotObservation | undefined>;
-      const slots = rawSlots.filter((s): s is IPQCSlotObservation => Boolean(s && s.deltaE !== '' && s.deltaE !== undefined));
+      const slots = ipqcRawSlots.filter((s): s is IPQCSlotObservation => Boolean(s && s.deltaE !== '' && s.deltaE !== undefined));
       const avgDelta =
         slots.length > 0
           ? Number((slots.reduce((sum, s) => sum + (Number(s?.deltaE) || 0), 0) / slots.length).toFixed(2))
@@ -4277,7 +4262,7 @@ export const PortalProvider: React.FC<{
         (woNo && f.woNo === woNo) ||
         (partCode && f.partCode === partCode)
     );
-    if (matchFpa) {
+    if (matchFpa && matchFpa.requiresDeltaE !== false && (matchFpa.deltaE !== undefined || Boolean(matchFpa.deltaSamples?.deltaE?.length))) {
       const mL = matchFpa.masterLab?.masterL ?? matchFpa.masterL ?? 42.0;
       const mA = matchFpa.masterLab?.masterA ?? matchFpa.masterA ?? 54.0;
       const mB = matchFpa.masterLab?.masterB ?? matchFpa.masterB ?? 28.0;
@@ -6369,43 +6354,18 @@ export const PortalProvider: React.FC<{
     setIsPlantDayClosed(false);
   };
 
-  // Quality Gate 1: Pre-Production Substrate & Pre-Treatment Inspection Report (PIR)
-  const addPreProductionReport = (report: PreProductionInspectionRecord) => {
-    setPreProductionReports(prev => [report, ...prev]);
-
-    const isPassed = report.overallResult === 'Passed';
-    const statusVal = isPassed ? 'Passed' : report.overallResult === 'Hold' ? 'Hold' : 'Rejected';
-
-    // Update Job Card PIR Status Lot-Wide
-    setJobCards(prev => prev.map(jc => {
-      const matchExact = jc.jobCardNo && report.jobCardNo && jc.jobCardNo.toLowerCase() === report.jobCardNo.toLowerCase();
-      const matchParent = (jc.parentJobCardId && report.jobCardNo && jc.parentJobCardId.toLowerCase() === report.jobCardNo.toLowerCase()) ||
-                          (jc.jobCardNo && report.jobCardNo && jc.jobCardNo.toLowerCase() === report.jobCardNo.toLowerCase());
-      const matchWo = jc.woNo && report.workOrderNo && jc.woNo.trim().toLowerCase() === report.workOrderNo.trim().toLowerCase();
-      const matchLotCustomerPart = jc.customer && report.customer &&
-                                   jc.customer.trim().toLowerCase() === report.customer.trim().toLowerCase() &&
-                                   jc.partCode && report.partCode &&
-                                   jc.partCode.trim().toLowerCase() === report.partCode.trim().toLowerCase();
-
-      if (matchExact || matchParent || matchWo || matchLotCustomerPart) {
-        return {
-          ...jc,
-          pirStatus: statusVal,
-          pirReportNo: report.reportNo,
-          pirPassedAt: isPassed ? (report.date || new Date().toISOString()) : undefined
-        };
-      }
-      return jc;
-    }));
-  };
-
   // Quality FPA Golden Gate
   const createFPARecord = (fpaData: Omit<FPARecord, 'reportNo' | 'overallResult'>): FPARecord => {
-    // STRICT RULE: Delta-E (all samples if present) <= limit AND Adhesion == 100% AND crossCutTest/tapeTest == Pass AND Visual Checks Pass
+    // STRICT RULE: If Delta-E is required for this party, check <= limit; always verify 100% Adhesion & Visual Checks
+    const hasDeltaRequirement =
+      fpaData.requiresDeltaE === true ||
+      (fpaData.requiresDeltaE !== false && (fpaData.deltaE !== undefined || Boolean(fpaData.deltaSamples?.deltaE?.length)));
     const limit = fpaData.deltaToleranceLimit !== undefined ? fpaData.deltaToleranceLimit : 0.70;
-    const allSamplesOk = fpaData.deltaSamples?.deltaE?.length
-      ? fpaData.deltaSamples.deltaE.every(d => Number(d) <= limit)
-      : Number(fpaData.deltaE) <= limit;
+    const allSamplesOk = !hasDeltaRequirement
+      ? true
+      : fpaData.deltaSamples?.deltaE?.length
+        ? fpaData.deltaSamples.deltaE.every(d => Number(d) <= limit)
+        : Number(fpaData.deltaE ?? 0) <= limit;
     const visualOk = fpaData.visualChecks
       ? Object.values(fpaData.visualChecks).every((row: unknown) => Array.isArray(row) && row.every(v => v === 'Pass'))
       : true;
@@ -6984,8 +6944,6 @@ export const PortalProvider: React.FC<{
         verifyAndAcceptJob,
         rejectAndRequestRework,
         getPainterPerformanceStats,
-        preProductionReports,
-        addPreProductionReport,
         fpaRecords,
         paintMixing,
         ipqcRecords,

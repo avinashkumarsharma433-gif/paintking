@@ -193,7 +193,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     {
       id: 'qa',
       label: 'Quality Assurance & Control (QA Hub)',
-      subtitle: 'IQC • PIR • FPA Golden Gate • IPQC Line Audit',
+      subtitle: 'IQC • FPA Golden Gate • IPQC Line Audit',
       docCode: 'PK-QA-001',
       icon: ShieldCheck,
       badge: 'QA Gates',
@@ -201,11 +201,10 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       roles: ['DIRECTOR', 'PLANT_HEAD', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR'],
       subItems: [
         { label: 'Gate 0: Inward Quality (IQC)', subTab: 'IQC' },
-        { label: 'Gate 1: Pre-Production (PIR)', subTab: 'PIR' },
-        { label: 'Gate 2: Golden Part (FPA)', subTab: 'FPA' },
-        { label: 'Gate 3: In-Process (IPQC)', subTab: 'IPQC' },
-        { label: 'Gate 4: Outgoing Quality (OQC)', subTab: 'OQC' },
-        { label: 'Gate 5: Pre-Dispatch (PDI)', subTab: 'PDI' }
+        { label: 'Gate 1: Golden Part (FPA)', subTab: 'FPA' },
+        { label: 'Gate 2: In-Process (IPQC)', subTab: 'IPQC' },
+        { label: 'Gate 3: Outgoing Quality (OQC)', subTab: 'OQC' },
+        { label: 'Gate 4: Pre-Dispatch (PDI)', subTab: 'PDI' }
       ]
     },
     {

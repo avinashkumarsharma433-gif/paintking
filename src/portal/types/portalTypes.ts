@@ -832,10 +832,7 @@ export interface JobCard {
   ipqcAuditCount?: number;
   completedTime?: string;
   createdAt?: string;
-  pirStatus?: 'Pending' | 'Passed' | 'Hold' | 'Rejected'; // Quality Gate 1: Pre-Production Substrate Inspection
-  pirReportNo?: string;
-  pirPassedAt?: string;
-  fpaStatus?: 'Pending' | 'Approved' | 'Hold' | 'Rejected'; // Quality Gate 2: First Part Approval
+  fpaStatus?: 'Pending' | 'Approved' | 'Hold' | 'Rejected'; // Quality Gate 1: First Part Approval
   storesDispatchStatus?: 'Pending' | 'Dispatched';
   storesDispatchedAt?: string;
   
@@ -946,52 +943,6 @@ export interface FPADeltaValueRow {
   deltaE: (number | string)[]; // 5 Samples S1 - S5
 }
 
-// 1c. Pre-Production Inspection Report (PIR / Pre-Treatment & Substrate Gate)
-export interface PreProductionInspectionRecord {
-  docNo?: string;           // "PK-QA-PIR-001"
-  issueDate?: string;       // "01.01.2021"
-  revNo?: string;           // "00"
-  revDate?: string;         // "00"
-  reportNo: string;         // e.g. "PK-PIR-2026-001"
-  date: string;
-  plant: PlantLocation;
-  customer: string;
-  workOrderNo: string;
-  jobCardNo: string;
-  partCode: string;
-  partDescription: string;
-  substrateMaterial: string; // e.g. 'ABS (Acrylonitrile Butadiene Styrene)', 'PC', 'Aluminum'
-  family?: string;
-  color?: string;
-  paintDescription?: string;
-  paintBatch?: string;
-  
-  // Quantities
-  issuedQty: number;        // Total parts issued from Stores
-  inspectedQty: number;     // 100% parts inspected
-  acceptedQty: number;      // Good clean raw parts
-  rejectedQty: number;      // Raw defect parts
-  rejectionReason?: string; // Reason for raw defect rejection
-  
-  // 8 Critical Substrate Checkpoints
-  physicalCondition: 'Pass' | 'Fail';       // No transit scratches, dents, cracks
-  burrsFlashSinkMarks: 'Pass' | 'Fail';     // Clean edges, parting lines, no sink marks
-  oilGreaseChemical: 'Pass' | 'Fail';       // 100% Free from grease/silicone/mold release
-  cleaningIpaWiping: 'Pass' | 'Fail';       // Cleaned with IPA (Isopropyl Alcohol)
-  staticDedusting: 'Pass' | 'Fail';         // Ionized air blow cleaned
-  maskingProtection: 'Pass' | 'Fail' | 'N/A'; // Masking accuracy as per drawing
-  jiggingOrientation: 'Pass' | 'Fail';     // Secure hook clamping, no touch points
-  quantityVerification: 'Pass' | 'Fail';   // Physical count matches issued qty
-  
-  // Decision & Authorization
-  overallResult: 'Passed' | 'Hold' | 'Rejected';
-  remarks?: string;
-  inspectedBy: string;          // Substrate / Pre-treatment Inspector
-  productionSupervisor: string; // Floor Supervisor
-  qaEngineer: string;           // QA Release Engineer
-  generatedAt?: string;
-}
-
 export interface FPAMasterLab {
   masterL: number | string;
   masterA: number | string;
@@ -1039,16 +990,17 @@ export interface FPARecord {
   tapeTest: 'Pass' | 'Fail';
   tapeImpressionBox?: boolean; // Physical box for sticking 3M adhesive cross-cut tape
   
-  // 3. Delta Value Test (Master Reference LAB + 5 Production Samples S1 - S5)
+  // 3. Delta Value Test (Optional — only for parties requiring Spectrometer ΔE)
+  requiresDeltaE?: boolean;
   masterLab?: FPAMasterLab;
   masterL?: number | string;
   masterA?: number | string;
   masterB?: number | string;
   deltaSamples?: FPADeltaValueRow;
-  L: number;
-  a: number;
-  b: number;
-  deltaE: number;              // Overall / Avg or Master DeltaE
+  L?: number;
+  a?: number;
+  b?: number;
+  deltaE?: number;              // Overall / Avg or Master DeltaE
   deltaToleranceLimit?: number; // Configurable OEM/Client Delta Tolerance Limit (e.g. 0.70, 1.00)
   
   conductivity?: 'Pass' | 'Fail' | 'N/A';
@@ -1266,7 +1218,8 @@ export interface IPQCRecord {
   adhesionTest?: 'Pass' | 'Fail';
   result?: 'Pass' | 'Fail' | 'Hold';
   
-  // Master Colorimetry Benchmark (Inherited from FPA / Job Card)
+  // Master Colorimetry Benchmark (Inherited from FPA / Job Card when ΔE enabled)
+  requiresDeltaE?: boolean;
   masterL?: number | string;
   masterA?: number | string;
   masterB?: number | string;

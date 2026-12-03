@@ -464,7 +464,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         </div>
 
         {/* Desktop 5-Column Priority Queue Table (PK-OS Standard) */}
-        <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[20px]">
+        <div className="hidden lg:block overflow-x-auto border border-[#ececec] rounded-[20px]">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="bg-[#fafafb] text-[#777b86] font-bold uppercase text-[10.5px] tracking-wider border-b border-[#ececec]">
@@ -589,8 +589,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           </table>
         </div>
 
-        {/* Mobile 3-Row Cards for Store Stock & Priority */}
-        <div className="grid grid-cols-1 gap-3 md:hidden">
+        {/* Mobile & Tablet Cards for Store Stock & Priority */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
           {filteredStoreStockItems.map(item => {
             const prio = item.priorityRecord;
             const isP1 = prio?.priorityLevel === 'P1_URGENT';

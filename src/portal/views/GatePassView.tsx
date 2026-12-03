@@ -1257,15 +1257,15 @@ export const GatePassView: React.FC = () => {
         {activeTab === 'INWARD' && (
           <div className="p-3 sm:p-4 space-y-3">
             <div className="relative">
-              <div ref={inwardTableRef} className="hidden sm:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+              <div ref={inwardTableRef} className="hidden lg:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full table-fixed text-left text-xs">
-                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[21%]">INWARD NO</th>
-                      <th className="py-2.5 px-2.5 w-[16%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[20%]">INWARD NO</th>
+                      <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
                       <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
-                      <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
-                      <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                      <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[22%] text-right">ACTION</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1332,10 +1332,10 @@ export const GatePassView: React.FC = () => {
                 </table>
               </div>
 
-              {/* MOBILE VIEW (<640px): Ultra-Clean Responsive Cards */}
-              <div className="sm:hidden space-y-2.5">
+              {/* MOBILE & TABLET VIEW (<1024px): Ultra-Clean Responsive Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                 {filteredInward.length === 0 ? (
-                  <div className="p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+                  <div className="md:col-span-2 p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
                     <div>
                       {plantInwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
                         ? 'Active search/filters se koi inward record match nahi hua.'
@@ -1619,16 +1619,16 @@ export const GatePassView: React.FC = () => {
           </div>
           <div className="space-y-3">
             <div className="relative">
-              {/* TABLET & DESKTOP VIEW (>=640px): Clean Zero-Scroll 4 Key Details + View Details */}
-              <div ref={outwardTableRef} className="hidden sm:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
+              <div ref={outwardTableRef} className="hidden lg:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full table-fixed text-left text-xs">
-                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[21%]">PASS NO</th>
-                      <th className="py-2.5 px-2.5 w-[16%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[20%]">PASS NO</th>
+                      <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
                       <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
-                      <th className="py-2.5 px-2.5 w-[16%] text-right">QTY</th>
-                      <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                      <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[22%] text-right">ACTION</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1691,10 +1691,10 @@ export const GatePassView: React.FC = () => {
                 </table>
               </div>
 
-              {/* MOBILE VIEW (<640px): Ultra-Clean Responsive Cards (Identical to Inward cards) */}
-              <div className="sm:hidden space-y-2.5">
+              {/* MOBILE & TABLET VIEW (<1024px): Ultra-Clean Responsive Cards (Identical to Inward cards) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                 {filteredOutward.length === 0 ? (
-                  <div className="p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
+                  <div className="md:col-span-2 p-6 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
                     <div>
                       {plantOutwards.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
                         ? 'Active search/filters se koi outward record match nahi hua.'

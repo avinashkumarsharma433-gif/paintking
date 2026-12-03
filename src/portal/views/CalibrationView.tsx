@@ -1,305 +1,375 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { CalibrationRecord } from '../types/portalTypes';
 import { matchesPlant } from '../utils/portalAuth';
-import { 
-  Wrench, 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
-  Plus, 
-  Printer, 
-  FileText, 
-  Search, 
-  ShieldCheck, 
-  ExternalLink,
-  Award,
-  Sparkles,
-  Sliders,
-  Calendar,
+import {
+  Wrench,
+  CheckCircle2,
+  Eye,
+  Search,
   X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import {
+  ActiveFilterChips,
+  countActiveFilters,
+  DEFAULT_LIST_FILTERS,
+  FilterToggleButton,
+  ListFilterModal,
+  ListFilterState,
+  matchesDateRange
+} from '../components/ListFilterBar';
+import { RecordDetailsModal } from '../components/RecordDetailsModal';
+import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
+import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
+import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 
 export const CalibrationView: React.FC = () => {
   const { calibrationList, updateCalibration, activePlant, currentUser } = usePortalStore();
 
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'VALID' | 'DUE_SOON' | 'OVERDUE'>('ALL');
+  const [statusTab, setStatusTab] = useState<'ALL' | 'VALID' | 'DUE_SOON' | 'OVERDUE'>('ALL');
+  const [filters, setFilters] = useState<ListFilterState>({ ...DEFAULT_LIST_FILTERS });
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+  const [selectedGaugeForView, setSelectedGaugeForView] = useState<CalibrationRecord | null>(null);
   const [editingRecord, setEditingRecord] = useState<CalibrationRecord | null>(null);
+  const [certForm, setCertForm] = useState({
+    certificateNo: '',
+    calibrationAgency: '',
+    lastCalibrationDate: '',
+    nextCalibrationDue: ''
+  });
 
-  const plantCalibrations = calibrationList.filter(c => matchesPlant(c.plant || 'Haridwar', activePlant));
+  const { isUnread: isCalUnread, markSeen: markCalSeen } = useSeenRecords('calibration', currentUser);
+
+  const plantCalibrations = useMemo(
+    () => calibrationList.filter(c => matchesPlant(c.plant || 'Haridwar', activePlant)),
+    [calibrationList, activePlant]
+  );
+
   const validCount = plantCalibrations.filter(c => c.status === 'Calibrated (Valid)').length;
   const dueSoonCount = plantCalibrations.filter(c => c.status === 'Due Soon').length;
   const overdueCount = plantCalibrations.filter(c => c.status === 'Overdue (Locked)').length;
 
-  const filtered = plantCalibrations.filter(c => {
-    const matchesSearch = 
-      c.equipmentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.equipmentCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.makeModel.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.certificateNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.calibrationAgency.toLowerCase().includes(searchQuery.toLowerCase());
+  const agencyOptions = useMemo(
+    () => Array.from(new Set(plantCalibrations.map(c => c.calibrationAgency).filter(Boolean))).sort(),
+    [plantCalibrations]
+  );
 
-    if (!matchesSearch) return false;
+  const matchesGauge = (c: CalibrationRecord, f: ListFilterState, tab: typeof statusTab, rawQ: string) => {
+    if (tab === 'VALID' && c.status !== 'Calibrated (Valid)') return false;
+    if (tab === 'DUE_SOON' && c.status !== 'Due Soon') return false;
+    if (tab === 'OVERDUE' && c.status !== 'Overdue (Locked)') return false;
+    if (f.party !== 'ALL' && c.calibrationAgency !== f.party) return false;
+    if (!matchesDateRange(c.nextCalibrationDue, f.fromDate, f.toDate)) return false;
+    if (f.status !== 'ALL' && c.status !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.equipmentName.toLowerCase().includes(q) ||
+      c.equipmentCode.toLowerCase().includes(q) ||
+      c.makeModel.toLowerCase().includes(q) ||
+      c.certificateNo.toLowerCase().includes(q) ||
+      c.calibrationAgency.toLowerCase().includes(q)
+    );
+  };
 
-    if (statusFilter === 'VALID') return c.status === 'Calibrated (Valid)';
-    if (statusFilter === 'DUE_SOON') return c.status === 'Due Soon';
-    if (statusFilter === 'OVERDUE') return c.status === 'Overdue (Locked)';
-    return true;
-  });
+  const filtered = useMemo(
+    () => plantCalibrations.filter(c => matchesGauge(c, filters, statusTab, searchQuery)),
+    [plantCalibrations, filters, statusTab, searchQuery]
+  );
+
+  const activeFilterCount = countActiveFilters(filters);
+
+  const clearAll = () => {
+    setSearchQuery('');
+    setStatusTab('ALL');
+    setFilters({ ...DEFAULT_LIST_FILTERS });
+  };
+
+  const openRenewModal = (inst: CalibrationRecord) => {
+    setEditingRecord(inst);
+    setCertForm({
+      certificateNo: inst.certificateNo || '',
+      calibrationAgency: inst.calibrationAgency || '',
+      lastCalibrationDate: inst.lastCalibrationDate || '',
+      nextCalibrationDue: inst.nextCalibrationDue || ''
+    });
+  };
+
+  const statusTone = (status: CalibrationRecord['status']) => {
+    if (status === 'Overdue (Locked)') return { label: 'Overdue', tone: 'rose' as const, pill: 'bg-rose-50 text-rose-800 border-rose-200', text: 'text-rose-700' };
+    if (status === 'Due Soon') return { label: 'Due Soon', tone: 'amber' as const, pill: 'bg-amber-50 text-amber-800 border-amber-200', text: 'text-amber-800' };
+    return { label: 'Valid', tone: 'gold' as const, pill: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]', text: 'text-[#8a6521]' };
+  };
+
+  const statusOptions = [
+    { value: 'Calibrated (Valid)', label: 'Calibrated (Valid)' },
+    { value: 'Due Soon', label: 'Due Soon' },
+    { value: 'Overdue (Locked)', label: 'Overdue (Locked)' }
+  ];
 
   return (
-    <div className="space-y-5">
-      {/* Editorial Luxury Top Header Banner */}
-      <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold">
-              PK-MTN-CAL-01 • NABL CALIBRATION MASTER
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-emerald-600" />
-              ISO 9001 / IATF Section K Compliant
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] tracking-tight">
-            Quality Gauge & Instrument Calibration
-          </h1>
-          <p className="text-xs text-[#777b86] mt-0.5">
-            Traceable master register for Spectrophotometers, Elcometer DFT Gauges, Gloss Meters, and Viscosity Cups.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <span className="text-[#777b86]">Plant:</span>
-          <span className="px-3 py-1 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-[#17191c] font-bold">
-            {activePlant}
+    <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+      {/* Unified Toolbar */}
+      <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
+          <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+            {filtered.length === plantCalibrations.length
+              ? `${plantCalibrations.length} Calibration Gauge${plantCalibrations.length === 1 ? '' : 's'}`
+              : `${filtered.length} of ${plantCalibrations.length} Gauges`}
           </span>
         </div>
-      </div>
 
-      {/* 3 Metric Summary Cards matching PaintKing Style */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'VALID' ? 'ALL' : 'VALID')}
-          className={`p-4 rounded-[20px] bg-white border transition cursor-pointer shadow-xs ${
-            statusFilter === 'VALID' ? 'border-emerald-500 ring-2 ring-emerald-500/10' : 'border-[#ececec] hover:border-emerald-300'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#777b86] uppercase tracking-wider">Active & Certified</span>
-            <span className="p-2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            </span>
+        <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
+          <div className="relative flex-1 min-w-0 md:max-w-[280px]">
+            <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
+              <Search className="w-3.5 h-3.5 text-[#777b86]" />
+            </div>
+            <input
+              type="text"
+              placeholder="Search gauge, instrument, cert..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              style={{ paddingLeft: '28px' }}
+              className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute inset-y-0 right-0 pr-2.5 sm:pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
-          <div className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] mt-2">
-            {validCount} <span className="text-xs font-sans text-[#777b86] font-normal">Gauges Valid</span>
-          </div>
-          <div className="text-[11px] text-emerald-700 mt-1 font-medium">100% Calibrated with NABL Certificate</div>
-        </div>
 
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'DUE_SOON' ? 'ALL' : 'DUE_SOON')}
-          className={`p-4 rounded-[20px] bg-white border transition cursor-pointer shadow-xs ${
-            statusFilter === 'DUE_SOON' ? 'border-amber-500 ring-2 ring-amber-500/10' : 'border-[#ececec] hover:border-amber-300'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#777b86] uppercase tracking-wider">Upcoming Expiry</span>
-            <span className="p-2 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-              <Clock className="w-4 h-4 text-amber-600" />
-            </span>
-          </div>
-          <div className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] mt-2">
-            {dueSoonCount} <span className="text-xs font-sans text-[#777b86] font-normal">Due Soon (30d)</span>
-          </div>
-          <div className="text-[11px] text-amber-700 mt-1 font-medium">Schedule laboratory recalibration</div>
-        </div>
-
-        <div 
-          onClick={() => setStatusFilter(statusFilter === 'OVERDUE' ? 'ALL' : 'OVERDUE')}
-          className={`p-4 rounded-[20px] bg-white border transition cursor-pointer shadow-xs ${
-            statusFilter === 'OVERDUE' ? 'border-rose-500 ring-2 ring-rose-500/10' : 'border-[#ececec] hover:border-rose-300'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#777b86] uppercase tracking-wider">Locked Out</span>
-            <span className="p-2 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-            </span>
-          </div>
-          <div className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] mt-2">
-            {overdueCount} <span className="text-xs font-sans text-[#777b86] font-normal">Overdue</span>
-          </div>
-          <div className="text-[11px] text-rose-700 mt-1 font-medium">Blocked from Shopfloor Quality release</div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="bg-white p-3.5 rounded-[20px] border border-[#ececec] shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search gauge code, instrument name, make, certificate..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#979799] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
+          <FilterToggleButton
+            isOpen={isFilterOpen}
+            onToggle={() => setIsFilterOpen(prev => !prev)}
+            activeCount={activeFilterCount}
           />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777b86] hover:text-[#17191c] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
+      </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(['ALL', 'VALID', 'DUE_SOON', 'OVERDUE'] as const).map(tab => (
+      <ActiveFilterChips
+        filters={filters}
+        onChange={setFilters}
+        onOpenFilter={() => setIsFilterOpen(true)}
+        statusOptions={statusOptions}
+      />
+
+      <ListFilterModal
+        isOpen={isFilterOpen}
+        onClose={() => setIsFilterOpen(false)}
+        filters={filters}
+        onApply={setFilters}
+        title="Filter NABL Calibration Gauges"
+        partyOptions={agencyOptions}
+        partyLabel="NABL Calibration Agency"
+        dateLabel="Next Due Date Range"
+        statusLabel="Gauge Status"
+        statusOptions={statusOptions}
+        getMatchCount={(draft) => plantCalibrations.filter(c => matchesGauge(c, draft, statusTab, searchQuery)).length}
+      />
+
+      {/* Inner Status Segmented Bar */}
+      <div className="px-3 sm:px-4 pt-3 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+        <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 shrink-0">
+          {([
+            { id: 'ALL', label: `All (${plantCalibrations.length})` },
+            { id: 'VALID', label: `Valid (${validCount})` },
+            { id: 'DUE_SOON', label: `Due Soon (${dueSoonCount})` },
+            { id: 'OVERDUE', label: `Overdue (${overdueCount})` }
+          ] as const).map(tab => (
             <button
-              key={tab}
+              key={tab.id}
               type="button"
-              onClick={() => setStatusFilter(tab)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition whitespace-nowrap active:scale-95 ${
-                statusFilter === tab
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                  : 'bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] border border-[#ececec]'
+              onClick={() => setStatusTab(tab.id)}
+              className={`h-7 px-3 rounded-full text-xs font-semibold cursor-pointer transition whitespace-nowrap ${
+                statusTab === tab.id
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                  : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
               }`}
             >
-              {tab === 'ALL' && `All Instruments (${calibrationList.length})`}
-              {tab === 'VALID' && `Valid (${validCount})`}
-              {tab === 'DUE_SOON' && `Due Soon (${dueSoonCount})`}
-              {tab === 'OVERDUE' && `Overdue (${overdueCount})`}
+              {tab.label}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Mobile Card List (< 640px) */}
-      <div className="block sm:hidden space-y-3">
-        {filtered.map((inst) => {
-          const isValid = inst.status === 'Calibrated (Valid)';
-          const isDue = inst.status === 'Due Soon';
-
-          return (
-            <div key={inst.id} className="bg-white rounded-[20px] border border-[#ececec] p-4 shadow-xs space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                <span className="font-mono font-bold text-xs text-[#c09748] px-2.5 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be]">
-                  {inst.equipmentCode}
-                </span>
-                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                  isValid 
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                    : isDue 
-                    ? 'bg-amber-50 text-amber-800 border border-amber-200' 
-                    : 'bg-rose-50 text-rose-800 border border-rose-200'
-                }`}>
-                  {inst.status}
-                </span>
-              </div>
-
-              <div>
-                <div className="font-semibold text-xs text-[#17191c]">{inst.equipmentName}</div>
-                <div className="text-[11px] text-[#777b86] mt-0.5 font-mono">{inst.makeModel} • S/N: {inst.serialNo}</div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 p-2.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-[11px]">
-                <div>
-                  <span className="text-[#777b86]">Range:</span> <strong className="text-[#17191c] ml-1">{inst.rangeAccuracy}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86]">Cert No:</span> <strong className="text-[#8a6521] font-mono ml-1">{inst.certificateNo}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86]">Agency:</span> <span className="text-[#17191c] ml-1">{inst.calibrationAgency}</span>
-                </div>
-                <div>
-                  <span className="text-[#777b86]">Next Due:</span> <strong className="text-[#17191c] font-mono ml-1">{inst.nextCalibrationDue}</strong>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEditingRecord(inst)}
-                  className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer active:scale-95"
-                >
-                  Update Certificate
-                </button>
-              </div>
+      {/* Main Content */}
+      <div className="p-3 sm:p-4">
+        {filtered.length === 0 ? (
+          <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+            <Wrench className="w-8 h-8 text-[#979799] mx-auto" />
+            <h4 className="font-serif text-base text-[#17191c]">No Calibration Gauges Found</h4>
+            <p className="text-xs text-[#777b86]">No gauges match the current filter or search criteria.</p>
+            {(searchQuery.trim() || activeFilterCount > 0 || statusTab !== 'ALL') && (
+              <button
+                type="button"
+                onClick={clearAll}
+                className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+              >
+                Clear Search &amp; Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+            <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+              <table className="w-full table-fixed text-left text-xs">
+                <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                  <tr>
+                    <th className="py-2.5 px-3 w-[18%]">GAUGE CODE</th>
+                    <th className="py-2.5 px-2.5 w-[14%]">NEXT DUE</th>
+                    <th className="py-2.5 px-3 w-[31%]">INSTRUMENT NAME</th>
+                    <th className="py-2.5 px-2.5 w-[16%]">STATUS</th>
+                    <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                  {filtered.map((inst) => {
+                    const st = statusTone(inst.status);
+                    const isUnread = Boolean(inst.id) && isCalUnread(`CAL:${inst.id}`);
+                    return (
+                      <tr key={inst.id} className="hover:bg-[#fafafb] transition-colors">
+                        <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <UnreadRecordDot show={isUnread} title="Calibration gauge record" />
+                            <span className="truncate">{inst.equipmentCode}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                          {inst.nextCalibrationDue ? formatDateDDMMYYYY(inst.nextCalibrationDue) : '-'}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={`${inst.equipmentName} (${inst.makeModel})`}>
+                          {inst.equipmentName}
+                        </td>
+                        <td className="py-2.5 px-2.5 whitespace-nowrap">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${st.pill}`}>
+                            {st.label}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markCalSeen(`CAL:${inst.id}`);
+                              setSelectedGaugeForView(inst);
+                            }}
+                            className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          );
-        })}
+
+            {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+              {filtered.map((inst) => {
+                const st = statusTone(inst.status);
+                const isUnread = Boolean(inst.id) && isCalUnread(`CAL:${inst.id}`);
+                return (
+                  <div key={inst.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                    {/* Row 1: Gauge Code + Next Due */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <UnreadRecordDot show={isUnread} title="Calibration gauge record" />
+                        <span className="font-mono font-bold text-xs text-[#c09748] truncate">{inst.equipmentCode}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                        Due: {inst.nextCalibrationDue ? formatDateDDMMYYYY(inst.nextCalibrationDue) : '-'}
+                      </span>
+                    </div>
+
+                    {/* Row 2: Instrument Name + Make/Model */}
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{inst.equipmentName}</div>
+                      <span className="font-mono text-[11px] text-[#777b86] shrink-0 truncate max-w-[40%]">{inst.makeModel}</span>
+                    </div>
+
+                    {/* Row 3: NABL Agency + Certificate No */}
+                    <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                      <span className="text-[#777b86] truncate">{inst.calibrationAgency}</span>
+                      <span className="font-mono font-semibold text-[#8a6521] shrink-0">{inst.certificateNo}</span>
+                    </div>
+
+                    {/* Row 4: Status + View Details */}
+                    <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                      <span className={`font-mono font-bold text-[11px] ${st.text}`}>
+                        {inst.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markCalSeen(`CAL:${inst.id}`);
+                          setSelectedGaugeForView(inst);
+                        }}
+                        className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                        <span>View Details</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Desktop Table View (>= 640px) */}
-      <div className="hidden sm:block bg-white rounded-[24px] border border-[#ececec] shadow-xs overflow-hidden">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-[#fafafb] border-b border-[#ececec] text-[#777b86]">
-              <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Gauge Code</th>
-              <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider">Instrument & Make</th>
-              <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider">Range & Accuracy</th>
-              <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider">NABL Agency</th>
-              <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Certificate No</th>
-              <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Next Due</th>
-              <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Status</th>
-              <th className="py-2.5 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#ececec]">
-            {filtered.map((inst) => {
-              const isValid = inst.status === 'Calibrated (Valid)';
-              const isDue = inst.status === 'Due Soon';
-
-              return (
-                <tr key={inst.id} className="hover:bg-[#fafafb] transition">
-                  <td className="py-2.5 px-3 whitespace-nowrap">
-                    <span className="font-mono font-bold text-xs text-[#c09748] px-2 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be]">
-                      {inst.equipmentCode}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="font-semibold text-xs sm:text-[13px] text-[#17191c]">{inst.equipmentName}</div>
-                    <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{inst.makeModel} • S/N: {inst.serialNo}</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-[#17191c]">{inst.rangeAccuracy}</td>
-                  <td className="py-2.5 px-3 text-[#777b86]">{inst.calibrationAgency}</td>
-                  <td className="py-2.5 px-3 font-mono text-[#8a6521] font-semibold text-xs whitespace-nowrap">
-                    {inst.certificateNo}
-                  </td>
-                  <td className="py-2.5 px-3 font-bold font-mono text-xs text-[#17191c] whitespace-nowrap">
-                    {inst.nextCalibrationDue}
-                  </td>
-                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                      isValid 
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-                        : isDue 
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200' 
-                        : 'bg-rose-50 text-rose-800 border border-rose-200'
-                    }`}>
-                      {inst.status}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => setEditingRecord(inst)}
-                      className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer active:scale-95"
-                    >
-                      Update
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {/* Gauge Details Modal */}
+      {selectedGaugeForView && (() => {
+        const inst = calibrationList.find(c => c.id === selectedGaugeForView.id) || selectedGaugeForView;
+        const st = statusTone(inst.status);
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedGaugeForView(null)}
+            title="Calibration Gauge Specification"
+            refNo={inst.equipmentCode}
+            statusBadge={{ label: inst.status, tone: st.tone }}
+            badges={[
+              { label: 'PK-MTN-CAL-01', tone: 'neutral' },
+              { label: `${inst.plant || activePlant} Unit`, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Instrument Name', value: inst.equipmentName },
+              { label: 'Certificate No.', value: inst.certificateNo, mono: true, tone: 'gold' },
+              { label: 'Last Calibrated', value: inst.lastCalibrationDate ? formatDateDDMMYYYY(inst.lastCalibrationDate) : '-', mono: true },
+              { label: 'Next Due Date', value: inst.nextCalibrationDue ? formatDateDDMMYYYY(inst.nextCalibrationDue) : '-', mono: true, tone: st.tone }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Make & Model', value: inst.makeModel },
+              { label: 'Serial No.', value: inst.serialNo, mono: true },
+              { label: 'Range & Accuracy', value: inst.rangeAccuracy },
+              { label: 'NABL Agency', value: inst.calibrationAgency }
+            ]}
+            actions={[
+              {
+                label: 'Renew Certificate',
+                icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => {
+                  setSelectedGaugeForView(null);
+                  openRenewModal(inst);
+                }
+              }
+            ]}
+          />
+        );
+      })()}
 
       {/* MODAL: Update Calibration Record */}
       <AnimatePresence>
@@ -332,50 +402,48 @@ export const CalibrationView: React.FC = () => {
               <div className="space-y-3 text-xs">
                 <div>
                   <label className="font-semibold text-[#777b86] block mb-1">Instrument Under Calibration:</label>
-                  <input 
-                    readOnly 
-                    value={`${editingRecord.equipmentCode} • ${editingRecord.equipmentName}`} 
-                    className="w-full p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] text-[#17191c] font-semibold cursor-not-allowed" 
+                  <input
+                    readOnly
+                    value={`${editingRecord.equipmentCode} • ${editingRecord.equipmentName}`}
+                    className="w-full p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] text-[#17191c] font-semibold cursor-not-allowed"
                   />
                 </div>
 
                 <div>
                   <label className="font-semibold text-[#777b86] block mb-1">New NABL Certificate Number:</label>
-                  <input 
-                    id="newCertNo" 
-                    defaultValue={editingRecord.certificateNo} 
-                    className="w-full p-2.5 rounded-[14px] border border-[#dcdfe4] font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]" 
+                  <input
+                    value={certForm.certificateNo}
+                    onChange={e => setCertForm(p => ({ ...p, certificateNo: e.target.value }))}
+                    className="w-full p-2.5 rounded-[14px] border border-[#dcdfe4] font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
                     placeholder="e.g. NABL-CAL-2026-904"
                   />
                 </div>
 
                 <div>
                   <label className="font-semibold text-[#777b86] block mb-1">Accredited Calibration Agency:</label>
-                  <input 
-                    id="newAgency" 
-                    defaultValue={editingRecord.calibrationAgency} 
-                    className="w-full p-2.5 rounded-[14px] border border-[#dcdfe4] text-[#17191c] focus:outline-none focus:border-[#c09748]" 
+                  <input
+                    value={certForm.calibrationAgency}
+                    onChange={e => setCertForm(p => ({ ...p, calibrationAgency: e.target.value }))}
+                    className="w-full p-2.5 rounded-[14px] border border-[#dcdfe4] text-[#17191c] focus:outline-none focus:border-[#c09748]"
                     placeholder="e.g. Accurate NABL Calibration Lab"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-semibold text-[#777b86] block mb-1">Calibrated Date:</label>
-                    <input 
-                      type="date" 
-                      id="newCalDate" 
-                      defaultValue={editingRecord.lastCalibrationDate} 
-                      className="w-full p-2 rounded-[14px] border border-[#dcdfe4] text-[#17191c] focus:outline-none focus:border-[#c09748]" 
+                    <PaintkingDatePicker
+                      value={certForm.lastCalibrationDate}
+                      onChange={val => setCertForm(p => ({ ...p, lastCalibrationDate: val }))}
+                      placeholder="DD-MM-YYYY"
                     />
                   </div>
                   <div>
                     <label className="font-semibold text-[#777b86] block mb-1">Next Recertification Due:</label>
-                    <input 
-                      type="date" 
-                      id="newDueDate" 
-                      defaultValue={editingRecord.nextCalibrationDue} 
-                      className="w-full p-2 rounded-[14px] border border-[#dcdfe4] text-[#17191c] focus:outline-none focus:border-[#c09748]" 
+                    <PaintkingDatePicker
+                      value={certForm.nextCalibrationDue}
+                      onChange={val => setCertForm(p => ({ ...p, nextCalibrationDue: val }))}
+                      placeholder="DD-MM-YYYY"
                     />
                   </div>
                 </div>
@@ -384,29 +452,25 @@ export const CalibrationView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setEditingRecord(null)}
-                    className="px-4 py-2 rounded-full border border-[#dcdfe4] text-[#777b86] hover:bg-gray-50 text-xs font-semibold cursor-pointer transition shadow-2xs"
+                    className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] text-xs font-semibold cursor-pointer transition shadow-2xs"
                   >
                     Cancel
                   </button>
                   <button
                     type="button"
                     onClick={() => {
-                      const cert = (document.getElementById('newCertNo') as HTMLInputElement)?.value;
-                      const agency = (document.getElementById('newAgency') as HTMLInputElement)?.value;
-                      const calDate = (document.getElementById('newCalDate') as HTMLInputElement)?.value;
-                      const dueDate = (document.getElementById('newDueDate') as HTMLInputElement)?.value;
                       updateCalibration(editingRecord.id, {
-                        certificateNo: cert || editingRecord.certificateNo,
-                        calibrationAgency: agency || editingRecord.calibrationAgency,
-                        lastCalibrationDate: calDate || editingRecord.lastCalibrationDate,
-                        nextCalibrationDue: dueDate || editingRecord.nextCalibrationDue,
+                        certificateNo: certForm.certificateNo || editingRecord.certificateNo,
+                        calibrationAgency: certForm.calibrationAgency || editingRecord.calibrationAgency,
+                        lastCalibrationDate: certForm.lastCalibrationDate || editingRecord.lastCalibrationDate,
+                        nextCalibrationDue: certForm.nextCalibrationDue || editingRecord.nextCalibrationDue,
                         status: 'Calibrated (Valid)'
                       });
                       setEditingRecord(null);
                     }}
                     className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer shadow-2xs active:scale-95"
                   >
-                    Save & Certify Gauge
+                    Save &amp; Certify Gauge
                   </button>
                 </div>
               </div>

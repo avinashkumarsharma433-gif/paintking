@@ -437,7 +437,7 @@ export const MncAuditView: React.FC = () => {
                       onClick={() => {
                         updateAuditAnswer(evidenceModalQuestion.id, { 
                           evidenceRefDoc: f.reportNo,
-                          evidenceNotes: `FPA Test ΔE: ${f.deltaE} (Pass), 100% tape adhesion by ${f.painter}`
+                          evidenceNotes: `FPA Test ${f.requiresDeltaE !== false && f.deltaE !== undefined ? `ΔE: ${f.deltaE} (Pass), ` : ''}100% tape adhesion by ${f.painter}`
                         });
                         setEvidenceModalQuestion(null);
                       }}
@@ -447,7 +447,9 @@ export const MncAuditView: React.FC = () => {
                         <strong className="font-mono text-slate-900">{f.reportNo}</strong>
                         <span className="text-slate-500 ml-2">FPA Golden Gate • {f.partCode}</span>
                       </div>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">ΔE: {f.deltaE}</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-medium">
+                        {f.requiresDeltaE !== false && f.deltaE !== undefined ? `ΔE: ${f.deltaE}` : `${f.adhesionPercent}% 5B`}
+                      </span>
                     </button>
                   ))}
 

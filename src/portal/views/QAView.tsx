@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { 
   CheckCircle2, 
@@ -6,7 +6,6 @@ import {
   Gauge, 
   Activity, 
   Layers, 
-  FileCheck,
   X,
   Sparkles,
   Search,
@@ -19,16 +18,16 @@ import {
   AlertCircle,
   ShieldAlert,
   ArrowRight,
+  ArrowLeft,
   Printer,
   ShieldCheck,
   Clock,
   Truck,
   ChevronRight,
-  ChevronLeft,
-  ChevronDown,
   Trash2,
   Wrench,
-  Mail
+  Mail,
+  Pencil
 } from 'lucide-react';
 import { 
   IQCInspectionRecord, 
@@ -36,7 +35,6 @@ import {
   IQCVerifiedItem, 
   IPQCRecord, 
   FPARecord,
-  PreProductionInspectionRecord, 
   FinalQualityRelease, 
   MaterialInwardRecord, 
   JobCard,
@@ -44,17 +42,30 @@ import {
 } from '../types/portalTypes';
 import { CustomSelect } from '../components/CustomSelect';
 import { PKDropdown } from '../components/PKDropdown';
-import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
-import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardPreProductionPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
 import { IPQCModal, getDefaultActiveSlotKey, TIME_SLOTS } from '../components/IPQCModal';
-import { PreProductionInspectionModal } from '../components/PreProductionInspectionModal';
 import { FPAModal } from '../components/FPAModal';
 import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { CalibrationView } from './CalibrationView';
 import { matchesPlant } from '../utils/portalAuth';
+import {
+  ActiveFilterChips,
+  countActiveFilters,
+  DEFAULT_LIST_FILTERS,
+  FilterToggleButton,
+  ListFilterModal,
+  ListFilterState,
+  matchesDateRange
+} from '../components/ListFilterBar';
+import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
+import {
+  RecordDetailsModal,
+  RecordDetailTableColumn,
+  RecordDetailTableRow
+} from '../components/RecordDetailsModal';
 
 export const QAView: React.FC = () => {
   const { 
@@ -62,8 +73,6 @@ export const QAView: React.FC = () => {
     createFPARecord, 
     ipqcRecords, 
     addIPQCRecord,
-    preProductionReports,
-    addPreProductionReport,
     iqcRecords,
     addIQCRecord,
     submitMasterIQCReport,
@@ -87,7 +96,7 @@ export const QAView: React.FC = () => {
     setActiveSubTab: setGlobalSubTab
   } = usePortalStore();
 
-  const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'PIR' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
+  const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
     if (currentUser.role === 'FPA_IPQC_INSPECTOR') return 'FPA';
     if (currentUser.role === 'OQC_PDI_INSPECTOR') return 'OQC';
     return 'IQC';
@@ -101,24 +110,37 @@ export const QAView: React.FC = () => {
     } else if (globalSubTab === 'IQC') {
       setIqcViewTab('PENDING');
       setActiveSubTab('IQC');
-    } else if (globalSubTab === 'PIR' || globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'CALIBRATION' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
+    } else if (globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'CALIBRATION' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
       setActiveSubTab(globalSubTab as any);
     }
   }, [globalSubTab]);
 
-  const [iqcSearchQuery, setIqcSearchQuery] = useState<string>('');
-
-  const [pirViewTab, setPirViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
-  const [pirSearchQuery, setPirSearchQuery] = useState<string>('');
+  type QaTabKey = 'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'CALIBRATION';
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+  const [filtersByTab, setFiltersByTab] = useState<Record<QaTabKey, ListFilterState>>({
+    IQC: { ...DEFAULT_LIST_FILTERS },
+    FPA: { ...DEFAULT_LIST_FILTERS },
+    IPQC: { ...DEFAULT_LIST_FILTERS },
+    OQC: { ...DEFAULT_LIST_FILTERS },
+    PDI: { ...DEFAULT_LIST_FILTERS },
+    CALIBRATION: { ...DEFAULT_LIST_FILTERS }
+  });
+  const activeFilterKey: QaTabKey =
+    activeSubTab === 'UNIVERSAL_IQC' || activeSubTab === 'UNIVERSAL_QA' ? 'IQC' : activeSubTab;
+  const activeFilters = filtersByTab[activeFilterKey];
+  const activeFilterCount = countActiveFilters(activeFilters);
+  const setActiveFilters = (next: ListFilterState) => {
+    setFiltersByTab(prev => ({ ...prev, [activeFilterKey]: next }));
+  };
+  const clearCurrentSearchAndFilters = () => {
+    setSearchQuery('');
+    setActiveFilters({ ...DEFAULT_LIST_FILTERS });
+  };
 
   const [fpaViewTab, setFpaViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
-  const [fpaSearchQuery, setFpaSearchQuery] = useState<string>('');
-
   const [ipqcViewTab, setIpqcViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
-  const [ipqcSearchQuery, setIpqcSearchQuery] = useState<string>('');
-
   const [oqcViewTab, setOqcViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
-  const [oqcSearchQuery, setOqcSearchQuery] = useState<string>('');
   const [oqcEdits, setOqcEdits] = useState<
     Record<string, { okQty: number; reworkQty: number; scrapQty: number; defectReason: string }>
   >({});
@@ -139,41 +161,62 @@ export const QAView: React.FC = () => {
     >
   >({});
   const [selectedOqcRowKeys, setSelectedOqcRowKeys] = useState<Record<string, boolean>>({});
-  const [expandedVisualJc, setExpandedVisualJc] = useState<Record<string, boolean>>({});
+  const [activeOqcGroupJcNo, setActiveOqcGroupJcNo] = useState<string | null>(null);
+  const [oqcBatchStep, setOqcBatchStep] = useState<1 | 2>(1);
   const [oqcToastMsg, setOqcToastMsg] = useState<string | null>(null);
 
   const [pdiViewTab, setPdiViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
-  const [pdiSearchQuery, setPdiSearchQuery] = useState<string>('');
+
+  const matchesQaCommonFilter = (
+    party: string | undefined,
+    date: string | undefined,
+    statusVal: string | undefined,
+    f: ListFilterState
+  ) => {
+    if (f.party !== 'ALL' && (party || '').trim() !== f.party) return false;
+    if (!matchesDateRange(date, f.fromDate, f.toDate)) return false;
+    if (f.status !== 'ALL' && (statusVal || '').trim() !== f.status) return false;
+    return true;
+  };
 
   const pendingInwards = materialInwardLogs.filter(inw => matchesPlant(inw.plant, activePlant) && (!inw.iqcStatus || inw.iqcStatus === 'Pending'));
   const completedInwards = materialInwardLogs.filter(inw => matchesPlant(inw.plant, activePlant) && (inw.iqcStatus && inw.iqcStatus !== 'Pending'));
 
-  const filteredPendingInwards = pendingInwards.filter(inw => {
-    if (!iqcSearchQuery.trim()) return true;
-    const q = iqcSearchQuery.toLowerCase();
-    return (
+  const matchesPendingInwardFilters = (inw: MaterialInwardRecord, f: ListFilterState, rawQ: string) => {
+    if (!matchesQaCommonFilter(inw.partyName, inw.receivingDate || inw.date, inw.iqcStatus || 'Pending', f)) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return Boolean(
       inw.srNo?.toLowerCase().includes(q) ||
       inw.partyName?.toLowerCase().includes(q) ||
       inw.challanNo?.toLowerCase().includes(q) ||
       inw.vehicleNo?.toLowerCase().includes(q) ||
       inw.descriptionOfMaterial?.toLowerCase().includes(q)
     );
-  });
+  };
+
+  const matchesIqcRecordFilters = (rec: IQCInspectionRecord, f: ListFilterState, rawQ: string) => {
+    const vendor = rec.vendorCustomer || rec.supplierCustomer || '';
+    if (!matchesQaCommonFilter(vendor, rec.date, rec.status, f)) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return Boolean(
+      rec.reportNo?.toLowerCase().includes(q) ||
+      vendor.toLowerCase().includes(q) ||
+      rec.invoiceChallanNo?.toLowerCase().includes(q) ||
+      (rec.partComponent || rec.partCode || '').toLowerCase().includes(q) ||
+      (rec.partDescription || '').toLowerCase().includes(q) ||
+      (rec.batchNo || '').toLowerCase().includes(q)
+    );
+  };
+
+  const filteredPendingInwards = pendingInwards.filter(inw =>
+    matchesPendingInwardFilters(inw, filtersByTab.IQC, searchQuery)
+  );
 
   const filteredIqcRecords = iqcRecords
     .filter(rec => matchesPlant(rec.plant, activePlant))
-    .filter(rec => {
-      if (!iqcSearchQuery.trim()) return true;
-      const q = iqcSearchQuery.toLowerCase();
-      return (
-        rec.reportNo?.toLowerCase().includes(q) ||
-        (rec.vendorCustomer || rec.supplierCustomer || '').toLowerCase().includes(q) ||
-        rec.invoiceChallanNo?.toLowerCase().includes(q) ||
-        (rec.partComponent || rec.partCode || '').toLowerCase().includes(q) ||
-        (rec.partDescription || '').toLowerCase().includes(q) ||
-        (rec.batchNo || '').toLowerCase().includes(q)
-    );
-  });
+    .filter(rec => matchesIqcRecordFilters(rec, filtersByTab.IQC, searchQuery));
 
   useEffect(() => {
     if (!globalSubTab) {
@@ -204,21 +247,9 @@ export const QAView: React.FC = () => {
     notes: 'Spectrophotometer ΔE ≤ 0.70 and ASTM 5B Cross-Cut Adhesion 100% compliant. Cleared for billing.'
   });
 
-  const [showPirModal, setShowPirModal] = useState<boolean>(false);
-  const [selectedJcForPir, setSelectedJcForPir] = useState<JobCard | null>(null);
   const [showFpaModal, setShowFpaModal] = useState<boolean>(false);
   const [selectedJcForFpa, setSelectedJcForFpa] = useState<JobCard | null>(null);
   const [selectedJcForIpqc, setSelectedJcForIpqc] = useState<JobCard | null>(null);
-
-  const pendingPirJobs = React.useMemo(() => {
-    return jobCards.filter(j => {
-      if (!matchesPlant(j.plant, activePlant)) return false;
-      const isClosed = j.status === 'Completed' || j.status === 'Closed' || j.status === 'Target Met';
-      if (isClosed) return false;
-      return !preProductionReports.some(p => p.jobCardNo === j.jobCardNo && p.overallResult === 'Passed');
-    });
-  }, [jobCards, preProductionReports, activePlant]);
-  const pirPendingCount = pendingPirJobs.length;
 
   const pendingFpaJobs = React.useMemo(() => {
     return jobCards.filter(j => {
@@ -378,18 +409,29 @@ export const QAView: React.FC = () => {
     return rows;
   }, [jobCards, painterAssignments, qualityReleases, materialInwardLogs, ipqcRecords, fpaRecords, activePlant]);
 
-  const filteredReadyOqcModelRows = React.useMemo(() => {
-    if (!oqcSearchQuery.trim()) return readyOqcModelRows;
-    const q = oqcSearchQuery.toLowerCase();
-    return readyOqcModelRows.filter(
-      r =>
-        r.jobCardNo.toLowerCase().includes(q) ||
-        r.customer.toLowerCase().includes(q) ||
-        r.partDescription.toLowerCase().includes(q) ||
-        r.partCode.toLowerCase().includes(q) ||
-        r.color.toLowerCase().includes(q)
+  const matchesReadyOqcRowFilters = (
+    r: (typeof readyOqcModelRows)[number],
+    f: ListFilterState,
+    rawQ: string
+  ) => {
+    if (!matchesQaCommonFilter(r.customer, r.jobCardRef.createdAt || r.jobCardRef.deadlineDate, r.jobCardRef.status, f)) {
+      return false;
+    }
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.jobCardNo.toLowerCase().includes(q) ||
+      r.customer.toLowerCase().includes(q) ||
+      r.partDescription.toLowerCase().includes(q) ||
+      r.partCode.toLowerCase().includes(q) ||
+      r.color.toLowerCase().includes(q)
     );
-  }, [readyOqcModelRows, oqcSearchQuery]);
+  };
+
+  const filteredReadyOqcModelRows = React.useMemo(
+    () => readyOqcModelRows.filter(r => matchesReadyOqcRowFilters(r, filtersByTab.OQC, searchQuery)),
+    [readyOqcModelRows, filtersByTab.OQC, searchQuery]
+  );
 
   const groupedReadyOqcByJobCard = React.useMemo(() => {
     const map = new Map<
@@ -483,70 +525,63 @@ export const QAView: React.FC = () => {
     return qualityReleases.filter(r => matchesPlant(r.plant, activePlant) && r.pdiStatus === 'Cleared for Invoicing');
   }, [qualityReleases, activePlant]);
 
-  const filteredPendingPirJobs = pendingPirJobs.filter(j => {
-    if (!pirSearchQuery.trim()) return true;
-    const q = pirSearchQuery.toLowerCase();
-    return (
+  const matchesJobCardGateFilter = (j: JobCard, f: ListFilterState, rawQ: string) => {
+    if (!matchesQaCommonFilter(j.customer, j.createdAt || j.deadlineDate, j.status, f)) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return Boolean(
       j.jobCardNo.toLowerCase().includes(q) ||
       (j.customer || '').toLowerCase().includes(q) ||
       (j.partDescription || j.partCode || '').toLowerCase().includes(q) ||
       (j.color || '').toLowerCase().includes(q) ||
-      (j.woNo || '').toLowerCase().includes(q)
+      (j.woNo || '').toLowerCase().includes(q) ||
+      (j.boothNo || '').toLowerCase().includes(q)
     );
-  });
+  };
 
-  const filteredPirReports = preProductionReports
-    .filter(r => matchesPlant(r.plant, activePlant))
-    .filter(r => {
-      if (!pirSearchQuery.trim()) return true;
-      const q = pirSearchQuery.toLowerCase();
-      return (
-        r.reportNo.toLowerCase().includes(q) ||
-        (r.customer || '').toLowerCase().includes(q) ||
-        (r.partCode || '').toLowerCase().includes(q) ||
-        (r.jobCardNo || '').toLowerCase().includes(q) ||
-        (r.substrateMaterial || '').toLowerCase().includes(q)
-      );
-    });
-
-  const filteredPendingFpaJobs = pendingFpaJobs.filter(j => {
-    if (!fpaSearchQuery.trim()) return true;
-    const q = fpaSearchQuery.toLowerCase();
-    return (
-      j.jobCardNo.toLowerCase().includes(q) ||
-      (j.customer || '').toLowerCase().includes(q) ||
-      (j.partDescription || j.partCode || '').toLowerCase().includes(q) ||
-      (j.color || '').toLowerCase().includes(q) ||
-      (j.woNo || '').toLowerCase().includes(q)
+  const matchesFpaReportFilter = (r: FPARecord, f: ListFilterState, rawQ: string) => {
+    if (!matchesQaCommonFilter(r.customer, r.date, r.overallResult, f)) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return Boolean(
+      r.reportNo.toLowerCase().includes(q) ||
+      (r.customer || '').toLowerCase().includes(q) ||
+      (r.partCode || '').toLowerCase().includes(q) ||
+      (r.jobCardNo || '').toLowerCase().includes(q) ||
+      (r.color || '').toLowerCase().includes(q) ||
+      (r.painter || '').toLowerCase().includes(q)
     );
-  });
+  };
+
+  const matchesQualityReleaseFilter = (
+    r: FinalQualityRelease,
+    f: ListFilterState,
+    rawQ: string,
+    statusVal: string | undefined
+  ) => {
+    if (!matchesQaCommonFilter(r.customer, r.date, statusVal, f)) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return Boolean(
+      r.releaseId.toLowerCase().includes(q) ||
+      (r.customer || '').toLowerCase().includes(q) ||
+      (r.woNo || '').toLowerCase().includes(q) ||
+      (r.partCode || '').toLowerCase().includes(q) ||
+      (r.color || '').toLowerCase().includes(q)
+    );
+  };
+
+  const filteredPendingFpaJobs = pendingFpaJobs.filter(j =>
+    matchesJobCardGateFilter(j, filtersByTab.FPA, searchQuery)
+  );
 
   const filteredFpaRecords = fpaRecords
     .filter(r => matchesPlant(r.plant, activePlant))
-    .filter(r => {
-      if (!fpaSearchQuery.trim()) return true;
-      const q = fpaSearchQuery.toLowerCase();
-      return (
-        r.reportNo.toLowerCase().includes(q) ||
-        (r.customer || '').toLowerCase().includes(q) ||
-        (r.partCode || '').toLowerCase().includes(q) ||
-        (r.jobCardNo || '').toLowerCase().includes(q) ||
-        (r.color || '').toLowerCase().includes(q) ||
-        (r.painter || '').toLowerCase().includes(q)
-      );
-    });
+    .filter(r => matchesFpaReportFilter(r, filtersByTab.FPA, searchQuery));
 
-  const filteredActiveIpqcJobs = activeIpqcJobs.filter(j => {
-    if (!ipqcSearchQuery.trim()) return true;
-    const q = ipqcSearchQuery.toLowerCase();
-    return (
-      j.jobCardNo.toLowerCase().includes(q) ||
-      (j.customer || '').toLowerCase().includes(q) ||
-      (j.partDescription || j.partCode || '').toLowerCase().includes(q) ||
-      (j.color || '').toLowerCase().includes(q) ||
-      (j.boothNo || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredActiveIpqcJobs = activeIpqcJobs.filter(j =>
+    matchesJobCardGateFilter(j, filtersByTab.IPQC, searchQuery)
+  );
 
   // Group completed IPQC reports by Job Card
   const groupedIpqcJobCards = React.useMemo(() => {
@@ -592,10 +627,16 @@ export const QAView: React.FC = () => {
     return Array.from(map.values());
   }, [ipqcRecords, activePlant]);
 
-  const filteredGroupedIpqcJobCards = groupedIpqcJobCards.filter(item => {
-    if (!ipqcSearchQuery.trim()) return true;
-    const q = ipqcSearchQuery.toLowerCase();
-    return (
+  const matchesGroupedIpqcFilter = (
+    item: (typeof groupedIpqcJobCards)[number],
+    f: ListFilterState,
+    rawQ: string
+  ) => {
+    const latestStatus = item.reports[0]?.status;
+    if (!matchesQaCommonFilter(item.customer, item.latestDate, latestStatus, f)) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return Boolean(
       item.jobCardNo.toLowerCase().includes(q) ||
       (item.customer || '').toLowerCase().includes(q) ||
       (item.woNo || '').toLowerCase().includes(q) ||
@@ -604,13 +645,18 @@ export const QAView: React.FC = () => {
       (item.color || '').toLowerCase().includes(q) ||
       item.reports.some(r => r.reportNo.toLowerCase().includes(q) || (r.checkTime || '').toLowerCase().includes(q))
     );
-  });
+  };
+
+  const filteredGroupedIpqcJobCards = groupedIpqcJobCards.filter(item =>
+    matchesGroupedIpqcFilter(item, filtersByTab.IPQC, searchQuery)
+  );
 
   const filteredIpqcRecords = ipqcRecords
     .filter(r => matchesPlant(r.plant, activePlant))
     .filter(r => {
-      if (!ipqcSearchQuery.trim()) return true;
-      const q = ipqcSearchQuery.toLowerCase();
+      if (!matchesQaCommonFilter(r.customer, r.date, r.status, filtersByTab.IPQC)) return false;
+      if (!searchQuery.trim()) return true;
+      const q = searchQuery.toLowerCase();
       return (
         r.reportNo.toLowerCase().includes(q) ||
         (r.customer || '').toLowerCase().includes(q) ||
@@ -620,54 +666,206 @@ export const QAView: React.FC = () => {
       );
     });
 
-  const filteredPendingOqcJobs = pendingOqcJobs.filter(j => {
-    if (!oqcSearchQuery.trim()) return true;
-    const q = oqcSearchQuery.toLowerCase();
-    return (
-      j.jobCardNo.toLowerCase().includes(q) ||
-      (j.customer || '').toLowerCase().includes(q) ||
-      (j.partDescription || j.partCode || '').toLowerCase().includes(q) ||
-      (j.color || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredPendingOqcJobs = pendingOqcJobs.filter(j =>
+    matchesJobCardGateFilter(j, filtersByTab.OQC, searchQuery)
+  );
 
   const filteredQualityReleases = qualityReleases
     .filter(r => matchesPlant(r.plant, activePlant))
-    .filter(r => {
-    if (!oqcSearchQuery.trim()) return true;
-    const q = oqcSearchQuery.toLowerCase();
-    return (
-      r.releaseId.toLowerCase().includes(q) ||
-      (r.customer || '').toLowerCase().includes(q) ||
-      (r.woNo || '').toLowerCase().includes(q) ||
-      (r.partCode || '').toLowerCase().includes(q) ||
-      (r.color || '').toLowerCase().includes(q)
-    );
-  });
+    .filter(r => matchesQualityReleaseFilter(r, filtersByTab.OQC, searchQuery, r.oqcStatus));
 
-  const filteredPendingPdiReleases = pendingPdiReleases.filter(r => {
-    if (!pdiSearchQuery.trim()) return true;
-    const q = pdiSearchQuery.toLowerCase();
-    return (
-      r.releaseId.toLowerCase().includes(q) ||
-      (r.customer || '').toLowerCase().includes(q) ||
-      (r.woNo || '').toLowerCase().includes(q) ||
-      (r.partCode || '').toLowerCase().includes(q) ||
-      (r.color || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredPendingPdiReleases = pendingPdiReleases.filter(r =>
+    matchesQualityReleaseFilter(r, filtersByTab.PDI, searchQuery, r.pdiStatus || 'Pending PDI Inspection')
+  );
 
-  const filteredClearedPdiReleases = clearedPdiReleases.filter(r => {
-    if (!pdiSearchQuery.trim()) return true;
-    const q = pdiSearchQuery.toLowerCase();
-    return (
-      r.releaseId.toLowerCase().includes(q) ||
-      (r.customer || '').toLowerCase().includes(q) ||
-      (r.woNo || '').toLowerCase().includes(q) ||
-      (r.partCode || '').toLowerCase().includes(q) ||
-      (r.color || '').toLowerCase().includes(q)
-    );
-  });
+  const filteredClearedPdiReleases = clearedPdiReleases.filter(r =>
+    matchesQualityReleaseFilter(r, filtersByTab.PDI, searchQuery, r.pdiStatus)
+  );
+
+  const collectParties = (names: (string | undefined)[]) =>
+    Array.from(new Set(names.map(n => (n || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
+  const getDraftMatchCount = (draft: ListFilterState): number => {
+    if (activeSubTab === 'IQC') {
+      return iqcViewTab === 'PENDING'
+        ? pendingInwards.filter(inw => matchesPendingInwardFilters(inw, draft, searchQuery)).length
+        : iqcRecords.filter(r => matchesPlant(r.plant, activePlant) && matchesIqcRecordFilters(r, draft, searchQuery)).length;
+    }
+    if (activeSubTab === 'FPA') {
+      return fpaViewTab === 'PENDING'
+        ? pendingFpaJobs.filter(j => matchesJobCardGateFilter(j, draft, searchQuery)).length
+        : fpaRecords.filter(r => matchesPlant(r.plant, activePlant) && matchesFpaReportFilter(r, draft, searchQuery)).length;
+    }
+    if (activeSubTab === 'IPQC') {
+      return ipqcViewTab === 'PENDING'
+        ? activeIpqcJobs.filter(j => matchesJobCardGateFilter(j, draft, searchQuery)).length
+        : groupedIpqcJobCards.filter(item => matchesGroupedIpqcFilter(item, draft, searchQuery)).length;
+    }
+    if (activeSubTab === 'OQC') {
+      return oqcViewTab === 'PENDING'
+        ? readyOqcModelRows.filter(r => matchesReadyOqcRowFilters(r, draft, searchQuery)).length
+        : qualityReleases.filter(r => matchesPlant(r.plant, activePlant) && matchesQualityReleaseFilter(r, draft, searchQuery, r.oqcStatus)).length;
+    }
+    if (activeSubTab === 'PDI') {
+      return pdiViewTab === 'PENDING'
+        ? pendingPdiReleases.filter(r => matchesQualityReleaseFilter(r, draft, searchQuery, r.pdiStatus || 'Pending PDI Inspection')).length
+        : clearedPdiReleases.filter(r => matchesQualityReleaseFilter(r, draft, searchQuery, r.pdiStatus)).length;
+    }
+    return 0;
+  };
+
+  const tabFilterConfig = useMemo(() => {
+    if (activeSubTab === 'IQC') {
+      const partyList = iqcViewTab === 'PENDING'
+        ? pendingInwards.map(inw => inw.partyName)
+        : iqcRecords.filter(r => matchesPlant(r.plant, activePlant)).map(r => r.vendorCustomer || r.supplierCustomer);
+      return {
+        title: iqcViewTab === 'PENDING' ? 'Filter Pending Inward Lots (IQC)' : 'Filter Completed IQC Reports',
+        partyOptions: collectParties(partyList),
+        partyLabel: 'Customer / Vendor',
+        dateLabel: iqcViewTab === 'PENDING' ? 'Receiving Date Range' : 'Inspection Date Range',
+        statusLabel: 'Inspection Status',
+        statusOptions: iqcViewTab === 'PENDING'
+          ? [{ value: 'Pending', label: 'Pending IQC' }]
+          : [
+              { value: 'Accepted', label: 'Accepted' },
+              { value: 'Shortage Flagged', label: 'Shortage Flagged' },
+              { value: 'Hold / Under Review', label: 'Hold / Under Review' },
+              { value: 'Rejected', label: 'Rejected' }
+            ]
+      };
+    }
+    if (activeSubTab === 'FPA') {
+      const partyList = fpaViewTab === 'PENDING'
+        ? pendingFpaJobs.map(j => j.customer)
+        : fpaRecords.filter(r => matchesPlant(r.plant, activePlant)).map(r => r.customer);
+      return {
+        title: fpaViewTab === 'PENDING' ? 'Filter Pending Golden Parts (FPA)' : 'Filter Completed FPA Reports',
+        partyOptions: collectParties(partyList),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Date Range',
+        statusLabel: 'Gate 1 Result',
+        statusOptions: fpaViewTab === 'PENDING'
+          ? [
+              { value: 'Open', label: 'Open' },
+              { value: 'In Process', label: 'In Process' }
+            ]
+          : [
+              { value: 'Approved', label: 'Approved' },
+              { value: 'Hold', label: 'Hold' },
+              { value: 'Rejected', label: 'Rejected' }
+            ]
+      };
+    }
+    if (activeSubTab === 'IPQC') {
+      const partyList = ipqcViewTab === 'PENDING'
+        ? activeIpqcJobs.map(j => j.customer)
+        : groupedIpqcJobCards.map(g => g.customer);
+      return {
+        title: ipqcViewTab === 'PENDING' ? 'Filter Active Line Audits (IPQC)' : 'Filter Completed IPQC Job Cards',
+        partyOptions: collectParties(partyList),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Audit Date Range',
+        statusLabel: 'Status',
+        statusOptions: []
+      };
+    }
+    if (activeSubTab === 'OQC') {
+      const partyList = oqcViewTab === 'PENDING'
+        ? readyOqcModelRows.map(r => r.customer)
+        : qualityReleases.filter(r => matchesPlant(r.plant, activePlant)).map(r => r.customer);
+      return {
+        title: oqcViewTab === 'PENDING' ? 'Filter Ready OQC Lots' : 'Filter Certified OQC Reports',
+        partyOptions: collectParties(partyList),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Inspection Date Range',
+        statusLabel: 'OQC Release Status',
+        statusOptions: oqcViewTab === 'PENDING'
+          ? []
+          : [
+              { value: 'Accepted', label: 'Accepted' },
+              { value: 'Hold', label: 'Hold' },
+              { value: 'Rejected', label: 'Rejected' }
+            ]
+      };
+    }
+    return {
+      title: pdiViewTab === 'PENDING' ? 'Filter Ready PDI Consignments' : 'Filter Cleared PDI Certificates',
+      partyOptions: collectParties(
+        (pdiViewTab === 'PENDING' ? pendingPdiReleases : clearedPdiReleases).map(r => r.customer)
+      ),
+      partyLabel: 'Customer / Party',
+      dateLabel: 'Dispatch Date Range',
+      statusLabel: 'PDI Status',
+      statusOptions: []
+    };
+  }, [
+    activeSubTab,
+    iqcViewTab,
+    fpaViewTab,
+    ipqcViewTab,
+    oqcViewTab,
+    pdiViewTab,
+    pendingInwards,
+    iqcRecords,
+    pendingFpaJobs,
+    fpaRecords,
+    activeIpqcJobs,
+    groupedIpqcJobCards,
+    readyOqcModelRows,
+    qualityReleases,
+    pendingPdiReleases,
+    clearedPdiReleases,
+    activePlant
+  ]);
+
+  const getQaTabTitleSummary = () => {
+    if (activeSubTab === 'IQC') {
+      return iqcViewTab === 'PENDING'
+        ? `${filteredPendingInwards.length} Pending IQC Lot${filteredPendingInwards.length === 1 ? '' : 's'}`
+        : `${filteredIqcRecords.length} IQC Report${filteredIqcRecords.length === 1 ? '' : 's'}`;
+    }
+    if (activeSubTab === 'FPA') {
+      return fpaViewTab === 'PENDING'
+        ? `${filteredPendingFpaJobs.length} Pending FPA Job${filteredPendingFpaJobs.length === 1 ? '' : 's'}`
+        : `${filteredFpaRecords.length} FPA Report${filteredFpaRecords.length === 1 ? '' : 's'}`;
+    }
+    if (activeSubTab === 'IPQC') {
+      return ipqcViewTab === 'PENDING'
+        ? `${filteredActiveIpqcJobs.length} Active Line${filteredActiveIpqcJobs.length === 1 ? '' : 's'}`
+        : `${filteredGroupedIpqcJobCards.length} Audited Job${filteredGroupedIpqcJobCards.length === 1 ? '' : 's'}`;
+    }
+    if (activeSubTab === 'OQC') {
+      return oqcViewTab === 'PENDING'
+        ? `${filteredReadyOqcModelRows.length} Ready OQC Lot${filteredReadyOqcModelRows.length === 1 ? '' : 's'}`
+        : `${filteredQualityReleases.length} OQC Report${filteredQualityReleases.length === 1 ? '' : 's'}`;
+    }
+    if (activeSubTab === 'PDI') {
+      return pdiViewTab === 'PENDING'
+        ? `${filteredPendingPdiReleases.length} Pending PDI Lot${filteredPendingPdiReleases.length === 1 ? '' : 's'}`
+        : `${filteredClearedPdiReleases.length} Cleared PDI Cert${filteredClearedPdiReleases.length === 1 ? '' : 's'}`;
+    }
+    return `${calibrationList.length} Calibration Gauges`;
+  };
+
+  const getQaSearchPlaceholder = () => {
+    if (activeSubTab === 'IQC') {
+      return iqcViewTab === 'PENDING' ? 'Search challan, party, material...' : 'Search IQC report, vendor, part...';
+    }
+    if (activeSubTab === 'FPA') {
+      return fpaViewTab === 'PENDING' ? 'Search pending golden part, JC...' : 'Search FPA report, customer, part...';
+    }
+    if (activeSubTab === 'IPQC') {
+      return ipqcViewTab === 'PENDING' ? 'Search active line, JC, customer...' : 'Search IPQC report, shift, part...';
+    }
+    if (activeSubTab === 'OQC') {
+      return oqcViewTab === 'PENDING' ? 'Search party, model, colour, JC...' : 'Search OQC report, customer, WO...';
+    }
+    if (activeSubTab === 'PDI') {
+      return pdiViewTab === 'PENDING' ? 'Search release ID, customer...' : 'Search cleared PDI, customer, WO...';
+    }
+    return 'Search quality records...';
+  };
 
   const [showIpqcModal, setShowIpqcModal] = useState<boolean>(false);
   const [selectedJcForCompletedIpqcModal, setSelectedJcForCompletedIpqcModal] = useState<{
@@ -679,9 +877,13 @@ export const QAView: React.FC = () => {
     color?: string;
     reports: IPQCRecord[];
   } | null>(null);
+  const { isUnread: isQaRecordUnread, markSeen: markQaRecordSeen } = useSeenRecords('qa', currentUser);
+  const [selectedPendingInwardForView, setSelectedPendingInwardForView] = useState<MaterialInwardRecord | null>(null);
+  const [selectedFpaJobForView, setSelectedFpaJobForView] = useState<JobCard | null>(null);
   const [selectedReportToView, setSelectedReportToView] = useState<IPQCRecord | null>(null);
   const [selectedFpaToView, setSelectedFpaToView] = useState<FPARecord | null>(null);
   const [selectedOqcToView, setSelectedOqcToView] = useState<FinalQualityRelease | null>(null);
+  const [selectedPdiJobForView, setSelectedPdiJobForView] = useState<FinalQualityRelease | null>(null);
   const [selectedPdiToView, setSelectedPdiToView] = useState<FinalQualityRelease | null>(null);
   const [selectedJcForOqc, setSelectedJcForOqc] = useState<JobCard | null>(null);
   const [selectedReleaseForPdi, setSelectedReleaseForPdi] = useState<FinalQualityRelease | null>(null);
@@ -748,6 +950,35 @@ export const QAView: React.FC = () => {
   const [iqcToast, setIqcToast] = useState<string | null>(null);
   const [emailModalPayload, setEmailModalPayload] = useState<EmailDispatchPayload | null>(null);
 
+  // Lock background page & <main> scroll whenever Master IQC or OQC Batch modal is open
+  useEffect(() => {
+    if (!showMasterIqcModal && !activeOqcGroupJcNo) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
+    const mainEl = document.querySelector('main');
+    const prevMainOverflow = mainEl ? mainEl.style.overflowY : '';
+    const prevMainOverscroll = mainEl ? mainEl.style.overscrollBehavior : '';
+
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    if (mainEl) {
+      mainEl.style.overflowY = 'hidden';
+      mainEl.style.overscrollBehavior = 'none';
+    }
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
+      if (mainEl) {
+        mainEl.style.overflowY = prevMainOverflow;
+        mainEl.style.overscrollBehavior = prevMainOverscroll;
+      }
+    };
+  }, [showMasterIqcModal, activeOqcGroupJcNo]);
+
   // Default 7 Core Aspects matching PaintKing's Excel Inspection Format
   const defaultCoreAspects: IQCAspectItem[] = [
     {
@@ -808,11 +1039,11 @@ export const QAView: React.FC = () => {
     }
   ];
 
-  // Wizard Step for Master IQC Modal (1: Inward & Materials, 2: Quality Aspects, 3: 20% Sampling & CAPA)
-  const [iqcModalStep, setIqcModalStep] = useState<1 | 2 | 3>(1);
+  // Wizard Step for Master IQC Modal (1: Quality Aspects & Date, 2: Manual Sampling, Exact Qty & CAPA)
+  const [iqcModalStep, setIqcModalStep] = useState<1 | 2>(1);
   const [iqcFormError, setIqcFormError] = useState<string | null>(null);
-  const [openImpactDropdown, setOpenImpactDropdown] = useState<number | null>(null);
-  const [openDispositionDropdown, setOpenDispositionDropdown] = useState<boolean>(false);
+  const [editingAspectKey, setEditingAspectKey] = useState<{ srNo: number; field: 'aspect' | 'method' } | null>(null);
+  const [showCapaFields, setShowCapaFields] = useState(false);
 
   const [masterIqcForm, setMasterIqcForm] = useState({
     reportNo: 'IQC-NEW',
@@ -835,8 +1066,8 @@ export const QAView: React.FC = () => {
     deltaEValue: 0.42,
     verifiedItems: [] as IQCVerifiedItem[],
     aspects: defaultCoreAspects,
-    sampleSize: 200,
-    passQty: 200,
+    sampleSize: 0,
+    passQty: 0,
     rejectQty: 0,
     rejectionPercent: 0,
     rejectionDetail: 'Nil - All parts pass visual and physical checks',
@@ -856,6 +1087,8 @@ export const QAView: React.FC = () => {
     setSelectedInwardForIqc(inward);
     setIqcModalStep(1);
     setIqcFormError(null);
+    setEditingAspectKey(null);
+    setShowCapaFields(false);
 
     const cleanMaterialName = (name: string) => {
       if (!name) return '';
@@ -866,14 +1099,12 @@ export const QAView: React.FC = () => {
     const randNum = Math.floor(10 + Math.random() * 90);
     const repNo = `IQC-${dateStr}-${randNum}`;
     const invQty = inward.totalQuantity || inward.quantity || 1000;
-    // 20% Sampling Rule (e.g. 1000 pcs -> 200 pcs sample size)
-    const sample20Percent = Math.max(1, Math.ceil(invQty * 0.20));
 
     const desc = cleanMaterialName(inward.descriptionOfMaterial || inward.items?.[0]?.materialName || 'Raw Substrates');
     const compName = cleanMaterialName(inward.items?.[0]?.materialName || inward.descriptionOfMaterial || 'SUBSTRATE-01');
     const cleanChallan = inward.challanNo ? inward.challanNo.replace(/[^a-zA-Z0-9]/g, '').slice(-6) : '99824';
 
-    // Populate verified items list directly from Security Inward Line Items with 20% sampling
+    // Populate verified items list directly from Security Inward Line Items (manual sample entry)
     const rawItems = (inward.items && inward.items.length > 0)
       ? inward.items
       : [{
@@ -885,7 +1116,6 @@ export const QAView: React.FC = () => {
 
     const initialVerifiedItems: IQCVerifiedItem[] = rawItems.map((item, idx) => {
       const itQty = Number(item.quantity) || 1;
-      const itSample = Math.max(1, Math.ceil(itQty * 0.20)); // 20% sample for each item
       return {
         id: item.id || String(idx + 1),
         materialName: cleanMaterialName(item.materialName),
@@ -896,15 +1126,13 @@ export const QAView: React.FC = () => {
         condition: 'Intact & Clean' as const,
         shortageQty: 0,
         notes: '',
-        sampleSize: itSample,
-        passQty: itSample,
+        sampleSize: 0,
+        passQty: 0,
         rejectQty: 0,
         rejectionPercent: 0,
-        defectDetail: 'Nil - All parts pass visual & physical checks'
+        defectDetail: ''
       };
     });
-
-    const totalInitialSample = initialVerifiedItems.reduce((acc, it) => acc + (it.sampleSize || 0), 0) || sample20Percent;
 
     setMasterIqcForm({
       reportNo: repNo,
@@ -915,7 +1143,7 @@ export const QAView: React.FC = () => {
       invoiceChallanNo: inward.challanNo || 'CH-001',
       invoiceChallanDate: inward.challanDate || inward.date || new Date().toISOString().split('T')[0],
       inspectionDate: new Date().toISOString().split('T')[0],
-      batchNo: `B-${cleanChallan}-${dateStr.slice(-4)}`,
+      batchNo: inward.monthlyLotNo ? `${inward.monthlyLotNo} Lot` : `B-${cleanChallan}-${dateStr.slice(-4)}`,
       invQuantity: invQty,
       uom: inward.unit || inward.items?.[0]?.unit || 'Pcs',
       actualReceived: invQty,
@@ -927,15 +1155,15 @@ export const QAView: React.FC = () => {
       deltaEValue: 0.42,
       verifiedItems: initialVerifiedItems,
       aspects: defaultCoreAspects.map(a => ({ ...a })),
-      sampleSize: totalInitialSample,
-      passQty: totalInitialSample,
+      sampleSize: 0,
+      passQty: 0,
       rejectQty: 0,
       rejectionPercent: 0,
-      rejectionDetail: 'Nil - All parts pass visual and physical checks',
-      rootCause: 'N/A - Compliant material',
-      correctiveAction: 'N/A',
-      preventiveAction: 'Standard storage and handling maintained',
-      remarks: 'Material meets all quality specs. Approved for production issue.',
+      rejectionDetail: '',
+      rootCause: '',
+      correctiveAction: '',
+      preventiveAction: '',
+      remarks: '',
       status: 'Accepted',
       materialCategory: (inward.materialCategory || 'Party Material') as 'Party Material' | 'Internal Company',
       preparedBy: currentUser.name || 'Manoj Tiwari (IQC Inspector)',
@@ -953,109 +1181,74 @@ export const QAView: React.FC = () => {
     if (defaultInward) {
       openMasterIqcForInward(defaultInward);
     } else {
-      setIqcToast('⚠️ Koi pending Gate Inward shipment nahi hai. Pehle Inward / Gate Pass me entry register karein.');
+      setIqcToast('Koi pending Gate Inward shipment nahi hai. Pehle Inward / Gate Pass me entry register karein.');
       setTimeout(() => setIqcToast(null), 5000);
     }
   };
 
   // Recalculates total actual received, shortage, and discrepancies across all security items
-  const recalculateIqcVerification = (items: IQCVerifiedItem[]) => {
-    const totalActual = items.reduce((acc, it) => acc + (Number(it.actualQty) || 0), 0);
-    const totalShortage = items.reduce((acc, it) => acc + (Number(it.shortageQty) || 0), 0);
-    const hasUnreceived = items.some(it => !it.isReceived);
-    const hasDiscrepancy = totalShortage > 0 || hasUnreceived;
-
-    // Update aspect 3 (Quantity)
-    const updatedAspects = masterIqcForm.aspects.map(asp => {
-      if (asp.srNo === 3) {
-        return {
-          ...asp,
-          result: totalShortage > 0 ? `Short (${totalShortage} ${masterIqcForm.uom})` : 'Pass',
-          observation: totalShortage > 0 
-            ? `Shortage of ${totalShortage} ${masterIqcForm.uom} found upon physical count` 
-            : 'Physical count matches invoice/challan'
-        };
-      }
-      return asp;
-    });
-
-    setMasterIqcForm(prev => ({
-      ...prev,
-      verifiedItems: items,
-      actualReceived: totalActual,
-      shortageQty: totalShortage,
-      hasDiscrepancy,
-      discrepancyReportedToProductionManager: hasDiscrepancy,
-      aspects: updatedAspects
-    }));
-  };
-
-  // Button 1: Mark as Full Match (Received as per Challan)
-  const handleItemMarkFullMatch = (itemId: string) => {
-    const updatedItems = masterIqcForm.verifiedItems.map(it => {
-      if (it.id === itemId) {
-        return {
-          ...it,
-          isReceived: true,
-          actualQty: it.challanQty,
-          shortageQty: 0
-        };
-      }
-      return it;
-    });
-    recalculateIqcVerification(updatedItems);
-  };
-
-  // Button 2: Mark as Discrepancy / Shortage (Quantity Me Gadbad Hai)
-  const handleItemMarkMismatch = (itemId: string) => {
-    const updatedItems = masterIqcForm.verifiedItems.map(it => {
-      if (it.id === itemId) {
-        const shortage = it.shortageQty > 0 ? it.shortageQty : Math.max(1, Math.round(it.challanQty * 0.05));
-        const actual = Math.max(0, it.challanQty - shortage);
-        return {
-          ...it,
-          isReceived: true,
-          actualQty: actual,
-          shortageQty: shortage
-        };
-      }
-      return it;
-    });
-    recalculateIqcVerification(updatedItems);
-  };
-
+  // Updates actual received qty in Step 2 (Sampling), syncing shortage/discrepancy while preserving manual sample size
   const handleItemActualQtyChange = (itemId: string, newQty: number) => {
-    const actual = isNaN(newQty) ? 0 : Math.max(0, newQty);
-    const updatedItems = masterIqcForm.verifiedItems.map(it => {
-      if (it.id === itemId) {
-        const shortage = Math.max(0, it.challanQty - actual);
+    setMasterIqcForm(prev => {
+      const updatedItems = prev.verifiedItems.map(it => {
+        if (it.id !== itemId) return it;
+        const maxQty = Number(it.challanQty) || 0;
+        const rawActual = Number.isFinite(newQty) ? Math.floor(newQty) : 0;
+        const actual = Math.max(0, Math.min(maxQty, rawActual));
+        const shortage = Math.max(0, maxQty - actual);
+        const currentSample = Number(it.sampleSize) || 0;
+        const nextSample = actual > 0 ? Math.min(currentSample, actual) : 0;
+        const nextReject = nextSample > 0 ? Math.min(it.rejectQty || 0, nextSample) : 0;
+        const nextPass = Math.max(0, nextSample - nextReject);
+        const nextPct = nextSample > 0 ? Number(((nextReject / nextSample) * 100).toFixed(2)) : 0;
         return {
           ...it,
           actualQty: actual,
           shortageQty: shortage,
-          isReceived: true
+          isReceived: true,
+          sampleSize: nextSample,
+          passQty: nextPass,
+          rejectQty: nextReject,
+          rejectionPercent: nextPct
         };
-      }
-      return it;
+      });
+
+      const totalActual = updatedItems.reduce((acc, it) => acc + (Number(it.actualQty) || 0), 0);
+      const totalShortage = updatedItems.reduce((acc, it) => acc + (Number(it.shortageQty) || 0), 0);
+      const totalSample = updatedItems.reduce((acc, it) => acc + (it.sampleSize || 0), 0);
+      const totalReject = updatedItems.reduce((acc, it) => acc + (it.rejectQty || 0), 0);
+      const totalPass = Math.max(0, totalSample - totalReject);
+      const overallRate = totalSample > 0 ? Number(((totalReject / totalSample) * 100).toFixed(2)) : 0;
+      const anyItemOverLimit = updatedItems.some(it => (it.sampleSize || 0) > 0 && (it.rejectionPercent || 0) >= 1.0);
+      const isBatchRejected = (totalSample > 0 && overallRate >= 1.0) || anyItemOverLimit;
+      const hasDiscrepancy = totalShortage > 0 || updatedItems.some(it => !it.isReceived);
+
+      const updatedAspects = prev.aspects.map(asp => {
+        if (asp.srNo !== 3) return asp;
+        return {
+          ...asp,
+          result: totalShortage > 0 ? `Short (${totalShortage} ${prev.uom})` : 'Pass',
+          observation: totalShortage > 0
+            ? `Shortage of ${totalShortage} ${prev.uom} found upon physical count`
+            : 'Physical count matches invoice/challan'
+        };
+      });
+
+      return {
+        ...prev,
+        verifiedItems: updatedItems,
+        actualReceived: totalActual,
+        shortageQty: totalShortage,
+        hasDiscrepancy,
+        discrepancyReportedToProductionManager: hasDiscrepancy,
+        sampleSize: totalSample,
+        passQty: totalPass,
+        rejectQty: totalReject,
+        rejectionPercent: overallRate,
+        status: isBatchRejected ? 'Rejected' : hasDiscrepancy ? 'Hold' : 'Accepted',
+        aspects: updatedAspects
+      };
     });
-    recalculateIqcVerification(updatedItems);
-  };
-
-  const handleBoxConditionChange = (cond: 'Intact & Clean' | 'Damaged / Crushed' | 'Wet / Moisture' | 'Repacked') => {
-    setMasterIqcForm(prev => ({
-      ...prev,
-      boxCondition: cond
-    }));
-  };
-
-  const handleStep1Next = () => {
-    const unreceived = masterIqcForm.verifiedItems.filter(it => !it.isReceived);
-    if (unreceived.length > 0) {
-      setIqcFormError(`Dhyan dein: ${unreceived.length} item(s) receive mark nahi hain. Kripya physical verification confirm karein.`);
-      return;
-    }
-    setIqcFormError(null);
-    setIqcModalStep(2);
   };
 
   const toggleAspectResult = (srNo: number, res: 'Pass' | 'Fail') => {
@@ -1085,6 +1278,9 @@ export const QAView: React.FC = () => {
       ...prev,
       aspects: [...prev.aspects, newAsp]
     }));
+    if (!preset) {
+      setEditingAspectKey({ srNo: nextSrNo, field: 'aspect' });
+    }
   };
 
   // Allows removing ANY aspect from table (keeps at least 1 aspect)
@@ -1137,40 +1333,23 @@ export const QAView: React.FC = () => {
     }));
   };
 
-  // 20% Sampling Rule & Strict 1% Batch Rejection Threshold Logic
-  const handleSamplingChange = (sample: number, reject: number) => {
-    const s = Math.max(1, sample);
-    const r = Math.max(0, reject);
-    const p = Math.max(0, s - r);
-    const pct = Number(((r / s) * 100).toFixed(2));
-    // If reject count >= 1.0% of sample size, batch is disqualified & marked for Return to Vendor
-    const isBatchRejected = (r / s) >= 0.01;
-
-    setMasterIqcForm(prev => ({
-      ...prev,
-      sampleSize: s,
-      passQty: p,
-      rejectQty: r,
-      rejectionPercent: pct,
-      status: isBatchRejected ? 'Rejected' : 'Accepted'
-    }));
-  };
-
+  // Manual Sampling & Dynamic 1% Rejection Rate Calculation (preserves user disposition while flagging suggestions)
   const handleItemSamplingChange = (itemId: string, sample: number, reject: number, defectDetail?: string) => {
     setMasterIqcForm(prev => {
       const updatedItems = prev.verifiedItems.map(it => {
         if (it.id === itemId) {
-          const s = Math.max(1, sample);
-          const r = Math.max(0, Math.min(s, reject));
+          const maxAllowed = it.actualQty > 0 ? it.actualQty : 999999;
+          const s = Math.max(0, Math.min(maxAllowed, Number.isFinite(sample) ? Math.floor(sample) : 0));
+          const r = s > 0 ? Math.max(0, Math.min(s, Number.isFinite(reject) ? Math.floor(reject) : 0)) : 0;
           const p = Math.max(0, s - r);
-          const pct = Number(((r / s) * 100).toFixed(2));
+          const pct = s > 0 ? Number(((r / s) * 100).toFixed(2)) : 0;
           return {
             ...it,
             sampleSize: s,
             passQty: p,
             rejectQty: r,
             rejectionPercent: pct,
-            defectDetail: defectDetail !== undefined ? defectDetail : (it.defectDetail || 'Nil - All parts pass visual & physical checks')
+            defectDetail: defectDetail !== undefined ? defectDetail : (it.defectDetail || '')
           };
         }
         return it;
@@ -1180,8 +1359,9 @@ export const QAView: React.FC = () => {
       const totalReject = updatedItems.reduce((acc, it) => acc + (it.rejectQty || 0), 0);
       const totalPass = Math.max(0, totalSample - totalReject);
       const overallRate = totalSample > 0 ? Number(((totalReject / totalSample) * 100).toFixed(2)) : 0;
-      // Strict 1% Batch Rejection Threshold Check
-      const isBatchRejected = totalSample > 0 && (totalReject / totalSample) >= 0.01;
+      const anyItemOverLimit = updatedItems.some(it => (it.sampleSize || 0) > 0 && (it.rejectionPercent || 0) >= 1.0);
+      const isBatchRejected = (totalSample > 0 && overallRate >= 1.0) || anyItemOverLimit;
+      const countsChanged = prev.sampleSize !== totalSample || prev.rejectQty !== totalReject;
       const defectSummary = updatedItems
         .filter(it => (it.rejectQty || 0) > 0)
         .map(it => `${it.materialName}: ${it.defectDetail || `${it.rejectQty} rejects`}`)
@@ -1195,18 +1375,42 @@ export const QAView: React.FC = () => {
         rejectQty: totalReject,
         rejectionPercent: overallRate,
         rejectionDetail: defectSummary,
-        status: isBatchRejected ? 'Rejected' : 'Accepted'
+        status: countsChanged
+          ? (isBatchRejected ? 'Rejected' : prev.hasDiscrepancy ? 'Hold' : 'Accepted')
+          : prev.status
       };
     });
   };
 
   const handleMasterIqcSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (iqcModalStep !== 2) {
+      setIqcFormError(null);
+      setIqcModalStep(2);
+      return;
+    }
+
+    const hasMissingSample = masterIqcForm.verifiedItems.some(it => (it.actualQty || 0) > 0 && (it.sampleSize || 0) <= 0);
+    if (hasMissingSample) {
+      setIqcFormError('Har item ka Sample Size manually enter karein (kam se kam 1).');
+      return;
+    }
 
     const now = new Date();
     const generatedDate = now.toISOString().split('T')[0];
     const generatedTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
     const generatedTimestamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${generatedTime}`;
+
+    const normalizedItems = masterIqcForm.verifiedItems.map(it => ({
+      ...it,
+      defectDetail: it.defectDetail?.trim() || ((it.rejectQty || 0) > 0 ? `${it.rejectQty} pcs rejected during sampling` : 'Nil - All parts pass visual & physical checks')
+    }));
+    const defaultRemarks =
+      masterIqcForm.status === 'Rejected'
+        ? `Batch rejected (${masterIqcForm.rejectionPercent}% defects ≥ 1.0% limit). Return to Vendor.`
+        : masterIqcForm.status === 'Hold'
+          ? 'Lot placed on Hold pending verification / shortage resolution.'
+          : 'Material meets all quality specs. Approved for Stores GRN.';
 
     const recordToSave: IQCInspectionRecord = {
       reportNo: masterIqcForm.reportNo,
@@ -1236,18 +1440,18 @@ export const QAView: React.FC = () => {
       hasDiscrepancy: masterIqcForm.hasDiscrepancy,
       discrepancyReportedToProductionManager: masterIqcForm.discrepancyReportedToProductionManager,
       productionManagerNote: masterIqcForm.productionManagerNote,
-      items: masterIqcForm.verifiedItems,
+      items: normalizedItems,
       aspects: masterIqcForm.aspects,
       sampleSize: masterIqcForm.sampleSize,
       sampledQty: masterIqcForm.sampleSize,
       passQty: masterIqcForm.passQty,
       rejectQty: masterIqcForm.rejectQty,
       rejectionPercent: masterIqcForm.rejectionPercent,
-      rejectionDetail: masterIqcForm.rejectionDetail,
-      rootCause: masterIqcForm.rootCause,
-      correctiveAction: masterIqcForm.correctiveAction,
-      preventiveAction: masterIqcForm.preventiveAction,
-      remarks: masterIqcForm.remarks,
+      rejectionDetail: masterIqcForm.rejectionDetail || 'Nil - All parts pass visual and physical checks',
+      rootCause: masterIqcForm.rootCause.trim() || (masterIqcForm.status === 'Accepted' ? 'N/A - Compliant material' : 'Pending vendor root cause analysis'),
+      correctiveAction: masterIqcForm.correctiveAction.trim() || (masterIqcForm.status === 'Accepted' ? 'N/A' : 'Vendor sorting / replacement initiated'),
+      preventiveAction: masterIqcForm.preventiveAction.trim() || (masterIqcForm.status === 'Accepted' ? 'Standard storage and handling maintained' : 'Pre-dispatch inspection tightened at vendor end'),
+      remarks: masterIqcForm.remarks.trim() || defaultRemarks,
       deltaEValue: masterIqcForm.deltaEValue,
       status: masterIqcForm.status,
       preparedBy: masterIqcForm.preparedBy,
@@ -1594,209 +1798,154 @@ export const QAView: React.FC = () => {
 
   const isDeltaEPass = fpaForm.deltaE <= (fpaForm.deltaToleranceLimit !== undefined ? fpaForm.deltaToleranceLimit : 0.70);
 
+  const activeGateSubInfo = (() => {
+    if (activeSubTab === 'IQC') {
+      return {
+        current: iqcViewTab,
+        onChange: (next: 'PENDING' | 'COMPLETED') => {
+          setIqcViewTab(next);
+          setGlobalSubTab(next);
+        },
+        pendingCount: pendingInwards.length,
+        completedCount: iqcRecords.filter(r => matchesPlant(r.plant, activePlant)).length,
+        pendingLabel: 'Pending Inward',
+        completedLabel: 'IQC Reports'
+      };
+    }
+    if (activeSubTab === 'FPA') {
+      return {
+        current: fpaViewTab,
+        onChange: setFpaViewTab,
+        pendingCount: pendingFpaJobs.length,
+        completedCount: fpaRecords.filter(r => matchesPlant(r.plant, activePlant)).length,
+        pendingLabel: 'Pending Golden',
+        completedLabel: 'FPA Reports'
+      };
+    }
+    if (activeSubTab === 'IPQC') {
+      return {
+        current: ipqcViewTab,
+        onChange: setIpqcViewTab,
+        pendingCount: activeIpqcJobs.length,
+        completedCount: groupedIpqcJobCards.length,
+        pendingLabel: 'Active Lines',
+        completedLabel: 'Audit Logs'
+      };
+    }
+    if (activeSubTab === 'OQC') {
+      return {
+        current: oqcViewTab,
+        onChange: setOqcViewTab,
+        pendingCount: readyOqcModelRows.length,
+        completedCount: qualityReleases.filter(r => matchesPlant(r.plant, activePlant)).length,
+        pendingLabel: 'Ready Lots',
+        completedLabel: 'OQC Reports'
+      };
+    }
+    if (activeSubTab === 'PDI') {
+      return {
+        current: pdiViewTab,
+        onChange: setPdiViewTab,
+        pendingCount: pendingPdiReleases.length,
+        completedCount: clearedPdiReleases.length,
+        pendingLabel: 'Ready for PDI',
+        completedLabel: 'Cleared Certs'
+      };
+    }
+    return null;
+  })();
+
+  const handleSelectQaTab = (tab: QaTabKey) => {
+    setActiveSubTab(tab);
+    setGlobalSubTab(tab);
+    setSearchQuery('');
+    setIsFilterOpen(false);
+  };
+
   return (
-    <div className="space-y-4 sm:space-y-6">
-      {/* Header Banner - Dedicated IQC Persona Layout */}
-      <div className="bg-white rounded-[20px] sm:rounded-[24px] p-4 sm:p-6 border border-[#ececec] shadow-xs sm:shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mb-1.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] sm:text-[11px] font-mono uppercase tracking-widest font-bold">
-              PK-QA-IQC-001 • INCOMING QUALITY CONTROL (IQC)
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[11px] font-semibold">
-              👤 {currentUser.name} ({currentUser.roleTitle || 'IQC Inspector'})
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono font-bold">
-              📍 {activePlant}
-            </span>
-          </div>
-          <h1 className="text-xl sm:text-3xl font-serif font-normal text-[#17191c] tracking-tight">
-            Incoming Quality Control (IQC) Hub
-          </h1>
-          <p className="text-[11px] sm:text-xs text-[#777b86] mt-1">
-            Real-Time Gate Inward Physical Verification, Shortage Detection, 7 Core Aspects Inspection & Master Reports
-          </p>
-        </div>
-      </div>
-
-      {/* Quality Assurance Active Work Queue Banner */}
-      <div className="bg-gradient-to-r from-[#faf7ed] via-white to-white rounded-[22px] p-4 sm:p-5 border border-[#f4e5be] shadow-2xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5 text-[#8a6521]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs sm:text-sm font-bold text-[#17191c] font-sans">
-                  Active Production Quality Gates (Shop Floor Live Clearances)
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                  Shop Floor Sync
-                </span>
-              </div>
-              <p className="text-xs text-[#777b86] mt-0.5">
-                Quality gates requiring inspector verification before loading conveyor and prior to mass spraying.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSubTab('PIR');
-                setGlobalSubTab('PIR');
-                const pendingJc = jobCards.find(j => {
-                  const isClosed = j.status === 'Completed' || j.status === 'Closed' || j.status === 'Target Met';
-                  return !isClosed && !preProductionReports.some(p => p.jobCardNo === j.jobCardNo && p.overallResult === 'Passed');
-                });
-                setSelectedJcForPir(pendingJc || jobCards[0] || null);
-                setShowPirModal(true);
-              }}
-              className="px-3.5 py-2 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs active:scale-95"
-              title="Click to switch to Gate 1 PIR list & perform check"
-            >
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-              <span>Gate 1: {pirPendingCount} PIR Due</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSubTab('FPA');
-                setGlobalSubTab('FPA');
-                setSelectedJcForFpa(pendingFpaJobs[0] || null);
-                if (pendingFpaJobs.length > 0) {
-                  setShowFpaModal(true);
-                }
-              }}
-              className="px-3.5 py-2 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-300 text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs active:scale-95"
-              title="Click to switch to Gate 2 FPA list & perform Golden test"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              <span>Gate 2: {fpaPendingCount} FPA Due</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSubTab('IPQC');
-                setGlobalSubTab('IPQC');
-              }}
-              className="px-3.5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs active:scale-95"
-              title="Click to switch to Gate 3 IPQC Line Audits list"
-            >
-              <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-              <span>Gate 3: {activeIpqcJobs.length} Lines Active</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSubTab('OQC');
-                setGlobalSubTab('OQC');
-              }}
-              className="px-3.5 py-2 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-2xs active:scale-95"
-              title="Click to switch to Gate 4 Outward OQC Release list"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Gate 4: {oqcPendingCount > 0 ? `${oqcPendingCount} OQC Due` : 'Release Desk'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Master Quality Gates Navigation Tab Bar */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+    <div className="space-y-4">
+      {/* Master Quality Gates Canvas Tabs — PaintKing Business Theme */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         <button
           type="button"
-          onClick={() => { setActiveSubTab('IQC'); setGlobalSubTab('IQC'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
+          onClick={() => handleSelectQaTab('IQC')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
             activeSubTab === 'IQC'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Package className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gate 0: Inward Material (IQC)</span>
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-mono bg-[#f4e5be]/60 text-[#8a6521]">
-            {pendingInwards.length} Due • {iqcRecords.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => { setActiveSubTab('PIR'); setGlobalSubTab('PIR'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
-            activeSubTab === 'PIR'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-          }`}
-        >
-          <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gate 1: Pre-Production (PIR)</span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
-            pirPendingCount > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-gray-100 text-gray-700'
+          <Package className={`w-3.5 h-3.5 ${activeSubTab === 'IQC' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Inward (IQC)</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            pendingInwards.length > 0
+              ? 'bg-amber-100 text-amber-900'
+              : activeSubTab === 'IQC' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {pirPendingCount > 0 ? `${pirPendingCount} Due` : `${preProductionReports.length}`}
+            {pendingInwards.length > 0 ? `${pendingInwards.length} Due` : iqcRecords.filter(r => matchesPlant(r.plant, activePlant)).length}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => { setActiveSubTab('FPA'); setGlobalSubTab('FPA'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
+          onClick={() => handleSelectQaTab('FPA')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
             activeSubTab === 'FPA'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gate 2: Golden Part (FPA)</span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
-            fpaPendingCount > 0 ? 'bg-blue-100 text-blue-900 border border-blue-300' : 'bg-gray-100 text-gray-700'
+          <Sparkles className={`w-3.5 h-3.5 ${activeSubTab === 'FPA' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Golden (FPA)</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            fpaPendingCount > 0
+              ? 'bg-amber-100 text-amber-900'
+              : activeSubTab === 'FPA' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {fpaPendingCount > 0 ? `${fpaPendingCount} Due` : `${fpaRecords.length}`}
+            {fpaPendingCount > 0 ? `${fpaPendingCount} Due` : fpaRecords.filter(r => matchesPlant(r.plant, activePlant)).length}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => { setActiveSubTab('IPQC'); setGlobalSubTab('IPQC'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
+          onClick={() => handleSelectQaTab('IPQC')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
             activeSubTab === 'IPQC'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gate 3: In-Process (IPQC)</span>
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#f4e5be]/60 text-[#8a6521]">
-            {ipqcRecords.length} Audits
+          <Clock className={`w-3.5 h-3.5 ${activeSubTab === 'IPQC' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>In-Process (IPQC)</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeSubTab === 'IPQC' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {ipqcRecords.filter(r => matchesPlant(r.plant, activePlant)).length}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => { setActiveSubTab('OQC'); setGlobalSubTab('OQC'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
+          onClick={() => handleSelectQaTab('OQC')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
             activeSubTab === 'OQC'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gate 4: OQC Inspection &amp; Reports</span>
+          <CheckCircle2 className={`w-3.5 h-3.5 ${activeSubTab === 'OQC' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Outward (OQC)</span>
           {(() => {
             const totalApproved = qualityReleases.filter(
               r => matchesPlant(r.plant, activePlant) && r.oqcStatus === 'Accepted'
             ).length;
             return (
-              <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
-                readyOqcModelRows.length > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-[#f4e5be]/60 text-[#8a6521]'
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                readyOqcModelRows.length > 0
+                  ? 'bg-amber-100 text-amber-900'
+                  : activeSubTab === 'OQC' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
               }`}>
-                {readyOqcModelRows.length > 0 ? `${readyOqcModelRows.length} Due • ${totalApproved}` : `${totalApproved} Reports`}
+                {readyOqcModelRows.length > 0 ? `${readyOqcModelRows.length} Due` : totalApproved}
               </span>
             );
           })()}
@@ -1804,400 +1953,450 @@ export const QAView: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => { setActiveSubTab('PDI'); setGlobalSubTab('PDI'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
+          onClick={() => handleSelectQaTab('PDI')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
             activeSubTab === 'PDI'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Truck className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gate 5: Pre-Dispatch (PDI)</span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
-            pdiPendingCount > 0 ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-[#f4e5be]/60 text-[#8a6521]'
+          <Truck className={`w-3.5 h-3.5 ${activeSubTab === 'PDI' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Dispatch (PDI)</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            pdiPendingCount > 0
+              ? 'bg-amber-100 text-amber-900'
+              : activeSubTab === 'PDI' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {pdiPendingCount > 0 ? `${pdiPendingCount} Due • ${clearedPdiReleases.length}` : `${clearedPdiReleases.length} Cleared`}
+            {pdiPendingCount > 0 ? `${pdiPendingCount} Due` : clearedPdiReleases.length}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => { setActiveSubTab('CALIBRATION'); setGlobalSubTab('CALIBRATION'); }}
-          className={`px-4 py-2.5 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer shrink-0 shadow-2xs active:scale-95 ${
+          onClick={() => handleSelectQaTab('CALIBRATION')}
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 ${
             activeSubTab === 'CALIBRATION'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] ring-1 ring-[#c09748]/20'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Wrench className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Gauges & Calibration Master</span>
-          <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
+          <Wrench className={`w-3.5 h-3.5 ${activeSubTab === 'CALIBRATION' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Calibration</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
             calibrationList.some(c => c.status === 'Overdue (Locked)')
-              ? 'bg-rose-100 text-rose-900 border border-rose-300'
+              ? 'bg-rose-100 text-rose-900'
               : calibrationList.some(c => c.status === 'Due Soon')
-              ? 'bg-amber-100 text-amber-900 border border-amber-300'
-              : 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                ? 'bg-amber-100 text-amber-900'
+                : activeSubTab === 'CALIBRATION' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {calibrationList.filter(c => c.status === 'Calibrated (Valid)').length}/{calibrationList.length} Valid
+            {calibrationList.filter(c => c.status === 'Calibrated (Valid)').length}/{calibrationList.length}
           </span>
         </button>
-
       </div>
+
+      {/* Unified QA Gate Container (IQC, FPA, IPQC, OQC, PDI) */}
+      {activeSubTab !== 'CALIBRATION' && (
+        <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+          {/* Unified Toolbar: Serif Title Summary + Compact Search + Filter Trigger */}
+          <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
+            <div className="hidden md:flex items-center gap-2 shrink-0">
+              <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+                {getQaTabTitleSummary()}
+              </span>
+            </div>
+
+            <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
+              <div className="relative flex-1 min-w-0 md:max-w-[280px]">
+                <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
+                  <Search className="w-3.5 h-3.5 text-[#777b86]" />
+                </div>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder={getQaSearchPlaceholder()}
+                  style={{ paddingLeft: '28px' }}
+                  className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute inset-y-0 right-0 pr-2.5 sm:pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <FilterToggleButton
+                isOpen={isFilterOpen}
+                onToggle={() => setIsFilterOpen(prev => !prev)}
+                activeCount={activeFilterCount}
+              />
+            </div>
+          </div>
+
+          <ActiveFilterChips
+            filters={activeFilters}
+            onChange={setActiveFilters}
+            onOpenFilter={() => setIsFilterOpen(true)}
+            statusOptions={tabFilterConfig.statusOptions}
+          />
+
+          <ListFilterModal
+            isOpen={isFilterOpen}
+            onClose={() => setIsFilterOpen(false)}
+            filters={activeFilters}
+            onApply={setActiveFilters}
+            title={tabFilterConfig.title}
+            partyOptions={tabFilterConfig.partyOptions}
+            partyLabel={tabFilterConfig.partyLabel}
+            dateLabel={tabFilterConfig.dateLabel}
+            statusLabel={tabFilterConfig.statusLabel}
+            statusOptions={tabFilterConfig.statusOptions}
+            getMatchCount={getDraftMatchCount}
+          />
+
+          {/* Unified Pending / Completed Inner Switcher */}
+          {activeGateSubInfo && (
+            <div className="px-3 sm:px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => activeGateSubInfo.onChange('PENDING')}
+                  className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    activeGateSubInfo.current === 'PENDING'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <Clock className={`w-3.5 h-3.5 ${activeGateSubInfo.current === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>{activeGateSubInfo.pendingLabel}</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                    activeGateSubInfo.pendingCount > 0
+                      ? (activeGateSubInfo.current === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900')
+                      : 'bg-white text-[#777b86]'
+                  }`}>
+                    {activeGateSubInfo.pendingCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => activeGateSubInfo.onChange('COMPLETED')}
+                  className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                    activeGateSubInfo.current === 'COMPLETED'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <CheckCircle2 className={`w-3.5 h-3.5 ${activeGateSubInfo.current === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>{activeGateSubInfo.completedLabel}</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                    activeGateSubInfo.current === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                  }`}>
+                    {activeGateSubInfo.completedCount}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
 
       {/* IQC SECTION HEADER & SUB-TABS */}
       {activeSubTab === 'IQC' && (
-        <div className="space-y-4 sm:space-y-6">
-      {/* 3 Dedicated IQC Standard Specification Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-        <div 
-          onClick={() => { setIqcViewTab('PENDING'); setGlobalSubTab('PENDING'); setActiveSubTab('IQC'); }}
-          className="p-4 sm:p-5 rounded-[16px] sm:rounded-[20px] bg-white border border-[#ececec] hover:border-[#c09748] shadow-xs flex items-center justify-between gap-3.5 cursor-pointer transition active:scale-[0.98]"
-          title="Click to view pending Gate Inward Ingest queue"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="p-2.5 sm:p-3 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
-              <Package className="w-4 h-4 sm:w-5 sm:h-5 text-[#c09748]" />
-            </div>
-            <div>
-              <div className="text-[11px] sm:text-[11px] font-bold text-[#777b86] uppercase tracking-[0.14em]">Gate Inward Ingest</div>
-              <div className="text-base sm:text-lg font-serif font-normal text-[#17191c]">
-                {pendingInwards.length} Pending / {materialInwardLogs.length} Total
-              </div>
-              <div className="text-[11px] text-[#777b86]">Real-time Security Inward Sync</div>
-            </div>
-          </div>
-          <span className="text-[11px] underline font-sans text-[#8a6521] shrink-0">Inspect &rarr;</span>
-        </div>
-
-        <div 
-          onClick={() => { setIqcViewTab('COMPLETED'); setGlobalSubTab('COMPLETED'); setActiveSubTab('IQC'); }}
-          className="p-4 sm:p-5 rounded-[16px] sm:rounded-[20px] bg-white border border-[#ececec] hover:border-[#c09748] shadow-xs flex items-center justify-between gap-3.5 cursor-pointer transition active:scale-[0.98]"
-          title="Click to view completed IQC Master Reports"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="p-2.5 sm:p-3 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
-              <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#c09748]" />
-            </div>
-            <div>
-              <div className="text-[11px] sm:text-[11px] font-bold text-[#777b86] uppercase tracking-[0.14em]">IQC Inspection Standard</div>
-              <div className="text-base sm:text-lg font-serif font-normal text-[#17191c]">PK-QA-IQC-001</div>
-              <div className="text-[11px] text-[#777b86]">{iqcRecords.length} Verified Reports</div>
-            </div>
-          </div>
-          <span className="text-[11px] underline font-sans text-[#8a6521] shrink-0">Reports &rarr;</span>
-        </div>
-
-        <div 
-          className="p-4 sm:p-5 rounded-[16px] sm:rounded-[20px] bg-white border border-[#ececec] shadow-xs flex items-center justify-between gap-3.5"
-          title="20% Substrate Sampling & 1% Lot Rejection Rule"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="p-2.5 sm:p-3 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
-              <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-[#c09748]" />
-            </div>
-            <div>
-              <div className="text-[11px] sm:text-[11px] font-bold text-[#777b86] uppercase tracking-[0.14em]">20% Sampling Rule</div>
-              <div className="text-base sm:text-lg font-serif font-normal text-[#17191c]">20% Sample • &lt;1% Defect Limit</div>
-              <div className="text-[11px] text-[#777b86]">7 Core Aspects Inspection</div>
-            </div>
-          </div>
-          <span className="text-[11px] font-mono text-[#8a6521] font-bold shrink-0">IATF SOP</span>
-        </div>
-      </div>
-
-      {/* Dedicated IQC Tab Switcher & Inline Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-        {/* IQC SubTab Switcher Buttons (Champagne Gold, No Black Background!) */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-          <button
-            onClick={() => { setIqcViewTab('PENDING'); setGlobalSubTab('PENDING'); }}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              iqcViewTab === 'PENDING'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <Clock className={`w-3.5 h-3.5 ${iqcViewTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>1. Pending Jobs (Awaiting IQC)</span>
-            <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-              pendingInwards.length > 0 
-                ? (iqcViewTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900 border border-amber-300')
-                : 'bg-[#f2f2f3] text-[#777b86]'
-            }`}>
-              {pendingInwards.length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => { setIqcViewTab('COMPLETED'); setGlobalSubTab('COMPLETED'); }}
-            className={`px-3.5 sm:px-4 py-2 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-              iqcViewTab === 'COMPLETED'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-            }`}
-          >
-            <CheckCircle2 className={`w-3.5 h-3.5 ${iqcViewTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-            <span>2. Completed Jobs (IQC Reports & PDF)</span>
-            <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-              iqcViewTab === 'COMPLETED'
-                ? 'bg-[#f4e5be] text-[#8a6521]'
-                : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-            }`}>
-              {iqcRecords.length}
-            </span>
-          </button>
-        </div>
-
-        {/* Inline Compact Search Bar (Right Aligned) */}
-        <div className="relative flex-1 sm:max-w-md">
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search className="w-3.5 h-3.5 text-[#777b86]" />
-          </div>
-          <input
-            type="text"
-            value={iqcSearchQuery}
-            onChange={e => setIqcSearchQuery(e.target.value)}
-            placeholder={
-              iqcViewTab === 'PENDING'
-                ? 'Search Pending Challan, Party, Material...'
-                : 'Search IQC Report No, Vendor, Part Code...'
-            }
-            style={{ paddingLeft: '32px' }}
-            className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-          />
-          {iqcSearchQuery && (
-            <button
-              type="button"
-              onClick={() => setIqcSearchQuery('')}
-              className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
+        <div className="p-3 sm:p-4 space-y-4">
 
       {/* TAB 0A: PENDING MATERIAL INWARDS (AWAITING IQC INSPECTION) */}
       {iqcViewTab === 'PENDING' && (
-        <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-mono uppercase font-bold tracking-wider whitespace-nowrap">
-                  GATE 0 • PENDING INWARD IQC QUEUE
-                </span>
-                <span className="text-xs text-[#777b86]">
-                  Materials arrived at security gate awaiting physical count, surface check & sampling
-                </span>
-              </div>
-              <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                Pending Material Inward Shipments ({filteredPendingInwards.length})
-              </h3>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
-                {filteredPendingInwards.length} Inwards Awaiting IQC
-              </span>
-            </div>
-          </div>
-
+        <div className="space-y-3">
           {filteredPendingInwards.length === 0 ? (
-            <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-              <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                <ShieldCheck className="w-6 h-6" />
-              </div>
-              <h4 className="font-serif text-base text-[#17191c]">All Inwards Cleared for Inwarding</h4>
-              <p className="text-xs text-[#777b86]">No inward shipments are currently pending Gate 0 IQC Inspection.</p>
+            <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+              <ShieldCheck className="w-8 h-8 text-[#c09748] mx-auto" />
+              <h4 className="font-serif text-base text-[#17191c]">All Inwards Cleared</h4>
+              <p className="text-xs text-[#777b86]">No inward shipments matching the current filter or search criteria.</p>
+              {(searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
             </div>
           ) : (
-            <div className="space-y-3">
-              {/* Mobile Touch Cards (< 640px) */}
-              <div className="block sm:hidden space-y-3">
-                {filteredPendingInwards.map(inw => (
-                  <div key={inw.srNo} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                      <span className="font-mono font-bold text-[#c09748]">{inw.srNo}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap">
-                        Awaiting IQC
-                      </span>
-                    </div>
-                    <div className="text-sm font-serif font-normal text-[#17191c]">{inw.partyName}</div>
-                    <div className="text-[#777b86] text-[11px]">{inw.descriptionOfMaterial}</div>
-                    <div className="flex items-center justify-between pt-1 border-t border-[#ececec]">
-                      <span className="font-mono text-[11px] text-[#777b86] whitespace-nowrap">Challan: {inw.quantity} {inw.unit || 'Pcs'}</span>
-                      <button
-                        type="button"
-                        onClick={() => openMasterIqcForInward(inw)}
-                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                        <span>Inspect Substrate &rarr;</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Desktop Table (>= 640px) */}
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse min-w-[760px]">
-                  <thead>
-                    <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                      <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Inward Ref & Date</th>
-                      <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Supplier / Party</th>
-                      <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Material Description</th>
-                      <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Challan Quantity</th>
-                      <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Gate Status</th>
-                      <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
+            <>
+              {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[20%]">INWARD REF</th>
+                      <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[30%]">SUPPLIER / PARTY</th>
+                      <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ececec]">
-                    {filteredPendingInwards.map(inw => (
-                      <tr key={inw.srNo} className="hover:bg-[#fafafb] transition">
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{inw.srNo}</span>
-                          <div className="text-[11px] text-[#777b86] mt-0.5">{inw.date ? formatDateDDMMYYYY(inw.date) : ''}</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{inw.partyName}</div>
-                          <div className="text-[11px] text-[#777b86] font-mono mt-0.5 whitespace-nowrap">Challan: {inw.challanNo}</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="text-xs sm:text-[13px] text-[#17191c] max-w-sm font-normal leading-normal">{inw.descriptionOfMaterial}</div>
-                          <div className="text-[11px] text-[#777b86] mt-0.5">{inw.materialCategory || 'Party Substrate'}</div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-xs sm:text-[13px] text-[#17191c] whitespace-nowrap">
-                          {inw.quantity} {inw.unit || 'Pcs'}
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap inline-flex items-center">
-                            Awaiting IQC
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => openMasterIqcForInward(inw)}
-                            className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>Inspect Substrate &rarr;</span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredPendingInwards.map(inw => {
+                      const isUnread = Boolean(inw.srNo) && isQaRecordUnread(`IQC_INW:${inw.srNo}`);
+                      return (
+                        <tr key={inw.srNo} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New inward shipment awaiting IQC" />
+                              <span className="truncate">{inw.srNo}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {inw.date ? formatDateDDMMYYYY(inw.date) : '-'}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={inw.partyName}>
+                            {inw.partyName}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                            {Number(inw.quantity || inw.totalQuantity || 0).toLocaleString('en-IN')} {inw.unit || 'Pcs'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`IQC_INW:${inw.srNo}`);
+                                  setSelectedPendingInwardForView(inw);
+                                }}
+                                className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span className="hidden xl:inline">Details</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`IQC_INW:${inw.srNo}`);
+                                  openMasterIqcForInward(inw);
+                                }}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                <span>Inspect</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-            </div>
+
+              {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                {filteredPendingInwards.map(inw => {
+                  const isUnread = Boolean(inw.srNo) && isQaRecordUnread(`IQC_INW:${inw.srNo}`);
+                  return (
+                    <div key={inw.srNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                      {/* Row 1: Inward Ref + Date */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} title="New inward shipment" />
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">{inw.srNo}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {inw.date ? formatDateDDMMYYYY(inw.date) : '-'}
+                        </span>
+                      </div>
+
+                      {/* Row 2: Party + Challan */}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{inw.partyName}</div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">{inw.challanNo || '-'}</span>
+                      </div>
+
+                      {/* Row 3: Material + Qty */}
+                      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                        <span className="text-[#777b86] truncate">{inw.descriptionOfMaterial || inw.materialCategory || 'Substrate'}</span>
+                        <span className="font-mono font-bold text-[#17191c] shrink-0">
+                          {Number(inw.quantity || inw.totalQuantity || 0).toLocaleString('en-IN')} {inw.unit || 'Pcs'}
+                        </span>
+                      </div>
+
+                      {/* Row 4: Status + Details & Inspect */}
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-[11px] text-amber-800">Awaiting IQC</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markQaRecordSeen(`IQC_INW:${inw.srNo}`);
+                              setSelectedPendingInwardForView(inw);
+                            }}
+                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>Details</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markQaRecordSeen(`IQC_INW:${inw.srNo}`);
+                              openMasterIqcForInward(inw);
+                            }}
+                            className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-[#8a6521]" />
+                            <span>Inspect</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       )}
 
       {/* TAB 0B: COMPLETED IQC MASTER REPORTS */}
       {iqcViewTab === 'COMPLETED' && (
-        <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-mono uppercase font-bold tracking-wider whitespace-nowrap">
-                  PK-QA-IQC-001 • MASTER IQC REGISTER
-                </span>
-                <span className="text-xs text-[#777b86]">
-                  Completed substrate incoming inspection reports & digital acceptance certificates
-                </span>
-              </div>
-              <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                Completed Inspection Reports ({filteredIqcRecords.length})
-              </h3>
+        <div className="space-y-3">
+          {filteredIqcRecords.length === 0 ? (
+            <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+              <FileText className="w-8 h-8 text-[#979799] mx-auto" />
+              <h4 className="font-serif text-base text-[#17191c]">No IQC Reports Found</h4>
+              <p className="text-xs text-[#777b86]">No completed IQC reports match your current filter or search criteria.</p>
+              {(searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={openMasterIqcForNewReport}
-              disabled={pendingInwards.length === 0}
-              title={pendingInwards.length === 0 ? 'Requires a Pending Gate Inward entry first' : 'Inspect next pending Gate Inward shipment'}
-              className={`px-4 py-2 rounded-full border text-xs font-semibold shadow-2xs transition inline-flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap shrink-0 ${
-                pendingInwards.length === 0
-                  ? 'bg-[#fafafb] text-[#979799] border-[#ececec] cursor-not-allowed'
-                  : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4] cursor-pointer active:scale-95'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-              <span>{pendingInwards.length > 0 ? `+ Inspect Next Inward (${pendingInwards.length})` : 'Awaiting Gate Inward'}</span>
-            </button>
-          </div>
+          ) : (
+            <>
+              {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[20%]">REPORT NO</th>
+                      <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[32%]">VENDOR / CUSTOMER</th>
+                      <th className="py-2.5 px-2.5 w-[14%] text-right">VERIFIED QTY</th>
+                      <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredIqcRecords.map(rec => {
+                      const isUnread = Boolean(rec.reportNo) && isQaRecordUnread(`IQC_REP:${rec.reportNo}`);
+                      const isAccepted = rec.status === 'Accepted' || rec.status === 'Passed';
+                      const isRejected = rec.status === 'Rejected';
+                      const accQty = rec.acceptedQuantity ?? rec.invQuantity ?? rec.totalQty ?? 0;
+                      const unit = rec.uom || rec.unit || 'Pcs';
 
-          {/* Desktop Table View */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse min-w-[760px]">
-              <thead>
-                <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                  <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Report No & Date</th>
-                  <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Vendor / Customer</th>
-                  <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Part Code & Description</th>
-                  <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Verified Quantity</th>
-                  <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">IQC Result</th>
-                  <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ececec]">
-                {filteredIqcRecords.map(rec => (
-                  <tr key={rec.reportNo} className="hover:bg-[#fafafb] transition">
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{rec.reportNo}</span>
-                      <div className="text-[11px] text-[#777b86] mt-0.5">{rec.inspectionDate || rec.date ? formatDateDDMMYYYY(rec.inspectionDate || rec.date) : ''}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{rec.vendorCustomer || rec.supplierCustomer}</div>
-                      <div className="text-[11px] text-[#777b86] font-mono mt-0.5 whitespace-nowrap">Challan: {rec.invoiceChallanNo}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <div className="text-xs sm:text-[13px] text-[#17191c] font-normal">{rec.partDescription || rec.partComponent || rec.partCode}</div>
-                      <div className="text-[11px] text-[#777b86] font-mono mt-0.5 whitespace-nowrap">Batch: {rec.batchNo || 'N/A'}</div>
-                    </td>
-                    <td className="py-2.5 px-3 text-center whitespace-nowrap font-mono text-xs sm:text-[13px]">
-                      <span className="font-bold text-emerald-800">{rec.acceptedQuantity ?? rec.invQuantity ?? rec.totalQty ?? 0}</span> / {rec.invQuantity ?? rec.totalQty ?? 0} {rec.uom || rec.unit || 'Pcs'}
-                    </td>
-                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center ${
-                        rec.status === 'Accepted' || rec.status === 'Passed'
-                          ? 'bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]'
-                          : rec.status === 'Part Accepted'
-                          ? 'bg-blue-50 border border-blue-200 text-blue-800'
-                          : rec.status === 'Hold'
-                          ? 'bg-amber-100 border border-amber-300 text-amber-900'
-                          : 'bg-rose-50 border border-rose-200 text-rose-800'
-                      }`}>
-                        {rec.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1.5">
+                      return (
+                        <tr key={rec.reportNo} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New IQC report" />
+                              <span className="truncate">{rec.reportNo}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {rec.inspectionDate || rec.date ? formatDateDDMMYYYY(rec.inspectionDate || rec.date) : '-'}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={rec.vendorCustomer || rec.supplierCustomer}>
+                            {rec.vendorCustomer || rec.supplierCustomer}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
+                            <span className={isRejected ? 'text-rose-700' : isAccepted ? 'text-[#8a6521]' : 'text-amber-800'}>
+                              {Number(accQty).toLocaleString('en-IN')} {unit}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markQaRecordSeen(`IQC_REP:${rec.reportNo}`);
+                                setSelectedIqcReportForView(rec);
+                              }}
+                              className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                {filteredIqcRecords.map(rec => {
+                  const isUnread = Boolean(rec.reportNo) && isQaRecordUnread(`IQC_REP:${rec.reportNo}`);
+                  const isAccepted = rec.status === 'Accepted' || rec.status === 'Passed';
+                  const isRejected = rec.status === 'Rejected';
+                  const accQty = rec.acceptedQuantity ?? rec.invQuantity ?? rec.totalQty ?? 0;
+                  const invQty = rec.invQuantity ?? rec.totalQty ?? 0;
+                  const unit = rec.uom || rec.unit || 'Pcs';
+
+                  return (
+                    <div key={rec.reportNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} title="New IQC report" />
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">{rec.reportNo}</span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {rec.inspectionDate || rec.date ? formatDateDDMMYYYY(rec.inspectionDate || rec.date) : '-'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">
+                          {rec.vendorCustomer || rec.supplierCustomer}
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">{rec.invoiceChallanNo || '-'}</span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                        <span className="text-[#777b86] truncate">{rec.partDescription || rec.partComponent || rec.partCode}</span>
+                        <span className="font-mono font-bold text-[#17191c] shrink-0">
+                          {Number(accQty).toLocaleString('en-IN')} / {Number(invQty).toLocaleString('en-IN')} {unit}
+                        </span>
+                      </div>
+
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                        <span className={`font-mono font-bold text-[11px] ${isRejected ? 'text-rose-700' : isAccepted ? 'text-[#8a6521]' : 'text-amber-800'}`}>
+                          {rec.status}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => setSelectedIqcReportForView(rec)}
-                          className="px-2.5 py-1 rounded-full border border-[#ececec] bg-white hover:bg-gray-50 text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs whitespace-nowrap shrink-0"
-                          title="View IQC Master Report"
+                          onClick={() => {
+                            markQaRecordSeen(`IQC_REP:${rec.reportNo}`);
+                            setSelectedIqcReportForView(rec);
+                          }}
+                          className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
                         >
-                          <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                          <span>View</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => downloadStandardIQCPdf(rec)}
-                          className="px-2.5 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs whitespace-nowrap shrink-0"
-                          title="Download Official IQC PDF"
-                        >
-                          <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>PDF</span>
+                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                          <span>View Details</span>
                         </button>
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -2206,7 +2405,7 @@ export const QAView: React.FC = () => {
 
       {/* TAB 0A: PRE-SPRAY SUBSTRATE IQC (UNIVERSAL JOB ID) */}
       {activeSubTab === 'UNIVERSAL_IQC' && (
-        <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-5">
+        <div className="p-3 sm:p-4 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
             <div>
               <div className="flex items-center gap-2">
@@ -2253,9 +2452,9 @@ export const QAView: React.FC = () => {
                   key={job.jobId}
                   className={`p-5 rounded-[20px] border transition space-y-3.5 ${
                     isIqcDone && isIqcPass 
-                      ? 'bg-emerald-50/30 border-emerald-200' 
+                      ? 'bg-[#faf7ed] border-[#f4e5be]' 
                       : isIqcDone && !isIqcPass 
-                      ? 'bg-red-50/30 border-red-200' 
+                      ? 'bg-rose-50/40 border-rose-200' 
                       : 'bg-white border-[#ececec] hover:border-[#c09748]'
                   }`}
                 >
@@ -2266,7 +2465,7 @@ export const QAView: React.FC = () => {
                           {job.jobId}
                         </span>
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                          job.materialCategory === 'Party Material' ? 'bg-[#faf3e0] text-[#8a6521]' : 'bg-blue-50 text-blue-800'
+                          job.materialCategory === 'Party Material' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]' : 'bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4]'
                         }`}>
                           {job.materialCategory}
                         </span>
@@ -2277,10 +2476,10 @@ export const QAView: React.FC = () => {
 
                     <span className={`px-3 py-1 rounded-full text-xs font-bold shrink-0 ${
                       isIqcDone && isIqcPass
-                        ? 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
                         : isIqcDone && !isIqcPass
-                        ? 'bg-red-100 text-red-800'
-                        : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                        ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                        : 'bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4]'
                     }`}>
                       {isIqcDone ? `IQC ${job.preSprayIQC?.status}` : 'Pending Pre-Spray IQC'}
                     </span>
@@ -2294,7 +2493,7 @@ export const QAView: React.FC = () => {
                     </div>
                     <div>
                       <span className="text-[#777b86] text-[11px] font-bold uppercase block">IQC Approved Pcs</span>
-                      <strong className="text-emerald-800 font-mono">
+                      <strong className="text-[#8a6521] font-mono">
                         {job.preSprayIQC ? `${job.preSprayIQC.approvedPcs} ${job.unit}` : 'Pending'}
                       </strong>
                     </div>
@@ -2322,7 +2521,7 @@ export const QAView: React.FC = () => {
                         });
                         setShowUniversalIqcModal(true);
                       }}
-                      className="px-4 py-2 rounded-full bg-[#17191c] text-[#c09748] text-xs font-bold hover:bg-black transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                      className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-2xs"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[#c09748]" />
                       <span>{isIqcDone ? 'Re-Inspect Pre-Spray IQC' : 'Perform Pre-Spray IQC Inspection'}</span>
@@ -2337,11 +2536,11 @@ export const QAView: React.FC = () => {
 
       {/* TAB 0B: STRICT FINAL QA GATEKEEPER (UNIVERSAL JOB ID) */}
       {activeSubTab === 'UNIVERSAL_QA' && (
-        <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-5">
+        <div className="p-3 sm:p-4 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
             <div>
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-mono font-bold">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-bold">
                   STRICT FINAL QA GATE
                 </span>
                 <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
@@ -2367,7 +2566,7 @@ export const QAView: React.FC = () => {
                   setShowUniversalQaModal(true);
                 }
               }}
-              className="px-4 py-2 rounded-full bg-[#17191c] text-[#c09748] text-xs font-bold shadow-xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+              className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs transition flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
             >
               <Gauge className="w-4 h-4 text-[#c09748]" />
               <span>+ Record Final QA Gatekeeper Sign-Off</span>
@@ -2385,9 +2584,9 @@ export const QAView: React.FC = () => {
                   key={job.jobId}
                   className={`p-5 rounded-[20px] border transition space-y-3.5 ${
                     isQaDone && isQaApproved 
-                      ? 'bg-emerald-50/40 border-emerald-300' 
+                      ? 'bg-[#faf7ed] border-[#f4e5be]' 
                       : isQaDone && !isQaApproved 
-                      ? 'bg-red-50/40 border-red-300' 
+                      ? 'bg-rose-50/40 border-rose-300' 
                       : 'bg-white border-[#ececec] hover:border-[#c09748]'
                   }`}
                 >
@@ -2407,12 +2606,12 @@ export const QAView: React.FC = () => {
 
                     <span className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 ${
                       isQaDone && isQaApproved
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
                         : isQaDone && !isQaApproved
-                        ? 'bg-red-100 text-red-800 border border-red-300'
+                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
                         : 'bg-amber-50 text-amber-800 border border-amber-200'
                     }`}>
-                      {isQaDone ? `QA Gate: ${job.finalQA?.overallStatus}` : '🔒 QA Locked'}
+                      {isQaDone ? `QA Gate: ${job.finalQA?.overallStatus}` : 'QA Locked'}
                     </span>
                   </div>
 
@@ -2420,19 +2619,19 @@ export const QAView: React.FC = () => {
                   <div className="grid grid-cols-3 gap-2 p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] text-xs">
                     <div>
                       <span className="text-[#777b86] text-[11px] font-bold uppercase block">Spectrophoto ΔE</span>
-                      <strong className={`font-mono ${job.finalQA && job.finalQA.deltaE <= 0.70 ? 'text-emerald-800' : 'text-[#17191c]'}`}>
+                      <strong className={`font-mono ${job.finalQA && job.finalQA.deltaE <= 0.70 ? 'text-[#8a6521]' : 'text-[#17191c]'}`}>
                         {job.finalQA ? `${job.finalQA.deltaE} (≤0.70 Pass)` : 'Not Tested'}
                       </strong>
                     </div>
                     <div>
                       <span className="text-[#777b86] text-[11px] font-bold uppercase block">Adhesion Grid</span>
-                      <strong className={`font-semibold ${job.finalQA?.adhesionTest === 'Pass' ? 'text-emerald-800' : 'text-[#17191c]'}`}>
+                      <strong className={`font-semibold ${job.finalQA?.adhesionTest === 'Pass' ? 'text-[#8a6521]' : 'text-[#17191c]'}`}>
                         {job.finalQA ? `${job.finalQA.adhesionTest} (100%)` : 'Not Tested'}
                       </strong>
                     </div>
                     <div>
                       <span className="text-[#777b86] text-[11px] font-bold uppercase block">Final Passed Qty</span>
-                      <strong className="text-emerald-800 font-mono">
+                      <strong className="text-[#8a6521] font-mono">
                         {job.finalQA ? `${job.finalQA.passedQty} ${job.unit}` : 'Pending'}
                       </strong>
                     </div>
@@ -2470,598 +2669,287 @@ export const QAView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 1: PRE-PRODUCTION INSPECTION (PIR / GATE 1) */}
-      {activeSubTab === 'PIR' && (
-        <div className="space-y-4 sm:space-y-6">
-          {/* Dedicated PIR Tab Switcher & Inline Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-            {/* SubTab Switcher Buttons */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-              <button
-                type="button"
-                onClick={() => setPirViewTab('PENDING')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  pirViewTab === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${pirViewTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>1. Incomplete / Pending Jobs</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  pendingPirJobs.length > 0 
-                    ? (pirViewTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900 border border-amber-300')
-                    : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {pendingPirJobs.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPirViewTab('COMPLETED')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  pirViewTab === 'COMPLETED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${pirViewTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>2. Completed Jobs (PIR Reports & PDF)</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  pirViewTab === 'COMPLETED'
-                    ? 'bg-[#f4e5be] text-[#8a6521]'
-                    : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                }`}>
-                  {preProductionReports.length}
-                </span>
-              </button>
-            </div>
-
-            {/* Inline Compact Search Bar */}
-            <div className="relative flex-1 sm:max-w-md">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="w-3.5 h-3.5 text-[#777b86]" />
-              </div>
-              <input
-                type="text"
-                value={pirSearchQuery}
-                onChange={e => setPirSearchQuery(e.target.value)}
-                placeholder={
-                  pirViewTab === 'PENDING'
-                    ? 'Search Pending Job Card, Customer, Part...'
-                    : 'Search PIR Report No, Customer, Part Code...'
-                }
-                style={{ paddingLeft: '32px' }}
-                className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-              />
-              {pirSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setPirSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* TAB 1A: PENDING PIR JOBS */}
-          {pirViewTab === 'PENDING' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-mono uppercase font-bold tracking-wider">
-                      GATE 1 • PRE-SPRAY PIR QUEUE
-                    </span>
-                    <span className="text-xs text-[#777b86]">
-                      Pre-spray verification: substrate de-dusting, batch verification & jigging check
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                    Pending Pre-Production Inspections ({filteredPendingPirJobs.length})
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                    {filteredPendingPirJobs.length} Jobs Awaiting PIR
-                  </span>
-                </div>
-              </div>
-
-              {filteredPendingPirJobs.length === 0 ? (
-                <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                  <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                    <ShieldCheck className="w-6 h-6" />
-                  </div>
-                  <h4 className="font-serif text-base text-[#17191c]">All Pre-Spray Substrates Cleared</h4>
-                  <p className="text-xs text-[#777b86]">No active job cards are currently pending Gate 1 Pre-Production Inspection.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {/* Mobile Touch Cards (< 640px) */}
-                  <div className="block sm:hidden space-y-3">
-                    {filteredPendingPirJobs.map(job => (
-                      <div key={job.jobCardNo} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                          <span className="font-mono font-bold text-[#c09748]">{job.jobCardNo}</span>
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                            PIR Pending
-                          </span>
-                        </div>
-                        <div className="text-sm font-serif font-normal text-[#17191c]">{job.customer}</div>
-                        <div className="text-[#777b86] text-[11px]">{job.partDescription || job.partCode} • Shade: <strong>{job.color}</strong></div>
-                        <div className="flex items-center justify-between pt-1 border-t border-[#ececec]">
-                          <span className="font-mono text-[11px] text-[#777b86]">Lot: {job.targetQty} Pcs</span>
-                          <button
-                            type="button"
-                            onClick={() => { setSelectedJcForPir(job); setShowPirModal(true); }}
-                            className="px-3 py-1.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>Perform PIR &rarr;</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Desktop Table (>= 640px) */}
-                  <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse min-w-[780px]">
-                      <thead>
-                        <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Job Card & Date</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer & Work Order</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Substrate & Shade</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Lot Quantity</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Quality Gate</th>
-                          <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ececec]">
-                        {filteredPendingPirJobs.map(job => (
-                          <tr key={job.jobCardNo} className="hover:bg-[#fafafb] transition">
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{job.jobCardNo}</span>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">{job.plannedDate || 'Scheduled'}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{job.customer}</div>
-                              <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{job.woNo}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] text-[#17191c] font-normal">{job.partDescription || job.partCode}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{job.color}</strong> • {job.boothNo || 'Booth #1'}</div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-mono font-bold text-xs sm:text-[13px] text-[#17191c] whitespace-nowrap">
-                              {job.targetQty} Pcs
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap inline-flex items-center">
-                                Pre-Spray Due
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedJcForPir(job); setShowPirModal(true); }}
-                                className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
-                              >
-                                <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Perform PIR &rarr;</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 1B: COMPLETED PIR REPORTS */}
-          {pirViewTab === 'COMPLETED' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-mono uppercase font-bold tracking-wider">
-                      PK-QA-PIR-001 • VERIFIED REGISTER
-                    </span>
-                    <span className="text-xs text-[#777b86]">
-                      All pre-production substrate inspection reports & official certificates
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                    Completed PIR Inspection Reports ({filteredPirReports.length})
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setSelectedJcForPir(jobCards[0] || null); setShowPirModal(true); }}
-                  className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95 self-start sm:self-auto"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>+ Perform PIR Check</span>
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {filteredPirReports.map(pir => (
-                  <div
-                    key={pir.reportNo}
-                    className="p-4 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] hover:border-[#c09748] transition bg-[#fafafb] space-y-3 text-xs"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="font-mono font-bold text-[#c09748] px-2.5 py-0.5 rounded-full bg-white border border-[#f4e5be] whitespace-nowrap text-[11px]">
-                          {pir.reportNo}
-                        </span>
-                        <span className="font-serif font-normal text-sm sm:text-base text-[#17191c]">{pir.customer}</span>
-                        <span className="text-[#777b86] font-mono text-[11px] whitespace-nowrap">({pir.partCode} &bull; {pir.jobCardNo})</span>
-                      </div>
-                      <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0">
-                        {(() => {
-                          const pirResult = pir.overallResult || pir.overallStatus || 'Passed';
-                          return (
-                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] sm:text-[11px] font-semibold whitespace-nowrap ${
-                              pirResult === 'Passed' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-red-50 border border-red-200 text-red-800'
-                            }`}>
-                              Result: {pirResult} (8/8 Checks)
-                            </span>
-                          );
-                        })()}
-                        <span className="text-[#777b86] font-mono text-[11px] whitespace-nowrap">{pir.date}</span>
-                        <button
-                          type="button"
-                          onClick={() => downloadStandardPreProductionPdf(pir)}
-                          className="px-3 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-medium text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                          title="Download Official Pre-Production PDF"
-                        >
-                          <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>PDF</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 p-3 sm:p-4 bg-white rounded-[14px] sm:rounded-[16px] border border-[#ececec]">
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Substrate / Material:</span>
-                        <div className="font-medium text-xs text-[#17191c] mt-0.5">{pir.substrateMaterial}</div>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Quantity Verification:</span>
-                        <div className="font-semibold text-xs text-emerald-800 mt-0.5">
-                          {pir.acceptedQty} Pcs Accepted / {pir.inspectedQty} Inspected
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Pre-Treatment Status:</span>
-                        <div className="font-mono text-xs text-[#17191c] mt-0.5">IPA Wipe &bull; De-Dusted &bull; Jigged</div>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Auditor & Approver:</span>
-                        <div className="font-medium text-[#17191c] mt-0.5 text-xs">{pir.inspectorName}</div>
-                        <div className="text-[11px] text-emerald-700 font-medium">✓ Passed for Gate 2 (FPA)</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: FIRST PART APPROVAL (FPA / GATE 2) */}
+      {/* TAB 1: FIRST PART APPROVAL (FPA / GATE 1) */}
       {activeSubTab === 'FPA' && (
-        <div className="space-y-4 sm:space-y-6">
-          {/* Dedicated FPA Tab Switcher & Inline Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-            {/* SubTab Switcher Buttons */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-              <button
-                type="button"
-                onClick={() => setFpaViewTab('PENDING')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  fpaViewTab === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${fpaViewTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>1. Incomplete / Pending Golden Parts</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  pendingFpaJobs.length > 0 
-                    ? (fpaViewTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-blue-100 text-blue-900 border border-blue-300')
-                    : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {pendingFpaJobs.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFpaViewTab('COMPLETED')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  fpaViewTab === 'COMPLETED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${fpaViewTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>2. Completed Jobs (FPA Records & PDF)</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  fpaViewTab === 'COMPLETED'
-                    ? 'bg-[#f4e5be] text-[#8a6521]'
-                    : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                }`}>
-                  {fpaRecords.length}
-                </span>
-              </button>
-            </div>
-
-            {/* Inline Compact Search Bar */}
-            <div className="relative flex-1 sm:max-w-md">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="w-3.5 h-3.5 text-[#777b86]" />
-              </div>
-              <input
-                type="text"
-                value={fpaSearchQuery}
-                onChange={e => setFpaSearchQuery(e.target.value)}
-                placeholder={
-                  fpaViewTab === 'PENDING'
-                    ? 'Search Pending Golden Part, Job Card...'
-                    : 'Search FPA Report No, Customer, Part...'
-                }
-                style={{ paddingLeft: '32px' }}
-                className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-              />
-              {fpaSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setFpaSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="p-3 sm:p-4 space-y-4">
 
           {/* TAB 2A: PENDING FPA GOLDEN PARTS */}
           {fpaViewTab === 'PENDING' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 border border-blue-300 text-[11px] font-mono uppercase font-bold tracking-wider">
-                      GATE 2 • FPA GOLDEN QUEUE
-                    </span>
-                    <span className="text-xs text-[#777b86]">
-                      Golden Sample Gate: First piece spectrophotometer ΔE ≤ 0.70 & cross-cut adhesion clearance
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                    Pending First Part Approvals ({filteredPendingFpaJobs.length})
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-blue-50 text-blue-900 border border-blue-200">
-                    {filteredPendingFpaJobs.length} Jobs Awaiting Golden Sign-off
-                  </span>
-                </div>
-              </div>
-
+            <div className="space-y-3">
               {filteredPendingFpaJobs.length === 0 ? (
-                <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                  <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                    <Sparkles className="w-6 h-6" />
-                  </div>
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <Sparkles className="w-8 h-8 text-[#c09748] mx-auto" />
                   <h4 className="font-serif text-base text-[#17191c]">All Golden Samples Approved</h4>
-                  <p className="text-xs text-[#777b86]">No active job cards are waiting for Gate 2 Golden Part release.</p>
+                  <p className="text-xs text-[#777b86]">No active job cards matching your current filter or search criteria.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {/* Mobile Touch Cards (< 640px) */}
-                  <div className="block sm:hidden space-y-3">
-                    {filteredPendingFpaJobs.map(job => (
-                      <div key={job.jobCardNo} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                          <span className="font-mono font-bold text-[#c09748]">{job.jobCardNo}</span>
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-900 border border-blue-300">
-                            FPA Due
-                          </span>
-                        </div>
-                        <div className="text-sm font-serif font-normal text-[#17191c]">{job.customer}</div>
-                        <div className="text-[#777b86] text-[11px]">{job.partDescription || job.partCode} • Shade: <strong>{job.color}</strong></div>
-                        <div className="flex items-center justify-between pt-1 border-t border-[#ececec]">
-                          <span className="font-mono text-[11px] text-[#777b86]">{job.boothNo || 'Booth #1'}</span>
-                          <button
-                            type="button"
-                            onClick={() => { setSelectedJcForFpa(job); setShowFpaModal(true); }}
-                            className="px-3 py-1.5 rounded-full bg-blue-50 text-blue-900 border border-blue-300 text-xs font-bold shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                            <span>Inspect First Piece &rarr;</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Desktop Table (>= 640px) */}
-                  <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse min-w-[780px]">
-                      <thead>
-                        <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Job Card & Date</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer & Work Order</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Substrate & Shade</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Booth & Painter</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Quality Gate</th>
-                          <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">JOB CARD NO</th>
+                          <th className="py-2.5 px-2.5 w-[15%]">BOOTH / LINE</th>
+                          <th className="py-2.5 px-3 w-[27%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[13%] text-right">LOT QTY</th>
+                          <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#ececec]">
-                        {filteredPendingFpaJobs.map(job => (
-                          <tr key={job.jobCardNo} className="hover:bg-[#fafafb] transition">
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{job.jobCardNo}</span>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">{job.plannedDate || 'Scheduled'}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{job.customer}</div>
-                              <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{job.woNo}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] text-[#17191c] font-normal">{job.partDescription || job.partCode}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{job.color}</strong></div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <div className="text-xs sm:text-[13px] font-medium text-[#17191c]">{job.boothNo || 'Booth #1'}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">{job.painterName || 'Lead Painter'}</div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-100 text-blue-900 border border-blue-300 whitespace-nowrap inline-flex items-center">
-                                Golden Sample Due
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedJcForFpa(job); setShowFpaModal(true); }}
-                                className="px-3 py-1.5 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-300 text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
-                              >
-                                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                                <span>Inspect First Piece &rarr;</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredPendingFpaJobs.map(job => {
+                          const isUnread = Boolean(job.jobCardNo) && isQaRecordUnread(`FPA_JOB:${job.jobCardNo}`);
+                          return (
+                            <tr key={job.jobCardNo} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="New golden part inspection due" />
+                                  <span className="truncate">{job.jobCardNo}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 text-[11px] lg:text-xs text-[#777b86] truncate" title={job.boothNo || 'Booth #1'}>
+                                {job.boothNo || 'Booth #1'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={job.customer}>
+                                {job.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                                {Number(job.targetQty || 0).toLocaleString('en-IN')} Pcs
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`FPA_JOB:${job.jobCardNo}`);
+                                      setSelectedFpaJobForView(job);
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span className="hidden xl:inline">Details</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`FPA_JOB:${job.jobCardNo}`);
+                                      setSelectedJcForFpa(job);
+                                      setShowFpaModal(true);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Sparkles className="w-3.5 h-3.5 text-[#8a6521]" />
+                                    <span>Inspect FPA</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
-                </div>
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredPendingFpaJobs.map(job => {
+                      const isUnread = Boolean(job.jobCardNo) && isQaRecordUnread(`FPA_JOB:${job.jobCardNo}`);
+                      return (
+                        <div key={job.jobCardNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New golden part due" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{job.jobCardNo}</span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0 truncate max-w-[45%]">
+                              {job.boothNo || 'Booth #1'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{job.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{job.woNo || '-'}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">{job.partDescription || job.partCode} • {job.color}</span>
+                            <span className="font-mono font-bold text-[#17191c] shrink-0">
+                              {Number(job.targetQty || 0).toLocaleString('en-IN')} Pcs
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-[11px] text-amber-800">Golden Sample Due</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`FPA_JOB:${job.jobCardNo}`);
+                                  setSelectedFpaJobForView(job);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Details</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`FPA_JOB:${job.jobCardNo}`);
+                                  setSelectedJcForFpa(job);
+                                  setShowFpaModal(true);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 text-[#8a6521]" />
+                                <span>Inspect FPA</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           )}
 
           {/* TAB 2B: COMPLETED FPA RECORDS */}
           {fpaViewTab === 'COMPLETED' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-mono uppercase font-bold tracking-wider">
-                      PK-QA-FPA-001 • GOLDEN RELEASES REGISTER
-                    </span>
-                    <span className="text-xs text-[#777b86]">
-                      First piece test approvals: ΔE ≤ 0.70 colorimetry, 5B cross-hatch adhesion & viscosity
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                    Approved FPA Master Records ({filteredFpaRecords.length})
-                  </h3>
+            <div className="space-y-3">
+              {filteredFpaRecords.length === 0 ? (
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <FileText className="w-8 h-8 text-[#979799] mx-auto" />
+                  <h4 className="font-serif text-base text-[#17191c]">No FPA Reports Found</h4>
+                  <p className="text-xs text-[#777b86]">No first piece approval records match your filter criteria.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const pendingJc = jobCards.find(j => {
-                      const isClosed = j.status === 'Completed' || j.status === 'Closed' || j.status === 'Target Met';
-                      return !isClosed && !fpaRecords.some(f => f.jobCardNo === j.jobCardNo && f.overallResult === 'Approved');
-                    });
-                    setSelectedJcForFpa(pendingJc || jobCards[0] || null);
-                    setShowFpaModal(true);
-                  }}
-                  className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95 self-start sm:self-auto"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>+ New FPA Inspection</span>
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {filteredFpaRecords.map(fpa => (
-                  <div
-                    key={fpa.reportNo}
-                    className="p-4 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] hover:border-[#c09748] transition bg-[#fafafb] space-y-3 text-xs"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <span className="font-mono font-bold text-[#c09748] px-2.5 py-0.5 rounded-full bg-white border border-[#f4e5be] whitespace-nowrap text-[11px]">
-                          {fpa.reportNo}
-                        </span>
-                        <span className="font-serif font-normal text-sm sm:text-base text-[#17191c]">{fpa.customer}</span>
-                        <span className="text-[#777b86] font-mono text-[11px] whitespace-nowrap">({fpa.partCode} • {fpa.color})</span>
-                      </div>
-                      <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0 pt-1 sm:pt-0">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] sm:text-[11px] font-semibold whitespace-nowrap ${
-                          fpa.overallResult === 'Approved' ? 'bg-emerald-50 border border-emerald-200 text-emerald-800' : 'bg-red-50 border border-red-200 text-red-800'
-                        }`}>
-                          Result: {fpa.overallResult}
-                        </span>
-                        <span className="text-[#777b86] font-mono text-[11px] whitespace-nowrap">{fpa.date}</span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFpaToView(fpa)}
-                            className="px-3 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                            title="View Inspection Report Details"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Report</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadStandardFPAPdf(fpa)}
-                            className="px-3 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-medium text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                            title="Download Official FPA PDF"
-                          >
-                            <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>PDF</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 p-3 sm:p-4 bg-white rounded-[14px] sm:rounded-[16px] border border-[#ececec]">
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Colorimetry ΔE:</span>
-                        <div className="font-serif font-normal text-sm sm:text-base text-[#17191c] mt-0.5">
-                          {fpa.deltaE} <span className="text-[11px] sm:text-[11px] text-emerald-700 font-sans font-medium">(≤ {(fpa.deltaToleranceLimit !== undefined ? fpa.deltaToleranceLimit : 0.70).toFixed(2)})</span>
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Cross-Cut Adhesion:</span>
-                        <div className="font-semibold text-xs sm:text-sm text-emerald-800 mt-0.5">
-                          {fpa.adhesionPercent}% ({fpa.crossCutTest})
-                        </div>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Viscosity (Ford 4):</span>
-                        <div className="font-mono font-semibold text-xs sm:text-sm text-[#17191c] mt-0.5">{fpa.viscositySec}s</div>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px]">Assigned Painter:</span>
-                        <div className="font-medium text-[#17191c] mt-0.5 text-xs">{fpa.painter}</div>
-                        <div className="text-[11px] text-[#777b86]">{fpa.booth}</div>
-                      </div>
-                      <div className="col-span-2 sm:col-span-1">
-                        <span className="text-[#777b86] text-[11px]">QC Engineer:</span>
-                        <div className="font-medium text-[#17191c] mt-0.5 text-xs">{fpa.qcEngineer}</div>
-                        <div className="text-[11px] text-emerald-700 font-medium">✓ Manager QA Signed</div>
-                      </div>
-                    </div>
+              ) : (
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">REPORT NO</th>
+                          <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[14%] text-right">DELTA-E</th>
+                          <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredFpaRecords.map(fpa => {
+                          const isUnread = Boolean(fpa.reportNo) && isQaRecordUnread(`FPA_REP:${fpa.reportNo}`);
+                          const isApproved = fpa.overallResult === 'Approved';
+                          return (
+                            <tr key={fpa.reportNo} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="New FPA report" />
+                                  <span className="truncate">{fpa.reportNo}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                                {fpa.date ? formatDateDDMMYYYY(fpa.date) : '-'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={fpa.customer}>
+                                {fpa.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
+                                <span className={isApproved ? 'text-[#8a6521]' : 'text-rose-700'}>
+                                  {fpa.requiresDeltaE !== false && fpa.deltaE !== undefined ? `ΔE ${fpa.deltaE}` : `${fpa.adhesionPercent}% 5B`}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markQaRecordSeen(`FPA_REP:${fpa.reportNo}`);
+                                    setSelectedFpaToView(fpa);
+                                  }}
+                                  className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                ))}
-              </div>
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredFpaRecords.map(fpa => {
+                      const isUnread = Boolean(fpa.reportNo) && isQaRecordUnread(`FPA_REP:${fpa.reportNo}`);
+                      const isApproved = fpa.overallResult === 'Approved';
+                      return (
+                        <div key={fpa.reportNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New FPA report" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{fpa.reportNo}</span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {fpa.date ? formatDateDDMMYYYY(fpa.date) : '-'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{fpa.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{fpa.jobCardNo}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">{fpa.partCode} • {fpa.color}</span>
+                            <span className="font-mono font-bold text-[#17191c] shrink-0">
+                              {fpa.requiresDeltaE !== false && fpa.deltaE !== undefined ? `ΔE ${fpa.deltaE} • ` : ''}{fpa.adhesionPercent}%
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className={`font-mono font-bold text-[11px] ${isApproved ? 'text-[#8a6521]' : 'text-rose-700'}`}>
+                              {fpa.overallResult}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markQaRecordSeen(`FPA_REP:${fpa.reportNo}`);
+                                setSelectedFpaToView(fpa);
+                              }}
+                              className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -3069,199 +2957,41 @@ export const QAView: React.FC = () => {
 
       {/* TAB 3: IN-PROCESS QUALITY CONTROL (IPQC / GATE 3) */}
       {activeSubTab === 'IPQC' && (
-        <div className="space-y-4 sm:space-y-6">
-          {/* Dedicated IPQC Tab Switcher & Inline Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-            {/* SubTab Switcher Buttons */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-              <button
-                type="button"
-                onClick={() => setIpqcViewTab('PENDING')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  ipqcViewTab === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${ipqcViewTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>1. Active Floor Lines (In-Process Audits)</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  activeIpqcJobs.length > 0 
-                    ? (ipqcViewTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]')
-                    : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {activeIpqcJobs.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIpqcViewTab('COMPLETED')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  ipqcViewTab === 'COMPLETED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${ipqcViewTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>2. Completed Audits (IPQC Records & PDF)</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  ipqcViewTab === 'COMPLETED'
-                    ? 'bg-[#f4e5be] text-[#8a6521]'
-                    : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                }`}>
-                  {ipqcRecords.length}
-                </span>
-              </button>
-            </div>
-
-            {/* Inline Compact Search Bar */}
-            <div className="relative flex-1 sm:max-w-md">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="w-3.5 h-3.5 text-[#777b86]" />
-              </div>
-              <input
-                type="text"
-                value={ipqcSearchQuery}
-                onChange={e => setIpqcSearchQuery(e.target.value)}
-                placeholder={
-                  ipqcViewTab === 'PENDING'
-                    ? 'Search Active Line, Job Card, Customer...'
-                    : 'Search IPQC Report No, Shift, Part...'
-                }
-                style={{ paddingLeft: '32px' }}
-                className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-              />
-              {ipqcSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setIpqcSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="p-3 sm:p-4 space-y-4">
 
           {/* TAB 3A: ACTIVE FLOOR LINES (IN-PROCESS AUDITS DUE) */}
           {ipqcViewTab === 'PENDING' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono uppercase font-bold tracking-wider">
-                      GATE 3 • ACTIVE FLOOR LINES
-                    </span>
-                    <span className="text-xs text-[#777b86]">
-                      Periodic 3-hourly line checks: dust nibs, pinholes, orange peel, DFT & ΔE colorimetry drift
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                    Active Production Lines Running ({filteredActiveIpqcJobs.length})
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    {filteredActiveIpqcJobs.length} Lines In Progress
-                  </span>
-                </div>
-              </div>
-
+            <div className="space-y-3">
               {filteredActiveIpqcJobs.length === 0 ? (
-                <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                  <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                    <CheckCircle2 className="w-6 h-6" />
-                  </div>
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <CheckCircle2 className="w-8 h-8 text-[#c09748] mx-auto" />
                   <h4 className="font-serif text-base text-[#17191c]">No Active Lines Awaiting Audit</h4>
-                  <p className="text-xs text-[#777b86]">All current job cards are either paused or awaiting next shift setup.</p>
+                  <p className="text-xs text-[#777b86]">No active lines matching your current filter or search criteria.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {/* Mobile Touch Cards (< 640px) */}
-                  <div className="block sm:hidden space-y-3">
-                    {filteredActiveIpqcJobs.map(job => {
-                      const curSlotKey = getDefaultActiveSlotKey();
-                      const curSlotIdx = TIME_SLOTS.findIndex(s => s.key === curSlotKey);
-                      const nextSlot = TIME_SLOTS[(curSlotIdx + 1) % TIME_SLOTS.length];
-                      const jobIpqc = ipqcRecords.filter(r => r.jobCardNo === job.jobCardNo || r.woNo === job.woNo);
-                      const isCurrentSlotLogged = jobIpqc.some(r => {
-                        if (r.loggedSlotKey === curSlotKey) return true;
-                        const slotObs = r.timeSlots?.[curSlotKey];
-                        return !!(slotObs && (slotObs.bubble || slotObs.L));
-                      });
-                      const latestReport = jobIpqc[0];
-
-                      return (
-                        <div key={job.jobCardNo} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                          <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                            <span className="font-mono font-bold text-[#c09748]">{job.jobCardNo}</span>
-                            {isCurrentSlotLogged ? (
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                ✓ Logged ({TIME_SLOTS[curSlotIdx]?.label})
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-300">
-                                ● Report Pending ({TIME_SLOTS[curSlotIdx]?.label})
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-sm font-serif font-normal text-[#17191c]">{job.customer}</div>
-                          <div className="text-[#777b86] text-[11px]">{job.partDescription || job.partCode} • Shade: <strong>{job.color}</strong></div>
-                          <div className="flex items-center justify-between pt-1 border-t border-[#ececec]">
-                            <span className="font-mono text-[11px] text-[#777b86]">Good: <strong className="text-emerald-800">{job.goodQty || 0}</strong> / {job.targetQty} Pcs</span>
-                            {isCurrentSlotLogged ? (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => { setSelectedJcForIpqc(job); setShowIpqcModal(true); }}
-                                  className="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[11px] font-bold shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95 whitespace-nowrap"
-                                  title={`Audit recorded for current slot. Next window: ${nextSlot?.label}`}
-                                >
-                                  <Check className="w-3 h-3 text-emerald-700" />
-                                  <span>View Report</span>
-                                </button>
-                                {latestReport && (
-                                  <button
-                                    type="button"
-                                    onClick={() => downloadStandardIPQCPdf(latestReport)}
-                                    className="p-1 rounded-full bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition cursor-pointer shadow-2xs"
-                                    title="Download Latest IPQC Report PDF"
-                                  >
-                                    <Download className="w-3 h-3 text-emerald-700" />
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedJcForIpqc(job); setShowIpqcModal(true); }}
-                                className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95 whitespace-nowrap"
-                              >
-                                <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Record Audit &rarr;</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Desktop Table (>= 640px) */}
-                  <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse min-w-[780px]">
-                      <thead>
-                        <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Job Card & Shift</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer & Work Order</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Part & Shade</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Progress Output</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Report Status</th>
-                          <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">JOB CARD NO</th>
+                          <th className="py-2.5 px-2.5 w-[15%]">CURRENT SLOT</th>
+                          <th className="py-2.5 px-3 w-[27%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[14%] text-right">OUTPUT</th>
+                          <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#ececec]">
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
                         {filteredActiveIpqcJobs.map(job => {
                           const curSlotKey = getDefaultActiveSlotKey();
                           const curSlotIdx = TIME_SLOTS.findIndex(s => s.key === curSlotKey);
@@ -3273,71 +3003,70 @@ export const QAView: React.FC = () => {
                             return !!(slotObs && (slotObs.bubble || slotObs.L));
                           });
                           const latestReport = jobIpqc[0];
+                          const isUnread = Boolean(job.jobCardNo) && isQaRecordUnread(`IPQC_JOB:${job.jobCardNo}`);
 
                           return (
-                            <tr key={job.jobCardNo} className="hover:bg-[#fafafb] transition">
-                              <td className="py-2.5 px-3 whitespace-nowrap">
-                                <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{job.jobCardNo}</span>
-                                <div className="text-[11px] text-[#777b86] mt-0.5">{job.boothNo || 'Booth #1'} ({job.painterName || 'Lead Painter'})</div>
+                            <tr key={job.jobCardNo} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="Active IPQC job line" />
+                                  <span className="truncate">{job.jobCardNo}</span>
+                                </div>
                               </td>
-                              <td className="py-2.5 px-3">
-                                <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{job.customer}</div>
-                                <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{job.woNo}</div>
+                              <td className="py-2.5 px-2.5 whitespace-nowrap">
+                                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
+                                  isCurrentSlotLogged
+                                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}>
+                                  {TIME_SLOTS[curSlotIdx]?.label}
+                                </span>
                               </td>
-                              <td className="py-2.5 px-3">
-                                <div className="text-xs sm:text-[13px] text-[#17191c] font-normal">{job.partDescription || job.partCode}</div>
-                                <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{job.color}</strong></div>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={job.customer}>
+                                {job.customer}
                               </td>
-                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                <div className="font-mono font-bold text-xs sm:text-[13px] text-emerald-800">{job.goodQty || 0} / {job.targetQty} Pcs</div>
-                                <div className="text-[11px] text-[#777b86] mt-0.5">First-Pass Output</div>
-                              </td>
-                              <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                                {isCurrentSlotLogged ? (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap inline-flex items-center gap-1">
-                                    <Check className="w-3 h-3 text-emerald-700" />
-                                    <span>Logged ({TIME_SLOTS[curSlotIdx]?.label})</span>
-                                  </span>
-                                ) : (
-                                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-300 whitespace-nowrap inline-flex items-center gap-1">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping mr-0.5" />
-                                    <span>Pending ({TIME_SLOTS[curSlotIdx]?.label})</span>
-                                  </span>
-                                )}
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
+                                <span className="text-[#8a6521]">{job.goodQty || 0}</span> / {job.targetQty}
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                {isCurrentSlotLogged ? (
-                                  <div className="inline-flex items-center justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => { setSelectedJcForIpqc(job); setShowIpqcModal(true); }}
-                                      className="px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
-                                      title={`Audit logged for ${TIME_SLOTS[curSlotIdx]?.label}. Next window: ${nextSlot?.label}`}
-                                    >
-                                      <Check className="w-3.5 h-3.5 text-emerald-700" />
-                                      <span>View Report</span>
-                                    </button>
-                                    {latestReport && (
-                                      <button
-                                        type="button"
-                                        onClick={() => downloadStandardIPQCPdf(latestReport)}
-                                        className="p-1.5 rounded-full bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 transition cursor-pointer shadow-2xs"
-                                        title="Download Latest IPQC Report PDF"
-                                      >
-                                        <Download className="w-3.5 h-3.5 text-emerald-700" />
-                                      </button>
-                                    )}
-                                  </div>
-                                ) : (
+                                <div className="inline-flex items-center justify-end gap-1.5">
                                   <button
                                     type="button"
-                                    onClick={() => { setSelectedJcForIpqc(job); setShowIpqcModal(true); }}
-                                    className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
+                                    onClick={() => {
+                                      markQaRecordSeen(`IPQC_JOB:${job.jobCardNo}`);
+                                      setSelectedJcForIpqc(job);
+                                      setShowIpqcModal(true);
+                                    }}
+                                    title={isCurrentSlotLogged ? `Audit logged. Next window: ${nextSlot?.label}` : 'Record 3-Hourly IPQC Audit'}
+                                    className={`px-2.5 lg:px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 border ${
+                                      isCurrentSlotLogged
+                                        ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                                        : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                                    }`}
                                   >
-                                    <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-                                    <span>Record Audit &rarr;</span>
+                                    {isCurrentSlotLogged ? (
+                                      <>
+                                        <Check className="w-3.5 h-3.5 text-[#8a6521]" />
+                                        <span>View Report</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Clock className="w-3.5 h-3.5 text-[#8a6521]" />
+                                        <span>Record</span>
+                                      </>
+                                    )}
                                   </button>
-                                )}
+                                  {isCurrentSlotLogged && latestReport && (
+                                    <button
+                                      type="button"
+                                      onClick={() => downloadStandardIPQCPdf(latestReport)}
+                                      className="p-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer shadow-2xs"
+                                      title="Download Latest IPQC Report PDF"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-[#c09748]" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3345,158 +3074,204 @@ export const QAView: React.FC = () => {
                       </tbody>
                     </table>
                   </div>
-                </div>
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredActiveIpqcJobs.map(job => {
+                      const curSlotKey = getDefaultActiveSlotKey();
+                      const curSlotIdx = TIME_SLOTS.findIndex(s => s.key === curSlotKey);
+                      const jobIpqc = ipqcRecords.filter(r => r.jobCardNo === job.jobCardNo || r.woNo === job.woNo);
+                      const isCurrentSlotLogged = jobIpqc.some(r => {
+                        if (r.loggedSlotKey === curSlotKey) return true;
+                        const slotObs = r.timeSlots?.[curSlotKey];
+                        return !!(slotObs && (slotObs.bubble || slotObs.L));
+                      });
+                      const latestReport = jobIpqc[0];
+                      const isUnread = Boolean(job.jobCardNo) && isQaRecordUnread(`IPQC_JOB:${job.jobCardNo}`);
+
+                      return (
+                        <div key={job.jobCardNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="Active IPQC job line" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{job.jobCardNo}</span>
+                            </div>
+                            <span className={`font-mono font-bold text-[11px] shrink-0 ${isCurrentSlotLogged ? 'text-[#8a6521]' : 'text-amber-800'}`}>
+                              {TIME_SLOTS[curSlotIdx]?.label}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{job.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{job.boothNo || 'Booth #1'}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">{job.partDescription || job.partCode} • {job.color}</span>
+                            <span className="font-mono font-bold text-[#17191c] shrink-0">
+                              {job.goodQty || 0} / {job.targetQty} Pcs
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className={`font-mono font-bold text-[11px] ${isCurrentSlotLogged ? 'text-[#8a6521]' : 'text-amber-800'}`}>
+                              {isCurrentSlotLogged ? 'Slot Logged' : 'Audit Pending'}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`IPQC_JOB:${job.jobCardNo}`);
+                                  setSelectedJcForIpqc(job);
+                                  setShowIpqcModal(true);
+                                }}
+                                className={`h-8 px-3 rounded-full text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 border ${
+                                  isCurrentSlotLogged
+                                    ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                                    : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                                }`}
+                              >
+                                {isCurrentSlotLogged ? <Check className="w-3.5 h-3.5 text-[#8a6521]" /> : <Clock className="w-3.5 h-3.5 text-[#8a6521]" />}
+                                <span>{isCurrentSlotLogged ? 'View Report' : 'Record Audit'}</span>
+                              </button>
+                              {isCurrentSlotLogged && latestReport && (
+                                <button
+                                  type="button"
+                                  onClick={() => downloadStandardIPQCPdf(latestReport)}
+                                  className="h-8 w-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] flex items-center justify-center cursor-pointer"
+                                  title="Download Latest IPQC PDF"
+                                >
+                                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           )}
 
           {/* TAB 3B: COMPLETED IPQC AUDITS */}
           {ipqcViewTab === 'COMPLETED' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#777b86]">
-                    In-Process Quality Control (IPQC) Job Cards ({filteredGroupedIpqcJobCards.length})
-                  </h3>
-                  <span className="text-[11px] font-mono text-[#c09748] font-bold">Doc: PK-QA-IPQ-001 • Click Any Job Card to View Time Batch Reports</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const firstActive = activeIpqcJobs[0] || null;
-                    setSelectedJcForIpqc(firstActive);
-                    setShowIpqcModal(true);
-                  }}
-                  className="px-4 py-2 bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 self-start sm:self-auto"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>+ Record In-Process Inspection (IPQC)</span>
-                </button>
-              </div>
-
-              {/* Empty State */}
+            <div className="space-y-3">
               {filteredGroupedIpqcJobCards.length === 0 ? (
-                <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                  <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200">
-                    <Clock className="w-6 h-6" />
-                  </div>
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <Clock className="w-8 h-8 text-[#979799] mx-auto" />
                   <h4 className="font-serif text-base text-[#17191c]">No IPQC Audits Found</h4>
                   <p className="text-xs text-[#777b86]">No job cards match your filter, or no in-process reports have been created yet.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
-                  {/* Mobile Touch Card List View (< 640px) */}
-                  <div className="block sm:hidden space-y-3">
-                    {filteredGroupedIpqcJobCards.map(item => (
-                      <div key={item.jobCardNo} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                          <div>
-                            <span className="font-mono font-bold text-[#c09748] text-xs">{item.jobCardNo}</span>
-                            {item.woNo && <span className="text-[11px] text-[#777b86] ml-2 font-mono">({item.woNo})</span>}
-                          </div>
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                            {item.reports.length} {item.reports.length === 1 ? 'Slot Report' : 'Slot Reports'}
-                          </span>
-                        </div>
-
-                        <div className="text-[#17191c] font-medium">{item.customer}</div>
-                        <div className="text-[11px] text-[#777b86]">{item.partDescription || item.partCode} {item.color ? `• Shade: ${item.color}` : ''}</div>
-                        
-                        {/* Time slot pills */}
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {item.reports.map(rep => (
-                            <button
-                              key={rep.reportNo}
-                              type="button"
-                              onClick={() => setSelectedReportToView(rep)}
-                              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white border border-[#ececec] hover:border-[#c09748] text-[#17191c] flex items-center gap-1 shadow-2xs"
-                            >
-                              <Clock className="w-2.5 h-2.5 text-[#c09748]" />
-                              <span>{rep.checkTime || 'Slot'}</span>
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="pt-1 flex items-center justify-between border-t border-[#ececec]">
-                          <span className="text-[11px] text-[#777b86]">
-                            Latest: {item.latestDate ? formatDateDDMMYYYY(item.latestDate) : 'Today'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedJcForCompletedIpqcModal(item)}
-                            className="px-3 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Time Batches ({item.reports.length}) &rarr;</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Desktop Table View (>= 640px) */}
-                  <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse min-w-[780px]">
-                      <thead>
-                        <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Job Card & Work Order</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer Name</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Part & Shade</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Audited Time Batches</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Total Reports</th>
-                          <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">JOB CARD NO</th>
+                          <th className="py-2.5 px-2.5 w-[13%]">LATEST DATE</th>
+                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[14%] text-right">AUDITS</th>
+                          <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#ececec]">
-                        {filteredGroupedIpqcJobCards.map(item => (
-                          <tr key={item.jobCardNo} className="hover:bg-[#fafafb] transition">
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{item.jobCardNo}</span>
-                              <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{item.woNo || 'No WO Ref'} • {item.booth}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{item.customer}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">Painter: {item.painter}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] font-medium text-[#17191c]">{item.partDescription || item.partCode}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{item.color}</strong></div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <div className="flex items-center justify-center gap-1.5 flex-wrap max-w-xs mx-auto">
-                                {item.reports.map(rep => (
-                                  <button
-                                    key={rep.reportNo}
-                                    type="button"
-                                    onClick={() => setSelectedReportToView(rep)}
-                                    className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition cursor-pointer shadow-2xs inline-flex items-center gap-1"
-                                    title={`Click to open report for slot: ${rep.checkTime}`}
-                                  >
-                                    <Clock className="w-2.5 h-2.5 text-emerald-700" />
-                                    <span>{rep.checkTime || 'Slot'}</span>
-                                  </button>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                                {item.reports.length} {item.reports.length === 1 ? 'Report' : 'Reports'}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedJcForCompletedIpqcModal(item)}
-                                className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Open Job Card ({item.reports.length}) &rarr;</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredGroupedIpqcJobCards.map(item => {
+                          const isUnread = Boolean(item.jobCardNo) && isQaRecordUnread(`IPQC_GRP:${item.jobCardNo}`);
+                          return (
+                            <tr key={item.jobCardNo} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="New IPQC audit logs" />
+                                  <span className="truncate">{item.jobCardNo}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                                {item.latestDate ? formatDateDDMMYYYY(item.latestDate) : 'Today'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={item.customer}>
+                                {item.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#8a6521] text-right whitespace-nowrap">
+                                {item.reports.length} {item.reports.length === 1 ? 'Slot' : 'Slots'}
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markQaRecordSeen(`IPQC_GRP:${item.jobCardNo}`);
+                                    setSelectedJcForCompletedIpqcModal(item);
+                                  }}
+                                  className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
+                  </div>
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredGroupedIpqcJobCards.map(item => {
+                      const isUnread = Boolean(item.jobCardNo) && isQaRecordUnread(`IPQC_GRP:${item.jobCardNo}`);
+                      return (
+                        <div key={item.jobCardNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New IPQC audit logs" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{item.jobCardNo}</span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {item.latestDate ? formatDateDDMMYYYY(item.latestDate) : 'Today'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{item.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{item.booth || 'Booth #1'}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">{item.partDescription || item.partCode || 'Audited Lot'}</span>
+                            <span className="font-mono font-bold text-[#8a6521] shrink-0">
+                              {item.reports.length} {item.reports.length === 1 ? 'Slot' : 'Slots'}
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-[#777b86] truncate">{item.painter || 'Floor Painter'}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markQaRecordSeen(`IPQC_GRP:${item.jobCardNo}`);
+                                setSelectedJcForCompletedIpqcModal(item);
+                              }}
+                              className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -3507,748 +3282,950 @@ export const QAView: React.FC = () => {
 
       {/* TAB 4: OUTGOING QUALITY CONTROL (OQC / GATE 4) */}
       {activeSubTab === 'OQC' && (
-        <div className="space-y-4 sm:space-y-6">
+        <div className="p-3 sm:p-4 space-y-4">
           {oqcToastMsg && (
-            <div className="p-3.5 rounded-[16px] bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+            <div className="p-3.5 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-xs font-semibold flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#c09748] shrink-0" />
                 <span>{oqcToastMsg}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setOqcViewTab('COMPLETED')}
-                className="px-3 py-1 rounded-full bg-white border border-emerald-300 text-emerald-800 text-[11px] font-bold cursor-pointer"
+                className="px-3 py-1 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold cursor-pointer"
               >
                 View Certified OQC Reports →
               </button>
             </div>
           )}
 
-          {/* Dedicated OQC Tab Switcher & Inline Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-            {/* SubTab Switcher Buttons */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-              <button
-                type="button"
-                onClick={() => setOqcViewTab('PENDING')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 whitespace-nowrap ${
-                  oqcViewTab === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${oqcViewTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>1. Create OQC Report (From Production)</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  readyOqcModelRows.length > 0
-                    ? (oqcViewTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900 border border-amber-300')
-                    : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {readyOqcModelRows.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setOqcViewTab('COMPLETED')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 whitespace-nowrap ${
-                  oqcViewTab === 'COMPLETED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${oqcViewTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>2. Certified OQC Reports</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  oqcViewTab === 'COMPLETED'
-                    ? 'bg-[#f4e5be] text-[#8a6521]'
-                    : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                }`}>
-                  {filteredQualityReleases.length}
-                </span>
-              </button>
-            </div>
-
-            {/* Inline Compact Search Bar */}
-            <div className="relative flex-1 sm:max-w-md">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="w-3.5 h-3.5 text-[#777b86]" />
-              </div>
-              <input
-                type="text"
-                value={oqcSearchQuery}
-                onChange={e => setOqcSearchQuery(e.target.value)}
-                placeholder={
-                  oqcViewTab === 'PENDING'
-                    ? 'Search Party, Model, Colour, Job Card...'
-                    : 'Search OQC Report No, Customer, WO...'
-                }
-                style={{ paddingLeft: '32px' }}
-                className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-              />
-              {oqcSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setOqcSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* TAB 4A: QC MANAGER MULTI-MODEL OQC CREATION QUEUE */}
+          {/* TAB 4A: QC MANAGER OQC READY LOTS QUEUE (4-COLUMN TABLE + DEDICATED MODAL) */}
           {oqcViewTab === 'PENDING' && (
-            <div className="space-y-4">
-              <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                  <div>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-mono uppercase font-bold tracking-wider">
-                      GATE 4 • QC MANAGER OQC INSPECTION (BEFORE PACKING)
-                    </span>
-                    <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c] mt-1">
-                      Production Finished Models Awaiting OQC Report ({filteredReadyOqcModelRows.length} Models)
-                    </h3>
-                    <p className="text-[11px] text-[#777b86]">
-                      Har model par OK / Rework / Rejection enter karein (IPQC Delta-E khud link hoga) — OQC Report create hote hi sirf OK pieces Packing ko Box Labels ke liye jayenge aur Rework Production par wapas jayega.
-                    </p>
-                  </div>
+            <div className="space-y-3">
+              {groupedReadyOqcByJobCard.length === 0 ? (
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <CheckCircle2 className="w-8 h-8 text-[#c09748] mx-auto" />
+                  <h4 className="font-serif text-base text-[#17191c]">No Ready Production Lots Pending OQC</h4>
+                  <p className="text-xs text-[#777b86]">
+                    Production outputs saved via Painter EOD Final OK automatically appear here for OQC release.
+                  </p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
-
-                {groupedReadyOqcByJobCard.length === 0 ? (
-                  <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                    <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                      <CheckCircle2 className="w-6 h-6" />
-                    </div>
-                    <h4 className="font-serif text-base text-[#17191c]">Abhi koi Production Output OQC ke liye pending nahi hai</h4>
-                    <p className="text-xs text-[#777b86]">
-                      Jab Production team Job Card me Painter EOD Final OK save karegi, sabhi models yahan OQC Report banane ke liye aa jayenge.
-                    </p>
+              ) : (
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[19%]">JOB CARD NO</th>
+                          <th className="py-2.5 px-2.5 w-[15%]">MODELS</th>
+                          <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[15%] text-right">READY QTY</th>
+                          <th className="py-2.5 px-3 w-[23%] text-right">ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {groupedReadyOqcByJobCard.map(group => {
+                          const isUnread = Boolean(group.jobCardNo) && isQaRecordUnread(`OQC_LOT:${group.jobCardNo}`);
+                          return (
+                            <tr key={group.jobCardNo} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="Ready OQC lot" />
+                                  <span className="truncate">{group.jobCardNo}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                                {group.rows.length} {group.rows.length === 1 ? 'Model' : 'Models'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={group.customer}>
+                                {group.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#8a6521] text-right whitespace-nowrap">
+                                {group.totalReady.toLocaleString('en-IN')} Pcs
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markQaRecordSeen(`OQC_LOT:${group.jobCardNo}`);
+                                    setOqcBatchStep(1);
+                                    setActiveOqcGroupJcNo(group.jobCardNo);
+                                  }}
+                                  className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>Inspect / OQC</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                ) : (
-                  <div className="space-y-4">
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                     {groupedReadyOqcByJobCard.map(group => {
-                      const ipqcMatch = ipqcRecords.find(ip => ip.jobCardNo === group.jobCardNo || ip.woNo === group.woNo);
-                      const ipqcHasDelta = Boolean(ipqcMatch && Number(ipqcMatch.deltaE || 0) > 0);
-                      const defaultVisualMap: Record<string, 'Pass' | 'Fail'> = {};
-                      OQC_VISUAL_PARAM_NAMES.forEach(n => {
-                        defaultVisualMap[n] = oqcVisualChecks[group.jobCardNo]?.[n] || 'Pass';
-                      });
-                      const manualDeltaState = oqcManualDeltaByJc[group.jobCardNo] || {
-                        enabled: false,
-                        masterL: '42.00',
-                        masterA: '54.00',
-                        masterB: '28.00',
-                        L: '',
-                        a: '',
-                        b: '',
-                        deltaE: ''
-                      };
-
-                      const isRowSelected = (key: string) => selectedOqcRowKeys[key] !== false;
-                      const selectedRows = group.rows.filter(r => isRowSelected(r.rowKey));
-
-                      const handleToggleAllGroup = () => {
-                        const allSelected = selectedRows.length === group.rows.length;
-                        setSelectedOqcRowKeys(prev => {
-                          const next = { ...prev };
-                          group.rows.forEach(r => {
-                            next[r.rowKey] = !allSelected;
-                          });
-                          return next;
-                        });
-                      };
-
-                      const handleSubmitGroupOqc = () => {
-                        if (selectedRows.length === 0) return;
-                        const items = selectedRows.map(r => {
-                          const v = getOqcRowEdit(r);
-                          return {
-                            assignmentId: r.assignmentId,
-                            partCode: r.partCode,
-                            partDescription: r.partDescription,
-                            color: r.color,
-                            painter: r.painter,
-                            paintBatch: r.paintBatch,
-                            offeredQty: v.okQty + v.reworkQty + v.scrapQty,
-                            passedOkQty: v.okQty,
-                            reworkQty: v.reworkQty,
-                            scrapQty: v.scrapQty,
-                            defectReason: v.reworkQty + v.scrapQty > 0 ? v.defectReason : undefined
-                          };
-                        }).filter(it => it.offeredQty > 0);
-                        if (items.length === 0) return;
-
-                        const rel = recordQcOqcBatch({
-                          jobCardNo: group.jobCardNo,
-                          woNo: group.woNo,
-                          customer: group.customer,
-                          plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
-                          checkedBy: currentUser.name,
-                          visualChecks: defaultVisualMap,
-                          manualDelta:
-                            manualDeltaState.enabled && manualDeltaState.deltaE.trim() !== ''
-                              ? manualDeltaState
-                              : undefined,
-                          items
-                        });
-                        setOqcEdits(curr => {
-                          const next = { ...curr };
-                          selectedRows.forEach(r => delete next[r.rowKey]);
-                          return next;
-                        });
-                        setOqcToastMsg(
-                          `✓ OQC Report ${rel.reportNo} Created (${items.length} Model${items.length > 1 ? 's' : ''})! ${rel.passedQty} Pcs OK Packing Team ko bheje gaye${rel.rejectedQty > 0 ? ` • ${rel.rejectedQty} Rework/Scrap Production ko wapas bheja gaya` : ''}.`
-                        );
-                        setTimeout(() => setOqcToastMsg(null), 5000);
-                      };
-
+                      const isUnread = Boolean(group.jobCardNo) && isQaRecordUnread(`OQC_LOT:${group.jobCardNo}`);
+                      const firstRow = group.rows[0];
                       return (
-                        <div key={group.jobCardNo} className="p-5 rounded-[22px] bg-[#fafafb] border border-[#ececec] space-y-3.5">
-                          {/* Clean Single-Row Card Header */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono text-[11px] font-bold">
-                                {group.jobCardNo}
-                              </span>
-                              <span className="font-serif text-lg text-[#17191c]">{group.customer}</span>
-                              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[11px] font-bold">
-                                {group.rows.length} Model{group.rows.length > 1 ? 's' : ''} • {group.totalReady} Pcs Ready
-                              </span>
-                              {manualDeltaState.enabled && manualDeltaState.deltaE.trim() !== '' ? (
-                                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono text-[10.5px] font-bold">
-                                  Manual ΔE {Number(manualDeltaState.deltaE).toFixed(2)}
-                                </span>
-                              ) : ipqcHasDelta ? (
-                                <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono text-[10.5px] font-bold">
-                                  IPQC ΔE {Number(ipqcMatch?.deltaE || 0).toFixed(2)}
-                                </span>
-                              ) : null}
+                        <div key={group.jobCardNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="Ready OQC lot" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{group.jobCardNo}</span>
                             </div>
-
-                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setOqcManualDeltaByJc(prev => ({
-                                    ...prev,
-                                    [group.jobCardNo]: { ...manualDeltaState, enabled: !manualDeltaState.enabled }
-                                  }))
-                                }
-                                className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition cursor-pointer whitespace-nowrap ${
-                                  manualDeltaState.enabled
-                                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748]'
-                                    : 'bg-white text-[#777b86] hover:text-[#17191c] border-[#dcdfe4]'
-                                }`}
-                              >
-                                {manualDeltaState.enabled ? '✓ Delta-E Added' : '+ Delta-E (Optional)'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedJcForOqc(group.jobCardRef); setShowOqcModal(true); }}
-                                className="px-3 py-1.5 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
-                              >
-                                Full 11-Point Form
-                              </button>
-                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {group.rows.length} {group.rows.length === 1 ? 'Model' : 'Models'}
+                            </span>
                           </div>
 
-                          {/* Optional Manual Delta-E Input Drawer */}
-                          {manualDeltaState.enabled && (
-                            <div className="p-3 rounded-[14px] bg-white border border-[#f4e5be] grid grid-cols-2 sm:grid-cols-7 gap-2 items-end text-xs">
-                              <div>
-                                <span className="text-[9.5px] font-mono text-[#777b86] block">Master L</span>
-                                <input type="number" step="0.01" value={manualDeltaState.masterL} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, masterL: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#dcdfe4] font-mono text-xs" />
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] font-mono text-[#777b86] block">Master a</span>
-                                <input type="number" step="0.01" value={manualDeltaState.masterA} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, masterA: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#dcdfe4] font-mono text-xs" />
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] font-mono text-[#777b86] block">Master b</span>
-                                <input type="number" step="0.01" value={manualDeltaState.masterB} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, masterB: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#dcdfe4] font-mono text-xs" />
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] font-mono text-[#777b86] block">Sample L</span>
-                                <input type="number" step="0.01" placeholder="42.15" value={manualDeltaState.L} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, L: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#dcdfe4] font-mono text-xs" />
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] font-mono text-[#777b86] block">Sample a</span>
-                                <input type="number" step="0.01" placeholder="54.28" value={manualDeltaState.a} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, a: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#dcdfe4] font-mono text-xs" />
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] font-mono text-[#777b86] block">Sample b</span>
-                                <input type="number" step="0.01" placeholder="28.12" value={manualDeltaState.b} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, b: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#dcdfe4] font-mono text-xs" />
-                              </div>
-                              <div>
-                                <span className="text-[9.5px] font-mono font-bold text-[#8a6521] block">Delta-E (ΔE) *</span>
-                                <input type="number" step="0.01" placeholder="0.38" value={manualDeltaState.deltaE} onChange={e => setOqcManualDeltaByJc(p => ({ ...p, [group.jobCardNo]: { ...manualDeltaState, deltaE: e.target.value } }))} className="w-full px-2 py-1 rounded-[8px] border border-[#c09748] font-mono text-xs font-bold" />
-                              </div>
-                            </div>
-                          )}
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{group.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{group.woNo || 'Active WO'}</span>
+                          </div>
 
-                          {/* Compact 1-Line 11-Point Visual Inspection Bar (Expandable Grid on Click) */}
-                          {(() => {
-                            const failCount = OQC_VISUAL_PARAM_NAMES.filter(n => defaultVisualMap[n] === 'Fail').length;
-                            const isExpanded = Boolean(expandedVisualJc[group.jobCardNo]);
-                            return (
-                              <div className="px-3.5 py-2.5 rounded-[14px] bg-white border border-[#ececec] space-y-2.5">
-                                <div className="flex items-center justify-between gap-2 flex-wrap">
-                                  <div className="flex items-center gap-2 text-xs">
-                                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                      failCount === 0
-                                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                        : 'bg-rose-50 text-rose-800 border-rose-200'
-                                    }`}>
-                                      {failCount === 0 ? '✓ 11/11 Visual Checks OK' : `${failCount} Visual Issue(s) Flagged`}
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">
+                              {firstRow ? `${firstRow.partDescription} • ${firstRow.color}` : 'Finished Batch'}
+                            </span>
+                            <span className="font-mono font-bold text-[#8a6521] shrink-0">
+                              {group.totalReady.toLocaleString('en-IN')} Pcs
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-[#777b86] truncate">Ready for Outgoing QA</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markQaRecordSeen(`OQC_LOT:${group.jobCardNo}`);
+                                setOqcBatchStep(1);
+                                setActiveOqcGroupJcNo(group.jobCardNo);
+                              }}
+                              className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>Inspect / OQC</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {/* DEDICATED 2-STEP OQC BATCH INSPECTION MODAL */}
+              {activeOqcGroupJcNo && (() => {
+                const group = groupedReadyOqcByJobCard.find(g => g.jobCardNo === activeOqcGroupJcNo);
+                if (!group) return null;
+
+                const ipqcMatch = ipqcRecords.find(ip => ip.jobCardNo === group.jobCardNo || ip.woNo === group.woNo);
+                const fpaMatch = fpaRecords.find(f => f.jobCardNo === group.jobCardNo || f.woNo === group.woNo);
+                const ipqcHasDelta = Boolean(ipqcMatch && Number(ipqcMatch.deltaE || 0) > 0);
+                const defaultVisualMap: Record<string, 'Pass' | 'Fail'> = {};
+                OQC_VISUAL_PARAM_NAMES.forEach(n => {
+                  defaultVisualMap[n] = oqcVisualChecks[group.jobCardNo]?.[n] || 'Pass';
+                });
+                const visualFailCount = OQC_VISUAL_PARAM_NAMES.filter(n => defaultVisualMap[n] === 'Fail').length;
+                const manualDeltaState = oqcManualDeltaByJc[group.jobCardNo] || {
+                  enabled: false,
+                  masterL: String(ipqcMatch?.masterL ?? fpaMatch?.masterLab?.masterL ?? fpaMatch?.masterL ?? ''),
+                  masterA: String(ipqcMatch?.masterA ?? fpaMatch?.masterLab?.masterA ?? fpaMatch?.masterA ?? ''),
+                  masterB: String(ipqcMatch?.masterB ?? fpaMatch?.masterLab?.masterB ?? fpaMatch?.masterB ?? ''),
+                  L: '',
+                  a: '',
+                  b: '',
+                  deltaE: ''
+                };
+
+                const isRowSelected = (key: string) => selectedOqcRowKeys[key] !== false;
+                const selectedRows = group.rows.filter(r => isRowSelected(r.rowKey));
+                const sumOk = selectedRows.reduce((s, r) => s + getOqcRowEdit(r).okQty, 0);
+                const sumRw = selectedRows.reduce((s, r) => s + getOqcRowEdit(r).reworkQty, 0);
+                const sumSc = selectedRows.reduce((s, r) => s + getOqcRowEdit(r).scrapQty, 0);
+
+                const handleToggleAllGroup = () => {
+                  const allSelected = selectedRows.length === group.rows.length;
+                  setSelectedOqcRowKeys(prev => {
+                    const next = { ...prev };
+                    group.rows.forEach(r => {
+                      next[r.rowKey] = !allSelected;
+                    });
+                    return next;
+                  });
+                };
+
+                const submitBatchOqcItems = (rowsToSubmit: typeof group.rows) => {
+                  const items = rowsToSubmit
+                    .map(r => {
+                      const v = getOqcRowEdit(r);
+                      return {
+                        assignmentId: r.assignmentId,
+                        partCode: r.partCode,
+                        partDescription: r.partDescription,
+                        color: r.color,
+                        painter: r.painter,
+                        paintBatch: r.paintBatch,
+                        offeredQty: v.okQty + v.reworkQty + v.scrapQty,
+                        passedOkQty: v.okQty,
+                        reworkQty: v.reworkQty,
+                        scrapQty: v.scrapQty,
+                        defectReason: v.reworkQty + v.scrapQty > 0 ? v.defectReason : undefined
+                      };
+                    })
+                    .filter(it => it.offeredQty > 0);
+                  if (items.length === 0) return;
+
+                  const rel = recordQcOqcBatch({
+                    jobCardNo: group.jobCardNo,
+                    woNo: group.woNo,
+                    customer: group.customer,
+                    plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+                    checkedBy: currentUser.name,
+                    visualChecks: defaultVisualMap,
+                    manualDelta:
+                      manualDeltaState.enabled && manualDeltaState.deltaE.trim() !== ''
+                        ? manualDeltaState
+                        : undefined,
+                    items
+                  });
+                  setOqcEdits(curr => {
+                    const next = { ...curr };
+                    rowsToSubmit.forEach(r => delete next[r.rowKey]);
+                    return next;
+                  });
+                  if (rowsToSubmit.length >= group.rows.length) {
+                    setActiveOqcGroupJcNo(null);
+                  }
+                  setOqcToastMsg(
+                    `OQC Report ${rel.reportNo} Created (${items.length} Model${items.length > 1 ? 's' : ''}) — ${rel.passedQty} Pcs OK sent to Packing${rel.rejectedQty > 0 ? ` • ${rel.rejectedQty} returned to Production` : ''}.`
+                  );
+                  setTimeout(() => setOqcToastMsg(null), 5000);
+                };
+
+                const handleBatchOqcSubmit = (e: React.FormEvent) => {
+                  e.preventDefault();
+                  if (oqcBatchStep !== 2) {
+                    setOqcBatchStep(2);
+                    return;
+                  }
+                  if (selectedRows.length === 0) return;
+                  submitBatchOqcItems(selectedRows);
+                };
+
+                return (
+                  <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden overscroll-none">
+                    <div className="bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] shadow-2xl border-0 sm:border sm:border-[#ececec] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 relative text-xs">
+                      <form onSubmit={handleBatchOqcSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                        {/* Sticky Editorial Header & Connected 2-Pill Stepper */}
+                        <div className="shrink-0 bg-white border-b border-[#ececec] px-4 sm:px-6 pt-4 pb-3 space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
+                                  GATE 3 • OQC INSPECTION
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[10px] font-mono font-semibold">
+                                  {group.jobCardNo}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono">
+                                  {group.rows.length} {group.rows.length === 1 ? 'Model' : 'Models'}
+                                </span>
+                              </div>
+                              <h2 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+                                Outgoing Quality Control (OQC)
+                              </h2>
+                              <p className="text-[11px] text-[#777b86] truncate mt-0.5">
+                                {group.customer} • {group.woNo || 'Active WO'} • {group.totalReady.toLocaleString('en-IN')} Pcs Ready
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setActiveOqcGroupJcNo(null)}
+                              className="w-8 h-8 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+                              title="Close"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
+                            {[
+                              { num: 1 as const, label: 'Visual & ΔE' },
+                              { num: 2 as const, label: 'Lot Qty & Release' }
+                            ].map(s => {
+                              const isActive = oqcBatchStep === s.num;
+                              return (
+                                <button
+                                  key={s.num}
+                                  type="button"
+                                  onClick={() => setOqcBatchStep(s.num)}
+                                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
+                                    isActive
+                                      ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
+                                      : 'text-[#777b86] hover:text-[#17191c]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                      isActive
+                                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                                        : 'bg-[#f2f2f3] text-[#777b86]'
+                                    }`}
+                                  >
+                                    {s.num}
+                                  </span>
+                                  <span className="truncate">{s.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Dedicated Internal Scroll Body */}
+                        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
+                          {oqcBatchStep === 1 && (
+                            <div className="space-y-4 animate-in fade-in duration-150">
+                              {/* Unified 11-Point Visual Checklist */}
+                              <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
+                                <div className="px-4 py-2.5 bg-[#fafafb] border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[10px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
+                                      11-Point Visual Checklist
                                     </span>
-                                    <span className="text-[11px] text-[#777b86] hidden sm:inline">
-                                      Damage, Scratch, Sink Mark, Short fill, Bubble, Pin Mark, Dust Spot, Over Paint, Paint Missing, Colour, Overall Finishing
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                        visualFailCount === 0
+                                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                                          : 'bg-rose-50 text-rose-700 border-rose-200'
+                                      }`}
+                                    >
+                                      {visualFailCount === 0 ? '11/11 OK' : `${visualFailCount} Flagged`}
                                     </span>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const allPass: Record<string, 'Pass' | 'Fail'> = {};
+                                      OQC_VISUAL_PARAM_NAMES.forEach(n => {
+                                        allPass[n] = 'Pass';
+                                      });
+                                      setOqcVisualChecks(prev => ({ ...prev, [group.jobCardNo]: allPass }));
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold transition inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                                  >
+                                    <Check className="w-3 h-3 text-[#c09748]" />
+                                    <span>All 11 OK</span>
+                                  </button>
+                                </div>
+
+                                <div className="max-h-[370px] sm:max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                                  {OQC_VISUAL_PARAM_NAMES.map((paramName, idx) => {
+                                    const isPass = defaultVisualMap[paramName] === 'Pass';
+                                    return (
+                                      <div
+                                        key={paramName}
+                                        className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#fafafb]/60 transition"
+                                      >
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                          <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                            {idx + 1}
+                                          </span>
+                                          <span className="font-semibold text-xs text-[#17191c] truncate">{paramName}</span>
+                                        </div>
+
+                                        <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setOqcVisualChecks(prev => ({
+                                                ...prev,
+                                                [group.jobCardNo]: { ...defaultVisualMap, [paramName]: 'Pass' }
+                                              }))
+                                            }
+                                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                              isPass
+                                                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                                : 'text-[#777b86] hover:text-[#17191c]'
+                                            }`}
+                                          >
+                                            OK
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setOqcVisualChecks(prev => ({
+                                                ...prev,
+                                                [group.jobCardNo]: { ...defaultVisualMap, [paramName]: 'Fail' }
+                                              }))
+                                            }
+                                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                              !isPass
+                                                ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
+                                                : 'text-[#777b86] hover:text-rose-700'
+                                            }`}
+                                          >
+                                            NOT OK
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              {/* Optional Spectrometer ΔE Card */}
+                              {!manualDeltaState.enabled ? (
+                                <div className="px-4 py-3 rounded-[18px] bg-[#fafafb] border border-[#ececec] flex flex-wrap items-center justify-between gap-2">
+                                  <div className="text-xs text-[#777b86]">
+                                    Spectrometer ΔE:{' '}
+                                    {ipqcHasDelta ? (
+                                      <strong className="text-[#8a6521] font-mono">
+                                        Auto from IPQC ({Number(ipqcMatch?.deltaE || 0).toFixed(2)})
+                                      </strong>
+                                    ) : (
+                                      <strong className="text-[#17191c]">Optional / Omitted</strong>
+                                    )}
                                   </div>
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setExpandedVisualJc(prev => ({ ...prev, [group.jobCardNo]: !isExpanded }))
+                                      setOqcManualDeltaByJc(prev => ({
+                                        ...prev,
+                                        [group.jobCardNo]: { ...manualDeltaState, enabled: true }
+                                      }))
                                     }
-                                    className="text-[11px] font-bold text-[#8a6521] hover:underline cursor-pointer shrink-0"
+                                    className="px-3 py-1 rounded-full bg-white hover:bg-[#faf3e0] text-[#17191c] hover:text-[#8a6521] border border-[#dcdfe4] hover:border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer"
                                   >
-                                    {isExpanded ? 'Hide Checklist ▲' : 'Flag Visual Issue ▼'}
+                                    {ipqcHasDelta ? 'Override ΔE' : '+ Add ΔE Check'}
                                   </button>
                                 </div>
-
-                                {isExpanded && (
-                                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-1.5 pt-2 border-t border-[#f2f2f3]">
-                                    {OQC_VISUAL_PARAM_NAMES.map(paramName => {
-                                      const isPass = defaultVisualMap[paramName] === 'Pass';
-                                      return (
-                                        <button
-                                          key={paramName}
-                                          type="button"
-                                          onClick={() =>
-                                            setOqcVisualChecks(prev => ({
-                                              ...prev,
-                                              [group.jobCardNo]: {
-                                                ...defaultVisualMap,
-                                                [paramName]: isPass ? 'Fail' : 'Pass'
-                                              }
-                                            }))
-                                          }
-                                          className={`px-2.5 py-1.5 rounded-[10px] text-[11px] font-semibold border transition cursor-pointer flex items-center justify-between gap-1 ${
-                                            isPass ? 'bg-[#fafafb] text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-300'
-                                          }`}
-                                        >
-                                          <span className="truncate">{paramName}</span>
-                                          {isPass ? <Check className="w-3 h-3 shrink-0" /> : <AlertTriangle className="w-3 h-3 shrink-0" />}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
-
-                          {/* Model Rows Table (Desktop) */}
-                          <div className="hidden md:block overflow-x-auto bg-white rounded-[16px] border border-[#ececec]">
-                            <table className="w-full text-left text-xs">
-                              <thead>
-                                <tr className="border-b border-[#ececec] bg-[#fafafb] text-[10px] font-semibold uppercase text-[#777b86]">
-                                  <th className="py-2.5 px-3 w-10 text-center">
+                              ) : (
+                                <div className="p-4 rounded-[18px] bg-[#faf7ed]/60 border border-[#f4e5be] space-y-3">
+                                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f4e5be]/70">
+                                    <span className="text-[10px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
+                                      Spectrometer Color Delta (ΔE)
+                                    </span>
                                     <button
                                       type="button"
-                                      onClick={handleToggleAllGroup}
-                                      className={`w-5 h-5 rounded-md border inline-flex items-center justify-center transition cursor-pointer ${
-                                        selectedRows.length === group.rows.length
-                                          ? 'bg-[#c09748] border-[#c09748] text-white'
-                                          : 'bg-white border-[#dcdfe4]'
-                                      }`}
-                                      title={selectedRows.length === group.rows.length ? 'Unselect All' : 'Select All'}
+                                      onClick={() =>
+                                        setOqcManualDeltaByJc(prev => ({
+                                          ...prev,
+                                          [group.jobCardNo]: { ...manualDeltaState, enabled: false }
+                                        }))
+                                      }
+                                      className="px-2.5 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-[10px] font-semibold transition cursor-pointer"
                                     >
-                                      {selectedRows.length === group.rows.length && <Check className="w-3.5 h-3.5" />}
+                                      Skip ΔE
                                     </button>
-                                  </th>
-                                  <th className="py-2.5 px-3">Model &amp; Colour</th>
-                                  <th className="py-2.5 px-3 text-center">From Prod</th>
-                                  <th className="py-2.5 px-3 w-28">OQC Passed OK</th>
-                                  <th className="py-2.5 px-3 w-28">Rework</th>
-                                  <th className="py-2.5 px-3 w-28">Rejection</th>
-                                  <th className="py-2.5 px-3">Defect Reason</th>
-                                  <th className="py-2.5 px-3 text-right">Action</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-[#ececec]/70">
-                                {group.rows.map(r => {
-                                  const v = getOqcRowEdit(r);
-                                  const hasDefects = v.reworkQty > 0 || v.scrapQty > 0;
-                                  const checked = isRowSelected(r.rowKey);
-                                  return (
-                                    <tr key={r.rowKey} className={checked ? 'hover:bg-[#fafafb] bg-[#faf7ed]/25' : 'opacity-65 hover:bg-[#fafafb]'}>
-                                      <td className="py-2.5 px-3 text-center">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setSelectedOqcRowKeys(prev => ({ ...prev, [r.rowKey]: !checked }))
-                                          }
-                                          className={`w-5 h-5 rounded-md border inline-flex items-center justify-center transition cursor-pointer ${
-                                            checked ? 'bg-[#c09748] border-[#c09748] text-white' : 'bg-white border-[#dcdfe4]'
-                                          }`}
-                                          title="Include model in combined Dispatch/OQC report"
-                                        >
-                                          {checked && <Check className="w-3.5 h-3.5" />}
-                                        </button>
-                                      </td>
-                                      <td className="py-2.5 px-3">
-                                        <div className="font-semibold text-[#17191c]">{r.partDescription}</div>
-                                        <div className="text-[11px] text-[#777b86]">
-                                          {r.partCode} • <strong className="text-[#8a6521]">{r.color}</strong> • {r.painter.split('(')[0].trim()}
+                                  </div>
+
+                                  <div className="grid grid-cols-3 gap-2">
+                                    <div>
+                                      <label className="text-[10px] font-semibold text-[#777b86] block mb-0.5">Master L</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={manualDeltaState.masterL}
+                                        placeholder="42.00"
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, masterL: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#ececec] bg-white font-mono font-bold text-xs outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-[10px] font-semibold text-[#777b86] block mb-0.5">Master a</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={manualDeltaState.masterA}
+                                        placeholder="54.00"
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, masterA: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#ececec] bg-white font-mono font-bold text-xs outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-[10px] font-semibold text-[#777b86] block mb-0.5">Master b</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        value={manualDeltaState.masterB}
+                                        placeholder="28.00"
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, masterB: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#ececec] bg-white font-mono font-bold text-xs outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                    <div>
+                                      <label className="text-[10px] font-semibold text-[#17191c] block mb-0.5">Sample L</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="42.15"
+                                        value={manualDeltaState.L}
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, L: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#ececec] bg-white font-mono font-bold text-xs outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-[10px] font-semibold text-[#17191c] block mb-0.5">Sample a</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="54.28"
+                                        value={manualDeltaState.a}
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, a: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#ececec] bg-white font-mono font-bold text-xs outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-[10px] font-semibold text-[#17191c] block mb-0.5">Sample b</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="28.12"
+                                        value={manualDeltaState.b}
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, b: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#ececec] bg-white font-mono font-bold text-xs outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="text-[10px] font-bold text-[#8a6521] block mb-0.5">ΔE *</label>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        placeholder="0.38"
+                                        value={manualDeltaState.deltaE}
+                                        onChange={e =>
+                                          setOqcManualDeltaByJc(p => ({
+                                            ...p,
+                                            [group.jobCardNo]: { ...manualDeltaState, deltaE: e.target.value }
+                                          }))
+                                        }
+                                        className="w-full px-2.5 py-1.5 rounded-[10px] border border-[#f4e5be] bg-white font-mono font-bold text-xs text-[#8a6521] outline-none focus:border-[#c09748]"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {oqcBatchStep === 2 && (
+                            <div className="space-y-3.5 animate-in fade-in duration-150">
+                              <div className="flex items-center justify-between gap-2 px-1">
+                                <span className="text-[11px] font-semibold text-[#777b86]">
+                                  Selected Models:{' '}
+                                  <strong className="text-[#17191c] font-mono">
+                                    {selectedRows.length}/{group.rows.length}
+                                  </strong>{' '}
+                                  • OK → Packing: <strong className="text-[#8a6521] font-mono">{sumOk} Pcs</strong>
+                                  {sumRw + sumSc > 0 && (
+                                    <span className="text-rose-700 font-mono">
+                                      {' '}• {sumRw} RW / {sumSc} Rej
+                                    </span>
+                                  )}
+                                </span>
+                                {group.rows.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={handleToggleAllGroup}
+                                    className="text-[11px] font-semibold text-[#8a6521] hover:underline cursor-pointer"
+                                  >
+                                    {selectedRows.length === group.rows.length ? 'Unselect All' : 'Select All'}
+                                  </button>
+                                )}
+                              </div>
+
+                              {group.rows.map((r, rIdx) => {
+                                const v = getOqcRowEdit(r);
+                                const checked = isRowSelected(r.rowKey);
+                                const hasDefects = v.reworkQty > 0 || v.scrapQty > 0;
+
+                                return (
+                                  <div
+                                    key={r.rowKey}
+                                    className={`rounded-[18px] border p-4 space-y-3 transition ${
+                                      checked ? 'bg-white border-[#ececec]' : 'bg-[#fafafb] border-[#ececec] opacity-65'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#f2f2f3]">
+                                      <div className="flex items-center gap-2.5 min-w-0">
+                                        {group.rows.length > 1 ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setSelectedOqcRowKeys(prev => ({ ...prev, [r.rowKey]: !checked }))
+                                            }
+                                            className={`w-5 h-5 rounded-md border inline-flex items-center justify-center transition cursor-pointer shrink-0 ${
+                                              checked
+                                                ? 'bg-[#faf3e0] border-[#c09748] text-[#8a6521]'
+                                                : 'bg-white border-[#dcdfe4]'
+                                            }`}
+                                          >
+                                            {checked && <Check className="w-3.5 h-3.5" />}
+                                          </button>
+                                        ) : (
+                                          <span className="w-6 h-6 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                            {rIdx + 1}
+                                          </span>
+                                        )}
+                                        <div className="min-w-0">
+                                          <div className="font-semibold text-xs text-[#17191c] truncate">{r.partDescription}</div>
+                                          <div className="text-[11px] text-[#777b86] truncate">
+                                            {r.partCode} • <strong className="text-[#8a6521]">{r.color}</strong> • {r.painter.split('(')[0].trim()}
+                                          </div>
                                         </div>
-                                      </td>
-                                      <td className="py-2.5 px-3 text-center font-mono font-bold text-emerald-800">
-                                        {r.readyForOqcQty} Pcs
-                                      </td>
-                                      <td className="py-2.5 px-2">
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10.5px] font-mono font-bold shrink-0">
+                                          Prod: {r.readyForOqcQty} Pcs
+                                        </span>
+                                        {group.rows.length > 1 && (
+                                          <button
+                                            type="button"
+                                            onClick={() => submitBatchOqcItems([r])}
+                                            className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#faf3e0] text-[#17191c] hover:text-[#8a6521] border border-[#dcdfe4] hover:border-[#f4e5be] text-[10.5px] font-semibold transition cursor-pointer active:scale-95"
+                                            title="Create a dedicated OQC report for this single model"
+                                          >
+                                            1-Model OQC
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-3 gap-2.5">
+                                      <div>
+                                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block mb-1">
+                                          Passed OK *
+                                        </label>
                                         <input
                                           type="number"
                                           min={0}
                                           max={r.readyForOqcQty}
                                           value={v.okQty}
                                           onChange={e => updateOqcRowCounts(r, 'ok', Number(e.target.value))}
-                                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-emerald-300 font-mono text-xs font-bold text-emerald-800"
+                                          className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#f4e5be] focus:bg-white focus:border-[#c09748] font-mono text-xs font-bold text-[#8a6521] outline-none"
                                         />
-                                      </td>
-                                      <td className="py-2.5 px-2">
+                                      </div>
+
+                                      <div>
+                                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block mb-1">
+                                          Rework
+                                        </label>
                                         <input
                                           type="number"
                                           min={0}
                                           max={r.readyForOqcQty}
                                           value={v.reworkQty}
                                           onChange={e => updateOqcRowCounts(r, 'rework', Number(e.target.value))}
-                                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-amber-300 font-mono text-xs font-bold text-amber-900"
+                                          className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-amber-200 focus:bg-white focus:border-[#c09748] font-mono text-xs font-bold text-amber-800 outline-none"
                                         />
-                                      </td>
-                                      <td className="py-2.5 px-2">
+                                      </div>
+
+                                      <div>
+                                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block mb-1">
+                                          Rejection
+                                        </label>
                                         <input
                                           type="number"
                                           min={0}
                                           max={r.readyForOqcQty}
                                           value={v.scrapQty}
                                           onChange={e => updateOqcRowCounts(r, 'scrap', Number(e.target.value))}
-                                          className="w-full px-2.5 py-1.5 rounded-[10px] bg-white border border-rose-300 font-mono text-xs font-bold text-rose-800"
+                                          className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-rose-200 focus:bg-white focus:border-rose-400 font-mono text-xs font-bold text-rose-700 outline-none"
                                         />
-                                      </td>
-                                      <td className="py-2.5 px-2 min-w-[170px]">
-                                        {hasDefects ? (
-                                          <PKDropdown
-                                            compact
-                                            value={v.defectReason}
-                                            onChange={val =>
-                                              setOqcEdits(curr => ({
-                                                ...curr,
-                                                [r.rowKey]: { ...getOqcRowEdit(r), defectReason: val }
-                                              }))
-                                            }
-                                            options={OQC_DEFECT_REASONS.map(d => ({ value: d, label: d }))}
-                                          />
-                                        ) : (
-                                          <span className="text-[11px] text-[#979799] font-mono">—</span>
-                                        )}
-                                      </td>
-                                      <td className="py-2.5 px-3 text-right">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const rel = recordQcOqcBatch({
-                                              jobCardNo: r.jobCardNo,
-                                              woNo: r.woNo,
-                                              customer: r.customer,
-                                              plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
-                                              checkedBy: currentUser.name,
-                                              visualChecks: defaultVisualMap,
-                                              manualDelta:
-                                                manualDeltaState.enabled && manualDeltaState.deltaE.trim() !== ''
-                                                  ? manualDeltaState
-                                                  : undefined,
-                                              items: [
-                                                {
-                                                  assignmentId: r.assignmentId,
-                                                  partCode: r.partCode,
-                                                  partDescription: r.partDescription,
-                                                  color: r.color,
-                                                  painter: r.painter,
-                                                  paintBatch: r.paintBatch,
-                                                  offeredQty: v.okQty + v.reworkQty + v.scrapQty,
-                                                  passedOkQty: v.okQty,
-                                                  reworkQty: v.reworkQty,
-                                                  scrapQty: v.scrapQty,
-                                                  defectReason: hasDefects ? v.defectReason : undefined
-                                                }
-                                              ]
-                                            });
-                                            setOqcEdits(curr => {
-                                              const next = { ...curr };
-                                              delete next[r.rowKey];
-                                              return next;
-                                            });
-                                            setOqcToastMsg(
-                                              `✓ ${r.partDescription} OQC (${rel.reportNo}) Created! ${v.okQty} OK Packing queue me bheje gaye.`
-                                            );
-                                            setTimeout(() => setOqcToastMsg(null), 5000);
-                                          }}
-                                          className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer"
-                                        >
-                                          Create OQC
-                                        </button>
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-
-                          {/* Mobile Cards */}
-                          <div className="md:hidden space-y-2.5">
-                            {group.rows.map(r => {
-                              const v = getOqcRowEdit(r);
-                              const checked = isRowSelected(r.rowKey);
-                              return (
-                                <div key={r.rowKey} className="p-3 rounded-[14px] bg-white border border-[#ececec] space-y-2 text-xs">
-                                  <div className="flex justify-between items-center gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => setSelectedOqcRowKeys(prev => ({ ...prev, [r.rowKey]: !checked }))}
-                                        className={`w-5 h-5 rounded-md border inline-flex items-center justify-center shrink-0 ${
-                                          checked ? 'bg-[#c09748] border-[#c09748] text-white' : 'bg-white border-[#dcdfe4]'
-                                        }`}
-                                      >
-                                        {checked && <Check className="w-3.5 h-3.5" />}
-                                      </button>
-                                      <strong>{r.partDescription} ({r.color})</strong>
+                                      </div>
                                     </div>
-                                    <span className="font-mono font-bold text-emerald-800 shrink-0">{r.readyForOqcQty} Pcs</span>
+
+                                    {hasDefects && (
+                                      <div className="pt-1">
+                                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block mb-1">
+                                          Defect Reason (Rework / Rejection)
+                                        </label>
+                                        <PKDropdown
+                                          compact
+                                          value={v.defectReason}
+                                          onChange={val =>
+                                            setOqcEdits(curr => ({
+                                              ...curr,
+                                              [r.rowKey]: { ...getOqcRowEdit(r), defectReason: val }
+                                            }))
+                                          }
+                                          options={OQC_DEFECT_REASONS.map(d => ({ value: d, label: d }))}
+                                        />
+                                      </div>
+                                    )}
                                   </div>
-                                  <div className="grid grid-cols-3 gap-2">
-                                    <input type="number" min={0} max={r.readyForOqcQty} value={v.okQty} onChange={e => updateOqcRowCounts(r, 'ok', Number(e.target.value))} className="px-2 py-1 rounded border border-emerald-300 font-mono text-xs font-bold" placeholder="OK" />
-                                    <input type="number" min={0} max={r.readyForOqcQty} value={v.reworkQty} onChange={e => updateOqcRowCounts(r, 'rework', Number(e.target.value))} className="px-2 py-1 rounded border border-amber-300 font-mono text-xs font-bold" placeholder="RW" />
-                                    <input type="number" min={0} max={r.readyForOqcQty} value={v.scrapQty} onChange={e => updateOqcRowCounts(r, 'scrap', Number(e.target.value))} className="px-2 py-1 rounded border border-rose-300 font-mono text-xs font-bold" placeholder="Rej" />
-                                  </div>
-                                </div>
-                              );
-                            })}
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Sticky 1-Row Modal Footer */}
+                        <div className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+                          <div>
+                            {oqcBatchStep === 2 ? (
+                              <button
+                                key="oqc-batch-back"
+                                type="button"
+                                onClick={() => setOqcBatchStep(1)}
+                                className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                              >
+                                <ArrowLeft className="w-3.5 h-3.5" />
+                                <span>Back: Visual</span>
+                              </button>
+                            ) : (
+                              <button
+                                key="oqc-batch-cancel"
+                                type="button"
+                                onClick={() => setActiveOqcGroupJcNo(null)}
+                                className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            )}
                           </div>
 
-                          {/* Clean Dedicated Bottom Summary & Primary Action Bar */}
-                          {(() => {
-                            const sumOk = selectedRows.reduce((s, r) => s + getOqcRowEdit(r).okQty, 0);
-                            const sumRw = selectedRows.reduce((s, r) => s + getOqcRowEdit(r).reworkQty, 0);
-                            const sumSc = selectedRows.reduce((s, r) => s + getOqcRowEdit(r).scrapQty, 0);
-                            return (
-                              <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                <div className="flex items-center gap-2.5 flex-wrap text-xs">
-                                  <span className="font-semibold text-[#17191c]">
-                                    Selected: <strong className="font-mono text-[#8a6521]">{selectedRows.length} / {group.rows.length}</strong> Model{group.rows.length > 1 ? 's' : ''}
-                                  </span>
-                                  <span className="text-gray-300">•</span>
-                                  <span className="font-mono font-bold text-emerald-700">{sumOk} OK</span>
-                                  {sumRw > 0 && <span className="font-mono font-bold text-amber-800">• {sumRw} Rework</span>}
-                                  {sumSc > 0 && <span className="font-mono font-bold text-rose-700">• {sumSc} Reject</span>}
-                                </div>
-                                <button
-                                  type="button"
-                                  disabled={selectedRows.length === 0}
-                                  onClick={handleSubmitGroupOqc}
-                                  className="px-5 py-2.5 rounded-full bg-[#c09748] hover:bg-[#a97e35] disabled:opacity-45 text-white text-xs font-bold shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 active:scale-95"
-                                >
-                                  <CheckCircle2 className="w-4 h-4" />
-                                  <span>Create OQC Report ({selectedRows.length} Selected)</span>
-                                </button>
-                              </div>
-                            );
-                          })()}
+                          <div>
+                            {oqcBatchStep === 1 ? (
+                              <button
+                                key="oqc-batch-next"
+                                type="button"
+                                onClick={() => setOqcBatchStep(2)}
+                                className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                              >
+                                <span>Next: Lot Qty</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                key="oqc-batch-submit"
+                                type="submit"
+                                disabled={selectedRows.length === 0}
+                                className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-45 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>
+                                  {group.rows.length > 1
+                                    ? `Create OQC Report (${selectedRows.length} Selected)`
+                                    : 'Create OQC Report'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      );
-                    })}
+                      </form>
+                    </div>
                   </div>
-                )}
-              </div>
+                );
+              })()}
             </div>
           )}
 
-          {/* TAB 4B: OQC SIGN-OFF & AUDIT REGISTER (AUTO-CREATED FROM PACKING) */}
+          {/* TAB 4B: OQC SIGN-OFF & AUDIT REGISTER */}
           {oqcViewTab === 'COMPLETED' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#777b86]">
-                    OQC Audit &amp; QA Manager Sign-Off Register (From Packing Desk)
-                  </h3>
-                  <p className="text-[11px] text-[#777b86] mt-0.5">
-                    Packing &amp; Check se auto-generate hui OQC reports (IPQC Delta-E linked) — yahan QA Manager verify aur 1-click Sign-Off kar sakte hain.
-                  </p>
+            <div className="space-y-3">
+              {filteredQualityReleases.length === 0 ? (
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <FileText className="w-8 h-8 text-[#979799] mx-auto" />
+                  <h4 className="font-serif text-base text-[#17191c]">No Certified OQC Reports</h4>
+                  <p className="text-xs text-[#777b86]">No OQC reports match your current filter or search criteria.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
-                <span className="text-[11px] sm:text-xs font-mono text-[#c09748] font-bold">PK-QA-OQC-001 • {filteredQualityReleases.length} Reports</span>
-              </div>
+              ) : (
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[19%]">REPORT NO</th>
+                          <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                          <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[13%] text-right">PASSED QTY</th>
+                          <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredQualityReleases.map(rel => {
+                          const isSigned = Boolean(rel.managerQASign && rel.managerQASign !== 'Pending QA Sign-Off');
+                          const isUnread = Boolean(rel.releaseId) && isQaRecordUnread(`OQC_REP:${rel.releaseId}`);
+                          return (
+                            <tr key={rel.releaseId} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="New OQC report" />
+                                  <span className="truncate">{rel.reportNo || rel.releaseId}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                                {rel.date ? formatDateDDMMYYYY(rel.date) : '-'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={rel.customer}>
+                                {rel.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#8a6521] text-right whitespace-nowrap">
+                                {Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  {!isSigned && (
+                                    <button
+                                      type="button"
+                                      onClick={() => approveOqcSignOff(rel.releaseId, currentUser.name)}
+                                      className="px-2.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                      title="Verify & Sign-Off OQC Report as QA Manager"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span className="hidden xl:inline">Sign-Off</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`OQC_REP:${rel.releaseId}`);
+                                      setSelectedOqcToView(rel);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span>View Details</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
 
-              {/* Mobile Touch Card List View (< 640px) */}
-              <div className="block sm:hidden space-y-3">
-                {filteredQualityReleases.map(rel => {
-                  const isSigned = Boolean(rel.managerQASign && rel.managerQASign !== 'Pending QA Sign-Off');
-                  return (
-                    <div key={rel.releaseId} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                      <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                        <div>
-                          <span className="font-mono font-bold text-[#c09748] text-xs">{rel.reportNo || rel.releaseId}</span>
-                          <div className="text-[11px] font-semibold text-[#17191c] mt-0.5">{rel.customer}</div>
-                        </div>
-                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                          isSigned
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                            : 'bg-amber-50 text-amber-900 border-amber-200'
-                        }`}>
-                          {isSigned ? `✓ Signed` : 'Sign-Off Due'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-[#777b86]">
-                        <span>{rel.partCode} • {rel.color}</span>
-                        <span className="font-mono font-bold text-emerald-800">{rel.passedQty} / {rel.offeredQty} Pcs</span>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-[#ececec] gap-1.5 flex-wrap">
-                        <span className="font-mono text-[11px] text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be]">
-                          {(rel.deltaSource === 'Manual' || rel.deltaSource === 'IPQC' || (Number(rel.deltaE || 0) > 0 && rel.deltaSource !== 'None' && rel.deltaSource !== 'Visual'))
-                            ? `ΔE ${Number(rel.deltaE).toFixed(2)}`
-                            : 'Visual Only'}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {!isSigned && (
-                            <button
-                              type="button"
-                              onClick={() => approveOqcSignOff(rel.releaseId, currentUser.name)}
-                              className="px-2.5 py-1 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Sign-Off</span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedOqcToView(rel)}
-                            className="px-2.5 py-1 rounded-full bg-white hover:bg-gray-100 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                            <span>View</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => downloadStandardOqcPdf(rel)}
-                            className="px-2.5 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                          >
-                            <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>PDF</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Desktop Table View (>= 640px) */}
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                      <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Report No & WO</th>
-                      <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer & OEM</th>
-                      <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Part Code & Finish</th>
-                      <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Offered / Passed</th>
-                      <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">ΔE (Delta)</th>
-                      <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">QA Manager Sign-Off</th>
-                      <th className="py-2.5 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ececec]">
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
                     {filteredQualityReleases.map(rel => {
                       const isSigned = Boolean(rel.managerQASign && rel.managerQASign !== 'Pending QA Sign-Off');
+                      const isUnread = Boolean(rel.releaseId) && isQaRecordUnread(`OQC_REP:${rel.releaseId}`);
+                      const hasDelta =
+                        rel.deltaSource === 'Manual' ||
+                        rel.deltaSource === 'IPQC' ||
+                        (Number(rel.deltaE || 0) > 0 && rel.deltaSource !== 'None' && rel.deltaSource !== 'Visual');
                       return (
-                        <tr key={rel.releaseId} className="hover:bg-[#fafafb] transition">
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            <span className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748]">{rel.reportNo || rel.releaseId}</span>
-                            <div className="text-[11px] text-[#777b86] font-mono mt-0.5">WO: {rel.woNo}</div>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{rel.customer}</div>
-                            <div className="text-[11px] text-[#777b86] mt-0.5">{rel.plant || 'Main Plant'}</div>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <div className="text-xs sm:text-[13px] text-[#17191c] font-medium">{rel.partCode}</div>
-                            <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{rel.color}</strong></div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            <div className="font-mono font-bold text-xs sm:text-[13px] text-emerald-800">{rel.passedQty} Pcs</div>
-                            <div className="text-[11px] text-[#777b86] mt-0.5">Offer: {rel.offeredQty} Pcs</div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                              {(rel.deltaSource === 'Manual' || rel.deltaSource === 'IPQC' || (Number(rel.deltaE || 0) > 0 && rel.deltaSource !== 'None' && rel.deltaSource !== 'Visual'))
-                                ? `ΔE ${Number(rel.deltaE).toFixed(2)}`
-                                : 'Visual Only'}
+                        <div key={rel.releaseId} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New OQC report" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{rel.reportNo || rel.releaseId}</span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {rel.date ? formatDateDDMMYYYY(rel.date) : '-'}
                             </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            {isSigned ? (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                ✓ {rel.managerQASign}
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center bg-amber-50 text-amber-900 border border-amber-200">
-                                Pending QA Sign
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{rel.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{rel.woNo || '-'}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">
+                              {rel.partCode} • {rel.color} {hasDelta ? `• ΔE ${Number(rel.deltaE).toFixed(2)}` : ''}
+                            </span>
+                            <span className="font-mono font-bold text-[#8a6521] shrink-0">
+                              {rel.passedQty} / {rel.offeredQty} Pcs
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className={`font-mono font-bold text-[11px] ${isSigned ? 'text-[#8a6521]' : 'text-amber-800'}`}>
+                              {isSigned ? 'QA Signed' : 'Sign-Off Due'}
+                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
                               {!isSigned && (
                                 <button
                                   type="button"
                                   onClick={() => approveOqcSignOff(rel.releaseId, currentUser.name)}
-                                  className="px-3 py-1 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                                  title="Verify & Sign-Off OQC Report as QA Manager"
+                                  className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>Approve &amp; Sign</span>
+                                  <span>Sign-Off</span>
                                 </button>
                               )}
                               <button
                                 type="button"
-                                onClick={() => setSelectedOqcToView(rel)}
-                                className="px-2.5 py-1 rounded-full bg-white hover:bg-[#fafafb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                                title="View OQC Conformance Details"
+                                onClick={() => {
+                                  markQaRecordSeen(`OQC_REP:${rel.releaseId}`);
+                                  setSelectedOqcToView(rel);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
                               >
-                                <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                                <span>View</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => downloadStandardOqcPdf(rel)}
-                                className="px-2.5 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                                title="Download Official OQC Technical Certificate PDF"
-                              >
-                                <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>PDF</span>
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
                               </button>
                             </div>
-                          </td>
-                        </tr>
+                          </div>
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -4256,337 +4233,284 @@ export const QAView: React.FC = () => {
 
       {/* TAB 5: PRE-DISPATCH INSPECTION (PDI / GATE 5) */}
       {activeSubTab === 'PDI' && (
-        <div className="space-y-4 sm:space-y-6">
-          {/* Dedicated PDI Tab Switcher & Inline Search Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white p-2 sm:p-2.5 rounded-[16px] border border-[#ececec]">
-            {/* SubTab Switcher Buttons */}
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar shrink-0">
-              <button
-                type="button"
-                onClick={() => setPdiViewTab('PENDING')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  pdiViewTab === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${pdiViewTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>1. Incomplete / Ready for PDI</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  pendingPdiReleases.length > 0 
-                    ? (pdiViewTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-emerald-100 text-emerald-900 border border-emerald-300')
-                    : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}>
-                  {pendingPdiReleases.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPdiViewTab('COMPLETED')}
-                className={`px-3.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                  pdiViewTab === 'COMPLETED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${pdiViewTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>2. Completed PDI Release Certificates</span>
-                <span className={`px-2 py-0.2 rounded-full text-[11px] font-bold ${
-                  pdiViewTab === 'COMPLETED'
-                    ? 'bg-[#f4e5be] text-[#8a6521]'
-                    : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                }`}>
-                  {clearedPdiReleases.length}
-                </span>
-              </button>
-            </div>
-
-            {/* Inline Compact Search Bar */}
-            <div className="relative flex-1 sm:max-w-md">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <Search className="w-3.5 h-3.5 text-[#777b86]" />
-              </div>
-              <input
-                type="text"
-                value={pdiSearchQuery}
-                onChange={e => setPdiSearchQuery(e.target.value)}
-                placeholder={
-                  pdiViewTab === 'PENDING'
-                    ? 'Search Staged Consignment, Release ID, Customer...'
-                    : 'Search Cleared PDI ID, Customer, WO...'
-                }
-                style={{ paddingLeft: '32px' }}
-                className="w-full h-8.5 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#17191c] focus:bg-white transition"
-              />
-              {pdiSearchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setPdiSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
+        <div className="p-3 sm:p-4 space-y-4">
 
           {/* TAB 5A: PENDING PDI LOTS */}
           {pdiViewTab === 'PENDING' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-mono uppercase font-bold tracking-wider">
-                      GATE 5 • PRE-DISPATCH STAGING INSPECTION (PDI)
-                    </span>
-                    <span className="text-xs text-[#777b86]">
-                      Master shipper cartons awaiting drop test, barcode scan match, and dispatch release
-                    </span>
-                  </div>
-                  <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">
-                    Finished & Packed Consignments Staged for PDI ({filteredPendingPdiReleases.length})
-                  </h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    {filteredPendingPdiReleases.length} Consignments Ready
-                  </span>
-                </div>
-              </div>
-
+            <div className="space-y-3">
               {filteredPendingPdiReleases.length === 0 ? (
-                <div className="p-10 text-center space-y-3 bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec]">
-                  <div className="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto border border-emerald-200">
-                    <CheckCircle2 className="w-6 h-6" />
-                  </div>
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <CheckCircle2 className="w-8 h-8 text-[#c09748] mx-auto" />
                   <h4 className="font-serif text-base text-[#17191c]">All Staged Consignments PDI Cleared</h4>
-                  <p className="text-xs text-[#777b86]">All packed shipper cartons have cleared pre-dispatch inspection and are authorized for truck dispatch.</p>
+                  <p className="text-xs text-[#777b86]">No staged lots matching your current filter or search criteria.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {/* Mobile Touch Cards (< 640px) */}
-                  <div className="block sm:hidden space-y-3">
-                    {filteredPendingPdiReleases.map(rel => (
-                      <div key={rel.releaseId} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                        <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                          <span className="font-mono font-bold text-[#c09748]">{rel.releaseId}</span>
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                            Awaiting PDI
-                          </span>
-                        </div>
-                        <div className="text-sm font-serif font-normal text-[#17191c]">{rel.customer}</div>
-                        <div className="text-[#777b86] text-[11px]">{rel.partCode} • {rel.color} • WO: {rel.woNo}</div>
-                        <div className="flex items-center justify-between pt-1 border-t border-[#ececec]">
-                          <span className="font-mono text-[11px] text-emerald-800 font-bold">{rel.passedQty} Pcs ({rel.totalBoxes || Math.ceil(rel.passedQty / 50)} Boxes)</span>
-                          <button
-                            type="button"
-                            onClick={() => { setSelectedReleaseForPdi(rel); setShowPdiModal(true); }}
-                            className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs cursor-pointer flex items-center gap-1 active:scale-95"
-                          >
-                            <Truck className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>Perform PDI &rarr;</span>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Desktop Table (>= 640px) */}
-                  <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Release ID & WO</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer & Destination</th>
-                          <th className="py-2 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Part Code & Shade</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Packed Qty</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Est. Cartons</th>
-                          <th className="py-2 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">PDI Status</th>
-                          <th className="py-2 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">RELEASE ID</th>
+                          <th className="py-2.5 px-2.5 w-[13%]">CARTONS</th>
+                          <th className="py-2.5 px-3 w-[29%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[13%] text-right">PACKED QTY</th>
+                          <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#ececec]">
-                        {filteredPendingPdiReleases.map(rel => (
-                          <tr key={rel.releaseId} className="hover:bg-[#fafafb] transition">
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <span className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px]">{rel.releaseId}</span>
-                              <div className="text-[11px] text-[#777b86] font-mono mt-0.5">WO: {rel.woNo}</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{rel.customer}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">Dispatch Staging Bay</div>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="text-xs sm:text-[13px] text-[#17191c] font-normal">{rel.partCode}</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{rel.color}</strong></div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <div className="font-mono font-bold text-xs sm:text-[13px] text-emerald-800">{rel.passedQty} Pcs</div>
-                              <div className="text-[11px] text-[#777b86] mt-0.5">OQC Cleared</div>
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                                {rel.totalBoxes || Math.ceil(rel.passedQty / 50)} Boxes
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap inline-flex items-center">
-                                Awaiting PDI Check
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedReleaseForPdi(rel); setShowPdiModal(true); }}
-                                className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95 whitespace-nowrap shrink-0"
-                              >
-                                <Truck className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Perform PDI &rarr;</span>
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredPendingPdiReleases.map(rel => {
+                          const isUnread = Boolean(rel.releaseId) && isQaRecordUnread(`PDI_PEND:${rel.releaseId}`);
+                          const boxes = rel.totalBoxes || Math.ceil(rel.passedQty / 50);
+                          return (
+                            <tr key={rel.releaseId} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="New PDI staged consignment" />
+                                  <span className="truncate">{rel.releaseId}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#8a6521] font-bold whitespace-nowrap">
+                                {boxes} Boxes
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={rel.customer}>
+                                {rel.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                                {Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`PDI_PEND:${rel.releaseId}`);
+                                      setSelectedPdiJobForView(rel);
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span className="hidden xl:inline">Details</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`PDI_PEND:${rel.releaseId}`);
+                                      setSelectedReleaseForPdi(rel);
+                                      setShowPdiModal(true);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                    <span>Perform PDI</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
-                </div>
+
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredPendingPdiReleases.map(rel => {
+                      const isUnread = Boolean(rel.releaseId) && isQaRecordUnread(`PDI_PEND:${rel.releaseId}`);
+                      const boxes = rel.totalBoxes || Math.ceil(rel.passedQty / 50);
+                      return (
+                        <div key={rel.releaseId} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New PDI staged lot" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{rel.releaseId}</span>
+                            </div>
+                            <span className="font-mono font-bold text-[11px] text-[#8a6521] shrink-0">{boxes} Boxes</span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{rel.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{rel.woNo || '-'}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">{rel.partCode} • {rel.color}</span>
+                            <span className="font-mono font-bold text-[#17191c] shrink-0">
+                              {Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-[11px] text-amber-800">Awaiting PDI</span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`PDI_PEND:${rel.releaseId}`);
+                                  setSelectedPdiJobForView(rel);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Details</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`PDI_PEND:${rel.releaseId}`);
+                                  setSelectedReleaseForPdi(rel);
+                                  setShowPdiModal(true);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                <span>Perform PDI</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           )}
 
           {/* TAB 5B: COMPLETED PDI RELEASES */}
           {pdiViewTab === 'COMPLETED' && (
-            <div className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs sm:shadow-sm space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[#f2f2f3]">
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#777b86]">
-                    Pre-Dispatch Inspection (PDI) Clearance Register
-                  </h3>
-                  <p className="text-[11px] text-[#777b86] mt-0.5">Master box drop test, barcode scan match, piece count & carrier fitness sign-off</p>
+            <div className="space-y-3">
+              {filteredClearedPdiReleases.length === 0 ? (
+                <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                  <FileText className="w-8 h-8 text-[#979799] mx-auto" />
+                  <h4 className="font-serif text-base text-[#17191c]">No PDI Certificates Found</h4>
+                  <p className="text-xs text-[#777b86]">No cleared dispatch certificates match your filter or search criteria.</p>
+                  {(searchQuery.trim() || activeFilterCount > 0) && (
+                    <button
+                      type="button"
+                      onClick={clearCurrentSearchAndFilters}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                    >
+                      Clear Search &amp; Filters
+                    </button>
+                  )}
                 </div>
-                <span className="text-[11px] sm:text-xs font-mono text-[#c09748] font-bold">PK-QA-PDI-001 • {filteredClearedPdiReleases.length} Authorized</span>
-              </div>
-
-              {/* Mobile Touch Card List View (< 640px) */}
-              <div className="block sm:hidden space-y-3">
-                {filteredClearedPdiReleases.map(rel => (
-                  <div key={rel.releaseId} className="p-3.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                      <div>
-                        <span className="font-mono font-bold text-[#c09748] text-xs">{rel.pdiReportNo || rel.releaseId}</span>
-                        <div className="text-[11px] font-semibold text-[#17191c] mt-0.5">{rel.customer}</div>
-                      </div>
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        {rel.pdiStatus || 'Cleared'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] text-[#777b86]">
-                      <span>{rel.partCode} • {rel.color}</span>
-                      <span className="font-mono font-bold text-emerald-800">{rel.boxQty || rel.totalBoxes || Math.ceil(rel.passedQty / 50)} Boxes ({rel.passedQty} Pcs)</span>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-[#ececec]">
-                      <span className="font-mono text-[11px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                        ✓ Cross-Cut: {rel.crossCutTapeTest || 'Pass'}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedPdiToView(rel)}
-                          className="px-2.5 py-1 rounded-full bg-white hover:bg-gray-100 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                          <span>View</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => downloadStandardPdiPdf(rel)}
-                          className="px-2.5 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                        >
-                          <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>PDF</span>
-                        </button>
-                      </div>
-                    </div>
+              ) : (
+                <>
+                  {/* DESKTOP VIEW (>=1024px): Zero-Scroll 4-Key Table */}
+                  <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                    <table className="w-full table-fixed text-left text-xs">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                        <tr>
+                          <th className="py-2.5 px-3 w-[20%]">PDI CERT NO</th>
+                          <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-2.5 w-[14%] text-right">DISPATCH QTY</th>
+                          <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {filteredClearedPdiReleases.map(rel => {
+                          const isUnread = Boolean(rel.releaseId) && isQaRecordUnread(`PDI_CLR:${rel.releaseId}`);
+                          return (
+                            <tr key={rel.releaseId} className="hover:bg-[#fafafb] transition-colors">
+                              <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <UnreadRecordDot show={isUnread} title="New PDI certificate" />
+                                  <span className="truncate">{rel.pdiReportNo || rel.releaseId}</span>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                                {rel.pdiDate || rel.date ? formatDateDDMMYYYY(rel.pdiDate || rel.date) : '-'}
+                              </td>
+                              <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={rel.customer}>
+                                {rel.customer}
+                              </td>
+                              <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#8a6521] text-right whitespace-nowrap">
+                                {Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markQaRecordSeen(`PDI_CLR:${rel.releaseId}`);
+                                    setSelectedPdiToView(rel);
+                                  }}
+                                  className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
-                ))}
-              </div>
 
-              {/* Desktop Table View (>= 640px) */}
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#ececec] text-[#777b86] bg-[#fafafb]">
-                      <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">PDI Ref & WO</th>
-                      <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Customer / OEM</th>
-                      <th className="py-2.5 px-3 font-bold text-[11px] uppercase tracking-wider whitespace-nowrap">Part Code & Finish</th>
-                      <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Master Boxes</th>
-                      <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">Tape Adhesion</th>
-                      <th className="py-2.5 px-3 font-bold text-center text-[11px] uppercase tracking-wider whitespace-nowrap">PDI Status</th>
-                      <th className="py-2.5 px-3 font-bold text-right text-[11px] uppercase tracking-wider whitespace-nowrap">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ececec]">
-                    {filteredClearedPdiReleases.map(rel => (
-                      <tr key={rel.releaseId} className="hover:bg-[#fafafb] transition">
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="font-mono font-bold text-xs sm:text-[13px] text-[#c09748]">{rel.pdiReportNo || rel.releaseId}</span>
-                          <div className="text-[11px] text-[#777b86] font-mono mt-0.5">WO: {rel.woNo}</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="text-xs sm:text-[13px] font-semibold text-[#17191c]">{rel.customer}</div>
-                          <div className="text-[11px] text-[#777b86] mt-0.5">Dispatch Bay</div>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="text-xs sm:text-[13px] text-[#17191c] font-medium">{rel.partCode}</div>
-                          <div className="text-[11px] text-[#777b86] mt-0.5">Shade: <strong className="text-[#17191c]">{rel.color}</strong></div>
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                            {rel.boxQty || rel.totalBoxes || Math.ceil(rel.passedQty / 50)} Boxes ({rel.passedQty} Pcs)
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            ✓ {rel.crossCutTapeTest || 'Pass'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            {rel.pdiStatus || 'Cleared for Invoicing'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center justify-end gap-1.5">
+                  {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                    {filteredClearedPdiReleases.map(rel => {
+                      const isUnread = Boolean(rel.releaseId) && isQaRecordUnread(`PDI_CLR:${rel.releaseId}`);
+                      const boxes = rel.boxQty || rel.totalBoxes || Math.ceil(rel.passedQty / 50);
+                      return (
+                        <div key={rel.releaseId} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New PDI certificate" />
+                              <span className="font-mono font-bold text-xs text-[#c09748] truncate">{rel.pdiReportNo || rel.releaseId}</span>
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {rel.pdiDate || rel.date ? formatDateDDMMYYYY(rel.pdiDate || rel.date) : '-'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-baseline justify-between gap-2">
+                            <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{rel.customer}</div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">{rel.woNo || '-'}</span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                            <span className="text-[#777b86] truncate">{rel.partCode} • {rel.color}</span>
+                            <span className="font-mono font-bold text-[#8a6521] shrink-0">
+                              {boxes} Boxes ({rel.passedQty} Pcs)
+                            </span>
+                          </div>
+
+                          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <span className="font-mono font-bold text-[11px] text-[#8a6521]">Cleared for Invoicing</span>
                             <button
                               type="button"
-                              onClick={() => setSelectedPdiToView(rel)}
-                              className="px-2.5 py-1 rounded-full bg-white hover:bg-[#fafafb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                              title="View PDI Inspection Details"
+                              onClick={() => {
+                                markQaRecordSeen(`PDI_CLR:${rel.releaseId}`);
+                                setSelectedPdiToView(rel);
+                              }}
+                              className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
                             >
-                              <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                              <span>View</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => downloadStandardPdiPdf(rel)}
-                              className="px-2.5 py-1 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                              title="Download Official PDI Release PDF"
-                            >
-                              <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>PDF</span>
+                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>View Details</span>
                             </button>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
+        </div>
+      )}
         </div>
       )}
 
@@ -4671,10 +4595,10 @@ export const QAView: React.FC = () => {
                   <button
                     type="button"
                     onClick={setAllIqcPass}
-                    className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs transition flex items-center gap-1 active:scale-95 cursor-pointer"
+                    className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold shadow-2xs transition flex items-center gap-1 active:scale-95 cursor-pointer"
                   >
-                    <Check className="w-3 h-3" />
-                    <span>✓ Set All Pass (100% Clean)</span>
+                    <Check className="w-3 h-3 text-[#c09748]" />
+                    <span>Set All Pass (100% Clean)</span>
                   </button>
                 </div>
 
@@ -4698,7 +4622,7 @@ export const QAView: React.FC = () => {
                         value={(iqcForm as any)[item.key]}
                         onChange={e => setIqcForm({ ...iqcForm, [item.key]: e.target.value })}
                         className={`p-1 rounded-[6px] text-xs font-bold border cursor-pointer ${
-                          (iqcForm as any)[item.key] === 'Pass' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-red-50 text-red-800 border-red-200'
+                          (iqcForm as any)[item.key] === 'Pass' ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-rose-50 text-rose-800 border-rose-200'
                         }`}
                       >
                         <option value="Pass">Pass</option>
@@ -4710,27 +4634,13 @@ export const QAView: React.FC = () => {
               </div>
 
               <div className="pt-2 flex justify-end gap-2">
-                <button type="button" onClick={() => setShowIqcModal(false)} className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-[#ececec] bg-white text-[#777b86]">Cancel</button>
-                <button type="submit" className="px-5 sm:px-6 py-2 sm:py-2.5 rounded-full bg-[#c09748] text-[#17191c] font-semibold">Save IQC Inspection</button>
+                <button type="button" onClick={() => setShowIqcModal(false)} className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] text-xs font-semibold cursor-pointer">Cancel</button>
+                <button type="submit" className="px-5 sm:px-6 py-2 sm:py-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer">Save IQC Inspection</button>
               </div>
             </form>
           </div>
         </div>
       )}
-
-      {/* MODAL 1B: PRE-PRODUCTION INSPECTION (PIR / PRE-SPRAY SUBSTRATE CHECK) */}
-      <PreProductionInspectionModal
-        isOpen={showPirModal}
-        onClose={() => {
-          setShowPirModal(false);
-          setSelectedJcForPir(null);
-        }}
-        onSuccess={() => {
-          setShowPirModal(false);
-          setSelectedJcForPir(null);
-        }}
-        jobCard={selectedJcForPir}
-      />
 
       {/* MODAL 1C: FIRST PART APPROVAL (FPA GOLDEN GATE) MODAL */}
       {showFpaModal && (
@@ -4810,7 +4720,7 @@ export const QAView: React.FC = () => {
                     value: j.jobId,
                     label: `${j.jobId} • ${j.partyName} (${j.materialDescription})`,
                     badge: j.materialCategory,
-                    badgeColor: j.materialCategory === 'Party Material' ? 'gold' : 'blue'
+                    badgeColor: j.materialCategory === 'Party Material' ? 'gold' : 'neutral'
                   }))}
                   value={uniIqcForm.jobId}
                   onChange={val => {
@@ -4833,7 +4743,7 @@ export const QAView: React.FC = () => {
                     min={0}
                     value={uniIqcForm.approvedPcs}
                     onChange={e => setUniIqcForm({ ...uniIqcForm, approvedPcs: Number(e.target.value) })}
-                    className="w-full p-2.5 rounded-[12px] border border-[#ececec] font-mono text-sm font-bold text-emerald-800 focus:border-[#c09748] focus:outline-none"
+                    className="w-full p-2.5 rounded-[12px] border border-[#ececec] font-mono text-sm font-bold text-[#8a6521] focus:border-[#c09748] focus:outline-none"
                     required
                   />
                 </div>
@@ -4860,8 +4770,8 @@ export const QAView: React.FC = () => {
               </div>
 
               <div className="pt-2 flex justify-end gap-2">
-                <button type="button" onClick={() => setShowUniversalIqcModal(false)} className="px-4 py-2 rounded-full border border-[#ececec] bg-white text-[#777b86]">Cancel</button>
-                <button type="submit" className="px-5 py-2 rounded-full bg-[#c09748] text-[#17191c] font-bold shadow-xs hover:bg-[#a97e35]">
+                <button type="button" onClick={() => setShowUniversalIqcModal(false)} className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] text-xs font-semibold cursor-pointer">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs cursor-pointer">
                   Pass Pre-Spray IQC Gate
                 </button>
               </div>
@@ -4895,7 +4805,7 @@ export const QAView: React.FC = () => {
                     value: j.jobId,
                     label: `${j.jobId} • ${j.partyName} (${j.materialDescription})`,
                     badge: `Stage: ${j.stage}`,
-                    badgeColor: j.finalQA?.overallStatus === 'Approved' ? 'emerald' : 'gold'
+                    badgeColor: j.finalQA?.overallStatus === 'Approved' ? 'gold' : 'neutral'
                   }))}
                   value={uniQaForm.jobId}
                   onChange={val => {
@@ -4916,10 +4826,10 @@ export const QAView: React.FC = () => {
                   <span className="font-semibold text-[#17191c]">QA Gate Criteria Verification:</span>
                   <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                     uniQaForm.deltaE <= 0.70 && uniQaForm.adhesionPass
-                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                      : 'bg-red-100 text-red-800 border border-red-300'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                      : 'bg-rose-100 text-rose-800 border border-rose-300'
                   }`}>
-                    {uniQaForm.deltaE <= 0.70 && uniQaForm.adhesionPass ? '✓ QA GATE PASSED' : '🚨 QA REJECTED'}
+                    {uniQaForm.deltaE <= 0.70 && uniQaForm.adhesionPass ? 'QA GATE PASSED' : 'QA REJECTED'}
                   </span>
                 </div>
 
@@ -4958,7 +4868,7 @@ export const QAView: React.FC = () => {
                   min={0}
                   value={uniQaForm.finalPassedQty}
                   onChange={e => setUniQaForm({ ...uniQaForm, finalPassedQty: Number(e.target.value) })}
-                  className="w-full p-2.5 rounded-[12px] border border-[#ececec] font-mono text-sm font-bold text-emerald-800 focus:border-[#c09748] focus:outline-none"
+                  className="w-full p-2.5 rounded-[12px] border border-[#ececec] font-mono text-sm font-bold text-[#8a6521] focus:border-[#c09748] focus:outline-none"
                   required
                 />
               </div>
@@ -4974,8 +4884,8 @@ export const QAView: React.FC = () => {
               </div>
 
               <div className="pt-2 flex justify-end gap-2">
-                <button type="button" onClick={() => setShowUniversalQaModal(false)} className="px-4 py-2 rounded-full border border-[#ececec] bg-white text-[#777b86]">Cancel</button>
-                <button type="submit" className="px-5 py-2 rounded-full bg-[#17191c] text-[#c09748] font-bold shadow-xs hover:bg-black">
+                <button type="button" onClick={() => setShowUniversalQaModal(false)} className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] text-xs font-semibold cursor-pointer">Cancel</button>
+                <button type="submit" className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs cursor-pointer">
                   Authorize QA Gate Release
                 </button>
               </div>
@@ -4984,1900 +4894,1341 @@ export const QAView: React.FC = () => {
         </div>
       )}
 
-      {/* MODAL 7: MASTER IQC INSPECTION & VERIFICATION MODAL (MULTI-STEP WIZARD) */}
+      {/* MODAL 7: MASTER IQC INSPECTION & VERIFICATION MODAL (INWARD PK-OS STYLE) */}
       {showMasterIqcModal && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4 md:p-6 overflow-y-auto">
-          <div className="bg-white sm:rounded-[24px] max-w-4xl w-full h-full sm:h-auto p-4 sm:p-7 md:p-8 shadow-2xl border-0 sm:border border-[#e2e4e9] flex flex-col justify-between max-h-screen sm:max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150 relative">
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none">
+          <div className="bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
             
-            {/* Top Close Button */}
-            <button 
-              onClick={() => setShowMasterIqcModal(false)}
-              className="absolute top-4 right-4 sm:top-5 sm:right-5 w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] flex items-center justify-center cursor-pointer transition z-10 active:scale-95 shadow-2xs"
-              title="Close Form"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            {/* Form Title & Guided Subtitle */}
-            <div className="text-center space-y-1.5 pb-3 sm:pb-4 pr-8 sm:pr-0 border-b border-[#f0f0f2]">
-              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-xs font-mono font-bold uppercase tracking-wider">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                PK-QA-IQC-001 • INCOMING QUALITY CONTROL
-              </div>
-              <h2 className="text-xl sm:text-2xl font-serif font-normal text-[#17191c] tracking-tight">
-                Incoming Quality Control (IQC) Inspection
-              </h2>
-              <p className="text-xs text-[#777b86] max-w-xl mx-auto">
-                Verify incoming materials from <span className="font-semibold text-[#17191c]">{masterIqcForm.vendorCustomer}</span> against Challan #{masterIqcForm.invoiceChallanNo}
-              </p>
-            </div>
-
-            {/* Stepper Header (Clear Full-Width Step Cards with No Cutoff / Text Clipping) */}
-            <div className="py-3 sm:py-4">
-              <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full">
-                {/* Step 1 Tab Card */}
-                <button
-                  type="button"
-                  onClick={() => setIqcModalStep(1)}
-                  className={`p-2.5 sm:p-3 rounded-[14px] text-left transition cursor-pointer border flex flex-col justify-between ${
-                    iqcModalStep === 1
-                      ? 'bg-[#faf3e0]/60 border-[#c09748] shadow-2xs ring-1 ring-[#c09748]/30'
-                      : 'bg-[#fafafb] border-[#e2e4e9] hover:border-[#cbd0d8]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={`w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center ${
-                      iqcModalStep === 1 ? 'bg-[#c09748] text-white shadow-2xs' : 'bg-gray-200 text-[#777b86]'
-                    }`}>
-                      1
-                    </span>
-                    <span className="text-[11px] font-mono text-[#777b86]">Part 1</span>
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-[#17191c] truncate">Material Intake</div>
-                    <div className="text-[11px] text-[#777b86] truncate">9 Fields & Physical Count</div>
-                  </div>
-                </button>
-
-                {/* Step 2 Tab Card */}
-                <button
-                  type="button"
-                  onClick={handleStep1Next}
-                  className={`p-2.5 sm:p-3 rounded-[14px] text-left transition cursor-pointer border flex flex-col justify-between ${
-                    iqcModalStep === 2
-                      ? 'bg-[#faf3e0]/60 border-[#c09748] shadow-2xs ring-1 ring-[#c09748]/30'
-                      : 'bg-[#fafafb] border-[#e2e4e9] hover:border-[#cbd0d8]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={`w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center ${
-                      iqcModalStep === 2 ? 'bg-[#c09748] text-white shadow-2xs' : 'bg-gray-200 text-[#777b86]'
-                    }`}>
-                      2
-                    </span>
-                    <span className="text-[11px] font-mono text-[#777b86]">Part 2</span>
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-[#17191c] truncate">Quality Aspects</div>
-                    <div className="text-[11px] text-[#777b86] truncate">{masterIqcForm.aspects.length} Core Tests</div>
-                  </div>
-                </button>
-
-                {/* Step 3 Tab Card */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (iqcModalStep === 1) handleStep1Next();
-                    else setIqcModalStep(3);
-                  }}
-                  className={`p-2.5 sm:p-3 rounded-[14px] text-left transition cursor-pointer border flex flex-col justify-between ${
-                    iqcModalStep === 3
-                      ? 'bg-[#faf3e0]/60 border-[#c09748] shadow-2xs ring-1 ring-[#c09748]/30'
-                      : 'bg-[#fafafb] border-[#e2e4e9] hover:border-[#cbd0d8]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={`w-5 h-5 rounded-full text-xs font-bold flex items-center justify-center ${
-                      iqcModalStep === 3 ? 'bg-[#c09748] text-white shadow-2xs' : 'bg-gray-200 text-[#777b86]'
-                    }`}>
-                      3
-                    </span>
-                    <span className="text-[11px] font-mono text-[#777b86]">Part 3</span>
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-[#17191c] truncate">20% Sampling</div>
-                    <div className="text-[11px] text-[#777b86] truncate">1% Rule & Sign-off</div>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Validation Error Banner */}
-            {iqcFormError && (
-              <div className="p-3 rounded-[12px] bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2 mb-3">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                <span>{iqcFormError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleMasterIqcSubmit} className="space-y-4 sm:space-y-5">
-              {/* ================================================================ */}
-              {/* STEP 1: INWARD METADATA & MATERIAL ITEMS INTAKE VERIFICATION      */}
-              {/* ================================================================ */}
-              {iqcModalStep === 1 && (
-                <div className="space-y-3.5 sm:space-y-4 animate-in fade-in duration-100">
-                  {/* Step Header */}
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-[11px] sm:text-[11px] font-medium text-[#777b86] block">Step 1</span>
-                      <h3 className="text-xs sm:text-sm font-bold text-[#17191c]">Inward Reference & Physical Quantity Intake</h3>
-                    </div>
-                  </div>
-
-                  {/* Clean Inward Reference Summary Card (9 Identification Fields Auto-filled) */}
-                  <div className="p-3.5 sm:p-4 rounded-[14px] bg-[#fafafb] border border-[#cbd0d8] shadow-xs sm:shadow-sm grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">1. Inward Ref / Sr.</span>
-                      <strong className="font-mono text-[#c09748] truncate block font-bold">{masterIqcForm.inwardSrNo || 'DIRECT-GATE'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">2. Supplier / Party</span>
-                      <strong className="text-[#17191c] truncate block font-semibold">{masterIqcForm.vendorCustomer}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">3. Challan No & Date</span>
-                      <span className="font-mono text-[#17191c] font-semibold">{masterIqcForm.invoiceChallanNo}</span>
-                      <span className="text-[11px] text-[#777b86] block">({formatDateDDMMYYYY(masterIqcForm.invoiceChallanDate)})</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">4. Vehicle Number</span>
-                      <span className="font-mono text-[#17191c] font-semibold">{selectedInwardForIqc?.vehicleNo || 'At Gate'}</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">5. Total Inward Qty</span>
-                      <span className="font-mono font-bold text-[#c09748] text-xs sm:text-sm">
-                        {masterIqcForm.invQuantity.toLocaleString()} {masterIqcForm.uom}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">6. Plant Unit</span>
-                      <span className="font-semibold text-[#17191c]">{activePlant}</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">7. Primary Material</span>
-                      <span className="text-[#17191c] font-medium truncate block">{masterIqcForm.partDescription}</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-semibold block mb-0.5">8. Material Ownership</span>
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                        masterIqcForm.materialCategory === 'Internal Company'
-                          ? 'bg-blue-50 text-blue-800 border-blue-200'
-                          : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${
-                          masterIqcForm.materialCategory === 'Internal Company' ? 'bg-blue-600' : 'bg-[#c09748]'
-                        }`} />
-                        <span>{masterIqcForm.materialCategory === 'Internal Company' ? 'Company (Internal)' : 'Party Material (Client)'}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Editable Batch / Lot No, Report No & Inspection Date (Field #9 & Parameters) */}
-                  <div className="p-3.5 sm:p-4 rounded-[14px] bg-white border border-[#cbd0d8] shadow-xs sm:shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-[11px] text-[#777b86] font-semibold uppercase tracking-wider mb-1">
-                        Report Number (Auto-Gen)
-                      </label>
-                      <input
-                        type="text"
-                        value={masterIqcForm.reportNo}
-                        onChange={e => setMasterIqcForm(prev => ({ ...prev, reportNo: e.target.value }))}
-                        className="w-full h-9 px-3 rounded-[8px] border border-[#dcdfe4] bg-[#fafafb] font-mono font-semibold text-xs text-[#17191c] focus:outline-none focus:border-[#17191c] transition-colors"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-[#777b86] font-semibold uppercase tracking-wider mb-1">
-                        9. Batch / Lot No. <span className="text-[#c09748]">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={masterIqcForm.batchNo}
-                        onChange={e => setMasterIqcForm(prev => ({ ...prev, batchNo: e.target.value }))}
-                        placeholder="e.g. B-99824-01 / Vendor Lot #"
-                        className="w-full h-9 px-3 rounded-[8px] border border-[#dcdfe4] bg-white font-mono font-semibold text-xs text-[#17191c] focus:outline-none focus:border-[#c09748] transition-colors"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] text-[#777b86] font-semibold uppercase tracking-wider mb-1">
-                        Inspection Date & Time
-                      </label>
-                      <PaintkingDatePicker
-                        value={masterIqcForm.inspectionDate}
-                        onChange={val => setMasterIqcForm(prev => ({ ...prev, inspectionDate: val }))}
-                        placeholder="DD-MM-YYYY"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Section Title with Helper Badge */}
-                  <div className="flex items-center justify-between pt-1">
-                    <h4 className="font-semibold text-[#17191c] text-xs uppercase tracking-wider flex items-center gap-1.5">
-                      <Package className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>Security Inward Line Items Verification ({masterIqcForm.verifiedItems.length} Materials)</span>
-                    </h4>
-                    <span className="text-[11px] font-mono text-[#777b86]">
-                      Physical Intake vs Challan
-                    </span>
-                  </div>
-
-                  {/* Line Items Checklist Cards - Compact Slim Luxury Industrial Layout */}
-                  <div className="space-y-2.5">
-                    {masterIqcForm.verifiedItems.map((item, idx) => {
-                      const isFullMatch = item.shortageQty === 0 && item.actualQty === item.challanQty;
-                      const hasDiscrepancy = item.shortageQty > 0 || item.actualQty !== item.challanQty;
-
-                      return (
-                        <div 
-                          key={item.id || idx}
-                          className={`rounded-[14px] border p-2.5 sm:p-3 transition-all space-y-2 ${
-                            hasDiscrepancy
-                              ? 'bg-amber-50/20 border-amber-300 shadow-xs'
-                              : 'bg-white border-[#dcdfe4] hover:border-[#c09748]/50 shadow-2xs'
-                          }`}
-                        >
-                          {/* Row 1: Item Index, Material Name, Challan Badge & 2 Action Buttons */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 h-5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[11px] flex items-center justify-center shrink-0">
-                                {idx + 1}
-                              </span>
-                              <div className="flex items-center gap-2 flex-wrap min-w-0">
-                                <h5 className="font-bold text-xs sm:text-[13px] text-[#17191c] truncate">
-                                  {item.materialName}
-                                </h5>
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-[11px] font-semibold text-[#777b86]">
-                                  Challan: <strong className="font-mono text-[#17191c]">{item.challanQty.toLocaleString()} {item.unit}</strong>
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* 2 Fast Verification Action Pills */}
-                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
-                              <button
-                                type="button"
-                                onClick={() => handleItemMarkFullMatch(item.id)}
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-all flex items-center justify-center gap-1 active:scale-95 ${
-                                  isFullMatch
-                                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                                    : 'bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4]'
-                                }`}
-                              >
-                                <CheckCircle2 className={`w-3 h-3 shrink-0 ${isFullMatch ? 'text-[#c09748]' : 'text-[#777b86]'}`} />
-                                <span>✓ Match ({item.challanQty})</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleItemMarkMismatch(item.id)}
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-all flex items-center justify-center gap-1 active:scale-95 ${
-                                  hasDiscrepancy
-                                    ? 'bg-amber-100 text-amber-900 border border-amber-300 font-bold shadow-2xs'
-                                    : 'bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4]'
-                                }`}
-                              >
-                                <AlertTriangle className={`w-3 h-3 shrink-0 ${hasDiscrepancy ? 'text-amber-700' : 'text-[#777b86]'}`} />
-                                <span>Flag Shortage</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Row 2: Compact Inline Inputs (Single Strip) */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#f0f0f2]">
-                            {/* Input Field: Physical Received Count */}
-                            <div className="relative">
-                              <input
-                                type="number"
-                                min={0}
-                                value={item.actualQty}
-                                onChange={e => handleItemActualQtyChange(item.id, Number(e.target.value))}
-                                placeholder="Physical Qty"
-                                className={`w-full h-8 px-3 pr-12 rounded-[8px] border bg-[#fafafb] focus:bg-white font-mono font-bold text-xs text-[#17191c] focus:outline-none transition ${
-                                  hasDiscrepancy 
-                                    ? 'border-amber-400 focus:border-amber-600 ring-1 ring-amber-100' 
-                                    : 'border-[#dcdfe4] focus:border-[#17191c]'
-                                }`}
-                              />
-                              <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-[#777b86] pointer-events-none">
-                                {item.unit}
-                              </span>
-                            </div>
-
-                            {/* Status Indicator Bar */}
-                            <div className={`h-8 px-2.5 rounded-[8px] flex items-center justify-between font-mono text-[11px] font-bold border transition ${
-                              item.shortageQty > 0
-                                ? 'bg-rose-50 text-rose-700 border-rose-300'
-                                : item.actualQty > item.challanQty
-                                ? 'bg-blue-50 text-blue-700 border-blue-300'
-                                : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                            }`}>
-                              <div className="flex items-center gap-1.5 truncate">
-                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                  item.shortageQty > 0 ? 'bg-rose-600' : item.actualQty > item.challanQty ? 'bg-blue-600' : 'bg-[#c09748]'
-                                }`} />
-                                <span className="truncate">
-                                  {item.shortageQty > 0 
-                                    ? `Shortage of ${item.shortageQty} ${item.unit}`
-                                    : item.actualQty > item.challanQty
-                                    ? `Excess of +${item.actualQty - item.challanQty} ${item.unit}`
-                                    : 'Full Inward Match'}
-                                </span>
-                              </div>
-                              <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0 ml-1">
-                                {item.shortageQty > 0 ? 'Short' : item.actualQty > item.challanQty ? 'Excess' : '100% OK'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Consolidated Verification Totals */}
-                  <div className="p-3 sm:p-3.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                    <div>
-                      <span className="text-[11px] text-[#777b86] font-medium block mb-0.5">Total Line Items</span>
-                      <strong className="font-mono text-[#17191c] text-xs sm:text-sm">{masterIqcForm.verifiedItems.length} Materials</strong>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] font-medium block mb-0.5">Total Challan Qty</span>
-                      <strong className="font-mono text-[#17191c] text-xs sm:text-sm">{masterIqcForm.invQuantity.toLocaleString()} {masterIqcForm.uom}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] font-medium block mb-0.5">Total Physical Count</span>
-                      <strong className="font-mono text-[#8a6521] text-xs sm:text-sm">{masterIqcForm.actualReceived.toLocaleString()} {masterIqcForm.uom}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] font-medium block mb-0.5">Total Shortage</span>
-                      <strong className={`font-mono text-xs sm:text-sm ${masterIqcForm.shortageQty > 0 ? 'text-rose-600' : 'text-[#8a6521]'}`}>
-                        {masterIqcForm.shortageQty > 0 ? `-${masterIqcForm.shortageQty} Short` : '✓ Nil Shortage'}
-                      </strong>
-                    </div>
-                  </div>
-
-                  {/* Discrepancy Alert Banner to Production Manager */}
-                  {masterIqcForm.hasDiscrepancy && (
-                    <div className="p-3.5 bg-red-50 border border-red-200 rounded-[12px] flex items-start gap-3 animate-in fade-in duration-150">
-                      <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-                      <div className="flex-1 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-red-800 text-xs">
-                            🚨 DISCREPANCY DETECTED: Automatic Alert sent to Production Manager!
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-300">
-                            Hold for Review
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-red-700 leading-relaxed">
-                          {masterIqcForm.shortageQty > 0 ? `Shortage of ${masterIqcForm.shortageQty} ${masterIqcForm.uom} identified. ` : ''}
-                          Production Manager has been flagged for vendor debit note & shortage sign-off.
-                        </p>
-                        <input
-                          type="text"
-                          placeholder="Add specific discrepancy note for Production Manager..."
-                          value={masterIqcForm.productionManagerNote}
-                          onChange={e => setMasterIqcForm({ ...masterIqcForm, productionManagerNote: e.target.value })}
-                          className="w-full h-8.5 px-3 rounded-[8px] bg-white border border-red-200 text-xs text-red-900 placeholder:text-red-300 focus:outline-none focus:border-red-400"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Step 1 Footer Navigation */}
-                  <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 sm:pt-4 border-t border-[#ececec]">
-                    <button
-                      type="button"
-                      onClick={() => setShowMasterIqcModal(false)}
-                      className="w-full sm:w-auto px-4 py-2 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-gray-50 cursor-pointer transition active:scale-95 text-center"
-                    >
-                      Cancel
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleStep1Next}
-                      className="w-full sm:w-auto px-6 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-                    >
-                      <span>Continue to Quality Aspects (Step 2)</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#c09748]" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ================================================================ */}
-              {/* STEP 2: DYNAMIC QUALITY ASPECTS & METHOD / INSTRUMENT CHECKLIST   */}
-              {/* ================================================================ */}
-              {iqcModalStep === 2 && (
-                <div className="space-y-3.5 sm:space-y-4 animate-in fade-in duration-100">
-                  {/* Step Header */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2 border-b border-[#f0f0f2]">
-                    <div>
-                      <span className="text-[11px] sm:text-[11px] font-medium text-[#777b86] block">Step 2</span>
-                      <h3 className="text-xs sm:text-sm font-bold text-[#17191c]">Quality Inspection Aspects & Parameters ({masterIqcForm.aspects.length})</h3>
-                      <p className="text-[11px] text-[#777b86] mt-0.5">
-                        Parameters, measurement methods/instruments, impact level, aur Pass/Fail status set karein.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={handleMarkAllAspectsCompliant}
-                        className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] sm:text-xs font-semibold text-[#17191c] transition cursor-pointer shadow-2xs active:scale-95 shrink-0"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                        <span>Mark All Compliant</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleAddCustomAspect()}
-                        className="flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] sm:text-xs font-semibold text-[#17191c] transition cursor-pointer shadow-2xs active:scale-95 shrink-0"
-                      >
-                        <Plus className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                        <span>Add Aspect</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Quick Preset Chips with Suitable Method & Impact */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 text-[11px]">
-                    <span className="text-[11px] text-[#777b86] font-medium shrink-0">Quick Presets:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomAspect({
-                        aspect: 'Surface Cleanliness (ASTM F22)',
-                        methodOfMeasurement: 'Solvent Wipe / Water Break Free Test',
-                        impact: 'Major'
-                      })}
-                      className="px-2.5 py-1 rounded-full bg-[#fafafb] text-[#17191c] border border-[#dcdfe4] hover:bg-[#f2f2f3] text-[11px] font-semibold cursor-pointer transition shrink-0"
-                    >
-                      + Surface Cleanliness (ASTM F22)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomAspect({
-                        aspect: 'Critical Dimensions & Snap Locks',
-                        methodOfMeasurement: 'Digital Vernier Caliper (±0.05mm)',
-                        impact: 'Critical'
-                      })}
-                      className="px-2.5 py-1 rounded-full bg-[#fafafb] text-[#17191c] border border-[#dcdfe4] hover:bg-[#f2f2f3] text-[11px] font-semibold cursor-pointer transition shrink-0"
-                    >
-                      + Dimensions (Caliper)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomAspect({
-                        aspect: 'Certificate of Conformance (CoC)',
-                        methodOfMeasurement: 'Supplier Test Certificate Verification',
-                        impact: 'Major'
-                      })}
-                      className="px-2.5 py-1 rounded-full bg-[#fafafb] text-[#17191c] border border-[#dcdfe4] hover:bg-[#f2f2f3] text-[11px] font-semibold cursor-pointer transition shrink-0"
-                    >
-                      + CoC / Mill TC
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAddCustomAspect({
-                        aspect: 'Raw Substrate Surface Gloss',
-                        methodOfMeasurement: '60° Glossmeter (ASTM D523)',
-                        impact: 'Minor'
-                      })}
-                      className="px-2.5 py-1 rounded-full bg-[#fafafb] text-[#17191c] border border-[#dcdfe4] hover:bg-[#f2f2f3] text-[11px] font-semibold cursor-pointer transition shrink-0"
-                    >
-                      + Substrate Gloss
-                    </button>
-                  </div>
-
-                  {/* Dynamic Parameters List (With Name, Method/Instrument, Impact & Trash on EVERY Row) */}
-                  <div className="space-y-2.5">
-                    {masterIqcForm.aspects.map((asp) => {
-                      const isPass = asp.result.startsWith('Pass');
-                      const isFail = asp.result.startsWith('Fail') || asp.result.startsWith('Short');
-
-                      return (
-                        <div 
-                          key={asp.srNo} 
-                          className={`p-3.5 sm:p-4 rounded-[14px] border transition-all space-y-2.5 ${
-                            isFail 
-                              ? 'bg-rose-50/20 border-rose-300 shadow-sm' 
-                              : 'bg-white border-[#cbd0d8] shadow-xs sm:shadow-sm'
-                          }`}
-                        >
-                          {/* Row 1: Index + Aspect Name + Pass/Fail + Delete */}
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 flex-1 min-w-0">
-                              <span className="w-5 h-5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[11px] flex items-center justify-center shrink-0">
-                                {asp.srNo}
-                              </span>
-
-                              <input
-                                type="text"
-                                value={asp.aspect}
-                                onChange={e => handleUpdateAspectName(asp.srNo, e.target.value)}
-                                placeholder="Aspect / Parameter Name *"
-                                className="w-full h-8.5 px-3 rounded-[8px] border border-[#dcdfe4] bg-white font-semibold text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#17191c] transition"
-                              />
-                            </div>
-
-                            {/* Pass / Fail / Trash Action Controls */}
-                            <div className="flex items-center justify-end gap-1.5 shrink-0 self-end sm:self-auto">
-                              <button
-                                type="button"
-                                onClick={() => toggleAspectResult(asp.srNo, 'Pass')}
-                                className={`px-3 py-1.5 rounded-full font-bold text-xs cursor-pointer transition-all flex items-center gap-1.5 ${
-                                  isPass
-                                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                                    : 'bg-[#fafafb] text-[#777b86] hover:bg-[#f2f2f3] hover:text-[#17191c] border border-[#dcdfe4]'
-                                }`}
-                              >
-                                <CheckCircle2 className={`w-3.5 h-3.5 ${isPass ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                                <span>Pass</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => toggleAspectResult(asp.srNo, 'Fail')}
-                                className={`px-3 py-1.5 rounded-full font-bold text-xs cursor-pointer transition-all flex items-center gap-1.5 ${
-                                  isFail
-                                    ? 'bg-rose-50 text-rose-800 border border-rose-300 ring-1 ring-rose-200 font-bold shadow-2xs'
-                                    : 'bg-[#fafafb] text-[#777b86] hover:bg-[#f2f2f3] hover:text-rose-700 border border-[#dcdfe4]'
-                                }`}
-                              >
-                                <X className="w-3.5 h-3.5" />
-                                <span>Fail</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveAspect(asp.srNo)}
-                                disabled={masterIqcForm.aspects.length <= 1}
-                                className={`p-1.5 rounded-full transition cursor-pointer shrink-0 ${
-                                  masterIqcForm.aspects.length <= 1
-                                    ? 'opacity-30 cursor-not-allowed text-gray-400'
-                                    : 'text-gray-400 hover:text-rose-600 hover:bg-rose-50'
-                                }`}
-                                title="Aspect hatayein (Remove non-applicable)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Row 2: Method / Tool Input & Redesigned Custom Impact Dropdown */}
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-[#f0f0f2]">
-                            <div className="sm:col-span-7">
-                              <label className="block text-[11px] text-[#777b86] font-semibold uppercase tracking-wider mb-1">
-                                Method of Measurement & Instrument / Tool
-                              </label>
-                              <input
-                                type="text"
-                                value={asp.methodOfMeasurement || ''}
-                                onChange={e => handleUpdateAspectMethod(asp.srNo, e.target.value)}
-                                placeholder="e.g. Cross-Cut & Tape Test / Digital Caliper / Visual"
-                                className="w-full h-8.5 px-3 rounded-[8px] border border-[#dcdfe4] bg-white text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#17191c] transition"
-                              />
-                            </div>
-
-                            <div className="sm:col-span-5 relative">
-                              <label className="block text-[11px] text-[#777b86] font-semibold uppercase tracking-wider mb-1">
-                                Impact Level
-                              </label>
-                              <button
-                                type="button"
-                                onClick={() => setOpenImpactDropdown(openImpactDropdown === asp.srNo ? null : asp.srNo)}
-                                className="w-full h-8.5 px-2.5 rounded-[8px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] flex items-center justify-between hover:border-[#17191c] focus:outline-none transition cursor-pointer"
-                              >
-                                <div className="flex items-center gap-1.5 truncate">
-                                  <span className={`w-2 h-2 rounded-full shrink-0 ${
-                                    asp.impact === 'Critical' ? 'bg-rose-500' : asp.impact === 'Minor' ? 'bg-[#777b86]' : 'bg-[#c09748]'
-                                  }`} />
-                                  <span className="truncate">
-                                    {asp.impact || 'Major'} ({asp.impact === 'Critical' ? 'Lot Fail' : asp.impact === 'Minor' ? 'Cosmetic' : 'Functional'})
-                                  </span>
-                                </div>
-                                <ChevronDown className={`w-3.5 h-3.5 text-[#777b86] shrink-0 transition-transform ${openImpactDropdown === asp.srNo ? 'rotate-180' : ''}`} />
-                              </button>
-
-                              {/* Custom Redesigned Dropdown Popover */}
-                              {openImpactDropdown === asp.srNo && (
-                                <div className="absolute top-full right-0 left-0 sm:w-64 mt-1 z-30 bg-white rounded-[12px] border border-[#ececec] shadow-xl p-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100">
-                                  {[
-                                    { val: 'Critical', label: 'Critical (Lot Fail Impact)', color: 'bg-rose-500', desc: 'Immediate batch return risk' },
-                                    { val: 'Major', label: 'Major (Functional Quality)', color: 'bg-[#c09748]', desc: 'Core specifications & fitment' },
-                                    { val: 'Minor', label: 'Minor (Cosmetic / Visual)', color: 'bg-[#777b86]', desc: 'Surface aesthetic & packing' }
-                                  ].map(lvl => (
-                                    <button
-                                      key={lvl.val}
-                                      type="button"
-                                      onClick={() => {
-                                        handleUpdateAspectImpact(asp.srNo, lvl.val as any);
-                                        setOpenImpactDropdown(null);
-                                      }}
-                                      className={`w-full px-2.5 py-1.5 text-left text-xs rounded-[8px] flex items-center justify-between transition cursor-pointer ${
-                                        asp.impact === lvl.val
-                                          ? 'bg-[#fafafb] text-[#17191c] font-bold border border-[#ececec]'
-                                          : 'text-[#777b86] hover:bg-[#fafafb] hover:text-[#17191c]'
-                                      }`}
-                                    >
-                                      <div className="flex items-center gap-2">
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${lvl.color}`} />
-                                        <div>
-                                          <div className="font-semibold text-xs text-[#17191c]">{lvl.label}</div>
-                                          <div className="text-[11px] text-[#777b86]">{lvl.desc}</div>
-                                        </div>
-                                      </div>
-                                      {asp.impact === lvl.val && (
-                                        <Check className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                                      )}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Defect Observation if Fail */}
-                          {isFail && (
-                            <div className="pt-1.5 border-t border-red-100 flex items-center gap-2 animate-in fade-in duration-100">
-                              <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                              <input
-                                type="text"
-                                value={asp.observation || ''}
-                                onChange={e => handleUpdateAspectObservation(asp.srNo, e.target.value)}
-                                placeholder="Defect observation note likhein (e.g. Peeling off on 3M tape test, scratches on surface)..."
-                                className="flex-1 h-8 px-2.5 text-xs rounded-[8px] border border-red-200 bg-white text-red-900 placeholder:text-red-300 focus:outline-none focus:border-red-400"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Step 2 Footer Navigation */}
-                  <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 sm:pt-4 border-t border-[#ececec]">
-                    <button
-                      type="button"
-                      onClick={() => setIqcModalStep(1)}
-                      className="w-full sm:w-auto px-4 py-2 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-gray-50 cursor-pointer flex items-center justify-center gap-1.5 transition active:scale-95"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Back to Step 1</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIqcModalStep(3)}
-                      className="w-full sm:w-auto px-6 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-                    >
-                      <span>Continue to 20% Sampling (Step 3)</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#c09748]" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* ================================================================ */}
-              {/* STEP 3: 20% SAMPLING RULE, 1% BATCH REJECTION & DUAL SIGN-OFF   */}
-              {/* ================================================================ */}
-              {iqcModalStep === 3 && (
-                <div className="space-y-3.5 sm:space-y-4 animate-in fade-in duration-100">
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f0f0f2]">
-                    <div>
-                      <span className="text-[11px] sm:text-[11px] font-medium text-[#777b86] block">Step 3</span>
-                      <h3 className="text-xs sm:text-sm font-bold text-[#17191c]">20% Sampling Inspection & Batch Disposition</h3>
-                      <p className="text-[11px] text-[#777b86] mt-0.5">
-                        20% sample inspection rule: agar 1% se zyada rejection hoti hai, poora consignment vendor return mark hoga.
-                      </p>
-                    </div>
-
-                    <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
-                      20% Sample • 1% Limit
-                    </span>
-                  </div>
-
-                  {/* Summary Bar across all materials */}
-                  <div className="p-3 sm:p-3.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-3 sm:gap-5 flex-wrap">
-                      <div>
-                        <span className="text-[#777b86] text-[11px] uppercase font-bold block">Materials</span>
-                        <span className="font-bold text-[#17191c]">{masterIqcForm.verifiedItems.length} Types</span>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px] uppercase font-bold block">Total Received</span>
-                        <span className="font-mono font-bold text-[#17191c]">{masterIqcForm.actualReceived} {masterIqcForm.uom}</span>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px] uppercase font-bold block">20% Sample Size</span>
-                        <span className="font-mono font-bold text-[#c09748]">{masterIqcForm.sampleSize} Units</span>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px] uppercase font-bold block">Rejections</span>
-                        <span className={`font-mono font-bold ${masterIqcForm.rejectQty > 0 ? 'text-rose-700' : 'text-[#17191c]'}`}>
-                          {masterIqcForm.rejectQty} Units
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[#777b86] text-[11px] uppercase font-bold block">Reject Rate</span>
-                        <span className={`font-mono font-bold ${
-                          masterIqcForm.rejectionPercent >= 1.0 ? 'text-rose-700' : masterIqcForm.rejectionPercent > 0 ? 'text-amber-800' : 'text-[#17191c]'
-                        }`}>
-                          {masterIqcForm.rejectionPercent}%
-                        </span>
-                      </div>
-                    </div>
-
-                    <span className={`px-3 py-1 rounded-full text-xs font-bold tracking-wide uppercase shrink-0 border ${
-                      masterIqcForm.status === 'Accepted'
-                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        : masterIqcForm.status === 'Hold'
-                        ? 'bg-amber-50 text-amber-900 border-amber-200'
-                        : 'bg-rose-50 text-rose-900 border-rose-200'
-                    }`}>
-                      {masterIqcForm.status === 'Accepted' ? '✓ Batch Accepted' : `Lot ${masterIqcForm.status}`}
-                    </span>
-                  </div>
-
-                  {/* 1% Strict Batch Rejection Alert Banner */}
-                  {masterIqcForm.rejectionPercent >= 1.0 ? (
-                    <div className="p-3.5 rounded-[12px] bg-rose-50/60 border border-rose-200 text-rose-900 text-xs flex items-start gap-3 animate-in fade-in duration-100 shadow-xs">
-                      <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                      <div>
-                        <strong className="font-bold text-rose-900 block text-xs sm:text-sm">
-                          1% Rejection Limit Exceeded (Defect Rate: {masterIqcForm.rejectionPercent}% ≥ 1.0%)
-                        </strong>
-                        <p className="text-[11px] text-rose-800 mt-1 leading-relaxed">
-                          20% sample inspection me 1% se zyada defect identify hua hai. Poora consignment <strong>REJECTED (Return to Vendor)</strong> mark ho gaya hai. Stores GRN par ye hold rahega.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-[#17191c] text-xs flex items-center gap-2 shadow-xs">
-                      <CheckCircle2 className="w-4 h-4 text-[#c09748] shrink-0" />
-                      <span>
-                        <strong className="font-bold">Quality Standard Verified:</strong> Sample defect rate ({masterIqcForm.rejectionPercent}%) is within allowable &lt; 1.0% limit. Material cleared for Stores GRN.
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Individual Material Sampling Cards */}
-                  <div className="space-y-2.5">
-                    {masterIqcForm.verifiedItems.map((item, idx) => {
-                      const sampleSize = item.sampleSize || Math.max(1, Math.ceil(item.actualQty * 0.20));
-                      const rejectQty = item.rejectQty || 0;
-                      const passQty = Math.max(0, sampleSize - rejectQty);
-                      const rejectPercent = Number(((rejectQty / sampleSize) * 100).toFixed(2));
-                      const isItemFail = rejectPercent >= 1.0;
-
-                      return (
-                        <div 
-                          key={item.id || idx}
-                          className={`p-3.5 sm:p-4 rounded-[14px] border transition-all ${
-                            isItemFail 
-                              ? 'bg-rose-50/20 border-rose-300 shadow-sm' 
-                              : 'bg-white border-[#cbd0d8] shadow-xs sm:shadow-sm'
-                          }`}
-                        >
-                          {/* Item Header */}
-                          <div className="flex items-center justify-between gap-2.5 pb-2 border-b border-[#f0f0f2]">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-5 h-5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[11px] flex items-center justify-center shrink-0">
-                                {idx + 1}
-                              </span>
-                              <div className="min-w-0">
-                                <h5 className="font-bold text-xs text-[#17191c] truncate">
-                                  {item.materialName}
-                                </h5>
-                                <span className="text-[11px] text-[#777b86]">
-                                  Actual: <strong className="text-[#17191c]">{item.actualQty} {item.unit}</strong> • 20% Sample: <strong className="text-[#8a6521]">{sampleSize} {item.unit}</strong>
-                                </span>
-                              </div>
-                            </div>
-
-                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase shrink-0 ${
-                              isItemFail 
-                                ? 'bg-rose-100 text-rose-800 border border-rose-200' 
-                                : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                            }`}>
-                              {isItemFail ? `${rejectQty} Rejects (${rejectPercent}%)` : 'Sample Pass'}
-                            </span>
-                          </div>
-
-                          {/* 4-Column Stats Grid */}
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2">
-                            <div>
-                              <label className="block text-[11px] text-[#777b86] font-medium mb-1">
-                                Sample Size (20%) <span className="text-red-500">*</span>
-                              </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={item.actualQty || 999999}
-                                value={sampleSize}
-                                onChange={e => handleItemSamplingChange(item.id, Number(e.target.value), rejectQty, item.defectDetail)}
-                                className="w-full h-8.5 px-2.5 rounded-[8px] bg-white border border-[#dcdfe4] font-mono text-xs font-bold text-[#17191c] focus:border-[#17191c] focus:outline-none"
-                                required
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[11px] text-[#777b86] font-medium mb-1">
-                                Sample Passed Qty
-                              </label>
-                              <div className="w-full h-8.5 px-2.5 rounded-[8px] bg-[#faf3e0] border border-[#f4e5be] font-mono text-xs font-bold text-[#8a6521] flex items-center">
-                                {passQty} {item.unit}
-                              </div>
-                            </div>
-
-                            <div>
-                              <label className="block text-[11px] text-[#777b86] font-medium mb-1">
-                                Sample Rejected Qty <span className="text-red-500">*</span>
-                              </label>
-                              <input
-                                type="number"
-                                min={0}
-                                max={sampleSize}
-                                value={rejectQty}
-                                onChange={e => handleItemSamplingChange(item.id, sampleSize, Number(e.target.value), item.defectDetail)}
-                                className={`w-full h-8.5 px-2.5 rounded-[8px] bg-white border font-mono text-xs font-bold focus:outline-none ${
-                                  rejectQty > 0 ? 'border-rose-400 text-rose-600' : 'border-[#dcdfe4] text-[#17191c]'
-                                }`}
-                                required
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[11px] text-[#777b86] font-medium mb-1">
-                                Rejection Rate (%)
-                              </label>
-                              <div className={`w-full h-8.5 px-2.5 rounded-[8px] font-mono text-xs font-bold border flex items-center justify-between ${
-                                rejectPercent >= 1.0
-                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                  : rejectPercent > 0
-                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                  : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                              }`}>
-                                <span>{rejectPercent}%</span>
-                                <span className="text-[11px] font-normal">
-                                  {rejectPercent >= 1.0 ? '≥1% Fail' : 'Pass'}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Defect / Observation Detail Input */}
-                          <div className="pt-1.5">
-                            <input
-                              type="text"
-                              value={item.defectDetail || ''}
-                              onChange={e => handleItemSamplingChange(item.id, sampleSize, rejectQty, e.target.value)}
-                              placeholder={`Observations for ${item.materialName} (e.g. Nil defects / Minor scuffs on ${rejectQty} pcs)...`}
-                              className="w-full h-8 px-2.5 rounded-[8px] bg-[#fafafb] border border-[#ececec] text-xs text-[#17191c] placeholder:text-gray-400 focus:bg-white focus:border-[#17191c] focus:outline-none transition"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* CAPA & Quality Disposition */}
-                  <div className="p-3.5 sm:p-4 rounded-[14px] bg-white border border-[#cbd0d8] shadow-xs sm:shadow-sm space-y-2.5">
-                    <h5 className="font-semibold text-xs text-[#17191c] uppercase tracking-wider">
-                      Root Cause & CAPA (Corrective / Preventive Action)
-                    </h5>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] text-[#777b86] font-medium mb-1">Root Cause (Vendor End)</label>
-                        <input
-                          type="text"
-                          value={masterIqcForm.rootCause}
-                          onChange={e => setMasterIqcForm({ ...masterIqcForm, rootCause: e.target.value })}
-                          className="w-full h-8.5 px-2.5 rounded-[8px] border border-[#dcdfe4] text-xs bg-white focus:border-[#17191c] focus:outline-none"
-                          placeholder="e.g. N/A - Compliant material"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#777b86] font-medium mb-1">Corrective Action</label>
-                        <input
-                          type="text"
-                          value={masterIqcForm.correctiveAction}
-                          onChange={e => setMasterIqcForm({ ...masterIqcForm, correctiveAction: e.target.value })}
-                          className="w-full h-8.5 px-2.5 rounded-[8px] border border-[#dcdfe4] text-xs bg-white focus:border-[#17191c] focus:outline-none"
-                          placeholder="e.g. N/A or Vendor sorting requested"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#777b86] font-medium mb-1">Preventive Action</label>
-                        <input
-                          type="text"
-                          value={masterIqcForm.preventiveAction}
-                          onChange={e => setMasterIqcForm({ ...masterIqcForm, preventiveAction: e.target.value })}
-                          className="w-full h-8.5 px-2.5 rounded-[8px] border border-[#dcdfe4] text-xs bg-white focus:border-[#17191c] focus:outline-none"
-                          placeholder="e.g. Standard storage maintained"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] text-[#777b86] font-medium mb-1">Inspector Final Remarks</label>
-                        <input
-                          type="text"
-                          value={masterIqcForm.remarks}
-                          onChange={e => setMasterIqcForm({ ...masterIqcForm, remarks: e.target.value })}
-                          className="w-full h-8.5 px-2.5 rounded-[8px] border border-[#dcdfe4] text-xs bg-white focus:border-[#17191c] focus:outline-none"
-                          placeholder="e.g. Material meets quality specs. Approved for Stores GRN."
-                        />
-                      </div>
-
-                      <div className="relative">
-                        <label className="block text-[11px] text-[#777b86] font-medium mb-1">Final Disposition</label>
-                        <button
-                          type="button"
-                          onClick={() => setOpenDispositionDropdown(!openDispositionDropdown)}
-                          className="w-full h-8.5 px-3 rounded-[8px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] flex items-center justify-between hover:border-[#17191c] focus:outline-none transition cursor-pointer"
-                        >
-                          <div className="flex items-center gap-1.5 truncate">
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${
-                              masterIqcForm.status === 'Accepted' ? 'bg-[#c09748]' : masterIqcForm.status === 'Hold' ? 'bg-amber-500' : 'bg-rose-500'
-                            }`} />
-                            <span className="truncate">
-                              {masterIqcForm.status} ({masterIqcForm.status === 'Accepted' ? 'Pass for Store' : masterIqcForm.status === 'Hold' ? 'Hold / Review' : 'Vendor Return'})
-                            </span>
-                          </div>
-                          <ChevronDown className={`w-3.5 h-3.5 text-[#777b86] shrink-0 transition-transform ${openDispositionDropdown ? 'rotate-180' : ''}`} />
-                        </button>
-
-                        {/* Custom Final Disposition Dropdown Popover */}
-                        {openDispositionDropdown && (
-                          <div className="absolute bottom-full right-0 left-0 sm:w-64 mb-1 z-30 bg-white rounded-[12px] border border-[#ececec] shadow-xl p-1.5 space-y-0.5 animate-in fade-in zoom-in-95 duration-100">
-                            {[
-                              { val: 'Accepted', label: 'Accepted (Pass - Cleared for Store)', color: 'bg-[#c09748]', desc: 'Issue to Store GRN & Production' },
-                              { val: 'Hold', label: 'Hold (Pending Review / Discrepancy)', color: 'bg-amber-500', desc: 'Hold for Production Manager sign-off' },
-                              { val: 'Rejected', label: 'Rejected (Return to Vendor / Scrap)', color: 'bg-rose-500', desc: 'Vendor return debit note' }
-                            ].map(opt => (
-                              <button
-                                key={opt.val}
-                                type="button"
-                                onClick={() => {
-                                  setMasterIqcForm({ ...masterIqcForm, status: opt.val as any });
-                                  setOpenDispositionDropdown(false);
-                                }}
-                                className={`w-full px-2.5 py-1.5 text-left text-xs rounded-[8px] flex items-center justify-between transition cursor-pointer ${
-                                  masterIqcForm.status === opt.val
-                                    ? 'bg-[#faf3e0] text-[#8a6521] font-bold border border-[#f4e5be]'
-                                    : 'text-[#777b86] hover:bg-[#fafafb] hover:text-[#17191c]'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2">
-                                  <span className={`w-2 h-2 rounded-full shrink-0 ${opt.color}`} />
-                                  <div>
-                                    <div className="font-semibold text-xs text-[#17191c]">{opt.label}</div>
-                                    <div className="text-[11px] text-[#777b86]">{opt.desc}</div>
-                                  </div>
-                                </div>
-                                {masterIqcForm.status === opt.val && (
-                                  <Check className="w-3.5 h-3.5 text-[#8a6521] shrink-0" />
-                                )}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Dual Signatures Preview */}
-                  <div className="p-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] shadow-xs grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-bold block mb-0.5">Prepared By (IQC Inspector)</span>
-                      <strong className="text-[#17191c] block">{masterIqcForm.preparedBy}</strong>
-                      <span className="text-[11px] text-[#777b86]">Live Timestamp Auto-Captured</span>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-[#777b86] uppercase font-bold block mb-0.5">Verified By (Production / QA Manager)</span>
-                      <strong className="text-[#17191c] block">{masterIqcForm.verifiedBy}</strong>
-                      <span className="text-[11px] text-[#8a6521] font-semibold">Dual Sign-Off Standard</span>
-                    </div>
-                  </div>
-
-                  {/* Step 3 Footer Navigation */}
-                  <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 pt-3 sm:pt-4 border-t border-[#ececec]">
-                    <button
-                      type="button"
-                      onClick={() => setIqcModalStep(2)}
-                      className="w-full sm:w-auto px-4 py-2 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-gray-50 cursor-pointer flex items-center justify-center gap-1.5 transition active:scale-95 text-center"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Back to Step 2</span>
-                    </button>
-
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => setShowMasterIqcModal(false)}
-                        className="flex-1 sm:flex-initial px-4 py-2 rounded-full border border-[#dcdfe4] text-xs font-semibold text-[#777b86] hover:bg-gray-50 cursor-pointer transition active:scale-95 text-center"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="flex-1 sm:flex-initial px-6 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] font-bold shadow-xs cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 transition text-xs"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>Submit IQC Report</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 8: VIEW OFFICIAL MASTER IQC REPORT (RESPONSIVE LUXURY EDITORIAL LAYOUT) */}
-      {selectedIqcReportForView && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-4xl w-full p-5 sm:p-8 shadow-2xl border border-[#ececec] space-y-6 max-h-[92vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            
-            {/* Modal Header */}
-            <div className="pb-4 border-b border-[#ececec] space-y-2.5">
-              {/* Row 1: Title & Close Button */}
+            {/* 1. COMPACT POPUP HEADER + CONNECTED 2-PILL STEPPER (Inward Reference) */}
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3 bg-white space-y-2.5">
               <div className="flex items-start justify-between gap-3">
-                <div className="space-y-0.5">
-                  <h3 className="text-lg sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight">
-                    Incoming Quality Inspection Report
-                  </h3>
-                  <p className="text-[11px] font-mono text-[#777b86]">
-                    Official Inward QA Verification Record • PaintKing Surface Solutions
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
+                      Incoming Quality Control (IQC)
+                    </h3>
+                    {masterIqcForm.batchNo && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                        {masterIqcForm.batchNo}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#777b86] truncate mt-0.5">
+                    {masterIqcForm.vendorCustomer} • Challan <span className="font-mono font-semibold text-[#17191c]">#{masterIqcForm.invoiceChallanNo}</span>
+                    <span className="hidden sm:inline"> • <span className="font-mono">{masterIqcForm.reportNo}</span></span>
                   </p>
                 </div>
 
-                <button 
-                  onClick={() => setSelectedIqcReportForView(null)}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-                  aria-label="Close"
+                <button
+                  type="button"
+                  onClick={() => setShowMasterIqcModal(false)}
+                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+                  title="Close Form"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Row 2: Clean Badge Metadata Strip */}
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-[11px] sm:text-[11px]">
-                <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                  PK-QA-IQC-001 (Rev 00)
-                </span>
-                <span className="font-mono font-bold text-[#17191c] bg-[#fafafb] px-2.5 py-0.5 rounded-full border border-[#ececec]">
-                  Report: {selectedIqcReportForView.reportNo}
-                </span>
-                <span className={`px-2.5 py-0.5 rounded-full font-bold border ${
-                  selectedIqcReportForView.status === 'Accepted'
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : selectedIqcReportForView.status === 'Hold'
-                    ? 'bg-amber-50 text-amber-800 border-amber-200'
-                    : 'bg-rose-50 text-rose-800 border-rose-200'
-                }`}>
-                  {selectedIqcReportForView.status === 'Accepted' ? '✓ Accepted' : selectedIqcReportForView.status}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full font-mono bg-gray-100 text-[#777b86] border border-gray-200 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-[#777b86]" />
-                  <span>{selectedIqcReportForView.generatedTimestamp || `${formatDateDDMMYYYY(selectedIqcReportForView.inspectionDate || selectedIqcReportForView.date)} at ${selectedIqcReportForView.inspectionTime || '08:30 AM'}`}</span>
-                </span>
+              {/* Connected 2-Pill Stepper */}
+              <div className="flex items-center gap-2">
+                {[
+                  { num: 1 as const, label: `1. Aspects (${masterIqcForm.aspects.length})` },
+                  { num: 2 as const, label: `2. Sampling (${masterIqcForm.verifiedItems.length})` }
+                ].map((st, idx, arr) => {
+                  const isActive = iqcModalStep === st.num;
+                  const isDone = iqcModalStep > st.num;
+                  return (
+                    <React.Fragment key={st.num}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIqcFormError(null);
+                          setIqcModalStep(st.num);
+                        }}
+                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
+                          isActive
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                            : isDone
+                            ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
+                            : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                        }`}
+                      >
+                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
+                          isActive
+                            ? 'bg-[#c09748] text-white'
+                            : isDone
+                            ? 'bg-[#8a6521] text-white'
+                            : 'bg-gray-200 text-[#777b86]'
+                        }`}>
+                          {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
+                        </span>
+                        <span className="truncate">{st.label}</span>
+                      </button>
+                      {idx < arr.length - 1 && (
+                        <div className="w-4 sm:w-8 h-px bg-[#dcdfe4] shrink-0" />
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </div>
             </div>
 
-            {/* 8 Structured Summary Cards (2-4 Responsive Grid) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* Card 1 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Report Ref & Date</span>
-                <div className="font-mono font-bold text-sm text-[#c09748]">{selectedIqcReportForView.reportNo}</div>
-                <div className="text-[11px] text-[#777b86]">
-                  {formatDateDDMMYYYY(selectedIqcReportForView.inspectionDate || selectedIqcReportForView.date)} • {selectedIqcReportForView.inspectionTime || '08:30 AM'}
-                </div>
-              </div>
+            {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
+            <form onSubmit={handleMasterIqcSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className={`flex-1 min-h-0 px-4 sm:px-6 py-3.5 sm:py-4 text-xs ${
+                iqcModalStep === 1
+                  ? 'flex flex-col gap-3 overflow-hidden'
+                  : 'overflow-y-auto overscroll-contain no-scrollbar space-y-4'
+              }`}>
+                {iqcFormError && (
+                  <div className="shrink-0 p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2.5 animate-in fade-in duration-150">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                    <span className="font-semibold">{iqcFormError}</span>
+                  </div>
+                )}
 
-              {/* Card 2 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Vendor / Customer</span>
-                <div className="font-semibold text-xs text-[#17191c] truncate" title={selectedIqcReportForView.vendorCustomer || selectedIqcReportForView.supplierCustomer}>
-                  {selectedIqcReportForView.vendorCustomer || selectedIqcReportForView.supplierCustomer}
-                </div>
-                <div className="text-[11px] font-mono text-[#777b86]">
-                  Challan: <strong className="text-[#17191c]">{selectedIqcReportForView.invoiceChallanNo || selectedIqcReportForView.challanNo || 'N/A'}</strong>
-                </div>
-              </div>
+                {/* ============================================================== */}
+                {/* STEP 1: CONTEXT, INSPECTION DATE & DYNAMIC QUALITY ASPECTS     */}
+                {/* ============================================================== */}
+                {iqcModalStep === 1 && (
+                  <div className="flex-1 flex flex-col min-h-0 gap-3 overflow-hidden animate-in fade-in duration-150">
+                    {/* Context Strip (Auto-captured Inspection Date shown under the hood) */}
+                    <div className="shrink-0 p-3 sm:p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center">
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Material</span>
+                        <strong className="text-[#17191c] truncate block">{masterIqcForm.partDescription}</strong>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Challan Date</span>
+                        <span className="font-mono font-semibold text-[#17191c] block">
+                          {formatDateDDMMYYYY(masterIqcForm.invoiceChallanDate)}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Challan Total</span>
+                        <span className="font-mono font-bold text-[#8a6521] block">
+                          {masterIqcForm.invQuantity.toLocaleString('en-IN')} {masterIqcForm.uom}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Ownership</span>
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border mt-0.5 ${
+                          masterIqcForm.materialCategory === 'Internal Company'
+                            ? 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]'
+                            : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                        }`}>
+                          {masterIqcForm.materialCategory === 'Internal Company' ? 'Company' : 'Party Material'}
+                        </span>
+                      </div>
+                    </div>
 
-              {/* Card 3 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Material & Batch</span>
-                <div className="font-medium text-xs text-[#17191c] truncate" title={selectedIqcReportForView.partComponent || selectedIqcReportForView.partDescription}>
-                  {selectedIqcReportForView.partComponent || selectedIqcReportForView.partDescription}
-                </div>
-                <div className="text-[11px] font-mono text-[#777b86]">
-                  Lot: <span className="font-semibold text-[#17191c]">{selectedIqcReportForView.batchNo || 'N/A'}</span>
-                </div>
-              </div>
-
-              {/* Card 4 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Intake Quantity</span>
-                <div className="font-mono font-bold text-xs text-[#17191c]">
-                  {(selectedIqcReportForView.actualReceived || selectedIqcReportForView.totalQty || 0).toLocaleString()} / {(selectedIqcReportForView.invQuantity || selectedIqcReportForView.totalQty || 0).toLocaleString()} {selectedIqcReportForView.uom || 'Pcs'}
-                </div>
-                <div className="text-[11px] flex items-center gap-1">
-                  {(selectedIqcReportForView.shortageQty || 0) > 0 ? (
-                    <span className="text-rose-600 font-semibold flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3 text-rose-600 shrink-0" />
-                      <span>-{selectedIqcReportForView.shortageQty} Short</span>
-                    </span>
-                  ) : (
-                    <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                      <Check className="w-3 h-3 text-emerald-700 shrink-0" />
-                      <span>100% Match</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Card 5 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Box Condition</span>
-                <div className={`font-semibold text-xs ${
-                  selectedIqcReportForView.boxCondition === 'Intact & Clean' ? 'text-emerald-800' : 'text-amber-800'
-                }`}>
-                  {selectedIqcReportForView.boxCondition || 'Intact & Clean'}
-                </div>
-                <div className="text-[11px] text-[#777b86]">Physical packing verification</div>
-              </div>
-
-              {/* Card 6 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Adhesion & Colorimetry</span>
-                <div className="font-mono font-bold text-xs text-[#17191c]">
-                  Delta-E: {selectedIqcReportForView.deltaEValue || 0.42} (Standard Limit)
-                </div>
-                <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1">
-                  <Check className="w-3 h-3 text-emerald-700 shrink-0" />
-                  <span>ASTM 5B Cross-Hatch: Pass</span>
-                </div>
-              </div>
-
-              {/* Card 7 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">20% Sampling Result</span>
-                <div className="font-mono font-bold text-xs text-emerald-800">
-                  {selectedIqcReportForView.passQty || 50} / {selectedIqcReportForView.sampleSize || 50} Pcs Pass
-                </div>
-                <div className="text-[11px] font-mono text-[#777b86]">
-                  Rejects: <span className={(selectedIqcReportForView.rejectQty || 0) > 0 ? 'text-red-600 font-bold' : 'text-emerald-700 font-semibold'}>{selectedIqcReportForView.rejectQty || 0} Pcs</span>
-                </div>
-              </div>
-
-              {/* Card 8 */}
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                <span className="text-[11px] font-semibold text-[#777b86] uppercase tracking-wider block">Rejection Rate & AQL</span>
-                <div className={`font-mono font-bold text-xs ${
-                  (selectedIqcReportForView.rejectionPercent || 0) >= 1.0 ? 'text-red-600' : 'text-emerald-700'
-                }`}>
-                  {selectedIqcReportForView.rejectionPercent || 0}% Rejection
-                </div>
-                <div className="text-[11px] text-[#777b86]">
-                  {(selectedIqcReportForView.rejectionPercent || 0) >= 1.0 ? 'Exceeds 1.0% Threshold' : 'Within AQL Norms'}
-                </div>
-              </div>
-            </div>
-
-            {/* Verified Line Items Table (If multi-item array present) */}
-            {selectedIqcReportForView.items && selectedIqcReportForView.items.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                    Inward Consignment Items Physical Verification ({selectedIqcReportForView.items.length} Items)
-                  </span>
-                  <span className="text-[11px] font-mono text-[#777b86]">
-                    Gate Pass Cross-Check
-                  </span>
-                </div>
-                <div className="border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[11px] uppercase tracking-wider">
-                        <tr>
-                          <th className="py-2 px-3 w-10 text-center whitespace-nowrap">#</th>
-                          <th className="py-2 px-3 min-w-[180px]">Material Description</th>
-                          <th className="py-2 px-3 text-center whitespace-nowrap">Challan Qty</th>
-                          <th className="py-2 px-3 text-center whitespace-nowrap">Actual Received</th>
-                          <th className="py-2 px-3 text-center whitespace-nowrap">Shortage</th>
-                          <th className="py-2 px-3 text-center whitespace-nowrap">Box Condition</th>
-                          <th className="py-2 px-3 text-center whitespace-nowrap">Verification</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                        {selectedIqcReportForView.items.map((it, idx) => (
-                          <tr key={it.id || idx} className="hover:bg-[#fafafb] transition">
-                            <td className="py-2.5 px-3 text-center font-mono text-[#777b86] font-semibold text-xs sm:text-[13px]">{idx + 1}</td>
-                            <td className="py-2.5 px-3 font-semibold text-xs sm:text-[13px] text-[#17191c]">{it.materialName}</td>
-                            <td className="py-2.5 px-3 text-center font-mono text-xs sm:text-[13px]">{it.challanQty} {it.unit}</td>
-                            <td className="py-2.5 px-3 text-center font-mono font-bold text-xs sm:text-[13px] text-emerald-800">{it.actualQty} {it.unit}</td>
-                            <td className={`py-2.5 px-3 text-center font-mono font-bold text-xs sm:text-[13px] ${it.shortageQty > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
-                              {it.shortageQty > 0 ? `-${it.shortageQty} ${it.unit}` : 'Nil'}
-                            </td>
-                            <td className="py-2.5 px-3 text-center text-xs sm:text-[13px] text-[#777b86]">{it.condition}</td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                it.isReceived ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
-                              }`}>
-                                {it.isReceived ? '✓ Verified' : 'Not Recv'}
+                    {/* Unified Editorial Checklist Card (Toolbar + Quick Presets + Checklist Rows) */}
+                    {(() => {
+                      const failCount = masterIqcForm.aspects.filter(a => a.result.startsWith('Fail') || a.result.startsWith('Short')).length;
+                      const passCount = masterIqcForm.aspects.length - failCount;
+                      const allPassed = failCount === 0 && masterIqcForm.aspects.length > 0;
+                      return (
+                        <div className="flex-1 min-h-0 flex flex-col rounded-[18px] border border-[#ececec] bg-white overflow-hidden">
+                          {/* 1. Integrated Top Action Bar */}
+                          <div className="shrink-0 px-3.5 py-2.5 bg-white border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-5.5 h-5.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono font-bold text-[10.5px] flex items-center justify-center shrink-0">
+                                {masterIqcForm.aspects.length}
                               </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
+                              <span className="text-xs font-semibold text-[#17191c] truncate">Quality Aspects</span>
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                                failCount > 0
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              }`}>
+                                {failCount > 0 ? `${passCount} Pass • ${failCount} Fail` : 'All Pass'}
+                              </span>
+                            </div>
 
-            {/* 7 Quality Parameters & Inspection Aspects Table */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                  Quality Parameters & Inspection Aspects (7 Core Checkpoints)
-                </span>
-                <span className="text-[11px] font-mono text-[#777b86]">
-                  Standard Operating Protocol
-                </span>
-              </div>
-              <div className="border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[11px] uppercase tracking-wider">
-                      <tr>
-                        <th className="py-2 px-3 w-10 text-center whitespace-nowrap">#</th>
-                        <th className="py-2 px-3 min-w-[160px]">Aspect / Check Item</th>
-                        <th className="py-2 px-3 min-w-[200px]">Method of Measurement</th>
-                        <th className="py-2 px-3 w-24 text-center whitespace-nowrap">Impact</th>
-                        <th className="py-2 px-3 w-28 text-center whitespace-nowrap">Result</th>
-                        <th className="py-2 px-3 min-w-[200px]">Inspector Observation</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                      {(selectedIqcReportForView.aspects || []).map((asp, idx) => (
-                        <tr key={idx} className="hover:bg-[#fafafb] transition">
-                          <td className="py-2.5 px-3 text-center font-mono font-semibold text-[#777b86] text-xs sm:text-[13px]">{asp.srNo}</td>
-                          <td className="py-2.5 px-3 font-semibold text-xs sm:text-[13px] text-[#17191c]">{asp.aspect}</td>
-                          <td className="py-2.5 px-3 text-[11px] text-[#777b86]">{asp.methodOfMeasurement}</td>
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                              asp.impact === 'Critical'
-                                ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                : asp.impact === 'Major'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-blue-50 text-blue-800 border-blue-200'
-                            }`}>
-                              {asp.impact}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={handleMarkAllAspectsCompliant}
+                                className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition flex items-center gap-1 cursor-pointer active:scale-95 ${
+                                  allPassed
+                                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                                    : 'bg-[#fafafb] hover:bg-[#faf3e0] text-[#17191c] hover:text-[#8a6521] border-[#dcdfe4] hover:border-[#f4e5be]'
+                                }`}
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Mark All Pass</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleAddCustomAspect()}
+                                className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Add Aspect</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* 2. Integrated Quick-Add Presets Strip */}
+                          <div className="shrink-0 px-3.5 py-2 bg-[#fafafb]/75 border-b border-[#f2f2f3] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                            <span className="text-[10px] font-mono text-[#777b86] font-semibold uppercase tracking-wider shrink-0 mr-0.5">
+                              Quick Add:
                             </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-semibold whitespace-nowrap">
-                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                              asp.result.startsWith('Pass')
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-rose-50 text-rose-800 border-rose-200'
-                            }`}>
-                              {asp.result}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-[11px] text-[#17191c]">{asp.observation}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+                            {[
+                              { label: 'Surface Cleanliness (ASTM F22)', aspect: 'Surface Cleanliness (ASTM F22)', methodOfMeasurement: 'Solvent Wipe / Water Break Free Test', impact: 'Major' as const },
+                              { label: 'Dimensions (Caliper)', aspect: 'Critical Dimensions & Snap Locks', methodOfMeasurement: 'Digital Vernier Caliper (±0.05mm)', impact: 'Critical' as const },
+                              { label: 'CoC / Mill TC', aspect: 'Certificate of Conformance (CoC)', methodOfMeasurement: 'Supplier Test Certificate Verification', impact: 'Major' as const },
+                              { label: 'Substrate Gloss', aspect: 'Raw Substrate Surface Gloss', methodOfMeasurement: '60° Glossmeter (ASTM D523)', impact: 'Minor' as const }
+                            ].map((preset) => {
+                              const alreadyAdded = masterIqcForm.aspects.some(a => a.aspect === preset.aspect);
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() => handleAddCustomAspect({ aspect: preset.aspect, methodOfMeasurement: preset.methodOfMeasurement, impact: preset.impact })}
+                                  className={`px-2.5 py-0.5 rounded-full border text-[10.5px] font-medium cursor-pointer transition shrink-0 inline-flex items-center gap-1 active:scale-95 ${
+                                    alreadyAdded
+                                      ? 'bg-[#faf3e0]/70 text-[#8a6521] border-[#f4e5be]'
+                                      : 'bg-white text-[#17191c] border-[#ececec] hover:bg-[#faf3e0] hover:border-[#f4e5be] hover:text-[#8a6521]'
+                                  }`}
+                                >
+                                  {alreadyAdded ? (
+                                    <Check className="w-2.5 h-2.5 text-[#c09748]" />
+                                  ) : (
+                                    <Plus className="w-2.5 h-2.5 text-[#c09748]" />
+                                  )}
+                                  <span>{preset.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
 
-            {/* Rejection, CAPA & Final Disposition Card */}
-            <div className="p-4 sm:p-5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-3">
-              <div className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                Defect Analysis, CAPA & Final Quality Disposition
-              </div>
+                          {/* 3. Shared Desktop Header Strip */}
+                          <div className="hidden sm:flex shrink-0 items-center justify-between px-3.5 py-1.5 bg-[#fafafb] border-b border-[#f2f2f3] text-[10px] font-semibold text-[#777b86] uppercase tracking-wider">
+                            <div className="flex items-center gap-2.5">
+                              <span className="w-5 text-center">#</span>
+                              <span>Aspect &amp; Method (Tap text to edit)</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 pr-8.5">
+                              <span className="w-[84px] text-center">Impact</span>
+                              <span className="w-[96px] text-center">Result</span>
+                            </div>
+                          </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 rounded-[12px] bg-white border border-[#ececec] space-y-1">
-                  <span className="text-[11px] font-semibold text-[#777b86] uppercase block">Rejection Detail</span>
-                  <div className="text-[#17191c] font-medium">{selectedIqcReportForView.rejectionDetail || 'Nil (Zero Rejections recorded)'}</div>
-                </div>
-                <div className="p-3 rounded-[12px] bg-white border border-[#ececec] space-y-1">
-                  <span className="text-[11px] font-semibold text-[#777b86] uppercase block">Root Cause</span>
-                  <div className="text-[#17191c] font-medium">{selectedIqcReportForView.rootCause || 'N/A'}</div>
-                </div>
-                <div className="p-3 rounded-[12px] bg-white border border-[#ececec] space-y-1">
-                  <span className="text-[11px] font-semibold text-[#777b86] uppercase block">Corrective & Preventive Action</span>
-                  <div className="text-[#17191c] font-medium">
-                    {selectedIqcReportForView.correctiveAction || 'N/A'} | {selectedIqcReportForView.preventiveAction || 'N/A'}
+                          {/* 4. Dedicated Scrollable Checklist Rows */}
+                          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+
+                      {masterIqcForm.aspects.map((asp) => {
+                        const isPass = asp.result.startsWith('Pass');
+                        const isFail = asp.result.startsWith('Fail') || asp.result.startsWith('Short');
+                        const isEditingName = editingAspectKey?.srNo === asp.srNo && editingAspectKey?.field === 'aspect';
+                        const isEditingMethod = editingAspectKey?.srNo === asp.srNo && editingAspectKey?.field === 'method';
+                        const currentImpact = asp.impact || 'Major';
+                        const nextImpact: 'Critical' | 'Major' | 'Minor' =
+                          currentImpact === 'Major' ? 'Critical' : currentImpact === 'Critical' ? 'Minor' : 'Major';
+                        const impactPillClass =
+                          currentImpact === 'Critical'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+                            : currentImpact === 'Minor'
+                              ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4] hover:bg-[#e5e7eb]'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] hover:bg-[#f4e5be]/70';
+                        const impactDotClass =
+                          currentImpact === 'Critical'
+                            ? 'bg-rose-500'
+                            : currentImpact === 'Minor'
+                              ? 'bg-[#777b86]'
+                              : 'bg-[#c09748]';
+
+                        return (
+                          <div
+                            key={asp.srNo}
+                            className={`px-3 sm:px-3.5 py-3 sm:py-2.5 transition-colors ${
+                              isFail ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/70'
+                            }`}
+                          >
+                            <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:items-center sm:justify-between gap-x-2 gap-y-2">
+                              {/* Left: Index + Editable Aspect Title + Wrapping Method Subheading */}
+                              <div className="col-start-1 row-start-1 flex items-start gap-2.5 flex-1 min-w-0">
+                                <span className="w-5 h-5 mt-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[10.5px] flex items-center justify-center shrink-0">
+                                  {asp.srNo}
+                                </span>
+
+                                <div className="flex-1 min-w-0 space-y-0.5">
+                                  {isEditingName ? (
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={asp.aspect}
+                                      onChange={e => handleUpdateAspectName(asp.srNo, e.target.value)}
+                                      onBlur={() => setEditingAspectKey(null)}
+                                      onKeyDown={e => {
+                                        if (e.key === 'Enter' || e.key === 'Escape') {
+                                          e.preventDefault();
+                                          setEditingAspectKey(null);
+                                        }
+                                      }}
+                                      placeholder="Aspect / Parameter Name *"
+                                      className="w-full h-7.5 px-2.5 rounded-[8px] border border-[#c09748] bg-white font-semibold text-xs text-[#17191c] focus:outline-none"
+                                    />
+                                  ) : (
+                                    <div
+                                      onClick={() => setEditingAspectKey({ srNo: asp.srNo, field: 'aspect' })}
+                                      title="Click to edit Aspect name"
+                                      className="group text-[12.5px] font-semibold text-[#17191c] leading-snug cursor-text hover:text-[#8a6521] transition"
+                                    >
+                                      <span>{asp.aspect || 'Untitled Aspect'}</span>
+                                      <Pencil className="w-3 h-3 text-[#c09748] opacity-0 group-hover:opacity-80 inline ml-1.5 transition align-text-bottom" />
+                                    </div>
+                                  )}
+
+                                  {isEditingMethod ? (
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      value={asp.methodOfMeasurement || ''}
+                                      onChange={e => handleUpdateAspectMethod(asp.srNo, e.target.value)}
+                                      onBlur={() => setEditingAspectKey(null)}
+                                      onKeyDown={e => {
+                                        if (e.key === 'Enter' || e.key === 'Escape') {
+                                          e.preventDefault();
+                                          setEditingAspectKey(null);
+                                        }
+                                      }}
+                                      placeholder="Method & Instrument"
+                                      className="w-full h-7 px-2.5 rounded-[8px] border border-[#c09748] bg-white text-[11px] text-[#17191c] focus:outline-none"
+                                    />
+                                  ) : (
+                                    <p
+                                      onClick={() => setEditingAspectKey({ srNo: asp.srNo, field: 'method' })}
+                                      title="Click to edit Method & Instrument"
+                                      className="group text-[11px] text-[#777b86] leading-snug cursor-text hover:text-[#17191c] transition"
+                                    >
+                                      <span>{asp.methodOfMeasurement || 'Visual / Instrument Gauge Check'}</span>
+                                      <Pencil className="w-2.5 h-2.5 text-[#c09748] opacity-0 group-hover:opacity-80 inline ml-1 transition" />
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Controls: Mobile places Trash top-right and fills bottom bar with 3-button Impact + Pass|Fail; sm:+ keeps single horizontal row */}
+                              <div className="contents sm:flex sm:items-center sm:justify-end sm:gap-1.5 sm:shrink-0">
+                                <div className="col-span-2 row-start-2 pt-0.5 flex items-center justify-between gap-2 sm:pt-0 sm:justify-end sm:gap-1.5">
+                                  {/* Mobile (< 640px): Dedicated 3-way Impact segmented bar */}
+                                  <div className="sm:hidden flex-1 grid grid-cols-3 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-7.5 items-center min-w-0">
+                                    {(['Critical', 'Major', 'Minor'] as const).map((lvl) => {
+                                      const isSelected = currentImpact === lvl;
+                                      const activeClass =
+                                        lvl === 'Critical'
+                                          ? 'bg-rose-50 text-rose-800 border border-rose-200 shadow-2xs'
+                                          : lvl === 'Minor'
+                                            ? 'bg-white text-[#17191c] border border-[#dcdfe4] shadow-2xs'
+                                            : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs';
+                                      return (
+                                        <button
+                                          key={lvl}
+                                          type="button"
+                                          onClick={() => handleUpdateAspectImpact(asp.srNo, lvl)}
+                                          className={`h-full rounded-full font-bold text-[10.5px] cursor-pointer transition inline-flex items-center justify-center truncate px-1 ${
+                                            isSelected ? activeClass : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                                          }`}
+                                        >
+                                          {lvl}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  {/* Tablet / Desktop (>= 640px): Compact 1-tap Impact cycle pill */}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateAspectImpact(asp.srNo, nextImpact)}
+                                    title="Tap to cycle Impact: Major → Critical → Minor"
+                                    className={`hidden sm:inline-flex h-7.5 px-2 rounded-full border text-[11px] font-bold transition cursor-pointer items-center justify-center gap-1.5 shrink-0 w-[84px] active:scale-95 ${impactPillClass}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${impactDotClass}`} />
+                                    <span>{currentImpact}</span>
+                                  </button>
+
+                                  <div className="grid grid-cols-2 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] shrink-0 w-[96px] h-7.5 items-center">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleAspectResult(asp.srNo, 'Pass')}
+                                      className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
+                                        isPass
+                                          ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                          : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                                      }`}
+                                    >
+                                      Pass
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleAspectResult(asp.srNo, 'Fail')}
+                                      className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
+                                        isFail
+                                          ? 'bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs'
+                                          : 'text-[#777b86] hover:text-rose-700 border border-transparent'
+                                      }`}
+                                    >
+                                      Fail
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveAspect(asp.srNo)}
+                                  disabled={masterIqcForm.aspects.length <= 1}
+                                  className={`col-start-2 row-start-1 self-start -mr-0.5 sm:mr-0 sm:self-auto w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer shrink-0 ${
+                                    masterIqcForm.aspects.length <= 1
+                                      ? 'opacity-30 cursor-not-allowed text-gray-400'
+                                      : 'text-[#777b86] hover:text-rose-600 hover:bg-rose-50'
+                                  }`}
+                                  title="Remove aspect"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isFail && (
+                              <div className="mt-2 sm:ml-7.5 flex items-center gap-2 animate-in fade-in duration-100">
+                                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                <input
+                                  type="text"
+                                  value={asp.observation || ''}
+                                  onChange={e => handleUpdateAspectObservation(asp.srNo, e.target.value)}
+                                  placeholder="Defect observation note likhein (e.g. Peeling off on 3M tape test, scratches)..."
+                                  className="flex-1 h-8 px-2.5 text-xs rounded-[10px] border border-rose-200 bg-white text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-400"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
-                </div>
+                )}
+
+                {/* ============================================================== */}
+                {/* STEP 2: MANUAL SAMPLING, EXACT LOT COUNT, CAPA & DISPOSITION   */}
+                {/* ============================================================== */}
+                {iqcModalStep === 2 && (() => {
+                  const needsCapa =
+                    masterIqcForm.status !== 'Accepted' ||
+                    masterIqcForm.rejectQty > 0 ||
+                    masterIqcForm.hasDiscrepancy;
+                  const capaOpen = needsCapa || showCapaFields;
+                  const remarkPlaceholder =
+                    masterIqcForm.status === 'Rejected'
+                      ? 'Lot reject reason / Vendor return note likhein...'
+                      : masterIqcForm.status === 'Hold'
+                        ? 'Hold reason / pending verification note likhein...'
+                        : 'Optional inspector note (default: Approved for Stores GRN)...';
+
+                  return (
+                  <div className="space-y-3.5 animate-in fade-in duration-100">
+                    {/* Per-Material Editorial Sampling Cards */}
+                    <div className="space-y-2.5">
+                      {masterIqcForm.verifiedItems.map((item, idx) => {
+                        const sampleSize = Number(item.sampleSize) || 0;
+                        const rejectQty = sampleSize > 0 ? Math.min(sampleSize, Number(item.rejectQty) || 0) : 0;
+                        const passQty = Math.max(0, sampleSize - rejectQty);
+                        const rejectPercent = sampleSize > 0 ? Number(((rejectQty / sampleSize) * 100).toFixed(2)) : 0;
+                        const isItemFail = sampleSize > 0 && rejectPercent >= 1.0;
+                        const hasMinorRejects = sampleSize > 0 && rejectQty > 0 && !isItemFail;
+
+                        return (
+                          <div
+                            key={item.id || idx}
+                            className={`rounded-[18px] border bg-white overflow-hidden transition-colors ${
+                              isItemFail ? 'border-rose-200' : 'border-[#ececec]'
+                            }`}
+                          >
+                            {/* Clean Editorial Header with Live Pass/Reject Pill */}
+                            <div className={`px-3.5 py-2.5 border-b flex items-center justify-between gap-2.5 ${
+                              isItemFail ? 'bg-rose-50/45 border-rose-100' : 'bg-[#fafafb]/80 border-[#f2f2f3]'
+                            }`}>
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-6 h-6 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[11px] flex items-center justify-center shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <div className="min-w-0">
+                                  <h5 className="font-semibold text-[13px] text-[#17191c] truncate leading-tight">
+                                    {item.materialName}
+                                  </h5>
+                                  <span className="text-[11px] text-[#777b86]">
+                                    Challan Qty: <strong className="font-mono text-[#17191c]">{item.challanQty} {item.unit}</strong>
+                                  </span>
+                                </div>
+                              </div>
+
+                              <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold font-mono shrink-0 border ${
+                                sampleSize <= 0
+                                  ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                                  : isItemFail
+                                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                  : hasMinorRejects
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              }`}>
+                                {sampleSize <= 0
+                                  ? 'Enter Sample'
+                                  : `${passQty}/${sampleSize} OK • ${rejectPercent}%`}
+                              </span>
+                            </div>
+
+                            {/* Compact 3-Column Metric Row (No Redundant 4th Box) */}
+                            <div className="p-3 sm:p-3.5 space-y-2.5">
+                              <div className="grid grid-cols-3 gap-2 sm:gap-2.5">
+                                <div>
+                                  <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">
+                                    Received *
+                                  </label>
+                                  <div className={`h-9 px-2.5 rounded-[12px] bg-white border flex items-center gap-1 focus-within:border-[#c09748] ${
+                                    item.shortageQty > 0 ? 'border-amber-400 focus-within:border-amber-500' : 'border-[#dcdfe4]'
+                                  }`}>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={item.challanQty}
+                                      value={item.actualQty}
+                                      onChange={e => handleItemActualQtyChange(item.id, e.target.value === '' ? 0 : Number(e.target.value))}
+                                      className={`w-full min-w-0 bg-transparent font-mono text-xs font-bold focus:outline-none ${
+                                        item.shortageQty > 0 ? 'text-amber-800' : 'text-[#17191c]'
+                                      }`}
+                                      required
+                                    />
+                                    <span className="text-[10px] font-mono text-[#979799] shrink-0">/{item.challanQty}</span>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">
+                                    Sample Qty <span className="text-[#c09748]">*</span>
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={item.actualQty > 0 ? 1 : 0}
+                                    max={item.actualQty || 0}
+                                    disabled={item.actualQty <= 0}
+                                    value={sampleSize > 0 ? sampleSize : ''}
+                                    placeholder={item.actualQty > 0 ? 'Type' : '0'}
+                                    onChange={e => {
+                                      const val = e.target.value === '' ? 0 : Number(e.target.value);
+                                      setIqcFormError(null);
+                                      handleItemSamplingChange(item.id, val, rejectQty, item.defectDetail);
+                                    }}
+                                    className="w-full h-9 px-2.5 rounded-[12px] bg-white border border-[#dcdfe4] font-mono text-xs font-bold text-[#17191c] placeholder:font-sans placeholder:font-normal placeholder:text-gray-400 focus:border-[#c09748] focus:outline-none disabled:bg-[#f2f2f3] disabled:text-[#979799]"
+                                    required={item.actualQty > 0}
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">
+                                    Rejected
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={sampleSize}
+                                    disabled={sampleSize <= 0}
+                                    value={rejectQty > 0 ? rejectQty : ''}
+                                    placeholder="0"
+                                    onChange={e => {
+                                      const val = e.target.value === '' ? 0 : Number(e.target.value);
+                                      handleItemSamplingChange(item.id, sampleSize, val, item.defectDetail);
+                                    }}
+                                    className={`w-full h-9 px-2.5 rounded-[12px] bg-white border font-mono text-xs font-bold focus:outline-none disabled:bg-[#f2f2f3] disabled:text-[#979799] ${
+                                      rejectQty > 0 ? 'border-rose-300 bg-rose-50/40 text-rose-700 focus:border-rose-500' : 'border-[#dcdfe4] text-[#17191c] focus:border-[#c09748]'
+                                    }`}
+                                  />
+                                </div>
+                              </div>
+
+                              {item.shortageQty > 0 && (
+                                <div className="px-2.5 py-1.5 rounded-[10px] bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium flex items-center justify-between gap-2">
+                                  <span>Shortage vs Challan ({item.challanQty}): <strong>-{item.shortageQty} {item.unit}</strong></span>
+                                  <span className="text-[10px] font-mono uppercase">Alert Sent</span>
+                                </div>
+                              )}
+
+                              <input
+                                type="text"
+                                value={item.defectDetail || ''}
+                                onChange={e => handleItemSamplingChange(item.id, sampleSize, rejectQty, e.target.value)}
+                                placeholder={rejectQty > 0 ? `${rejectQty} rejected pcs ka defect detail likhein...` : 'Optional remark / defect observation...'}
+                                className={`w-full h-8.5 px-3 rounded-[11px] text-xs transition focus:outline-none ${
+                                  rejectQty > 0
+                                    ? 'bg-rose-50/35 border border-rose-200 text-rose-900 placeholder:text-rose-300 focus:border-rose-400'
+                                    : 'bg-[#fafafb] border border-[#ececec] text-[#17191c] placeholder:text-[#979799] focus:bg-white focus:border-[#c09748]'
+                                }`}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Conditional Discrepancy Note when shortage exists */}
+                    {masterIqcForm.hasDiscrepancy && (
+                      <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-[16px] flex items-start gap-3 animate-in fade-in duration-150">
+                        <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                        <div className="flex-1 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-bold text-rose-800 text-xs">
+                              DISCREPANCY DETECTED ({masterIqcForm.shortageQty} {masterIqcForm.uom} Short)
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                              Production Alert Triggered
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Add discrepancy note for Production Manager & Vendor Debit Note..."
+                            value={masterIqcForm.productionManagerNote}
+                            onChange={e => setMasterIqcForm({ ...masterIqcForm, productionManagerNote: e.target.value })}
+                            className="w-full h-9 px-3 rounded-[10px] bg-white border border-rose-200 text-xs text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-400"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Modern Final Disposition, Smart Progressive CAPA & Sign-Off Card */}
+                    <div className="rounded-[18px] bg-white border border-[#ececec] divide-y divide-[#f2f2f3] overflow-hidden">
+                      {/* 1. Final Lot Disposition + Remarks */}
+                      <div className="p-3.5 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+                              Final Lot Disposition
+                            </span>
+                            <span className="text-[11px] text-[#777b86]">
+                              1% ya zyada rejection par status automatic Rejected set hota hai
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] sm:w-[270px] shrink-0">
+                            {([
+                              { val: 'Accepted' as const, label: 'Accepted', active: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' },
+                              { val: 'Hold' as const, label: 'Hold', active: 'bg-amber-100 text-amber-900 border-amber-300' },
+                              { val: 'Rejected' as const, label: 'Rejected', active: 'bg-rose-100 text-rose-900 border-rose-300' }
+                            ]).map(opt => {
+                              const active = masterIqcForm.status === opt.val;
+                              return (
+                                <button
+                                  key={opt.val}
+                                  type="button"
+                                  onClick={() => setMasterIqcForm({ ...masterIqcForm, status: opt.val })}
+                                  className={`py-1 rounded-full text-[11px] font-bold transition cursor-pointer border ${
+                                    active
+                                      ? `${opt.active} shadow-2xs`
+                                      : 'border-transparent text-[#777b86] hover:text-[#17191c]'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          value={masterIqcForm.remarks}
+                          onChange={e => setMasterIqcForm({ ...masterIqcForm, remarks: e.target.value })}
+                          className="w-full h-9 px-3 rounded-[12px] border border-[#ececec] bg-[#fafafb] text-xs text-[#17191c] placeholder:text-[#979799] focus:bg-white focus:border-[#c09748] focus:outline-none transition"
+                          placeholder={remarkPlaceholder}
+                        />
+                      </div>
+
+                      {/* 2. Progressive CAPA (Auto-open on Hold/Reject, clean toggle when Accepted) */}
+                      <div className={`p-3.5 transition-colors ${needsCapa ? 'bg-rose-50/25' : 'bg-[#fafafb]/60'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono truncate">
+                              CAPA — Root Cause &amp; Action
+                            </span>
+                            {needsCapa ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-100 text-rose-800 border border-rose-200 shrink-0">
+                                Active ({masterIqcForm.status})
+                              </span>
+                            ) : (
+                              <span className="text-[10.5px] text-[#777b86] shrink-0">(Optional)</span>
+                            )}
+                          </div>
+
+                          {!needsCapa && (
+                            <button
+                              type="button"
+                              onClick={() => setShowCapaFields(prev => !prev)}
+                              className="px-2.5 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[10.5px] font-semibold cursor-pointer transition shrink-0 active:scale-95"
+                            >
+                              {capaOpen ? 'Hide' : '+ Add CAPA'}
+                            </button>
+                          )}
+                        </div>
+
+                        {capaOpen && (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-2.5">
+                            <div>
+                              <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">Root Cause</label>
+                              <input
+                                type="text"
+                                value={masterIqcForm.rootCause}
+                                onChange={e => setMasterIqcForm({ ...masterIqcForm, rootCause: e.target.value })}
+                                className="w-full h-8.5 px-2.5 rounded-[10px] border border-[#dcdfe4] text-xs bg-white focus:border-[#c09748] focus:outline-none"
+                                placeholder="e.g. Vendor molding flash"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">Corrective Action</label>
+                              <input
+                                type="text"
+                                value={masterIqcForm.correctiveAction}
+                                onChange={e => setMasterIqcForm({ ...masterIqcForm, correctiveAction: e.target.value })}
+                                className="w-full h-8.5 px-2.5 rounded-[10px] border border-[#dcdfe4] text-xs bg-white focus:border-[#c09748] focus:outline-none"
+                                placeholder="e.g. 100% sorting / RTV"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] text-[#777b86] font-semibold mb-1">Preventive Action</label>
+                              <input
+                                type="text"
+                                value={masterIqcForm.preventiveAction}
+                                onChange={e => setMasterIqcForm({ ...masterIqcForm, preventiveAction: e.target.value })}
+                                className="w-full h-8.5 px-2.5 rounded-[10px] border border-[#dcdfe4] text-xs bg-white focus:border-[#c09748] focus:outline-none"
+                                placeholder="e.g. Pre-dispatch QC check"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 3. Compact Dual Sign-Off Bar */}
+                      <div className="px-3.5 py-2.5 bg-[#fafafb] grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-4 text-[11px]">
+                        <div className="flex items-center justify-between sm:justify-start gap-1.5">
+                          <span className="text-[#777b86]">Prepared By:</span>
+                          <strong className="text-[#17191c] truncate">{masterIqcForm.preparedBy}</strong>
+                        </div>
+                        <div className="flex items-center justify-between sm:justify-end gap-1.5">
+                          <span className="text-[#777b86]">Verified By:</span>
+                          <strong className="text-[#17191c] truncate">{masterIqcForm.verifiedBy}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  );
+                })()}
               </div>
 
-              {selectedIqcReportForView.productionManagerNote && (
-                <div className="p-3 rounded-[12px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
-                  <div>
-                    <strong className="block font-semibold mb-0.5">Production Manager Discrepancy Note:</strong>
-                    {selectedIqcReportForView.productionManagerNote}
+              {/* 3. CLEAN 1-ROW STICKY POPUP FOOTER (Exact Inward Reference) */}
+              <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
+                {iqcModalStep === 1 ? (
+                  <>
+                    <button
+                      key="iqc-cancel-btn"
+                      type="button"
+                      onClick={() => setShowMasterIqcModal(false)}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      key="iqc-next-btn"
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setIqcFormError(null);
+                        setIqcModalStep(2);
+                      }}
+                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                    >
+                      <span>Next: Sampling</span>
+                      <ChevronRight className="w-4 h-4 text-[#c09748]" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      key="iqc-back-btn"
+                      type="button"
+                      onClick={() => setIqcModalStep(1)}
+                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back</span>
+                    </button>
+                    <button
+                      key="iqc-submit-btn"
+                      type="submit"
+                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                    >
+                      <Check className="w-4 h-4 text-[#c09748]" />
+                      <span>Submit IQC Report</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 8: UNIVERSAL PK-OS MASTER IQC REPORT */}
+      {selectedIqcReportForView && (() => {
+        const rep = selectedIqcReportForView;
+        const statusTone =
+          rep.status === 'Accepted' || rep.status === 'Passed'
+            ? ('gold' as const)
+            : rep.status === 'Hold' || rep.status === 'Part Accepted'
+              ? ('amber' as const)
+              : ('rose' as const);
+        const aspectCols: RecordDetailTableColumn[] = [
+          { key: 'sr', label: '#', align: 'center', widthClass: 'w-10', mono: true, emphasis: 'muted' },
+          { key: 'aspect', label: 'INSPECTION ASPECT', align: 'left' },
+          { key: 'impact', label: 'IMPACT', align: 'center', widthClass: 'w-24' },
+          { key: 'result', label: 'RESULT', align: 'center', widthClass: 'w-28' },
+          { key: 'obs', label: 'OBSERVATION', align: 'left', widthClass: 'w-44' }
+        ];
+        const aspectRows: RecordDetailTableRow[] = (rep.aspects || []).map((asp, idx) => ({
+          id: `${asp.srNo}-${idx}`,
+          cells: {
+            sr: asp.srNo,
+            aspect: `${asp.aspect} (${asp.methodOfMeasurement})`,
+            impact: asp.impact,
+            result: asp.result,
+            obs: asp.observation || '-'
+          },
+          mobileTitle: asp.aspect,
+          mobileSubcode: `${asp.impact} • ${asp.methodOfMeasurement}`,
+          mobileQty: asp.result,
+          mobileSubQty: asp.observation || undefined
+        }));
+
+        const actualQty = Number(rep.actualReceived || rep.totalQty || 0);
+        const invQty = Number(rep.invQuantity || rep.totalQty || 0);
+        const unit = rep.uom || rep.unit || 'Pcs';
+        const rejPct = rep.rejectionPercent || 0;
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedIqcReportForView(null)}
+            title="Incoming Quality Inspection Report"
+            refNo={rep.reportNo}
+            statusBadge={{ label: rep.status, tone: statusTone }}
+            badges={[
+              { label: 'PK-QA-IQC-001 (Rev 00)', tone: 'neutral' },
+              { label: `${rep.plant} Unit`, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              {
+                label: 'Inspection Date',
+                value: rep.generatedTimestamp || `${formatDateDDMMYYYY(rep.inspectionDate || rep.date)} • ${rep.inspectionTime || '08:30 AM'}`,
+                mono: true
+              },
+              {
+                label: 'Intake Quantity',
+                value: `${actualQty.toLocaleString('en-IN')} / ${invQty.toLocaleString('en-IN')} ${unit}`,
+                mono: true,
+                tone: (rep.shortageQty || 0) > 0 ? 'rose' : 'gold'
+              },
+              {
+                label: 'Sample Inspected',
+                value: `${rep.passQty ?? 0} / ${rep.sampleSize ?? 0} Pass`,
+                mono: true,
+                tone: 'gold'
+              },
+              {
+                label: 'AQL Rejection Rate',
+                value: `${rejPct}%`,
+                mono: true,
+                tone: rejPct >= 1.0 ? 'rose' : 'gold'
+              }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Vendor / Customer', value: rep.vendorCustomer || rep.supplierCustomer || '-' },
+              { label: 'Challan No.', value: rep.invoiceChallanNo || rep.challanNo || 'N/A', mono: true },
+              { label: 'Material & Batch', value: `${rep.partComponent || rep.partDescription || '-'} (Lot: ${rep.batchNo || 'N/A'})` },
+              { label: 'Box Condition', value: rep.boxCondition || 'Intact & Clean', tone: rep.boxCondition === 'Intact & Clean' ? 'gold' : 'amber' },
+              { label: 'Adhesion & Colorimetry', value: `ΔE ${rep.deltaEValue || 0.42} • ASTM 5B Pass`, mono: true, tone: 'gold' },
+              { label: 'Shortage / Rejects', value: (rep.shortageQty || 0) > 0 ? `-${rep.shortageQty} Short • ${rep.rejectQty || 0} Rej` : `0 Short • ${rep.rejectQty || 0} Rej`, mono: true, tone: (rep.shortageQty || 0) > 0 || (rep.rejectQty || 0) > 0 ? 'rose' : 'gold' }
+            ]}
+            tableTitle="7 Core Quality Parameters & Inspection Aspects"
+            tableTotalLabel={`${aspectRows.length} Checkpoints`}
+            columns={aspectCols}
+            rows={aspectRows}
+            remarks={rep.remarks || (rep.status === 'Accepted' ? 'Consignment approved for Pre-treatment and Basecoat production line.' : 'Consignment placed on Quality Hold.')}
+            remarksLabel="Final Quality Disposition"
+            signoffs={[
+              {
+                label: 'Prepared By',
+                value: rep.preparedBy || 'IQC Inspector',
+                sublabel: rep.generatedTimestamp || formatDateDDMMYYYY(rep.inspectionDate || rep.date),
+                badge: 'Inspector Sign-off',
+                badgeTone: 'gold'
+              },
+              {
+                label: 'Verified & Approved By',
+                value: rep.verifiedBy || 'Production Manager',
+                sublabel: 'Production & QA Manager Clearance',
+                badge: 'Digital Authorization',
+                badgeTone: 'gold'
+              }
+            ]}
+            actions={[
+              {
+                label: 'Email Report',
+                icon: <Mail className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => setEmailModalPayload(composeIqcEmailDraft(rep))
+              },
+              {
+                label: 'Download PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: 'primary',
+                onClick: () => downloadStandardIQCPdf(rep)
+              },
+              {
+                label: 'Print',
+                icon: <Printer className="w-3.5 h-3.5" />,
+                variant: 'secondary',
+                onClick: () => window.print()
+              }
+            ]}
+          >
+            <div className="space-y-3">
+              {rep.items && rep.items.length > 0 && (
+                <div className="space-y-2">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                    Consignment Items Physical Verification ({rep.items.length})
+                  </span>
+                  <div className="border border-[#ececec] rounded-[16px] bg-white divide-y divide-[#ececec]">
+                    {rep.items.map((it, idx) => (
+                      <div key={it.id || idx} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#17191c]">{it.materialName}</div>
+                          <div className="text-[11px] text-[#777b86] font-mono">
+                            Challan: {it.challanQty} {it.unit} • Condition: {it.condition}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono font-bold text-[#8a6521]">{it.actualQty} {it.unit} Recv</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            it.isReceived ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-rose-50 text-rose-800 border-rose-200'
+                          }`}>
+                            {it.shortageQty > 0 ? `-${it.shortageQty} Short` : it.isReceived ? 'Verified' : 'Not Recv'}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
 
-              <div className={`p-3.5 rounded-[12px] border flex items-center justify-between flex-wrap gap-2 ${
-                selectedIqcReportForView.status === 'Accepted'
-                  ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                  : 'bg-amber-50/80 border-amber-200 text-amber-900'
-              }`}>
+              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <div>
-                  <span className="text-[11px] uppercase font-bold tracking-wider block opacity-75">Final Quality Disposition</span>
-                  <span className="text-sm font-bold">
-                    [{selectedIqcReportForView.status}] {selectedIqcReportForView.remarks || (selectedIqcReportForView.status === 'Accepted' ? 'Consignment approved for Pre-treatment and Basecoat production line.' : 'Consignment placed on Quality Hold.')}
-                  </span>
+                  <span className="text-[10px] font-bold text-[#777b86] uppercase block">Rejection Detail</span>
+                  <div className="text-[#17191c] font-medium mt-0.5">{rep.rejectionDetail || 'Nil (Zero Rejections)'}</div>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-white border border-current shadow-2xs">
-                  {selectedIqcReportForView.status === 'Accepted' ? '✓ Cleared for Production' : 'Hold / Under Review'}
-                </span>
-              </div>
-            </div>
-
-            {/* Dual Verified Signatures */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
                 <div>
-                  <span className="text-[11px] font-semibold text-[#777b86] uppercase block">Prepared By</span>
-                  <div className="font-bold text-xs text-[#17191c] mt-0.5">{selectedIqcReportForView.preparedBy || 'IQC Inspector'}</div>
-                  <div className="text-[11px] text-[#777b86] font-mono mt-0.5">
-                    {selectedIqcReportForView.generatedTimestamp || `${formatDateDDMMYYYY(selectedIqcReportForView.inspectionDate || selectedIqcReportForView.date)}`}
+                  <span className="text-[10px] font-bold text-[#777b86] uppercase block">Root Cause</span>
+                  <div className="text-[#17191c] font-medium mt-0.5">{rep.rootCause || 'N/A'}</div>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold text-[#777b86] uppercase block">CAPA Summary</span>
+                  <div className="text-[#17191c] font-medium mt-0.5">{rep.correctiveAction || 'N/A'} | {rep.preventiveAction || 'N/A'}</div>
+                </div>
+              </div>
+
+              {rep.productionManagerNote && (
+                <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-semibold">Production Manager Discrepancy Note</strong>
+                    {rep.productionManagerNote}
                   </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  ✓ Inspector Sign-off
-                </span>
-              </div>
-
-              <div className="p-3.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-semibold text-[#777b86] uppercase block">Verified & Approved By</span>
-                  <div className="font-bold text-xs text-[#17191c] mt-0.5">{selectedIqcReportForView.verifiedBy || 'Production Manager'}</div>
-                  <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
-                    Production & QA Manager Clearance
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  ✓ Digital Authorization
-                </span>
-              </div>
+              )}
             </div>
+          </RecordDetailsModal>
+        );
+      })()}
 
-            {/* Modal Actions Bar (Email, Download PDF, Print, Close) */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#ececec]">
-              <div className="text-[11px] text-[#777b86] font-mono text-center sm:text-left hidden lg:block">
-                ISO 9001:2015 & IATF 16949 Certified Operational Record
-              </div>
+      {/* MODAL: PENDING INWARD SHIPMENT DETAILS */}
+      {selectedPendingInwardForView && (() => {
+        const inw = selectedPendingInwardForView;
+        const unit = inw.unit || 'Pcs';
+        const qty = Number(inw.quantity || inw.totalQuantity || 0);
+        const cols: RecordDetailTableColumn[] =
+          inw.items && inw.items.length > 0
+            ? [
+                { key: 'sr', label: '#', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+                { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
+                { key: 'qty', label: 'CHALLAN QTY', align: 'right', widthClass: 'w-32', mono: true, emphasis: 'gold' }
+              ]
+            : [];
+        const rows: RecordDetailTableRow[] = (inw.items || []).map((it, idx) => ({
+          id: `${idx}`,
+          cells: {
+            sr: idx + 1,
+            desc: it.description || it.materialName || 'Inward Material',
+            qty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit || unit}`
+          },
+          mobileTitle: it.description || it.materialName || 'Inward Material',
+          mobileSubcode: inw.materialCategory || 'Substrate',
+          mobileQty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit || unit}`
+        }));
 
-              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => setEmailModalPayload(composeIqcEmailDraft(selectedIqcReportForView))}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                  title="Compose and Email IQC Inspection Report to Party"
-                >
-                  <Mail className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Email Report</span>
-                </button>
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedPendingInwardForView(null)}
+            title="Pending Gate Inward (IQC Queue)"
+            refNo={inw.srNo}
+            statusBadge={{ label: 'Awaiting IQC', tone: 'amber' }}
+            badges={[
+              { label: `${inw.plant} Unit`, tone: 'neutral' },
+              { label: inw.materialCategory || 'Party Material', tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Arrival Date', value: inw.date ? formatDateDDMMYYYY(inw.date) : '-', mono: true },
+              { label: 'Challan No.', value: inw.challanNo || '-', mono: true },
+              { label: 'Vehicle No.', value: inw.vehicleNo || '-', mono: true },
+              { label: 'Challan Qty', value: `${qty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Party / Supplier', value: inw.partyName },
+              { label: 'Material Summary', value: inw.descriptionOfMaterial || '-' },
+              { label: 'Gate Entry Time', value: inw.inTime || '-', mono: true }
+            ]}
+            tableTitle={rows.length > 0 ? `Inward Items (${rows.length})` : undefined}
+            columns={cols}
+            rows={rows}
+            actions={[
+              {
+                label: 'Inspect Substrate',
+                icon: <ShieldCheck className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => {
+                  setSelectedPendingInwardForView(null);
+                  openMasterIqcForInward(inw);
+                }
+              }
+            ]}
+          />
+        );
+      })()}
 
-                <button
-                  type="button"
-                  onClick={() => downloadStandardIQCPdf(selectedIqcReportForView)}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-xs transition cursor-pointer active:scale-95 whitespace-nowrap"
-                  title="Download Master IQC Inspection PDF"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download PDF</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center justify-center gap-1.5 px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedIqcReportForView(null)}
-                  className="flex items-center justify-center px-4 py-2 rounded-full border border-[#e5e7eb] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      )}
+      {/* MODAL: PENDING FPA JOB DETAILS */}
+      {selectedFpaJobForView && (() => {
+        const job = selectedFpaJobForView;
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedFpaJobForView(null)}
+            title="First Part Approval Queue (FPA)"
+            refNo={job.jobCardNo}
+            statusBadge={{ label: 'Golden Sample Due', tone: 'amber' }}
+            badges={[
+              { label: `${job.plant} Unit`, tone: 'neutral' },
+              { label: job.boothNo || 'Booth #1', tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Customer / Party', value: job.customer },
+              { label: 'Work Order', value: job.woNo || '-', mono: true },
+              { label: 'Lot Quantity', value: `${Number(job.targetQty || 0).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Part Description', value: job.partDescription || job.partCode || '-' },
+              { label: 'Paint Shade', value: job.color || '-' },
+              { label: 'Assigned Painter', value: job.assignedPainterName || job.painterName || 'Lead Painter' }
+            ]}
+            actions={[
+              {
+                label: 'Inspect First Piece',
+                icon: <Sparkles className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => {
+                  setSelectedFpaJobForView(null);
+                  setSelectedJcForFpa(job);
+                  setShowFpaModal(true);
+                }
+              }
+            ]}
+          />
+        );
+      })()}
 
       {/* MODAL: VIEW COMPLETED IPQC TIME BATCHES FOR SELECTED JOB CARD */}
-      {selectedJcForCompletedIpqcModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-5 sm:p-7 shadow-2xl border border-[#ececec] space-y-5 max-h-[90vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#ececec]">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                  GATE 3 • TIME-SLOT AUDIT LOGS
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight">
-                  Job Card: <span className="font-mono text-[#c09748] font-bold">{selectedJcForCompletedIpqcModal.jobCardNo}</span>
-                </h3>
-                <p className="text-xs text-[#777b86]">
-                  Customer: <strong className="text-[#17191c]">{selectedJcForCompletedIpqcModal.customer}</strong>
-                  {selectedJcForCompletedIpqcModal.woNo && ` • WO: ${selectedJcForCompletedIpqcModal.woNo}`}
-                  {selectedJcForCompletedIpqcModal.partDescription && ` • Part: ${selectedJcForCompletedIpqcModal.partDescription}`}
-                  {selectedJcForCompletedIpqcModal.color && ` • Shade: ${selectedJcForCompletedIpqcModal.color}`}
-                </p>
+      {selectedJcForCompletedIpqcModal && (() => {
+        const grp = selectedJcForCompletedIpqcModal;
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedJcForCompletedIpqcModal(null)}
+            title="IPQC Time-Slot Audit Logs"
+            refNo={grp.jobCardNo}
+            statusBadge={{ label: `${grp.reports.length} Recorded`, tone: 'gold' }}
+            badges={[
+              { label: 'PK-QA-IPQ-001', tone: 'neutral' },
+              ...(grp.woNo ? [{ label: `WO: ${grp.woNo}`, tone: 'neutral' as const }] : [])
+            ]}
+            heroSlots={[
+              { label: 'Customer / Party', value: grp.customer },
+              { label: 'Part & Code', value: grp.partDescription || grp.partCode || '-' },
+              { label: 'Paint Shade', value: grp.color || 'Standard' },
+              { label: 'Total Audits', value: `${grp.reports.length} Slot${grp.reports.length === 1 ? '' : 's'}`, mono: true, tone: 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Spray Booth', value: grp.booth || 'Booth #1' },
+              { label: 'Assigned Painter', value: grp.painter || 'Floor Painter' },
+              { label: 'Latest Audit Date', value: grp.latestDate ? formatDateDDMMYYYY(grp.latestDate) : 'Today', mono: true }
+            ]}
+          >
+            <div className="space-y-2.5">
+              <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                Select Time Batch Slot ({grp.reports.length})
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {grp.reports.map(rep => {
+                  const isPass = (rep.result || 'Pass') === 'Pass';
+                  return (
+                    <div
+                      key={rep.reportNo}
+                      className="p-3.5 rounded-[16px] bg-white border border-[#ececec] hover:border-[#c09748] shadow-2xs transition space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-xs text-[#8a6521] truncate">
+                            {rep.checkTime || 'Active Slot'}
+                          </div>
+                          <div className="text-[10.5px] text-[#777b86]">
+                            {rep.shift || 'Shift A'} • {rep.date ? formatDateDDMMYYYY(rep.date) : 'Today'}
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                          isPass ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-rose-50 text-rose-800 border-rose-200'
+                        }`}>
+                          {rep.result || 'Pass'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5 text-center text-[10px]">
+                        <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
+                          <span className="text-[#777b86] block text-[9px]">Bubble</span>
+                          <strong className="text-[#8a6521]">{rep.bubble || 'OK'}</strong>
+                        </div>
+                        <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
+                          <span className="text-[#777b86] block text-[9px]">Dust</span>
+                          <strong className="text-[#8a6521]">{rep.dustSpot || 'OK'}</strong>
+                        </div>
+                        <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
+                          <span className="text-[#777b86] block text-[9px]">&Delta;E</span>
+                          <strong className="font-mono text-[#17191c]">
+                            {rep.requiresDeltaE !== false && rep.deltaE !== undefined ? rep.deltaE : 'N/A'}
+                          </strong>
+                        </div>
+                        <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
+                          <span className="text-[#777b86] block text-[9px]">Adhesion</span>
+                          <strong className="text-[#8a6521]">{rep.adhesionTest || 'Pass'}</strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1.5 border-t border-[#f2f2f3]">
+                        <span className="text-[10px] font-mono text-[#777b86] truncate max-w-[140px]">
+                          {rep.reportNo}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReportToView(rep)}
+                            className="h-7 px-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Inspect</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => downloadStandardIPQCPdf(rep)}
+                            className="h-7 w-7 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] flex items-center justify-center cursor-pointer transition"
+                            title="Download IPQC PDF"
+                          >
+                            <Download className="w-3 h-3 text-[#c09748]" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedJcForCompletedIpqcModal(null)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-
-            {/* Instruction strip */}
-            <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2 text-xs">
-              <span className="text-[#777b86]">
-                Neeche diye gaye kisi bhi <strong>Time Batch Slot</strong> par click karein uska detailed inspection report dekhne ya official PDF download karne ke liye:
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full font-mono font-bold text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
-                {selectedJcForCompletedIpqcModal.reports.length} Recorded
-              </span>
-            </div>
-
-            {/* Time Batches Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {selectedJcForCompletedIpqcModal.reports.map(rep => (
-                <div
-                  key={rep.reportNo}
-                  className="p-4 rounded-[18px] bg-white border border-[#ececec] hover:border-[#c09748] shadow-2xs hover:shadow-xs transition space-y-3"
-                >
-                  <div className="flex items-center justify-between pb-2 border-b border-[#f2f2f3]">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
-                        <Clock className="w-3.5 h-3.5 text-[#c09748]" />
-                      </div>
-                      <div>
-                        <div className="font-bold text-xs text-[#17191c]">
-                          Time Batch: <span className="font-mono text-[#c09748]">{rep.checkTime || 'Active Slot'}</span>
-                        </div>
-                        <div className="text-[10px] text-[#777b86]">
-                          {rep.shift || 'Shift A'} • {rep.date ? formatDateDDMMYYYY(rep.date) : 'Today'}
-                        </div>
-                      </div>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      rep.result === 'Pass' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                    }`}>
-                      ✓ {rep.result || 'Pass'}
-                    </span>
-                  </div>
-
-                  {/* Summary Metric Chips */}
-                  <div className="grid grid-cols-4 gap-1.5 text-center text-[10px]">
-                    <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
-                      <span className="text-[#777b86] block text-[9px]">Bubble</span>
-                      <strong className="text-emerald-700">{rep.bubble || 'OK'}</strong>
-                    </div>
-                    <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
-                      <span className="text-[#777b86] block text-[9px]">Dust Spot</span>
-                      <strong className="text-emerald-700">{rep.dustSpot || 'OK'}</strong>
-                    </div>
-                    <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
-                      <span className="text-[#777b86] block text-[9px]">Delta-E</span>
-                      <strong className="font-mono text-[#17191c]">{rep.deltaE || 0.38}</strong>
-                    </div>
-                    <div className="bg-[#fafafb] p-1.5 rounded-[8px] border border-[#ececec]">
-                      <span className="text-[#777b86] block text-[9px]">Adhesion</span>
-                      <strong className="text-emerald-700">{rep.adhesionTest || 'Pass'}</strong>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1 border-t border-[#f2f2f3]">
-                    <span className="text-[10px] font-mono text-[#777b86] truncate max-w-[150px]">
-                      {rep.reportNo}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedReportToView(rep)}
-                        className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer flex items-center gap-1"
-                      >
-                        <Eye className="w-3 h-3 text-[#c09748]" />
-                        <span>View Details</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => downloadStandardIPQCPdf(rep)}
-                        className="p-1 rounded-full bg-white hover:bg-[#fafafb] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] transition cursor-pointer shadow-2xs"
-                        title="Download IPQC PDF for this time batch"
-                      >
-                        <Download className="w-3 h-3 text-[#c09748]" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+          </RecordDetailsModal>
+        );
+      })()}
 
       {/* MODAL: VIEW DETAILED TIME BATCH IPQC REPORT */}
-      {selectedReportToView && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-5 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 max-h-[90vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#ececec]">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                  DOC: PK-QA-IPQ-001 • QUALITY GATE 3
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight">
-                  In-Process Inspection: <span className="font-mono text-[#c09748] font-bold">{selectedReportToView.reportNo}</span>
-                </h3>
-                <p className="text-xs text-[#777b86]">
-                  Time Batch: <strong className="text-[#17191c]">{selectedReportToView.checkTime} ({selectedReportToView.shift || 'Shift A'})</strong> • Date: {selectedReportToView.date ? formatDateDDMMYYYY(selectedReportToView.date) : 'Today'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedReportToView(null)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 3-Row Metadata Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Job Card & WO</span>
-                <span className="font-mono font-bold text-[#c09748]">{selectedReportToView.jobCardNo || '-'}</span>
-                <div className="text-[11px] text-[#777b86] font-mono">{selectedReportToView.woNo || selectedReportToView.workOrderNo}</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Customer & Part</span>
-                <span className="font-semibold text-[#17191c]">{selectedReportToView.customer || '-'}</span>
-                <div className="text-[11px] text-[#777b86]">{selectedReportToView.partDescription || selectedReportToView.partCode}</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Booth & Painter</span>
-                <span className="font-medium text-[#17191c]">{selectedReportToView.booth || 'Booth #1'}</span>
-                <div className="text-[11px] text-[#777b86]">{selectedReportToView.painter || 'Lead Painter'}</div>
-              </div>
-            </div>
-
-            {/* Quality Observations Summary */}
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                Parameters Inspected for {selectedReportToView.checkTime}
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                {[
-                  { label: 'Bubble (Solvent Pop / Air)', val: selectedReportToView.bubble || 'Pass' },
-                  { label: 'Dust Spot / Particle Nibs', val: selectedReportToView.dustSpot || 'Pass' },
-                  { label: 'Over Paint / Runs / Sagging', val: selectedReportToView.overPaint || 'Pass' },
-                  { label: 'Paint Missing / Dry Spray', val: selectedReportToView.paintMissing || 'Pass' },
-                  { label: 'ASTM 5B Cross-Cut Adhesion', val: selectedReportToView.adhesionTest || 'Pass' },
-                  { label: 'Overall Finishing & Texture', val: selectedReportToView.overallFinishing || 'Pass' }
-                ].map((item, idx) => (
-                  <div key={idx} className="p-2.5 rounded-[12px] bg-white border border-[#ececec] flex items-center justify-between">
-                    <span className="text-[11px] text-[#777b86] leading-tight">{item.label}</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
-                      {item.val}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Colorimetry & Delta-E Readings */}
-            <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                  Spectrophotometer CIELAB Readings
+      {selectedReportToView && (() => {
+        const rep = selectedReportToView;
+        const isPass = (rep.result || 'Pass') === 'Pass';
+        const hasIpqcDelta = rep.requiresDeltaE !== false && rep.deltaE !== undefined;
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedReportToView(null)}
+            title="In-Process Inspection Report (IPQC)"
+            refNo={rep.reportNo}
+            statusBadge={{ label: rep.result || 'Pass', tone: isPass ? 'gold' : 'rose' }}
+            badges={[
+              { label: 'PK-QA-IPQ-001 • Gate 2', tone: 'neutral' },
+              { label: rep.shift || 'Shift A', tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Time Batch', value: rep.checkTime || 'Active Slot', mono: true },
+              { label: 'Audit Date', value: rep.date ? formatDateDDMMYYYY(rep.date) : 'Today', mono: true },
+              { label: 'Color Shift ΔE', value: hasIpqcDelta ? String(rep.deltaE) : 'N/A (Visual)', mono: true, tone: hasIpqcDelta ? 'gold' : undefined },
+              { label: 'Adhesion 5B', value: rep.adhesionTest || 'Pass', tone: 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Job Card / WO', value: `${rep.jobCardNo || '-'} (${rep.woNo || rep.workOrderNo || '-'})`, mono: true },
+              { label: 'Customer & Part', value: `${rep.customer || '-'} • ${rep.partDescription || rep.partCode}` },
+              { label: 'Booth & Painter', value: `${rep.booth || 'Booth #1'} • ${rep.painter || 'Lead Painter'}` }
+            ]}
+            signoffs={[
+              { label: 'QA Inspector', value: rep.inspector || 'Shift QA Inspector', badge: 'Logged', badgeTone: 'gold' }
+            ]}
+            actions={[
+              {
+                label: 'Download Batch PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => downloadStandardIPQCPdf(rep)
+              }
+            ]}
+          >
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                  Parameters Inspected ({rep.checkTime || 'Slot'})
                 </span>
-                <span className="text-[10px] font-mono text-[#777b86]">Standard Spec: Delta-E &le; 0.70</span>
-              </div>
-              <div className="grid grid-cols-4 gap-2 text-center">
-                <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] block">L* (Lightness)</span>
-                  <strong className="font-mono text-xs">{selectedReportToView.L || 42.15}</strong>
-                </div>
-                <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] block">a* (Red/Green)</span>
-                  <strong className="font-mono text-xs">{selectedReportToView.a || 54.30}</strong>
-                </div>
-                <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] block">b* (Yellow/Blue)</span>
-                  <strong className="font-mono text-xs">{selectedReportToView.b || 28.10}</strong>
-                </div>
-                <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                  <span className="text-[10px] text-[#777b86] block">&Delta;E Color Shift</span>
-                  <strong className="font-mono text-xs text-emerald-700">{selectedReportToView.deltaE || 0.38}</strong>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  {[
+                    { label: 'Bubble / Solvent Pop', val: rep.bubble || 'Pass' },
+                    { label: 'Dust Spot / Nibs', val: rep.dustSpot || 'Pass' },
+                    { label: 'Over Paint / Sagging', val: rep.overPaint || 'Pass' },
+                    { label: 'Paint Missing / Dry', val: rep.paintMissing || 'Pass' },
+                    { label: 'ASTM 5B Cross-Cut', val: rep.adhesionTest || 'Pass' },
+                    { label: 'Finishing & Texture', val: rep.overallFinishing || 'Pass' }
+                  ].map((item, idx) => (
+                    <div key={idx} className="p-2.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#777b86] leading-tight">{item.label}</span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
+                        {item.val}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
-            </div>
 
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-[#ececec]">
-              <span className="text-[11px] font-mono text-[#777b86]">
-                Inspector: {selectedReportToView.inspector || 'Shift QA Inspector'}
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadStandardIPQCPdf(selectedReportToView)}
-                  className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download Batch PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedReportToView(null)}
-                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs"
-                >
-                  Close
-                </button>
+              {hasIpqcDelta && (
+              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">CIELAB Readings</span>
+                  <span className="text-[10px] font-mono text-[#777b86]">Spec: ΔE &le; 0.70</span>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  {[
+                    { lbl: 'L*', val: rep.L ?? '-' },
+                    { lbl: 'a*', val: rep.a ?? '-' },
+                    { lbl: 'b*', val: rep.b ?? '-' },
+                    { lbl: 'ΔE', val: rep.deltaE ?? '-', gold: true }
+                  ].map((c, idx) => (
+                    <div key={idx} className="p-2 rounded-[10px] bg-white border border-[#ececec]">
+                      <span className="text-[10px] text-[#777b86] block">{c.lbl}</span>
+                      <strong className={`font-mono text-xs ${c.gold ? 'text-[#8a6521]' : 'text-[#17191c]'}`}>{c.val}</strong>
+                    </div>
+                  ))}
+                </div>
               </div>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+          </RecordDetailsModal>
+        );
+      })()}
 
       {/* MODAL: VIEW DETAILED FPA REPORT */}
-      {selectedFpaToView && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-5 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 max-h-[90vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#ececec]">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                  DOC: PK-QA-FPA-001 • QUALITY GATE 2 (GOLDEN SAMPLE)
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight">
-                  First Piece Approval (FPA): <span className="font-mono text-[#c09748] font-bold">{selectedFpaToView.reportNo}</span>
-                </h3>
-                <p className="text-xs text-[#777b86]">
-                  Customer: <strong className="text-[#17191c]">{selectedFpaToView.customer}</strong> • WO: <strong className="text-[#17191c] font-mono">{selectedFpaToView.woNo}</strong> • Date: {selectedFpaToView.date ? formatDateDDMMYYYY(selectedFpaToView.date) : 'Today'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSelectedFpaToView(null)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 3-Row Metadata Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Job Card No</span>
-                <span className="font-mono font-bold text-[#c09748]">{selectedFpaToView.jobCardNo || '-'}</span>
-                <div className="text-[11px] text-[#777b86] font-mono mt-0.5">Viscosity: {selectedFpaToView.viscositySec}s (Ford 4)</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Part Code & Shade</span>
-                <span className="font-semibold text-[#17191c]">{selectedFpaToView.partCode}</span>
-                <div className="text-[11px] text-[#777b86]">{selectedFpaToView.color}</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Booth & Painter</span>
-                <span className="font-medium text-[#17191c]">{selectedFpaToView.booth || 'Booth #1'}</span>
-                <div className="text-[11px] text-[#777b86]">{selectedFpaToView.painter || 'Assigned Painter'}</div>
-              </div>
-            </div>
-
-            {/* Visual Samples (S1 - S5) Verification */}
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                Visual Inspection (5-Sample Gate Protocol)
-              </span>
-              <div className="grid grid-cols-5 gap-2 text-center text-xs">
-                {[
-                  { lbl: 'Sample 1', val: selectedFpaToView.sample1 },
-                  { lbl: 'Sample 2', val: selectedFpaToView.sample2 },
-                  { lbl: 'Sample 3', val: selectedFpaToView.sample3 },
-                  { lbl: 'Sample 4', val: selectedFpaToView.sample4 },
-                  { lbl: 'Sample 5', val: selectedFpaToView.sample5 }
-                ].map((s, idx) => (
-                  <div key={idx} className="p-2.5 rounded-[12px] bg-white border border-[#ececec]">
-                    <span className="text-[10px] text-[#777b86] block">{s.lbl}</span>
-                    <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                      s.val === 'Pass' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'
-                    }`}>
-                      {s.val || 'Pass'}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Adhesion & Spectrophotometer Delta-E */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-                <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                  ASTM 5B Cross-Cut Adhesion Test
+      {selectedFpaToView && (() => {
+        const fpa = selectedFpaToView;
+        const isApproved = fpa.overallResult === 'Approved';
+        const hasFpaDelta = fpa.requiresDeltaE !== false && fpa.deltaE !== undefined;
+        const tol = (fpa.deltaToleranceLimit !== undefined ? fpa.deltaToleranceLimit : 0.70).toFixed(2);
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedFpaToView(null)}
+            title="First Piece Approval (FPA Golden Gate)"
+            refNo={fpa.reportNo}
+            statusBadge={{ label: fpa.overallResult, tone: isApproved ? 'gold' : 'rose' }}
+            badges={[
+              { label: 'PK-QA-FPA-001 • Gate 1', tone: 'neutral' },
+              { label: `WO: ${fpa.woNo}`, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Job Card No.', value: fpa.jobCardNo || '-', mono: true },
+              { label: 'Colorimetry ΔE', value: hasFpaDelta ? `${fpa.deltaE} (≤ ${tol})` : 'N/A (Visual Only)', mono: true, tone: hasFpaDelta ? (isApproved ? 'gold' : 'rose') : undefined },
+              { label: 'Cross-Cut 5B', value: `${fpa.adhesionPercent}% (${fpa.crossCutTest || 'Pass'})`, mono: true, tone: 'gold' },
+              { label: 'Viscosity (Ford 4)', value: `${fpa.viscositySec}s`, mono: true }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: fpa.customer },
+              { label: 'Part Code & Shade', value: `${fpa.partCode} • ${fpa.color}` },
+              { label: 'Booth & Painter', value: `${fpa.booth || 'Booth #1'} • ${fpa.painter || 'Assigned Painter'}` }
+            ]}
+            remarks={fpa.remarks || 'Visual and adhesion parameters 100% compliant. Cleared for line setup.'}
+            remarksLabel="QC Engineer Observations"
+            signoffs={[
+              { label: 'QC Engineer', value: fpa.qcEngineer || 'QC Engineer', badge: 'Manager QA Approved', badgeTone: 'gold' }
+            ]}
+            actions={[
+              {
+                label: 'Download FPA PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => downloadStandardFPAPdf(fpa)
+              }
+            ]}
+          >
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                  5-Sample Golden Visual Gate
                 </span>
-                <div className="flex items-center justify-between p-2.5 rounded-[12px] bg-white border border-[#ececec]">
-                  <div>
-                    <div className="text-[11px] text-[#777b86]">Adhesion Percent</div>
-                    <div className="font-bold text-emerald-800 text-sm">{selectedFpaToView.adhesionPercent}%</div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    ✓ {selectedFpaToView.crossCutTest || 'Pass'} (Tape Verified)
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                    CIELAB Spectrophotometer Delta-E
-                  </span>
-                  <span className="text-[10px] font-mono text-[#777b86]">Spec: &le; {(selectedFpaToView.deltaToleranceLimit !== undefined ? selectedFpaToView.deltaToleranceLimit : 0.70).toFixed(2)}</span>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5 text-center">
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">L*</span>
-                    <strong className="font-mono text-xs">{selectedFpaToView.L || 42.10}</strong>
-                  </div>
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">a*</span>
-                    <strong className="font-mono text-xs">{selectedFpaToView.a || 54.20}</strong>
-                  </div>
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">b*</span>
-                    <strong className="font-mono text-xs">{selectedFpaToView.b || 28.15}</strong>
-                  </div>
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">&Delta;E</span>
-                    <strong className="font-mono text-xs text-emerald-700">{selectedFpaToView.deltaE || 0.38}</strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Engineer Remarks */}
-            <div className="p-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs">
-              <span className="text-[10px] font-bold text-[#777b86] uppercase block mb-0.5">QC Engineer Observations</span>
-              <p className="text-[#17191c] italic">"{selectedFpaToView.remarks || 'Visual and adhesion parameters 100% compliant. Cleared for line setup.'}"</p>
-            </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-[#ececec]">
-              <span className="text-[11px] font-mono text-[#777b86]">
-                Signed By: <strong className="text-[#17191c]">{selectedFpaToView.qcEngineer || 'QC Engineer'}</strong> • Manager QA Approved
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadStandardFPAPdf(selectedFpaToView)}
-                  className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download FPA PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedFpaToView(null)}
-                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: VIEW DETAILED OQC REPORT */}
-      {selectedOqcToView && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-5 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 max-h-[90vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#ececec]">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                  DOC: PK-QA-OQC-001 • QUALITY GATE 4 (OUTGOING QC)
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight">
-                  Outgoing Quality Control: <span className="font-mono text-[#c09748] font-bold">{selectedOqcToView.reportNo || selectedOqcToView.releaseId}</span>
-                </h3>
-                <p className="text-xs text-[#777b86]">
-                  Customer: <strong className="text-[#17191c]">{selectedOqcToView.customer}</strong> • WO: <strong className="text-[#17191c] font-mono">{selectedOqcToView.woNo}</strong> • Date: {selectedOqcToView.date ? formatDateDDMMYYYY(selectedOqcToView.date) : 'Today'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOqcToView(null)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 3-Row Metadata Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Part Code & Finish</span>
-                <span className="font-semibold text-[#17191c]">{selectedOqcToView.partCode}</span>
-                <div className="text-[11px] text-[#777b86]">{selectedOqcToView.color}</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Inspection Quantities</span>
-                <span className="font-mono font-bold text-emerald-800">{selectedOqcToView.passedQty} Pcs Passed</span>
-                <div className="text-[11px] text-[#777b86]">Offered: {selectedOqcToView.offeredQty} • Sampled: {selectedOqcToView.sampledQty || 50}</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Lot Acceptance Status</span>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-block mt-0.5">
-                  ✓ {selectedOqcToView.lotAcceptance || selectedOqcToView.oqcStatus || 'Accepted'}
-                </span>
-                <div className="text-[11px] text-[#777b86] mt-0.5">Rejects: {selectedOqcToView.rejectedQty || 0} Pcs</div>
-              </div>
-            </div>
-
-            {/* Visual Checklist & Optional Spectrometer LAB */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-                <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                  11 Visual Coating Parameters (A to K)
-                </span>
-                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  {OQC_VISUAL_PARAM_NAMES.map(p => {
-                    const isFail = selectedOqcToView.visualChecklist?.[p] === 'Fail';
+                <div className="grid grid-cols-5 gap-2 text-center text-xs">
+                  {[
+                    { lbl: 'S1', val: fpa.sample1 },
+                    { lbl: 'S2', val: fpa.sample2 },
+                    { lbl: 'S3', val: fpa.sample3 },
+                    { lbl: 'S4', val: fpa.sample4 },
+                    { lbl: 'S5', val: fpa.sample5 }
+                  ].map((s, idx) => {
+                    const pass = (s.val || 'Pass') === 'Pass';
                     return (
-                      <div key={p} className="p-1.5 rounded-[8px] bg-white border border-[#ececec] flex items-center justify-between">
-                        <span className="text-[#777b86]">{p}</span>
-                        <span className={isFail ? 'text-rose-700 font-bold' : 'text-emerald-700 font-bold'}>
-                          {isFail ? '✗ NOT OK' : '✓ OK'}
+                      <div key={idx} className="p-2 rounded-[12px] bg-[#fafafb] border border-[#ececec]">
+                        <span className="text-[10px] text-[#777b86] block">{s.lbl}</span>
+                        <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          pass ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-rose-50 text-rose-800 border-rose-200'
+                        }`}>
+                          {s.val || 'Pass'}
                         </span>
                       </div>
                     );
@@ -6885,241 +6236,275 @@ export const QAView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-                {(() => {
-                  const showDelta =
-                    selectedOqcToView.deltaSource === 'Manual' ||
-                    selectedOqcToView.deltaSource === 'IPQC' ||
-                    (Number(selectedOqcToView.deltaE || 0) > 0 && selectedOqcToView.deltaSource !== 'None' && selectedOqcToView.deltaSource !== 'Visual');
-                  if (!showDelta) {
+              {hasFpaDelta && (
+              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">CIELAB Spectrophotometer</span>
+                  <span className="text-[10px] font-mono text-[#777b86]">Spec: &le; {tol}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  {[
+                    { lbl: 'L*', val: fpa.L ?? '-' },
+                    { lbl: 'a*', val: fpa.a ?? '-' },
+                    { lbl: 'b*', val: fpa.b ?? '-' },
+                    { lbl: 'ΔE', val: fpa.deltaE ?? '-', gold: true }
+                  ].map((c, idx) => (
+                    <div key={idx} className="p-2 rounded-[10px] bg-white border border-[#ececec]">
+                      <span className="text-[10px] text-[#777b86] block">{c.lbl}</span>
+                      <strong className={`font-mono text-xs ${c.gold ? 'text-[#8a6521]' : 'text-[#17191c]'}`}>{c.val}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              )}
+            </div>
+          </RecordDetailsModal>
+        );
+      })()}
+
+      {/* MODAL: VIEW DETAILED OQC REPORT */}
+      {selectedOqcToView && (() => {
+        const rel = selectedOqcToView;
+        const isSigned = Boolean(rel.managerQASign && rel.managerQASign !== 'Pending QA Sign-Off');
+        const showDelta =
+          rel.deltaSource === 'Manual' ||
+          rel.deltaSource === 'IPQC' ||
+          (Number(rel.deltaE || 0) > 0 && rel.deltaSource !== 'None' && rel.deltaSource !== 'Visual');
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedOqcToView(null)}
+            title="Outgoing Quality Control Report (OQC)"
+            refNo={rel.reportNo || rel.releaseId}
+            statusBadge={{ label: rel.lotAcceptance || rel.oqcStatus || 'Accepted', tone: 'gold' }}
+            badges={[
+              { label: 'PK-QA-OQC-001 • Gate 4', tone: 'neutral' },
+              { label: `WO: ${rel.woNo}`, tone: 'neutral' },
+              { label: isSigned ? 'Manager QA Signed' : 'Sign-Off Pending', tone: isSigned ? 'gold' : 'amber' }
+            ]}
+            heroSlots={[
+              { label: 'Inspection Date', value: rel.date ? formatDateDDMMYYYY(rel.date) : 'Today', mono: true },
+              { label: 'Passed OK Qty', value: `${Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' },
+              { label: 'Offered / Sampled', value: `${rel.offeredQty} / ${rel.sampledQty || 50} Pcs`, mono: true },
+              { label: 'Rejects', value: `${rel.rejectedQty || 0} Pcs`, mono: true, tone: (rel.rejectedQty || 0) > 0 ? 'rose' : 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: rel.customer },
+              { label: 'Part Code & Finish', value: `${rel.partCode} • ${rel.color}` },
+              { label: 'PDI Staging', value: rel.pdiStatus || 'Ready for PDI', tone: 'gold' }
+            ]}
+            signoffs={[
+              { label: 'Checked / Prepared By', value: rel.qualityEngineerSign || rel.inspector || 'Packing & OQC Desk', badge: 'OQC Logged', badgeTone: 'gold' },
+              { label: 'Approved By Manager QA', value: rel.managerQASign || 'Pending QA Sign-Off', badge: isSigned ? 'Signed' : 'Pending', badgeTone: isSigned ? 'gold' : 'amber' },
+              { label: 'Production Handover', value: rel.productionInchargeSign || 'Production Line', badge: 'Synced', badgeTone: 'neutral' }
+            ]}
+            actions={[
+              ...(!isSigned
+                ? [
+                    {
+                      label: 'Approve & Sign-Off',
+                      icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        approveOqcSignOff(rel.releaseId, currentUser.name);
+                        setSelectedOqcToView(prev => (prev ? { ...prev, managerQASign: currentUser.name } : null));
+                      }
+                    }
+                  ]
+                : []),
+              {
+                label: 'Download OQC PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: isSigned ? 'gold' : 'primary',
+                onClick: () => downloadStandardOqcPdf(rel)
+              }
+            ]}
+          >
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                  11 Visual Coating Parameters (A to K)
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                  {OQC_VISUAL_PARAM_NAMES.map(p => {
+                    const isFail = rel.visualChecklist?.[p] === 'Fail';
                     return (
-                      <div className="p-3 rounded-[12px] bg-white border border-dashed border-[#dcdfe4] text-center space-y-1">
-                        <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                          Delta Value Report (Optional)
+                      <div key={p} className="p-2 rounded-[10px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-1">
+                        <span className="text-[#777b86] truncate">{p}</span>
+                        <span className={`font-bold shrink-0 ${isFail ? 'text-rose-700' : 'text-[#8a6521]'}`}>
+                          {isFail ? 'NOT OK' : 'OK'}
                         </span>
-                        <p className="text-[11px] text-[#777b86]">
-                          Delta-E na OQC me fill hua aur na IPQC me mila — isliye report me show nahi kiya gaya.
-                        </p>
                       </div>
                     );
-                  }
-                  return (
-                    <>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider">
-                          CIELAB Spectrometer Test {selectedOqcToView.deltaSource === 'IPQC' ? '(From IPQC)' : ''}
-                        </span>
-                        <span className="text-[10px] font-mono text-[#777b86]">ΔE Spec: &le; 0.70</span>
-                      </div>
-                      <div className="grid grid-cols-4 gap-1.5 text-center">
-                        <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                          <span className="text-[9px] text-[#777b86] block">L*</span>
-                          <strong className="font-mono text-xs">{selectedOqcToView.L ?? '-'}</strong>
-                        </div>
-                        <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                          <span className="text-[9px] text-[#777b86] block">a*</span>
-                          <strong className="font-mono text-xs">{selectedOqcToView.a ?? '-'}</strong>
-                        </div>
-                        <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                          <span className="text-[9px] text-[#777b86] block">b*</span>
-                          <strong className="font-mono text-xs">{selectedOqcToView.b ?? '-'}</strong>
-                        </div>
-                        <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                          <span className="text-[9px] text-[#777b86] block">ΔE</span>
-                          <strong className="font-mono text-xs text-emerald-700">
-                            {Number(selectedOqcToView.deltaE || 0).toFixed(2)}
-                          </strong>
-                        </div>
-                      </div>
-                    </>
-                  );
-                })()}
-
-                <div className="mt-3 p-2.5 rounded-[10px] bg-white border border-[#ececec] space-y-1 text-[11px]">
-                  <div className="flex justify-between"><span className="text-[#777b86]">Checked / Prepared By:</span><strong className="text-[#17191c]">{selectedOqcToView.qualityEngineerSign || selectedOqcToView.inspector || 'Packing & OQC Desk'}</strong></div>
-                  <div className="flex justify-between"><span className="text-[#777b86]">Approved By Manager QA:</span><strong className={selectedOqcToView.managerQASign === 'Pending QA Sign-Off' ? 'text-amber-800' : 'text-emerald-800'}>{selectedOqcToView.managerQASign || 'Pending QA Sign-Off'}</strong></div>
-                  <div className="flex justify-between"><span className="text-[#777b86]">Production Handover:</span><strong className="text-[#17191c]">{selectedOqcToView.productionInchargeSign || 'Production Line'}</strong></div>
+                  })}
                 </div>
               </div>
-            </div>
 
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-[#ececec] flex-wrap gap-2">
-              <span className="text-[11px] font-mono text-[#777b86]">
-                PDI Staging Status: <strong className="text-emerald-800">{selectedOqcToView.pdiStatus || 'Ready for PDI'}</strong>
-              </span>
-              <div className="flex items-center gap-2">
-                {(!selectedOqcToView.managerQASign || selectedOqcToView.managerQASign === 'Pending QA Sign-Off') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      approveOqcSignOff(selectedOqcToView.releaseId, currentUser.name);
-                      setSelectedOqcToView(prev => prev ? { ...prev, managerQASign: currentUser.name } : null);
-                    }}
-                    className="px-4 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs font-bold shadow-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Approve &amp; Sign-Off</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => downloadStandardOqcPdf(selectedOqcToView)}
-                  className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download OQC PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedOqcToView(null)}
-                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs"
-                >
-                  Close
-                </button>
-              </div>
+              {showDelta && (
+                <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+                      CIELAB Spectrometer {rel.deltaSource === 'IPQC' ? '(Linked IPQC)' : ''}
+                    </span>
+                    <span className="text-[10px] font-mono text-[#777b86]">Spec: ΔE &le; 0.70</span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    {[
+                      { lbl: 'L*', val: rel.L ?? '-' },
+                      { lbl: 'a*', val: rel.a ?? '-' },
+                      { lbl: 'b*', val: rel.b ?? '-' },
+                      { lbl: 'ΔE', val: Number(rel.deltaE || 0).toFixed(2), gold: true }
+                    ].map((c, idx) => (
+                      <div key={idx} className="p-2 rounded-[10px] bg-white border border-[#ececec]">
+                        <span className="text-[10px] text-[#777b86] block">{c.lbl}</span>
+                        <strong className={`font-mono text-xs ${c.gold ? 'text-[#8a6521]' : 'text-[#17191c]'}`}>{c.val}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+          </RecordDetailsModal>
+        );
+      })()}
+
+      {/* MODAL: PENDING PDI STAGED CONSIGNMENT DETAILS */}
+      {selectedPdiJobForView && (() => {
+        const rel = selectedPdiJobForView;
+        const boxes = rel.totalBoxes || Math.ceil(rel.passedQty / 50);
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedPdiJobForView(null)}
+            title="Staged Consignment (Pre-Dispatch Queue)"
+            refNo={rel.releaseId}
+            statusBadge={{ label: 'Awaiting PDI', tone: 'amber' }}
+            badges={[
+              { label: `${rel.plant} Unit`, tone: 'neutral' },
+              { label: `WO: ${rel.woNo}`, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Customer / Party', value: rel.customer },
+              { label: 'Packed Qty', value: `${Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' },
+              { label: 'Est. Cartons', value: `${boxes} Boxes`, mono: true }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Part Code', value: rel.partCode, mono: true },
+              { label: 'Paint Shade', value: rel.color },
+              { label: 'Staging Status', value: 'OQC Cleared • Ready for PDI', tone: 'gold' }
+            ]}
+            actions={[
+              {
+                label: 'Perform PDI',
+                icon: <Truck className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => {
+                  setSelectedPdiJobForView(null);
+                  setSelectedReleaseForPdi(rel);
+                  setShowPdiModal(true);
+                }
+              }
+            ]}
+          />
+        );
+      })()}
 
       {/* MODAL: VIEW DETAILED PDI REPORT */}
-      {selectedPdiToView && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-5 sm:p-8 shadow-2xl border border-[#ececec] space-y-5 max-h-[90vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#ececec]">
-              <div className="space-y-1">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                  DOC: PK-QA-PDI-001 • QUALITY GATE 5 (PRE-DISPATCH INSPECTION)
-                </div>
-                <h3 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight">
-                  Pre-Dispatch Inspection: <span className="font-mono text-[#c09748] font-bold">{selectedPdiToView.pdiReportNo || selectedPdiToView.releaseId}</span>
-                </h3>
-                <p className="text-xs text-[#777b86]">
-                  Customer: <strong className="text-[#17191c]">{selectedPdiToView.customer}</strong> • WO: <strong className="text-[#17191c] font-mono">{selectedPdiToView.woNo}</strong> • Date: {selectedPdiToView.pdiDate || selectedPdiToView.date ? formatDateDDMMYYYY(selectedPdiToView.pdiDate || selectedPdiToView.date) : 'Today'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedPdiToView(null)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 3-Row Metadata Box */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-xs">
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Packaging & Lot</span>
-                <span className="font-mono font-bold text-[#c09748]">{selectedPdiToView.boxQty || selectedPdiToView.totalBoxes || Math.ceil(selectedPdiToView.passedQty / 50)} Master Boxes</span>
-                <div className="text-[11px] text-[#777b86] mt-0.5">Lot: {selectedPdiToView.lotSize || selectedPdiToView.passedQty} Pcs</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Part & Paint Details</span>
-                <span className="font-semibold text-[#17191c]">{selectedPdiToView.partCode}</span>
-                <div className="text-[11px] text-[#777b86]">{selectedPdiToView.color} • {selectedPdiToView.paintBatchNumber || 'BAT-2609'}</div>
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-bold text-[#777b86] block">Dispatch Clearance</span>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-block mt-0.5">
-                  ✓ {selectedPdiToView.pdiStatus || 'Cleared for Invoicing'}
+      {selectedPdiToView && (() => {
+        const rel = selectedPdiToView;
+        const boxes = rel.boxQty || rel.totalBoxes || Math.ceil(rel.passedQty / 50);
+        const rejNos = rel.pdiRejectedNos || 0;
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedPdiToView(null)}
+            title="Pre-Dispatch Inspection Report (PDI)"
+            refNo={rel.pdiReportNo || rel.releaseId}
+            statusBadge={{ label: rel.pdiStatus || 'Cleared for Invoicing', tone: 'gold' }}
+            badges={[
+              { label: 'PK-QA-PDI-001 • Gate 4', tone: 'neutral' },
+              { label: `WO: ${rel.woNo}`, tone: 'neutral' },
+              ...(rel.invoiceNumber ? [{ label: rel.invoiceNumber, tone: 'neutral' as const }] : [])
+            ]}
+            heroSlots={[
+              { label: 'Dispatch Date', value: rel.pdiDate || rel.date ? formatDateDDMMYYYY(rel.pdiDate || rel.date) : 'Today', mono: true },
+              { label: 'Master Cartons', value: `${boxes} Boxes`, mono: true, tone: 'gold' },
+              { label: 'Lot Quantity', value: `${Number(rel.lotSize || rel.passedQty || 0).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' },
+              {
+                label: 'Spectrometer ΔE',
+                value: rel.pdiDeltaE || rel.deltaE ? Number(rel.pdiDeltaE || rel.deltaE).toFixed(2) : 'N/A',
+                mono: true,
+                tone: 'gold'
+              }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: rel.customer },
+              { label: 'Part & Finish', value: `${rel.partCode} (${rel.color})` },
+              { label: 'Paint Batch', value: rel.paintBatchNumber || 'BAT-2609', mono: true },
+              { label: 'Checked Samples', value: `${rel.pdiCheckedSample || 50} Pcs`, mono: true },
+              { label: 'Rejected Nos', value: `${rejNos} Pcs`, mono: true, tone: rejNos > 0 ? 'rose' : 'gold' },
+              { label: 'ASTM 5B Tape Test', value: rel.crossCutTapeTest || 'OK', tone: 'gold' }
+            ]}
+            signoffs={[
+              { label: 'Quality Engineer', value: rel.pdiQualityEngineerSign || rel.inspector || 'Manoj Tiwari', badge: 'Verified', badgeTone: 'gold' },
+              { label: 'Approved By QA', value: rel.pdiManagerQASign || 'Rajesh Nair', badge: 'Authorized', badgeTone: 'gold' }
+            ]}
+            actions={[
+              {
+                label: 'Download PDI PDF',
+                icon: <Download className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => downloadStandardPdiPdf(rel)
+              }
+            ]}
+          >
+            <div className="space-y-3">
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                  Aesthetic &amp; Packing Checklist (1 to 5)
                 </span>
-                <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{selectedPdiToView.invoiceNumber || 'Invoice Linked'}</div>
-              </div>
-            </div>
-
-            {/* 5 Asthetical Values & Adhesion Test */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-                <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                  Asthetical Inspection Checklist (1 to 5)
-                </span>
-                <div className="space-y-1.5 text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
                   {[
-                    { name: '1. Box / Bin Condition', val: selectedPdiToView.boxBinCondition || 'Pass' },
-                    { name: '2. Polybag Condition', val: selectedPdiToView.polybagCondition || 'Pass' },
-                    { name: '3. Identification Slip', val: selectedPdiToView.identificationSlip || 'Pass' },
-                    { name: '4. Short / Excess Count', val: selectedPdiToView.shortExcess || 'Perfect' },
-                    { name: '5. Painting Defects (Bubble/Dust)', val: selectedPdiToView.paintingDefects || 'Pass' }
+                    { name: '1. Box / Bin Condition', val: rel.boxBinCondition || 'Pass' },
+                    { name: '2. Polybag Condition', val: rel.polybagCondition || 'Pass' },
+                    { name: '3. Identification Slip', val: rel.identificationSlip || 'Pass' },
+                    { name: '4. Short / Excess Count', val: rel.shortExcess || 'Perfect' },
+                    { name: '5. Painting Defects (Bubble/Dust)', val: rel.paintingDefects || 'Pass' }
                   ].map(item => (
-                    <div key={item.name} className="p-1.5 rounded-[8px] bg-white border border-[#ececec] flex items-center justify-between">
+                    <div key={item.name} className="p-2 rounded-[10px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2">
                       <span className="text-[#777b86]">{item.name}</span>
-                      <span className="text-emerald-700 font-bold">✓ {item.val}</span>
+                      <span className="text-[#8a6521] font-bold shrink-0">{item.val}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
-                <span className="text-xs font-bold text-[#17191c] uppercase tracking-wider block">
-                  Adhesion & Spectrometer Verification
-                </span>
-                <div className="p-2.5 rounded-[10px] bg-white border border-[#ececec] flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] text-[#777b86] block">11. Cross Cut Tape Test</span>
-                    <strong className="text-xs text-[#17191c]">ASTM 5B Cross-Hatch</strong>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    ✓ {selectedPdiToView.crossCutTapeTest || 'OK'}
-                  </span>
+              <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">CIELAB Readings</span>
+                  <span className="text-[10px] font-mono text-[#777b86]">Spec: ΔE &le; 0.70</span>
                 </div>
-
-                <div className="grid grid-cols-4 gap-1.5 text-center">
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">L</span>
-                    <strong className="font-mono text-xs">{selectedPdiToView.pdiL || selectedPdiToView.L || 42.15}</strong>
-                  </div>
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">A</span>
-                    <strong className="font-mono text-xs">{selectedPdiToView.pdiA || selectedPdiToView.a || 54.28}</strong>
-                  </div>
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">B</span>
-                    <strong className="font-mono text-xs">{selectedPdiToView.pdiB || selectedPdiToView.b || 28.12}</strong>
-                  </div>
-                  <div className="p-2 rounded-[10px] bg-white border border-[#ececec]">
-                    <span className="text-[9px] text-[#777b86] block">ΔE</span>
-                    <strong className="font-mono text-xs text-emerald-700">{Number(selectedPdiToView.pdiDeltaE || selectedPdiToView.deltaE || 0.38).toFixed(2)}</strong>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded-[10px] bg-white border border-[#ececec] space-y-1 text-[11px]">
-                  <div className="flex justify-between"><span className="text-[#777b86]">Checked Samples:</span><strong className="text-[#17191c] font-mono">{selectedPdiToView.pdiCheckedSample || 50} Pcs</strong></div>
-                  <div className="flex justify-between"><span className="text-[#777b86]">Rejected Nos:</span><strong className="text-emerald-800 font-mono">{selectedPdiToView.pdiRejectedNos || 0} Pcs</strong></div>
-                  <div className="flex justify-between"><span className="text-[#777b86]">Quality Engineer:</span><strong className="text-[#17191c]">{selectedPdiToView.pdiQualityEngineerSign || selectedPdiToView.inspector || 'Manoj Tiwari'}</strong></div>
-                  <div className="flex justify-between"><span className="text-[#777b86]">Approved By QA:</span><strong className="text-[#17191c]">{selectedPdiToView.pdiManagerQASign || 'Rajesh Nair'}</strong></div>
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  {[
+                    { lbl: 'L', val: rel.pdiL || rel.L || 42.15 },
+                    { lbl: 'A', val: rel.pdiA || rel.a || 54.28 },
+                    { lbl: 'B', val: rel.pdiB || rel.b || 28.12 },
+                    { lbl: 'ΔE', val: Number(rel.pdiDeltaE || rel.deltaE || 0.38).toFixed(2), gold: true }
+                  ].map((c, idx) => (
+                    <div key={idx} className="p-2 rounded-[10px] bg-white border border-[#ececec]">
+                      <span className="text-[10px] text-[#777b86] block">{c.lbl}</span>
+                      <strong className={`font-mono text-xs ${c.gold ? 'text-[#8a6521]' : 'text-[#17191c]'}`}>{c.val}</strong>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
-
-            {/* Modal Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-[#ececec]">
-              <span className="text-[11px] font-mono text-[#777b86]">
-                Signed & Authorized for Truck Dispatch
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadStandardPdiPdf(selectedPdiToView)}
-                  className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Download PDI PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPdiToView(null)}
-                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-[#777b86] hover:bg-gray-50 text-xs font-semibold transition cursor-pointer shadow-2xs"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+          </RecordDetailsModal>
+        );
+      })()}
 
       {/* UNIVERSAL EMAIL DISPATCH MODAL */}
       <UniversalEmailModal

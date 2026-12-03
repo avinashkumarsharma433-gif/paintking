@@ -42,7 +42,7 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
   {
     id: 'qa',
     label: 'Quality Assurance (QA Hub)',
-    description: 'IQC, PIR, FPA, IPQC, OQC, PDI, 8D CAPA & MNC Audit',
+    description: 'IQC, FPA, IPQC, OQC, PDI, 8D CAPA & MNC Audit',
     docCode: 'PK-QA-001',
   },
   {

@@ -769,7 +769,7 @@ export const PainterWorkspaceView: React.FC = () => {
                                 <strong>FPA (Gate 2):</strong>
                                 {linkedFpa ? (
                                   <span className="text-emerald-700 font-semibold font-mono">
-                                    {linkedFpa.reportNo} (ΔE {linkedFpa.deltaE} • 100% Adhesion)
+                                    {linkedFpa.reportNo} ({linkedFpa.requiresDeltaE !== false && linkedFpa.deltaE !== undefined ? `ΔE ${linkedFpa.deltaE} • ` : ''}100% Adhesion)
                                   </span>
                                 ) : (
                                   <span className="text-amber-700 font-semibold">

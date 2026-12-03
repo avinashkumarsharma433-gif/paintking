@@ -1,13 +1,12 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PaintingBooth, PainterProfile, PainterAssignment, resolveJobCardInwardParts } from '../types/portalTypes';
+import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionLineItem, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PaintingBooth, PainterProfile, PainterAssignment, groupPainterDemandsByPainter, resolveJobCardInwardParts } from '../types/portalTypes';
 import { 
   AlertTriangle, 
   Plus, 
   Printer, 
   FileText, 
   CheckCircle2, 
-  Layers, 
   Send, 
   Clock, 
   ShieldCheck, 
@@ -21,7 +20,6 @@ import {
   ChevronRight, 
   TrendingUp, 
   AlertOctagon, 
-  Sparkles, 
   ArrowRightLeft,
   ArrowRight, 
   PackageCheck, 
@@ -44,11 +42,10 @@ import {
   Calendar,
   Zap,
   Edit,
-  UserCheck,
-  UserX
+  UserX,
+  Star
 } from 'lucide-react';
 import { JobCardModal } from '../components/JobCardModal';
-import { PreProductionInspectionModal } from '../components/PreProductionInspectionModal';
 import { FPAModal } from '../components/FPAModal';
 import { IPQCModal } from '../components/IPQCModal';
 import { BoothConfigModal } from '../components/BoothConfigModal';
@@ -57,174 +54,20 @@ import { DailyAssignmentModal } from '../components/DailyAssignmentModal';
 import { ShiftCloseModal } from '../components/ShiftCloseModal';
 import { ReassignPainterModal } from '../components/ReassignPainterModal';
 import { PainterDetailProfileView } from './PainterDetailProfileView';
-import { downloadStandardPreProductionPdf, downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf } from '../utils/pdfStandardHeader';
+import { downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
 import { matchesPlant } from '../utils/portalAuth';
-
-interface FilterOption {
-  value: string;
-  label: string;
-  badge?: string | number;
-  icon?: React.ReactNode;
-}
-
-const PortalFilterSelect: React.FC<{
-  value: string;
-  onChange: (val: string) => void;
-  options: FilterOption[];
-  icon: React.ReactNode;
-  placeholder?: string;
-  className?: string;
-  searchable?: boolean;
-}> = ({
-  value,
-  onChange,
-  options,
-  icon,
-  placeholder = 'Select...',
-  className = '',
-  searchable = false
-}) => {
-  const [isOpen, setIsOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const safeOptions = options || [];
-  const selectedOption = safeOptions.find(o => o.value === value) || safeOptions[0] || null;
-  const isFiltered = value !== 'ALL';
-
-  useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-        setSearchTerm('');
-      }
-    };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleOutsideClick);
-    }
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [isOpen]);
-
-  const filteredOptions = useMemo(() => {
-    const list = options || [];
-    if (!searchTerm.trim()) return list;
-    const term = searchTerm.toLowerCase();
-    return list.filter(opt => opt && opt.label && opt.label.toLowerCase().includes(term));
-  }, [options, searchTerm]);
-
-  return (
-    <div className={`relative ${className}`} ref={dropdownRef}>
-      {/* Trigger Button */}
-      <button
-        type="button"
-        onClick={() => setIsOpen(!isOpen)}
-        className={`w-full h-[40px] px-3.5 rounded-[14px] text-xs font-medium cursor-pointer border transition flex items-center justify-between gap-2 shadow-2xs ${
-          isFiltered
-            ? 'bg-[#faf7ed] border-[#c09748] text-[#8a6521] font-semibold ring-1 ring-[#c09748]/30'
-            : isOpen
-            ? 'bg-white border-[#c09748] text-[#17191c] ring-1 ring-[#c09748]/20'
-            : 'bg-[#fafafb] hover:bg-white border-[#ececec] text-[#17191c]'
-        }`}
-      >
-        <div className="flex items-center gap-2 truncate">
-          <div className="shrink-0">{icon}</div>
-          <span className="truncate text-xs">
-            {selectedOption ? selectedOption.label : placeholder}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {selectedOption?.badge !== undefined && selectedOption.badge !== '' && (
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                isFiltered
-                  ? 'bg-[#c09748] text-white'
-                  : 'bg-[#f2f2f3] text-[#777b86]'
-              }`}
-            >
-              {selectedOption.badge}
-            </span>
-          )}
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-[#777b86] transition-transform duration-200 ${
-              isOpen ? 'rotate-180 text-[#17191c]' : ''
-            }`}
-          />
-        </div>
-      </button>
-
-      {/* Floating Luxury Menu */}
-      {isOpen && (
-        <div className="absolute top-full left-0 mt-1.5 z-50 w-full min-w-[240px] max-w-[340px] bg-white rounded-[18px] border border-[#ececec] shadow-[0_20px_40px_-12px_rgba(0,0,0,0.16)] p-1.5 space-y-1 animate-in fade-in zoom-in-95 duration-150">
-          {searchable && options.length > 5 && (
-            <div className="relative p-1">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#777b86]" />
-              <input
-                type="text"
-                placeholder="Search..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                autoFocus
-                onClick={e => e.stopPropagation()}
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[10px] bg-[#fafafb] border border-[#ececec] text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
-              />
-            </div>
-          )}
-
-          <div className="max-h-60 overflow-y-auto no-scrollbar space-y-0.5">
-            {filteredOptions.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-[#777b86]">
-                No matching options
-              </div>
-            ) : (
-              filteredOptions.map(opt => {
-                const isSelected = opt.value === value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      onChange(opt.value);
-                      setIsOpen(false);
-                      setSearchTerm('');
-                    }}
-                    className={`w-full px-3 py-2 rounded-[12px] text-xs flex items-center justify-between gap-2 cursor-pointer transition text-left ${
-                      isSelected
-                        ? 'bg-[#faf7ed] text-[#8a6521] font-bold border border-[#f4e5be]'
-                        : 'hover:bg-[#fafafb] text-[#17191c] font-medium'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 truncate">
-                      {isSelected ? (
-                        <Check className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                      ) : (
-                        opt.icon && <div className="shrink-0">{opt.icon}</div>
-                      )}
-                      <span className="truncate">{opt.label}</span>
-                    </div>
-
-                    {opt.badge !== undefined && opt.badge !== '' && (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono shrink-0 font-medium ${
-                          isSelected
-                            ? 'bg-[#c09748] text-white font-bold'
-                            : 'bg-[#f2f2f3] text-[#777b86]'
-                        }`}
-                      >
-                        {opt.badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-};
+import {
+  ActiveFilterChips,
+  countActiveFilters,
+  DEFAULT_LIST_FILTERS,
+  FilterToggleButton,
+  ListFilterModal,
+  ListFilterState,
+  matchesDateRange
+} from '../components/ListFilterBar';
+import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
+import { RecordDetailsModal, RecordDetailFooterRow, RecordDetailTableColumn, RecordDetailTableRow } from '../components/RecordDetailsModal';
 
 export const JobCardsView: React.FC = () => {
   const {
@@ -236,8 +79,6 @@ export const JobCardsView: React.FC = () => {
     universalJobs, 
     grnList,
     stockBatches,
-    preProductionReports,
-    addPreProductionReport,
     fpaRecords,
     ipqcRecords,
     updateJobCardSprayed, 
@@ -310,9 +151,7 @@ export const JobCardsView: React.FC = () => {
   // Active filter tab: PRIORITY_QUEUE, REQUISITIONS, BOOTH_FLEET
   const [activeTab, setActiveTab] = useState<'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET'>('PRIORITY_QUEUE');
 
-  // Quality Gates: 1. PIR (Pre-Production Substrate), 2. FPA (Golden Gate), 3. IPQC Line Modal States
-  const [showPirModal, setShowPirModal] = useState<boolean>(false);
-  const [selectedJcForPir, setSelectedJcForPir] = useState<JobCard | null>(null);
+  // Quality Gates: 1. FPA (Golden Gate), 2. IPQC Line Modal States
   const [showFpaModal, setShowFpaModal] = useState<boolean>(false);
   const [selectedJcForFpa, setSelectedJcForFpa] = useState<JobCard | null>(null);
   const [showIpqcModal, setShowIpqcModal] = useState<boolean>(false);
@@ -335,18 +174,34 @@ export const JobCardsView: React.FC = () => {
     setActiveSubTab(tab);
   };
 
+  type JobCardsTabKey = 'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET';
+  const [fleetSubTab, setFleetSubTab] = useState<'BOOTHS' | 'PAINTERS'>('BOOTHS');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [stockClientFilter, setStockClientFilter] = useState<string>('ALL');
-
-  // Job Cards Multi-Filters State (Painter, Active Client, Status)
-  const [painterFilter, setPainterFilter] = useState<string>('ALL');
-  const [customerFilter, setCustomerFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [mrnStatusFilter, setMrnStatusFilter] = useState<string>('ALL');
-  const [mrnSearchQuery, setMrnSearchQuery] = useState<string>('');
-  const [priorityLevelFilter, setPriorityLevelFilter] = useState<string>('ALL');
-  const [priorityStatusFilter, setPriorityStatusFilter] = useState<string>('ALL');
-  const [prioritySearchQuery, setPrioritySearchQuery] = useState<string>('');
+  const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
+  const [filtersByTab, setFiltersByTab] = useState<Record<JobCardsTabKey, ListFilterState>>({
+    PRIORITY_QUEUE: { ...DEFAULT_LIST_FILTERS },
+    REQUISITIONS: { ...DEFAULT_LIST_FILTERS },
+    BOOTH_FLEET: { ...DEFAULT_LIST_FILTERS }
+  });
+  const handleSwitchFleetSubTab = (sub: 'BOOTHS' | 'PAINTERS') => {
+    setFleetSubTab(sub);
+    setFiltersByTab(prev => ({
+      ...prev,
+      BOOTH_FLEET: { ...DEFAULT_LIST_FILTERS }
+    }));
+  };
+  const activeFilters = filtersByTab[activeTab];
+  const activeFilterCount = countActiveFilters(activeFilters);
+  const setActiveFilters = (next: ListFilterState) => {
+    setFiltersByTab(prev => ({ ...prev, [activeTab]: next }));
+  };
+  const clearCurrentSearchAndFilters = () => {
+    setSearchQuery('');
+    setActiveFilters({ ...DEFAULT_LIST_FILTERS });
+  };
+  const { isUnread: isJobRecordUnread, markSeen: markJobRecordSeen } = useSeenRecords('jobcards', currentUser);
+  const [showPendingVerificationDesk, setShowPendingVerificationDesk] = useState<boolean>(false);
+  const [selectedPriorityForView, setSelectedPriorityForView] = useState<PlantHeadPriorityAssignment | null>(null);
 
   // Modals state
   const [selectedJobCardForProgress, setSelectedJobCardForProgress] = useState<JobCard | null>(null);
@@ -403,8 +258,10 @@ export const JobCardsView: React.FC = () => {
   const [targetLineForReq, setTargetLineForReq] = useState<string>('Booth #1 (Continuous Conveyor Line)');
   const [showBoothModal, setShowBoothModal] = useState<boolean>(false);
   const [editingBooth, setEditingBooth] = useState<PaintingBooth | null>(null);
+  const [selectedBoothForView, setSelectedBoothForView] = useState<PaintingBooth | null>(null);
   const [showPainterModal, setShowPainterModal] = useState<boolean>(false);
   const [editingPainter, setEditingPainter] = useState<PainterProfile | null>(null);
+  const [selectedPainterForView, setSelectedPainterForView] = useState<PainterProfile | null>(null);
   const [selectedPainterForDetail, setSelectedPainterForDetail] = useState<PainterProfile | null>(null);
 
   // Material Requisition (MRN) Raise Modal State
@@ -740,6 +597,7 @@ export const JobCardsView: React.FC = () => {
 
   // Open Store MRN Full Details Modal
   const handleOpenViewDetailsModal = (req: MaterialRequisitionNote) => {
+    if (req.mrnNo) markJobRecordSeen(`MRN:${req.mrnNo}`);
     setSelectedReqForView(req);
   };
 
@@ -774,60 +632,9 @@ export const JobCardsView: React.FC = () => {
     setTimeout(() => setToastMessage(null), 5000);
   };
 
-  const handleAcceptAndOpenPir = () => {
-    if (!selectedReqForAccept) return;
-
-    const expected = selectedReqForAccept.issuedQty || selectedReqForAccept.requestedQty;
-    const isDiscrepant = actualReceivedCount !== expected;
-
-    acceptMaterialRequisition(
-      selectedReqForAccept.mrnNo,
-      Number(actualReceivedCount),
-      acceptingPerson,
-      isDiscrepant ? discrepancyReasonChoice : undefined,
-      acceptRemarks
-    );
-
-    const matchedJc = jobCards.find(
-      j => j.jobCardNo.toLowerCase() === selectedReqForAccept.jobCardNo.toLowerCase() ||
-           (j.woNo && selectedReqForAccept.woNo && j.woNo.toLowerCase() === selectedReqForAccept.woNo.toLowerCase())
-    );
-
-    setShowAcceptModal(false);
-
-    if (matchedJc) {
-      setSelectedJcForPir({
-        ...matchedJc,
-        targetQty: Number(actualReceivedCount),
-        issuedRawQty: Number(actualReceivedCount)
-      });
-    } else {
-      setSelectedJcForPir({
-        jobCardNo: selectedReqForAccept.jobCardNo,
-        woNo: selectedReqForAccept.woNo,
-        customer: selectedReqForAccept.customer,
-        partCode: selectedReqForAccept.partCode,
-        partDescription: selectedReqForAccept.partDescription,
-        color: selectedReqForAccept.colorName || 'Standard OEM Tone',
-        targetQty: Number(actualReceivedCount),
-        issuedRawQty: Number(actualReceivedCount),
-        sprayedQty: 0,
-        goodQty: 0,
-        rejectQty: 0,
-        status: 'Open',
-        jobCardType: 'master',
-        docNo: 'Doc No: 001',
-        dept: 'Cubic Line',
-        boothNo: 'Booth #1',
-        painterName: 'Ramesh Kumar (P1)',
-        checkingPerson: 'Amit Verma'
-      });
-    }
-    setShowPirModal(true);
-  };
-
   // Production Manager 1-Click Master Job Card Open / Generation from Plant Head Priority Order
   const handleLaunchJobCardFromPriority = (priorityOrder: PlantHeadPriorityAssignment) => {
+    if (priorityOrder.id) markJobRecordSeen(`PRIO:${priorityOrder.id}`);
     const existing = jobCards.find(
       j =>
         (priorityOrder.linkedJobCardNo && j.jobCardNo === priorityOrder.linkedJobCardNo) ||
@@ -999,41 +806,7 @@ export const JobCardsView: React.FC = () => {
       });
   }, [grnList, jobCards, stockBatches, materialRequisitions, activePlant]);
 
-  const uniqueStockCustomers = useMemo(() => {
-    return Array.from(new Set(storeStockList.map(s => s.customer))).filter(Boolean);
-  }, [storeStockList]);
-
-  const filteredStoreStock = useMemo(() => {
-    return storeStockList.filter(item => {
-      if (stockClientFilter !== 'ALL' && item.customer !== stockClientFilter) return false;
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      return (
-        item.customer.toLowerCase().includes(q) ||
-        item.partCode.toLowerCase().includes(q) ||
-        item.partDesc.toLowerCase().includes(q) ||
-        item.grnNo.toLowerCase().includes(q) ||
-        item.challanNo.toLowerCase().includes(q)
-      );
-    });
-  }, [storeStockList, stockClientFilter, searchQuery]);
-
-  // Helper to determine if a job card has cleared PIR (Gate 1)
-  const checkIsPirPassed = (jc: JobCard): boolean => {
-    if (jc.pirStatus === 'Passed') return true;
-    const match = preProductionReports.find(
-      p => p.overallResult === 'Passed' && (
-        p.jobCardNo.toLowerCase() === jc.jobCardNo.toLowerCase() ||
-        (jc.parentJobCardId && p.jobCardNo.toLowerCase() === jc.parentJobCardId.toLowerCase()) ||
-        (jc.woNo && p.workOrderNo && p.workOrderNo.trim().toLowerCase() === jc.woNo.trim().toLowerCase()) ||
-        (jc.customer && p.customer && jc.customer.trim().toLowerCase() === p.customer.trim().toLowerCase() &&
-         jc.partCode && p.partCode && jc.partCode.trim().toLowerCase() === p.partCode.trim().toLowerCase())
-      )
-    );
-    return !!match;
-  };
-
-  // Helper to determine if a job card has cleared FPA (Gate 2)
+  // Helper to determine if a job card has cleared FPA (Gate 1)
   const checkIsFpaApproved = (jc: JobCard): boolean => {
     if (jc.fpaStatus === 'Approved') return true;
     const match = fpaRecords.find(
@@ -1080,349 +853,297 @@ export const JobCardsView: React.FC = () => {
     [materialRequisitions, activePlant]
   );
 
-  // Available Painter Options for Dropdown Filter
-  // STRICT RULE: Only painters with at least 1 currently assigned job card appear.
-  const availablePainterOptions = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; count: number }>();
+  const collectParties = (names: (string | undefined)[]) =>
+    Array.from(new Set(names.map(n => (n || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
-    plantJobCards.forEach(jc => {
-      const rawName = (jc.assignedPainterName || jc.painterName || '').trim();
-      if (!rawName) return;
+  const matchesPriorityFilters = (prio: PlantHeadPriorityAssignment, f: ListFilterState, rawQ: string) => {
+    if (!matchesPlant(prio.plant, activePlant)) return false;
+    if (f.party !== 'ALL' && (prio.customer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(prio.targetDate, f.fromDate, f.toDate)) return false;
+    if (f.category !== 'ALL' && prio.priorityLevel !== f.category) return false;
+    if (f.status !== 'ALL' && prio.status !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (prio.customer || '').toLowerCase().includes(q) ||
+      (prio.partDescription || '').toLowerCase().includes(q) ||
+      (prio.partCode || '').toLowerCase().includes(q) ||
+      (prio.challanNo || '').toLowerCase().includes(q) ||
+      (prio.grnNo || '').toLowerCase().includes(q) ||
+      (prio.color || '').toLowerCase().includes(q) ||
+      (prio.id || '').toLowerCase().includes(q) ||
+      (prio.linkedJobCardNo || '').toLowerCase().includes(q)
+    );
+  };
 
-      const matched = painters.find(p => {
-        const pName = p.name.toLowerCase().trim();
-        const firstName = pName.split(' ')[0];
-        const pCode = p.code?.toLowerCase().trim();
-        const rLower = rawName.toLowerCase();
-        const assignedId = (jc.assignedPainterId || '').toLowerCase().trim();
-        return (
-          assignedId === p.id.toLowerCase() ||
-          (pCode && (rLower.includes(pCode) || assignedId === pCode)) ||
-          rLower === pName ||
-          rLower.includes(pName) ||
-          (firstName && firstName.length > 2 && rLower.includes(firstName))
-        );
-      });
+  const matchesRequisitionFilters = (req: MaterialRequisitionNote, f: ListFilterState, rawQ: string) => {
+    if (!matchesPlant(req.plant, activePlant)) return false;
+    if (f.party !== 'ALL' && (req.customer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(req.date, f.fromDate, f.toDate)) return false;
+    if (f.status !== 'ALL' && req.status !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      req.mrnNo.toLowerCase().includes(q) ||
+      req.jobCardNo.toLowerCase().includes(q) ||
+      (req.customer || '').toLowerCase().includes(q) ||
+      (req.partDescription || '').toLowerCase().includes(q) ||
+      (req.partCode || '').toLowerCase().includes(q) ||
+      (req.issuedSlipNo || '').toLowerCase().includes(q)
+    );
+  };
 
-      const key = matched ? matched.name : rawName;
-      const existing = map.get(key);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        map.set(key, {
-          id: matched ? matched.id : key,
-          name: key,
-          count: 1
-        });
-      }
-    });
-
-    // Strictly filter out any painter with 0 job cards
-    return Array.from(map.values())
-      .filter(p => p.count > 0)
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  }, [plantJobCards, painters, activeTab]);
-
-  // Active Parties / Clients Options for Dropdown Filter
-  // STRICT RULE: Only parties that currently have at least 1 ACTIVE job card appear.
-  // If a party has 0 job cards or all its job cards are completed/closed, it will NEVER appear in this dropdown.
-  const activeClientOptions = useMemo(() => {
-    const map = new Map<string, { name: string; activeCount: number }>();
-
-    plantJobCards.forEach(jc => {
-      const cust = (jc.customer || '').trim();
-      if (!cust) return;
-
-      const s = (jc.status || '').toLowerCase().trim();
-      const isClosed = 
-        s === 'completed' || 
-        s === 'closed' || 
-        s === 'target met' || 
-        s === 'verified & accepted' || 
-        s === 'verified';
-
-      // If job is finished/closed, do NOT count it as active
-      if (isClosed) return;
-
-      const key = cust.toLowerCase();
-      const existing = map.get(key);
-      if (existing) {
-        existing.activeCount += 1;
-      } else {
-        map.set(key, { name: cust, activeCount: 1 });
-      }
-    });
-
-    // Strictly filter out any party with 0 active job cards
-    return Array.from(map.values())
-      .filter(c => c.activeCount > 0)
-      .sort((a, b) => b.activeCount - a.activeCount || a.name.localeCompare(b.name));
-  }, [plantJobCards, activeTab]);
-
-  // Reset dropdown selection safely if the selected party or painter has 0 matching jobs in current view
-  useEffect(() => {
-    if (customerFilter !== 'ALL') {
-      const exists = activeClientOptions.some(c => c.name.toLowerCase() === customerFilter.toLowerCase());
-      if (!exists) setCustomerFilter('ALL');
-    }
-  }, [activeClientOptions, customerFilter]);
-
-  useEffect(() => {
-    if (painterFilter !== 'ALL') {
-      const exists = availablePainterOptions.some(p => p.name.toLowerCase() === painterFilter.toLowerCase());
-      if (!exists) setPainterFilter('ALL');
-    }
-  }, [availablePainterOptions, painterFilter]);
-
-  // Real-time metrics for Quick Filter Chips
-  const filterStats = useMemo(() => {
-    let activeCount = 0;
-    let completedCount = 0;
-    let overdueCount = 0;
-    let pirPendingCount = 0;
-    let fpaPendingCount = 0;
-
-    const plantCards = jobCards.filter(jc => matchesPlant(jc.plant, activePlant));
-
-    plantCards.forEach(jc => {
-      const s = (jc.status || '').toLowerCase().trim();
-      const isClosed = 
-        s === 'completed' || 
-        s === 'closed' || 
-        s === 'target met' || 
-        s === 'verified & accepted' || 
-        s === 'verified';
-      const isSlaBreachedNow = jc.isSlaBreached || (!isClosed && jc.slaDeadline && new Date() > new Date(jc.slaDeadline));
-
-      if (!isClosed) {
-        activeCount += 1;
-        if (isSlaBreachedNow) overdueCount += 1;
-        if (!checkIsPirPassed(jc)) pirPendingCount += 1;
-        if (!checkIsFpaApproved(jc)) fpaPendingCount += 1;
-      } else {
-        completedCount += 1;
-      }
-    });
-
-    return {
-      total: plantCards.length,
-      active: activeCount,
-      completed: completedCount,
-      overdue: overdueCount,
-      pirPending: pirPendingCount,
-      fpaPending: fpaPendingCount
-    };
-  }, [jobCards, activeTab, preProductionReports, fpaRecords, activePlant]);
-
-  // Luxury Dropdown Options Maps
-  const painterDropdownOptions: FilterOption[] = useMemo(() => [
-    { value: 'ALL', label: 'All Painters', badge: availablePainterOptions.length },
-    ...availablePainterOptions.map(p => ({
-      value: p.name,
-      label: p.name,
-      badge: p.count > 0 ? `${p.count} jobs` : undefined
-    }))
-  ], [availablePainterOptions]);
-
-  const customerDropdownOptions: FilterOption[] = useMemo(() => [
-    { value: 'ALL', label: 'All Active Parties', badge: activeClientOptions.length },
-    ...activeClientOptions.map(c => ({
-      value: c.name,
-      label: c.name,
-      badge: `${c.activeCount} active`
-    }))
-  ], [activeClientOptions]);
-
-  // Plant Priority Production Orders Filter Options & List
-  const priorityLevelDropdownOptions: FilterOption[] = useMemo(() => {
-    const total = plantPriorityOrders.length;
-    const p1 = plantPriorityOrders.filter(p => p.priorityLevel === 'P1_URGENT').length;
-    const p2 = plantPriorityOrders.filter(p => p.priorityLevel === 'P2_HIGH').length;
-    const p3 = plantPriorityOrders.filter(p => p.priorityLevel === 'P3_NORMAL').length;
-    const hold = plantPriorityOrders.filter(p => p.priorityLevel === 'HOLD').length;
-
-    return [
-      { value: 'ALL', label: 'All Priorities', badge: total },
-      { value: 'P1_URGENT', label: 'P1: Critical Line Shortage', badge: p1 },
-      { value: 'P2_HIGH', label: 'P2: High Priority', badge: p2 },
-      { value: 'P3_NORMAL', label: 'P3: Standard FIFO', badge: p3 },
-      { value: 'HOLD', label: 'On Hold', badge: hold },
-    ];
-  }, [plantPriorityOrders]);
-
-  const priorityStatusDropdownOptions: FilterOption[] = useMemo(() => {
-    const total = plantPriorityOrders.length;
-    const assigned = plantPriorityOrders.filter(p => p.status === 'Priority Assigned').length;
-    const launched = plantPriorityOrders.filter(p => p.status === 'Job Card Launched').length;
-    const inProd = plantPriorityOrders.filter(p => p.status === 'In Production').length;
-    const completed = plantPriorityOrders.filter(p => p.status === 'Completed').length;
-
-    return [
-      { value: 'ALL', label: 'All Statuses', badge: total },
-      { value: 'Priority Assigned', label: 'Pending Launch', badge: assigned },
-      { value: 'Job Card Launched', label: 'Launched', badge: launched },
-      { value: 'In Production', label: 'In Production', badge: inProd },
-      { value: 'Completed', label: 'Completed', badge: completed },
-    ];
-  }, [plantPriorityOrders]);
+  const matchesBoothFilters = (booth: PaintingBooth, f: ListFilterState, rawQ: string) => {
+    if (!matchesPlant(booth.plant, activePlant)) return false;
+    if (f.status !== 'ALL' && booth.status !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (booth.id || '').toLowerCase().includes(q) ||
+      (booth.name || '').toLowerCase().includes(q) ||
+      (booth.type || '').toLowerCase().includes(q)
+    );
+  };
 
   const filteredPriorityOrders = useMemo(() => {
     return plantHeadPriorities
-      .filter(prio => {
-        if (!matchesPlant(prio.plant, activePlant)) {
-          return false;
-        }
-        if (priorityLevelFilter !== 'ALL' && prio.priorityLevel !== priorityLevelFilter) {
-          return false;
-        }
-        if (priorityStatusFilter !== 'ALL' && prio.status !== priorityStatusFilter) {
-          return false;
-        }
-        if (prioritySearchQuery.trim()) {
-          const q = prioritySearchQuery.toLowerCase();
-          const matchCust = (prio.customer || '').toLowerCase().includes(q);
-          const matchPart = (prio.partDescription || '').toLowerCase().includes(q) || (prio.partCode || '').toLowerCase().includes(q);
-          const matchChallan = (prio.challanNo || '').toLowerCase().includes(q);
-          const matchGrn = (prio.grnNo || '').toLowerCase().includes(q);
-          const matchColor = (prio.color || '').toLowerCase().includes(q);
-          const matchId = (prio.id || '').toLowerCase().includes(q);
-          if (!matchCust && !matchPart && !matchChallan && !matchGrn && !matchColor && !matchId) return false;
-        }
-        return true;
-      })
+      .filter(prio => matchesPriorityFilters(prio, filtersByTab.PRIORITY_QUEUE, searchQuery))
       .sort((a, b) => {
         const weight: Record<string, number> = { P1_URGENT: 1, P2_HIGH: 2, P3_NORMAL: 3, HOLD: 4 };
         return (weight[a.priorityLevel] || 9) - (weight[b.priorityLevel] || 9);
       });
-  }, [plantHeadPriorities, priorityLevelFilter, priorityStatusFilter, prioritySearchQuery, activePlant]);
+  }, [plantHeadPriorities, filtersByTab.PRIORITY_QUEUE, searchQuery, activePlant]);
 
-  // Material Requisitions (MRN) Status Options & Filtered List
-  const mrnStatusDropdownOptions: FilterOption[] = useMemo(() => {
-    const plantReqs = materialRequisitions.filter(r => matchesPlant(r.plant, activePlant));
-    const total = plantReqs.length;
-    const pending = plantReqs.filter(r => r.status === 'Pending Store Issue').length;
-    const dispatched = plantReqs.filter(r => r.status === 'Dispatched by Store').length;
-    const received = plantReqs.filter(r => r.status === 'Received by Production').length;
-    const discrepant = plantReqs.filter(r => r.status === 'Discrepancy Flagged').length;
+  const filteredMaterialRequisitions = useMemo(
+    () => materialRequisitions.filter(req => matchesRequisitionFilters(req, filtersByTab.REQUISITIONS, searchQuery)),
+    [materialRequisitions, filtersByTab.REQUISITIONS, searchQuery, activePlant]
+  );
 
-    return [
-      { value: 'ALL', label: 'All Statuses', badge: total },
-      { value: 'Pending Store Issue', label: 'Pending Store Issue', badge: pending },
-      { value: 'Dispatched by Store', label: 'Dispatched by Store', badge: dispatched },
-      { value: 'Received by Production', label: 'Received by Production', badge: received },
-      { value: 'Discrepancy Flagged', label: 'Discrepancy Flagged', badge: discrepant },
-    ];
-  }, [materialRequisitions, activePlant]);
+  const displayedBooths = useMemo(
+    () => filteredBooths.filter(b => matchesBoothFilters(b, filtersByTab.BOOTH_FLEET, searchQuery)),
+    [filteredBooths, filtersByTab.BOOTH_FLEET, searchQuery, activePlant]
+  );
 
-  const filteredMaterialRequisitions = useMemo(() => {
-    return materialRequisitions.filter(req => {
-      if (!matchesPlant(req.plant, activePlant)) {
-        return false;
-      }
-      if (mrnStatusFilter !== 'ALL' && req.status !== mrnStatusFilter) {
-        return false;
-      }
-      if (mrnSearchQuery.trim()) {
-        const q = mrnSearchQuery.toLowerCase();
-        const matchMrn = req.mrnNo.toLowerCase().includes(q);
-        const matchJc = req.jobCardNo.toLowerCase().includes(q);
-        const matchCust = (req.customer || '').toLowerCase().includes(q);
-        const matchPart = (req.partDescription || '').toLowerCase().includes(q) || (req.partCode || '').toLowerCase().includes(q);
-        const matchSlip = (req.issuedSlipNo || '').toLowerCase().includes(q);
-        if (!matchMrn && !matchJc && !matchCust && !matchPart && !matchSlip) return false;
-      }
-      return true;
-    });
-  }, [materialRequisitions, mrnStatusFilter, mrnSearchQuery, activePlant]);
-
-  const statusDropdownOptions: FilterOption[] = useMemo(() => [
-    { value: 'ALL', label: 'All Statuses', badge: filterStats.total },
-    { value: 'ACTIVE_ONLY', label: 'Active Only', badge: filterStats.active },
-    { value: 'COMPLETED', label: 'Completed', badge: filterStats.completed },
-    { value: 'SLA_OVERDUE', label: '⚠️ SLA Overdue', badge: filterStats.overdue },
-    { value: 'PIR_PENDING', label: 'Gate 1: PIR Pending', badge: filterStats.pirPending },
-    { value: 'FPA_PENDING', label: 'Gate 2: FPA Pending', badge: filterStats.fpaPending },
-    { value: 'OVER_RUN', label: 'Over-Run Flagged' },
-  ], [filterStats]);
-
-  const isFilterActive = searchQuery.trim() !== '' || painterFilter !== 'ALL' || customerFilter !== 'ALL' || statusFilter !== 'ALL';
-
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setPainterFilter('ALL');
-    setCustomerFilter('ALL');
-    setStatusFilter('ALL');
+  const matchesPainterFilters = (p: PainterProfile, f: ListFilterState, rawQ: string) => {
+    if (f.status !== 'ALL' && (p.status || 'Active') !== f.status) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (p.name || '').toLowerCase().includes(q) ||
+      (p.code || '').toLowerCase().includes(q) ||
+      (p.id || '').toLowerCase().includes(q) ||
+      (p.specialization || '').toLowerCase().includes(q) ||
+      (p.boothNo || '').toLowerCase().includes(q)
+    );
   };
 
-  // Filter Cards based on active tab, search query, painter, customer, and status
-  const filteredCards = jobCards.filter(jc => {
-    // 0. Strict Plant Isolation Guard
-    if (!matchesPlant(jc.plant, activePlant)) return false;
+  const displayedPainters = useMemo(
+    () => filteredPainters.filter(p => matchesPainterFilters(p, filtersByTab.BOOTH_FLEET, searchQuery)),
+    [filteredPainters, filtersByTab.BOOTH_FLEET, searchQuery]
+  );
 
-    // 1. Painter Filter
-    if (painterFilter !== 'ALL') {
-      const raw = (jc.assignedPainterName || jc.painterName || '').toLowerCase().trim();
+  const getPainterLinkedJobCards = (painter: PainterProfile) => {
+    const pName = painter.name.toLowerCase().trim();
+    const firstName = pName.split(' ')[0];
+    const pCode = painter.code?.toLowerCase().trim();
+    return jobCards.filter(jc => {
+      const assigned = (jc.assignedPainterName || '').toLowerCase().trim();
       const assignedId = (jc.assignedPainterId || '').toLowerCase().trim();
-      const target = painterFilter.toLowerCase().trim();
-      const firstName = target.split(' ')[0];
+      return (
+        assignedId === painter.id.toLowerCase() ||
+        (Boolean(pCode) && (assigned.includes(pCode) || assignedId === pCode)) ||
+        assigned === pName ||
+        assigned.includes(pName) ||
+        (Boolean(firstName) && assigned.includes(firstName))
+      );
+    });
+  };
 
-      const matches =
-        raw === target ||
-        raw.includes(target) ||
-        target.includes(raw) ||
-        assignedId === target ||
-        (firstName && firstName.length > 2 && raw.includes(firstName));
+  const getBoothPrimaryTechLabel = (booth: PaintingBooth) => {
+    const bName = (booth.name || '').toLowerCase();
+    const bId = (booth.id || '').toLowerCase();
+    const matched = filteredPainters.filter(p => {
+      const st = (p.boothNo || p.boothNumber || '').toLowerCase();
+      return Boolean(st) && (st.includes(bName) || bName.includes(st) || (Boolean(bId) && st.includes(bId)));
+    });
+    return matched.length > 0 ? matched.map(p => p.name).join(', ') : 'Dynamic Allocation';
+  };
 
-      if (!matches) return false;
-    }
-
-    // 2. Active Party / Client Filter
-    if (customerFilter !== 'ALL') {
-      if ((jc.customer || '').trim().toLowerCase() !== customerFilter.trim().toLowerCase()) {
-        return false;
+  const resolvePriorityMeta = (prio: PlantHeadPriorityAssignment) => {
+    const prioCust = (prio.customer || '').trim().toLowerCase();
+    const prioGrn = (prio.grnNo || '').trim().toLowerCase();
+    const prioChallan = (prio.challanNo || '').trim().toLowerCase();
+    const masterCard = jobCards.find(jc => {
+      if (!matchesPlant(jc.plant, prio.plant)) return false;
+      const jcCust = (jc.customer || '').trim().toLowerCase();
+      const jcGrn = (jc.sourceGrnNo || '').trim().toLowerCase();
+      const jcWo = (jc.woNo || jc.wNo || '').trim().toLowerCase();
+      if (prioGrn && jcGrn) return jcGrn === prioGrn;
+      if (prioChallan && jcWo && prioCust && jcCust) {
+        return jcWo === prioChallan && jcCust === prioCust;
       }
-    }
-
-    // 3. Status & Urgency Filter
-    if (statusFilter !== 'ALL') {
-      const s = (jc.status || '').toLowerCase().trim();
-      const isClosed = 
-        s === 'completed' || 
-        s === 'closed' || 
-        s === 'target met' || 
-        s === 'verified & accepted' || 
-        s === 'verified';
-      const isSlaBreachedNow = jc.isSlaBreached || (!isClosed && jc.slaDeadline && new Date() > new Date(jc.slaDeadline));
-
-      if (statusFilter === 'ACTIVE_ONLY') {
-        if (isClosed) return false;
-      } else if (statusFilter === 'SLA_OVERDUE') {
-        if (isClosed || !isSlaBreachedNow) return false;
-      } else if (statusFilter === 'PIR_PENDING') {
-        if (isClosed || checkIsPirPassed(jc)) return false;
-      } else if (statusFilter === 'FPA_PENDING') {
-        if (isClosed || checkIsFpaApproved(jc)) return false;
-      } else if (statusFilter === 'OVER_RUN') {
-        if (jc.status !== 'Over-Run Flagged') return false;
-      } else if (statusFilter === 'COMPLETED') {
-        if (!isClosed) return false;
+      if (prio.linkedJobCardNo && jc.jobCardNo === prio.linkedJobCardNo) {
+        return Boolean(prioCust && jcCust && jcCust === prioCust);
       }
-    }
+      return false;
+    });
 
-    // 4. Search Filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchNo = jc.jobCardNo.toLowerCase().includes(q);
-      const matchCustomer = jc.customer.toLowerCase().includes(q);
-      const matchPart = (jc.partCode || '').toLowerCase().includes(q) || jc.partDescription.toLowerCase().includes(q);
-      const matchPainter = (jc.assignedPainterName || jc.painterName || '').toLowerCase().includes(q);
-      const matchColor = (jc.color || '').toLowerCase().includes(q);
-      const matchWo = (jc.wNo || jc.woNo || '').toLowerCase().includes(q);
-      if (!matchNo && !matchCustomer && !matchPart && !matchPainter && !matchColor && !matchWo) return false;
-    }
+    const totalLotQty = masterCard?.targetQty || prio.totalOrderQty || (prio.id === 'PRIO-2026-001' ? 10000 : prio.availableQty);
+    const inwardPartsList = masterCard
+      ? resolveJobCardInwardParts(masterCard, grnList)
+      : resolveJobCardInwardParts(
+          { sourceGrnNo: prio.grnNo, partCode: prio.partCode, partDescription: prio.partDescription, targetQty: totalLotQty },
+          grnList
+        );
+    const jcAllAssignments = masterCard
+      ? painterAssignments.filter(
+          a => a.masterJobCardNo === masterCard.jobCardNo || a.masterJobCardId === masterCard.jobCardNo
+        )
+      : [];
+    const activeJcAssignments = jcAllAssignments.filter(a => a.status === 'Active');
+    const expiredJcAssignmentsCount = jcAllAssignments.filter(a => a.status === 'Expired').length;
+    const completedOkQty = masterCard
+      ? jcAllAssignments.reduce((s, a) => s + Number(a.actualCompletedQty || 0), 0) || Number(masterCard.goodQty || 0)
+      : 0;
 
-    return true;
-  });
+    const matchingFpa = masterCard
+      ? fpaRecords.find(
+          f =>
+            f.overallResult === 'Approved' &&
+            (f.jobCardNo.toLowerCase() === masterCard.jobCardNo.toLowerCase() ||
+              (masterCard.woNo && f.woNo && f.woNo.trim().toLowerCase() === masterCard.woNo.trim().toLowerCase()))
+        )
+      : undefined;
+    const isFpaApproved = masterCard ? (masterCard.fpaStatus === 'Approved' || matchingFpa?.overallResult === 'Approved') : false;
+
+    const jcIpqcCount = masterCard
+      ? ipqcRecords.filter(
+          r =>
+            (r.jobCardNo && r.jobCardNo.toLowerCase() === masterCard.jobCardNo.toLowerCase()) ||
+            (masterCard.woNo && r.woNo && r.woNo.trim().toLowerCase() === masterCard.woNo.trim().toLowerCase())
+        ).length
+      : 0;
+
+    return {
+      masterCard,
+      totalLotQty,
+      inwardPartsList,
+      jcAllAssignments,
+      activeJcAssignments,
+      expiredJcAssignmentsCount,
+      assignedPaintersCount: jcAllAssignments.length,
+      completedOkQty,
+      isFpaApproved,
+      jcIpqcCount
+    };
+  };
+
+  const getDraftMatchCount = (draft: ListFilterState): number => {
+    if (activeTab === 'PRIORITY_QUEUE') {
+      return plantHeadPriorities.filter(p => matchesPriorityFilters(p, draft, searchQuery)).length;
+    }
+    if (activeTab === 'REQUISITIONS') {
+      return materialRequisitions.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
+    }
+    if (fleetSubTab === 'PAINTERS') {
+      return filteredPainters.filter(p => matchesPainterFilters(p, draft, searchQuery)).length;
+    }
+    return filteredBooths.filter(b => matchesBoothFilters(b, draft, searchQuery)).length;
+  };
+
+  const tabFilterConfig = useMemo(() => {
+    if (activeTab === 'PRIORITY_QUEUE') {
+      return {
+        title: 'Filter Priority Orders & Job Cards',
+        partyOptions: collectParties(plantHeadPriorities.filter(p => matchesPlant(p.plant, activePlant)).map(p => p.customer)),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Target Date Range',
+        categoryLabel: 'Priority Tier',
+        categoryOptions: [
+          { value: 'P1_URGENT', label: 'P1: Critical Line Shortage' },
+          { value: 'P2_HIGH', label: 'P2: High Priority' },
+          { value: 'P3_NORMAL', label: 'P3: Standard FIFO' },
+          { value: 'HOLD', label: 'On Hold' }
+        ],
+        statusLabel: 'Order Status',
+        statusOptions: [
+          { value: 'Priority Assigned', label: 'Pending Launch' },
+          { value: 'Job Card Launched', label: 'Launched' },
+          { value: 'In Production', label: 'In Production' },
+          { value: 'Completed', label: 'Completed' }
+        ]
+      };
+    }
+    if (activeTab === 'REQUISITIONS') {
+      return {
+        title: 'Filter Store Demands (MRN)',
+        partyOptions: collectParties(plantMaterialRequisitions.map(r => r.customer)),
+        partyLabel: 'Customer / Party',
+        dateLabel: 'Demand Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'Store Handshake Status',
+        statusOptions: [
+          { value: 'Pending Store Issue', label: 'Pending Store Issue' },
+          { value: 'Partially Issued', label: 'Partially Issued' },
+          { value: 'Dispatched by Store', label: 'Dispatched by Store' },
+          { value: 'Received by Production', label: 'Received by Production' },
+          { value: 'Discrepancy Flagged', label: 'Discrepancy Flagged' }
+        ]
+      };
+    }
+    if (fleetSubTab === 'PAINTERS') {
+      return {
+        title: 'Filter Floor Painters & Technicians',
+        partyOptions: [] as string[],
+        partyLabel: 'Party',
+        dateLabel: 'Date Range',
+        categoryLabel: 'Type',
+        categoryOptions: [],
+        statusLabel: 'Painter Status',
+        statusOptions: [
+          { value: 'Active', label: 'Active' },
+          { value: 'On Leave', label: 'On Leave' },
+          { value: 'Inactive', label: 'Inactive' }
+        ]
+      };
+    }
+    return {
+      title: 'Filter Booth & Line Fleet',
+      partyOptions: [] as string[],
+      partyLabel: 'Party',
+      dateLabel: 'Date Range',
+      categoryLabel: 'Type',
+      categoryOptions: [],
+      statusLabel: 'Booth Status',
+      statusOptions: [
+        { value: 'Active', label: 'Active' },
+        { value: 'Under Maintenance', label: 'Under Maintenance' },
+        { value: 'Changeover', label: 'Changeover' }
+      ]
+    };
+  }, [activeTab, fleetSubTab, plantHeadPriorities, plantMaterialRequisitions, activePlant]);
+
+  const getTabTitleSummary = () => {
+    if (activeTab === 'PRIORITY_QUEUE') {
+      return filteredPriorityOrders.length === plantPriorityOrders.length
+        ? `${plantPriorityOrders.length} Priority Order${plantPriorityOrders.length === 1 ? '' : 's'}`
+        : `${filteredPriorityOrders.length} of ${plantPriorityOrders.length} Orders`;
+    }
+    if (activeTab === 'REQUISITIONS') {
+      return filteredMaterialRequisitions.length === plantMaterialRequisitions.length
+        ? `${plantMaterialRequisitions.length} Floor Demand${plantMaterialRequisitions.length === 1 ? '' : 's'}`
+        : `${filteredMaterialRequisitions.length} of ${plantMaterialRequisitions.length} Demands`;
+    }
+    if (fleetSubTab === 'PAINTERS') {
+      return displayedPainters.length === filteredPainters.length
+        ? `${filteredPainters.length} Floor Painter${filteredPainters.length === 1 ? '' : 's'}`
+        : `${displayedPainters.length} of ${filteredPainters.length} Painters`;
+    }
+    return displayedBooths.length === filteredBooths.length
+      ? `${filteredBooths.length} Painting Booth${filteredBooths.length === 1 ? '' : 's'}`
+      : `${displayedBooths.length} of ${filteredBooths.length} Booths`;
+  };
 
   // Calculate high-signal metrics
   const totalSprayed = jobCards.reduce((acc, j) => acc + (j.jobCardType === 'painter_child' ? j.sprayedQty : 0), 0) ||
@@ -1492,1332 +1213,976 @@ export const JobCardsView: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header Banner - Standardized Persona Layout */}
-      <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold">
-              PK-PRD-JCR-001 • PRODUCTION FLOOR DESK
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[10px] font-semibold">
-              👤 {currentUser.name} ({currentUser.roleTitle})
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-mono font-bold flex items-center gap-1">
-              <Clock className="w-3 h-3 text-emerald-600" />
-              <span>SINGLE DAY SHIFT (08:30 – 18:30) • {activePlant}</span>
-            </span>
-            {isPlantDayClosed && (
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold">
-                EOD SHUTDOWN LOCKED
-              </span>
-            )}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] tracking-tight">
-            Job Cards & 3-Painter Line Operations
-          </h1>
-          <p className="text-xs text-[#777b86] mt-1">
-            Floor Job Cards, daily quotas, painter line assignments, and plant head priority orders.
-          </p>
+    <div className="space-y-4">
+      {isPlantDayClosed && (
+        <div className="px-4 py-2.5 rounded-[16px] bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
+          <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+          <span>EOD Shutdown Locked ({activePlant}) — Floor operations resume tomorrow morning.</span>
         </div>
+      )}
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
-          <button
-            onClick={() => handleOpenRequisitionModal()}
-            disabled={isPlantDayClosed}
-            title={isPlantDayClosed ? "Floor operations locked after 18:30 EOD shutdown." : ""}
-            className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold shadow-xs transition w-full md:w-auto ${
-              isPlantDayClosed
-                ? 'bg-gray-200 text-gray-400 cursor-not-allowed border border-gray-300'
-                : 'bg-white hover:bg-gray-50 text-[#17191c] border border-[#f4e5be] shadow-2xs hover:border-[#c09748] cursor-pointer'
-            }`}
-          >
-            <ArrowRightLeft className="w-4 h-4 text-[#c09748]" />
-            <span>+ Request Material (MRN)</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Plant Head Priority Master Banner */}
-      {(() => {
-        const pendingPriorities = plantHeadPriorities.filter(p => matchesPlant(p.plant, activePlant) && p.status === 'Priority Assigned');
-        const p1Orders = pendingPriorities.filter(p => p.priorityLevel === 'P1_URGENT');
-        if (pendingPriorities.length === 0) return null;
-
-        return (
-          <div className="p-4 rounded-[20px] bg-gradient-to-r from-[#faf3e0] via-[#faf7ed] to-white border border-[#f4e5be] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-[#17191c] text-[#c09748] flex items-center justify-center shrink-0">
-                <Flag className="w-4 h-4 text-[#c09748]" />
+      {/* Pending Floor Verification Compact Action Strip */}
+      {pendingVerificationJobsCount > 0 && (
+        <div className="rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] p-3.5 sm:p-4 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-[#c09748]" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-xs sm:text-sm text-[#17191c]">
-                    Plant Head Priority Queue Active ({pendingPriorities.length} Orders Assigned)
-                  </h3>
-                  {p1Orders.length > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[9px] font-mono font-bold animate-pulse">
-                      🚨 {p1Orders.length} P1 Critical
-                    </span>
-                  )}
+              <div className="min-w-0">
+                <div className="font-serif text-sm sm:text-base font-normal text-[#17191c] truncate">
+                  Floor Verification Pending ({pendingVerificationJobsCount})
                 </div>
-                <p className="text-xs text-[#8a6521] mt-0.5">
-                  Plant Head Priority Orders auto-create system Master Job Cards for Production. Open any Master Job Card to assign painters &amp; daily materials.
+                <p className="text-[11px] text-[#8a6521] truncate">
+                  Painter marked finished — verify physical OK/Rej count to unlock painter slot.
                 </p>
               </div>
             </div>
 
             <button
-              onClick={() => handleSelectTab('PRIORITY_QUEUE')}
-              className="px-4 py-2 rounded-full bg-[#17191c] hover:bg-black text-[#c09748] text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-auto cursor-pointer shadow-xs active:scale-95"
+              type="button"
+              onClick={() => setShowPendingVerificationDesk(prev => !prev)}
+              className="h-8 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition active:scale-95 shrink-0"
             >
-              <span>View Priority Queue ({pendingPriorities.length})</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#c09748]" />
+              <span>{showPendingVerificationDesk ? 'Hide Pending' : `Review (${pendingVerificationJobsCount})`}</span>
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showPendingVerificationDesk ? 'rotate-180' : ''}`} />
             </button>
           </div>
-        );
-      })()}
 
-      {/* ====================================================================== */}
-      {/* 2. TAB NAVIGATION CHIPS (7 SUB-MODULES LINKED)                            */}
-      {/* ====================================================================== */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#ececec] pb-3">
+          {showPendingVerificationDesk && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+              {jobCards
+                .filter(j => matchesPlant(j.plant, activePlant))
+                .filter(
+                  j =>
+                    j.painterJobStatus === 'Painter Finished (Pending Review)' ||
+                    j.painterJobStatus === 'Pending Verification' ||
+                    j.status === 'Pending Verification'
+                )
+                .map(jc => (
+                  <div
+                    key={jc.jobCardNo}
+                    className="p-3.5 rounded-[16px] bg-white border border-[#ececec] shadow-2xs flex flex-col justify-between gap-2.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-xs font-mono font-bold text-[#8a6521] bg-[#faf3e0] border border-[#f4e5be] px-2 py-0.5 rounded-full">
+                          {jc.jobCardNo}
+                        </span>
+                        <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                          {jc.painterFinishedAt
+                            ? new Date(jc.painterFinishedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+                            : 'Floor Done'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-[#17191c] truncate">{jc.partDescription}</div>
+                      <div className="text-[11px] text-[#777b86] flex items-center justify-between mt-1 font-mono">
+                        <span>Tgt: <strong>{jc.targetQty}</strong></span>
+                        <span className="text-[#8a6521]">OK: <strong>{jc.sprayedQty || jc.targetQty}</strong></span>
+                        <span className="text-rose-700">Rej: <strong>{jc.rejectQty || 0}</strong></span>
+                      </div>
+                      <div className="text-[11px] text-[#17191c] font-semibold mt-1 flex items-center gap-1 truncate">
+                        <Paintbrush className="w-3 h-3 text-[#c09748] shrink-0" />
+                        <span className="truncate">{jc.assignedPainterName || jc.painterName || 'Floor Sprayer'}</span>
+                      </div>
+                      {jc.painterNotes && (
+                        <div className="text-[10.5px] text-[#777b86] italic bg-[#fafafb] p-1.5 rounded-[10px] mt-1.5 border border-[#ececec] truncate">
+                          &ldquo;{jc.painterNotes}&rdquo;
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#ececec]">
+                      <button
+                        type="button"
+                        onClick={() => handleDirectRequestRework(jc)}
+                        className="h-8 px-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer transition inline-flex items-center justify-center gap-1 active:scale-95"
+                      >
+                        <RotateCcw className="w-3 h-3 text-[#777b86]" />
+                        <span>Rework</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDirectVerifyAccept(jc)}
+                        className="h-8 px-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer transition shadow-2xs inline-flex items-center justify-center gap-1 active:scale-95"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#8a6521]" />
+                        <span>Verify &amp; Accept</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Canvas Tab Switcher — PaintKing Business Theme */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
         <button
+          type="button"
           onClick={() => handleSelectTab('PRIORITY_QUEUE')}
-          className={`px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'PRIORITY_QUEUE'
-              ? 'bg-[#17191c] text-[#c09748] shadow-xs'
-              : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-          <span>Master Job Cards &amp; Priority Orders ({plantPriorityOrders.length})</span>
+          <Flag className={`w-3.5 h-3.5 ${activeTab === 'PRIORITY_QUEUE' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Master Job Cards</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'PRIORITY_QUEUE' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantPriorityOrders.length}
+          </span>
         </button>
+
         <button
+          type="button"
           onClick={() => handleSelectTab('REQUISITIONS')}
-          className={`px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'REQUISITIONS'
-              ? 'bg-[#17191c] text-[#c09748] shadow-xs'
-              : 'bg-white hover:bg-[#fafafb] text-[#777b86] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          Store Demands (MRN) ({plantMaterialRequisitions.length})
+          <ArrowRightLeft className={`w-3.5 h-3.5 ${activeTab === 'REQUISITIONS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Store Demands</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'REQUISITIONS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {plantMaterialRequisitions.length}
+          </span>
         </button>
-                <button
+
+        <button
+          type="button"
           onClick={() => handleSelectTab('BOOTH_FLEET')}
-          className={`px-4 py-2 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
             activeTab === 'BOOTH_FLEET'
-              ? 'bg-[#17191c] text-[#c09748] shadow-xs'
-              : 'bg-white hover:bg-[#fafafb] text-[#777b86] border border-[#ececec]'
+              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
           }`}
         >
-          <Settings className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>Painting Lines & Spray Booth Fleet ({filteredBooths.length})</span>
+          <Settings className={`w-3.5 h-3.5 ${activeTab === 'BOOTH_FLEET' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+          <span>Booth &amp; Painter Fleet</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+            activeTab === 'BOOTH_FLEET' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          }`}>
+            {filteredBooths.length}
+          </span>
         </button>
       </div>
 
-      {/* PENDING FLOOR VERIFICATION REVIEW DESK (MANAGER ACCEPTANCE GATEWAY) */}
-      {pendingVerificationJobsCount > 0 && (
-        <div className="p-4 sm:p-5 rounded-[24px] bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-white border border-amber-300 shadow-sm space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-3 h-3 rounded-full bg-amber-500 animate-ping" />
-              <h2 className="font-serif font-normal text-base sm:text-lg text-[#17191c]">
-                ⚡ Urgent Floor Action: {pendingVerificationJobsCount} Job Cards Awaiting Production Manager Verification
-              </h2>
-            </div>
-            <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 self-start sm:self-auto">
-              Painter marked finished • Slot locked until verified
+      {/* Unified Job Cards Container: Serif Count + Search + Filters + Tab Action */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+              {getTabTitleSummary()}
             </span>
           </div>
-          <p className="text-xs text-[#777b86]">
-            Floor painters ne yeh jobs finish mark kar diye hain. Physical quality verify karke <strong>"Verify & Accept"</strong> click karein taaki painter ka slot free ho sake, ya <strong>"Request Rework"</strong> karein.
-          </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-            {jobCards
-              .filter(j => matchesPlant(j.plant, activePlant))
-              .filter(
-                j =>
-                  j.painterJobStatus === 'Painter Finished (Pending Review)' ||
-                  j.painterJobStatus === 'Pending Verification' ||
-                  j.status === 'Pending Verification'
-              )
-              .map(jc => (
-              <div
-                key={jc.jobCardNo}
-                className="p-3.5 rounded-[18px] bg-white border border-amber-200 shadow-xs flex flex-col justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="text-xs font-mono font-bold text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-md">
-                      {jc.jobCardNo}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
-                      Finished at {jc.painterFinishedAt ? new Date(jc.painterFinishedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Floor'}
-                    </span>
-                  </div>
-                  <div className="text-xs font-bold text-[#17191c]">{jc.partDescription}</div>
-                  <div className="text-[11px] text-[#777b86] flex items-center justify-between mt-1 font-mono">
-                    <span>Target: <strong>{jc.targetQty} pcs</strong></span>
-                    <span className="text-emerald-700">OK: <strong>{jc.sprayedQty || jc.targetQty} pcs</strong></span>
-                    <span className="text-rose-700">Rej: <strong>{jc.rejectQty || 0} pcs</strong></span>
-                  </div>
-                  <div className="text-[11px] text-[#17191c] font-semibold mt-1.5 flex items-center gap-1">
-                    <Paintbrush className="w-3 h-3 text-[#c09748]" />
-                    <span>Painter: {jc.assignedPainterName || jc.painterName || 'Floor Sprayer'}</span>
-                  </div>
-                  {jc.painterNotes && (
-                    <div className="text-[10px] text-[#777b86] italic bg-[#fafafb] p-1.5 rounded-lg mt-1.5 border border-[#ececec]">
-                      "{jc.painterNotes}"
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#ececec]">
-                  <button
-                    type="button"
-                    onClick={() => handleDirectRequestRework(jc)}
-                    className="py-1.5 px-2 rounded-full border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-[11px] font-bold cursor-pointer transition text-center"
-                  >
-                    🔄 Request Rework
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDirectVerifyAccept(jc)}
-                    className="py-1.5 px-2 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer transition shadow-xs flex items-center justify-center gap-1"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>✓ Verify & Accept</span>
-                  </button>
-                </div>
+          <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
+            <div
+              className={`relative flex-1 min-w-0 ${
+                activeTab === 'BOOTH_FLEET' ? 'md:max-w-[250px]' : 'md:max-w-[280px]'
+              }`}
+            >
+              <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
+                <Search className="w-3.5 h-3.5 text-[#777b86]" />
               </div>
-            ))}
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder={
+                  activeTab === 'PRIORITY_QUEUE'
+                    ? 'Search party, JC, part, challan, GRN...'
+                    : activeTab === 'REQUISITIONS'
+                      ? 'Search MRN, JC, party, material, slip...'
+                      : fleetSubTab === 'PAINTERS'
+                        ? 'Search painter, code, station...'
+                        : 'Search booth, type, ID...'
+                }
+                style={{ paddingLeft: '28px' }}
+                className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute inset-y-0 right-0 pr-2.5 sm:pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <FilterToggleButton
+              isOpen={isFilterOpen}
+              onToggle={() => setIsFilterOpen(prev => !prev)}
+              activeCount={activeFilterCount}
+            />
+
+            {activeTab === 'BOOTH_FLEET' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (fleetSubTab === 'PAINTERS') {
+                    setEditingPainter(null);
+                    setShowPainterModal(true);
+                  } else {
+                    setEditingBooth(null);
+                    setShowBoothModal(true);
+                  }
+                }}
+                className="h-8 px-2.5 sm:px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] sm:text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                <span>{fleetSubTab === 'PAINTERS' ? 'Add Painter' : 'Add Booth'}</span>
+              </button>
+            )}
           </div>
         </div>
-      )}
+
+        <ActiveFilterChips
+          filters={activeFilters}
+          onChange={setActiveFilters}
+          onOpenFilter={() => setIsFilterOpen(true)}
+          categoryOptions={tabFilterConfig.categoryOptions}
+          statusOptions={tabFilterConfig.statusOptions}
+        />
+
+        <ListFilterModal
+          isOpen={isFilterOpen}
+          onClose={() => setIsFilterOpen(false)}
+          filters={activeFilters}
+          onApply={setActiveFilters}
+          title={tabFilterConfig.title}
+          partyOptions={tabFilterConfig.partyOptions}
+          partyLabel={tabFilterConfig.partyLabel}
+          dateLabel={tabFilterConfig.dateLabel}
+          categoryLabel={tabFilterConfig.categoryLabel}
+          categoryOptions={tabFilterConfig.categoryOptions}
+          statusLabel={tabFilterConfig.statusLabel}
+          statusOptions={tabFilterConfig.statusOptions}
+          getMatchCount={getDraftMatchCount}
+        />
 
       {/* ====================================================================== */}
       {/* TAB 1: MASTER JOB CARDS & PRIORITY ORDERS                              */}
       {/* ====================================================================== */}
-      
       {activeTab === 'PRIORITY_QUEUE' ? (
-        /* ====================================================================== */
-        /* TAB 0: PLANT HEAD PRIORITY ORDERS QUEUE (ASSIGNED TO PRODUCTION MGR)   */
-        /* ====================================================================== */
-        <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#c09748] animate-pulse" />
-                  <h3 className="font-serif font-normal text-lg sm:text-2xl text-[#17191c]">
-                    Strategic Production Priority Queue
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                    Plant Leadership Dispatch Directive
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-1">
-                  Prioritized master job orders dispatched by Plant Head. Open any Master Job Card to assign painters, daily quotas &amp; chemicals.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-mono text-[#777b86]">
-                Master Orders: <strong className="text-[#17191c]">{plantPriorityOrders.length}</strong>
-              </div>
-            </div>
-
-            {/* DEDICATED SEARCH & MULTI-FILTER CONTROL BAR for Priority Queue */}
-            <div className="bg-[#fafafb] rounded-[20px] border border-[#ececec] p-3 sm:p-3.5 shadow-2xs">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                {/* Search Input */}
-                <div className="flex-1 min-w-[200px] relative w-full">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none z-10">
-                    <Search className="w-4 h-4 text-[#c09748]" />
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Search Customer, Part Code, Description, Challan No, GRN..."
-                    value={prioritySearchQuery}
-                    onChange={e => setPrioritySearchQuery(e.target.value)}
-                    style={{ paddingLeft: '40px' }}
-                    className="w-full pr-9 py-2.5 rounded-[14px] bg-white border border-[#ececec] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/20 transition"
-                  />
-                  {prioritySearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setPrioritySearchQuery('')}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Priority Level Filter Dropdown */}
-                <div className="w-full sm:w-[230px] shrink-0">
-                  <PortalFilterSelect
-                    value={priorityLevelFilter}
-                    onChange={setPriorityLevelFilter}
-                    options={priorityLevelDropdownOptions}
-                    icon={<Flag className="w-3.5 h-3.5 text-[#c09748]" />}
-                    placeholder="All Priorities"
-                    searchable={false}
-                  />
-                </div>
-
-                {/* Status Filter Dropdown */}
-                <div className="w-full sm:w-[210px] shrink-0">
-                  <PortalFilterSelect
-                    value={priorityStatusFilter}
-                    onChange={setPriorityStatusFilter}
-                    options={priorityStatusDropdownOptions}
-                    icon={<Filter className="w-3.5 h-3.5 text-[#c09748]" />}
-                    placeholder="All Statuses"
-                    searchable={false}
-                  />
-                </div>
-
-                {/* Reset button if filter active */}
-                {(priorityLevelFilter !== 'ALL' || priorityStatusFilter !== 'ALL' || prioritySearchQuery.trim() !== '') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPriorityLevelFilter('ALL');
-                      setPriorityStatusFilter('ALL');
-                      setPrioritySearchQuery('');
-                    }}
-                    className="px-3.5 py-2.5 rounded-[14px] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5 text-[#777b86]" />
-                    <span>Reset</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Priority Cards List */}
-            <div className="space-y-3.5">
-              {filteredPriorityOrders.length === 0 ? (
-                <div className="p-8 text-center text-[#777b86] space-y-2">
-                  <Flag className="w-8 h-8 text-[#979799] mx-auto" />
-                  <p className="font-serif text-base text-[#17191c]">No Priority Orders Found</p>
-                  <p className="text-xs">No orders matching the current priority tier, status, or search query.</p>
-                </div>
-              ) : (
-                filteredPriorityOrders
-                  .map((prio) => {
-                    const isP1 = prio.priorityLevel === 'P1_URGENT';
-                    const isP2 = prio.priorityLevel === 'P2_HIGH';
-                    
-                    // Strict matching for this specific priority batch (never pulls a different customer/GRN sharing an old JC number)
-                    const prioCust = (prio.customer || '').trim().toLowerCase();
-                    const prioGrn = (prio.grnNo || '').trim().toLowerCase();
-                    const prioChallan = (prio.challanNo || '').trim().toLowerCase();
-                    const matchingJobCards = jobCards.filter(jc => {
-                      if (!matchesPlant(jc.plant, prio.plant)) return false;
-                      const jcCust = (jc.customer || '').trim().toLowerCase();
-                      const jcGrn = (jc.sourceGrnNo || '').trim().toLowerCase();
-                      const jcWo = (jc.woNo || jc.wNo || '').trim().toLowerCase();
-                      if (prioGrn && jcGrn) return jcGrn === prioGrn;
-                      if (prioChallan && jcWo && prioCust && jcCust) {
-                        return jcWo === prioChallan && jcCust === prioCust;
-                      }
-                      if (prio.linkedJobCardNo && jc.jobCardNo === prio.linkedJobCardNo) {
-                        return Boolean(prioCust && jcCust && jcCust === prioCust);
-                      }
-                      return false;
-                    });
-
-                    const masterCard = matchingJobCards[0];
-                    const totalLotQty = masterCard?.targetQty || prio.totalOrderQty || (prio.id === 'PRIO-2026-001' ? 10000 : prio.availableQty);
-                    const hasJobCards = Boolean(masterCard);
-                    const inwardPartsList = masterCard
-                      ? resolveJobCardInwardParts(masterCard, grnList)
-                      : resolveJobCardInwardParts(
-                          { sourceGrnNo: prio.grnNo, partCode: prio.partCode, partDescription: prio.partDescription, targetQty: totalLotQty },
-                          grnList
-                        );
-                    const jcAllAssignments = masterCard
-                      ? painterAssignments.filter(
-                          a => a.masterJobCardNo === masterCard.jobCardNo || a.masterJobCardId === masterCard.jobCardNo
-                        )
-                      : [];
-                    const activeJcAssignments = jcAllAssignments.filter(a => a.status === 'Active');
-                    const expiredJcAssignmentsCount = jcAllAssignments.filter(a => a.status === 'Expired').length;
-                    const assignedPaintersCount = jcAllAssignments.length;
-                    const completedOkQty = masterCard
-                      ? jcAllAssignments
-                          .reduce((s, a) => s + Number(a.actualCompletedQty || 0), 0) || Number(masterCard.goodQty || 0)
-                      : 0;
-
-                    const matchingPir = masterCard
-                      ? preProductionReports.find(
-                          p =>
-                            p.overallResult === 'Passed' &&
-                            (p.jobCardNo.toLowerCase() === masterCard.jobCardNo.toLowerCase() ||
-                              (masterCard.woNo && p.workOrderNo && p.workOrderNo.trim().toLowerCase() === masterCard.woNo.trim().toLowerCase()))
-                        )
-                      : undefined;
-                    const isPirPassed = masterCard ? (masterCard.pirStatus === 'Passed' || matchingPir?.overallResult === 'Passed') : false;
-
-                    const matchingFpa = masterCard
-                      ? fpaRecords.find(
-                          f =>
-                            f.overallResult === 'Approved' &&
-                            (f.jobCardNo.toLowerCase() === masterCard.jobCardNo.toLowerCase() ||
-                              (masterCard.woNo && f.woNo && f.woNo.trim().toLowerCase() === masterCard.woNo.trim().toLowerCase()))
-                        )
-                      : undefined;
-                    const isFpaApproved = masterCard ? (masterCard.fpaStatus === 'Approved' || matchingFpa?.overallResult === 'Approved') : false;
-
-                    const jcIpqcCount = masterCard
-                      ? ipqcRecords.filter(
-                          r =>
-                            (r.jobCardNo && r.jobCardNo.toLowerCase() === masterCard.jobCardNo.toLowerCase()) ||
-                            (masterCard.woNo && r.woNo && r.woNo.trim().toLowerCase() === masterCard.woNo.trim().toLowerCase())
-                        ).length
-                      : 0;
-
-                    return (
-                      <div
-                        key={prio.id}
-                        className={`p-5 sm:p-6 rounded-[24px] border transition shadow-xs space-y-4 bg-white ${
-                          isP1
-                            ? 'border-rose-200 ring-1 ring-rose-100 hover:border-rose-300'
-                            : isP2
-                              ? 'border-amber-200 ring-1 ring-amber-100 hover:border-amber-300'
-                              : 'border-[#ececec] hover:border-[#c09748]'
-                        }`}
-                      >
-                        {/* 1. TOP UTILITY HEADER: Priority badge, Master JC No, QA Gates & Due Date */}
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`px-3 py-1 rounded-full text-xs font-mono font-bold border shadow-2xs ${
-                              isP1 
-                                ? 'bg-rose-50 text-rose-800 border-rose-200 animate-pulse' 
-                                : isP2 
-                                  ? 'bg-amber-50 text-amber-800 border-amber-200' 
-                                  : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                            }`}>
-                              {isP1 ? 'Priority 1: Critical Line Shortage' : isP2 ? 'Priority 2: High Priority' : 'Priority 3: Standard FIFO'}
-                            </span>
-
-                            {masterCard && (
-                              <span className="px-3 py-1 rounded-full bg-white border border-[#dcdfe4] text-xs font-mono font-bold text-[#17191c]">
-                                {masterCard.jobCardNo}
-                              </span>
-                            )}
-
-                            <span className="text-xs font-mono text-[#777b86] px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec]">
-                              {prio.challanNo ? `Challan: ${prio.challanNo}` : prio.id}
-                            </span>
-
-                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-mono font-semibold">
-                              {prio.grnNo ? `${prio.grnNo} • IQC ✓` : 'GRN & IQC ✓'}
-                            </span>
-
-                            {masterCard && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedJcForPir(masterCard);
-                                    setShowPirModal(true);
-                                  }}
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border cursor-pointer transition ${
-                                    isPirPassed
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                      : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                                  }`}
-                                >
-                                  Gate 1: PIR {isPirPassed ? '✓' : ''}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedJcForFpa(masterCard);
-                                    setShowFpaModal(true);
-                                  }}
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold border cursor-pointer transition ${
-                                    isFpaApproved
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                      : 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'
-                                  }`}
-                                >
-                                  Gate 2: FPA {isFpaApproved ? '✓' : ''}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedJcForIpqc(masterCard);
-                                    setShowIpqcModal(true);
-                                  }}
-                                  className="px-2.5 py-0.5 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] border border-[#ececec] text-[11px] font-mono font-semibold cursor-pointer transition"
-                                >
-                                  Gate 3: IPQC ({jcIpqcCount})
-                                </button>
-                              </>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2 text-xs font-mono text-[#777b86]">
-                            <Calendar className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>Target Date: <strong className="text-[#17191c] font-semibold">{prio.targetDate}</strong></span>
-                          </div>
-                        </div>
-
-                        {/* 2. MAIN DETAILS: Customer Name, Part Specs & Total Quantity */}
-                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <h4 className="font-serif font-normal text-xl sm:text-2xl text-[#17191c] flex items-center gap-2">
-                              <Building2 className="w-5 h-5 text-[#c09748] shrink-0" />
-                              <span>{prio.customer}</span>
-                            </h4>
-                            <p className="text-xs text-[#777b86]">
-                              {inwardPartsList.length > 1 ? (
-                                <span>
-                                  Materials ({inwardPartsList.length}):{' '}
-                                  <strong className="font-mono text-[#17191c]">
-                                    {inwardPartsList.map(p => `${p.partDescription} (${p.targetQty.toLocaleString('en-IN')} Pcs)`).join(' + ')}
-                                  </strong>
-                                </span>
-                              ) : (
-                                <span>
-                                  Part: <strong className="font-mono text-[#17191c]">{prio.partCode}</strong> • {prio.partDescription}
-                                </span>
-                              )}
-                            </p>
-                          </div>
-
-                          <div className="shrink-0 px-4 py-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-left sm:text-right">
-                            <span className="text-[10px] font-mono uppercase text-[#777b86] block">Total Quantity</span>
-                            <strong className="font-mono text-base sm:text-lg font-bold text-[#17191c]">
-                              {totalLotQty.toLocaleString('en-IN')} {prio.uom || 'Pcs'}
-                            </strong>
-                            {masterCard && (
-                              <span className="text-[10.5px] font-mono text-emerald-700 font-semibold block">
-                                OK Completed: {completedOkQty.toLocaleString('en-IN')} {prio.uom || 'Pcs'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* 3. PLANT HEAD DIRECTIVE (Concise & Elegant) */}
-                        {prio.plantHeadRemarks && (
-                          <div className="p-3 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#8a6521] italic flex items-center gap-2.5">
-                            <span className="font-bold not-italic font-mono uppercase text-[10px] text-[#8a6521] px-2 py-0.5 rounded-md bg-white border border-[#f4e5be] shrink-0">
-                              Directive
-                            </span>
-                            <span className="truncate leading-relaxed">&ldquo;{prio.plantHeadRemarks}&rdquo;</span>
-                          </div>
-                        )}
-
-                        {/* 3B. ACTIVE PAINTER TASKS WITH DIRECT REASSIGN / TRANSFER */}
-                        {masterCard && activeJcAssignments.length > 0 && (
-                          <div className="p-3.5 rounded-[18px] bg-[#fafafb] border border-[#ececec] space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#8a6521] flex items-center gap-1.5">
-                                <Paintbrush className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Active Painter Tasks ({activeJcAssignments.length})</span>
-                              </span>
-                            </div>
-                            <div className="space-y-2">
-                              {activeJcAssignments.map(asg => {
-                                const remQty = Math.max(
-                                  0,
-                                  Number(asg.dailyTargetQty || 0) -
-                                    Number(asg.actualCompletedQty || 0) -
-                                    Number(asg.scrapQty || 0)
-                                );
-                                return (
-                                  <div
-                                    key={asg.id}
-                                    className="p-2.5 rounded-[14px] bg-white border border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                                  >
-                                    <div className="min-w-0 space-y-0.5">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="font-mono font-bold text-[#8a6521] text-[11px]">
-                                          {asg.assignmentId || asg.id}
-                                        </span>
-                                        <strong className="text-[#17191c]">{asg.painterName}</strong>
-                                        <span className="text-[11px] text-[#777b86] font-mono">
-                                          • {asg.boothNumber} • {asg.assignmentDate}
-                                        </span>
-                                      </div>
-                                      <div className="text-[11px] text-[#777b86]">
-                                        {asg.partDescription || asg.partCode || 'Coating Task'}
-                                        {asg.colorShade ? ` (${asg.colorShade})` : ''} • Done:{' '}
-                                        <strong className="text-emerald-700 font-mono">{asg.actualCompletedQty || 0}</strong> /{' '}
-                                        <strong className="text-[#17191c] font-mono">{asg.dailyTargetQty} Pcs</strong>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1.5 shrink-0 self-start sm:self-center">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          downloadStandardJobCardPdf(masterCard, {
-                                            assignments: painterAssignments,
-                                            materialLogs: assignmentMaterialLogs,
-                                            requisitions: materialRequisitions,
-                                            focusedPainterName: asg.painterName
-                                          })
-                                        }
-                                        className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                                        title={`Download Dedicated Painter Job Card PDF (${asg.painterName})`}
-                                      >
-                                        <Download className="w-3.5 h-3.5 text-[#8a6521]" />
-                                        <span>PDF</span>
-                                      </button>
-                                      {remQty > 0 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setReassigningAssignment(asg)}
-                                          className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                                        >
-                                          <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
-                                          <span>Reassign / Transfer</span>
-                                        </button>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* 4. CLEAN FOOTER: Master Job Card Info & Open / PDF / Delete Actions */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-[#f2f2f3]">
-                          <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
-                            {masterCard ? (
-                              <>
-                                <span className="px-2.5 py-1 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] font-bold">
-                                  Master Card: {masterCard.jobCardNo}
-                                </span>
-                                <span className="text-[#777b86]">
-                                  • Painters Assigned: <strong className="text-[#17191c]">{assignedPaintersCount}</strong>
-                                </span>
-                                {expiredJcAssignmentsCount > 0 && (
-                                  <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
-                                    {expiredJcAssignmentsCount} Expired (Qty Freed)
-                                  </span>
-                                )}
-                              </>
-                            ) : (
-                              <span className="text-[#777b86]">Ready — click right to open Master Job Card</span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {hasJobCards && masterCard ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedJobCardForView(masterCard);
-                                    setShowJobCardModal(true);
-                                  }}
-                                  className="px-5 py-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs shadow-2xs cursor-pointer transition flex items-center gap-1.5 active:scale-95"
-                                >
-                                  <CheckCircle className="w-3.5 h-3.5 text-[#8a6521]" />
-                                  <span>Open Job Card ({masterCard.jobCardNo})</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    downloadStandardJobCardPdf(masterCard, {
-                                      assignments: painterAssignments,
-                                      materialLogs: assignmentMaterialLogs,
-                                      requisitions: materialRequisitions
-                                    })
-                                  }
-                                  className="px-3.5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-                                  title="Download Master Job Card PDF"
-                                >
-                                  <Download className="w-3.5 h-3.5 text-[#777b86]" />
-                                  <span>PDF</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (window.confirm(`Are you sure you want to permanently delete Job Card ${masterCard.jobCardNo}?`)) {
-                                      deleteJobCard(masterCard.jobCardNo);
-                                      setToastMessage(`✓ Job Card ${masterCard.jobCardNo} permanently deleted.`);
-                                      setTimeout(() => setToastMessage(null), 3500);
-                                    }
-                                  }}
-                                  className="px-3 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95"
-                                  title="Permanently Delete Job Card"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                                  <span>Delete</span>
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleLaunchJobCardFromPriority(prio)}
-                                disabled={isPlantDayClosed}
-                                className="px-5 py-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs shadow-2xs cursor-pointer transition flex items-center gap-1.5 active:scale-95"
-                              >
-                                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                                <span>Open Job Card</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
+        <div className="p-3 sm:p-4 space-y-3">
+          {filteredPriorityOrders.length === 0 ? (
+            <div className="p-8 text-center text-[#777b86] space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+              <Flag className="w-8 h-8 text-[#979799] mx-auto" />
+              <p className="font-serif text-base text-[#17191c]">No Priority Orders Found</p>
+              <p className="text-xs">No orders matching the current filter or search criteria.</p>
+              {(searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
               )}
             </div>
-          </div>
-        </div>
-      ) : activeTab === 'REQUISITIONS' ? (
-
-        <div className="space-y-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
-                    Store Material Demands & Floor Inward Custody Desk
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                    MRN Handshake Desk
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-0.5">
-                  Production Manager store se raw substrates/paints demand karta hai. Store MIN slip bhejta hai, aur supervisor physical verify karke custody accept karta hai.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleOpenRequisitionModal()}
-                disabled={isPlantDayClosed}
-                className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs flex items-center gap-1.5 shadow-2xs cursor-pointer transition select-none self-start sm:self-auto active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>+ Raise New Requisition (MRN)</span>
-              </button>
-            </div>
-
-            {/* DEDICATED SEARCH & STATUS FILTER CONTROL BAR for MRN Desk */}
-            <div className="bg-[#fafafb] rounded-[20px] border border-[#ececec] p-3 sm:p-3.5 shadow-2xs">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                {/* Search Input */}
-                <div className="flex-1 min-w-[200px] relative w-full">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none z-10">
-                    <Search className="w-4 h-4 text-[#c09748]" />
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Search MRN No, Job Card, Material, Party, Slip..."
-                    value={mrnSearchQuery}
-                    onChange={e => setMrnSearchQuery(e.target.value)}
-                    style={{ paddingLeft: '40px' }}
-                    className="w-full pr-9 py-2.5 rounded-[14px] bg-white border border-[#ececec] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/20 transition"
-                  />
-                  {mrnSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setMrnSearchQuery('')}
-                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Status Filter Dropdown */}
-                <div className="w-full sm:w-[240px] shrink-0">
-                  <PortalFilterSelect
-                    value={mrnStatusFilter}
-                    onChange={setMrnStatusFilter}
-                    options={mrnStatusDropdownOptions}
-                    icon={<Filter className="w-3.5 h-3.5 text-[#c09748]" />}
-                    placeholder="All Statuses"
-                    searchable={false}
-                  />
-                </div>
-
-                {/* Reset button if filter active */}
-                {(mrnStatusFilter !== 'ALL' || mrnSearchQuery.trim() !== '') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMrnStatusFilter('ALL');
-                      setMrnSearchQuery('');
-                    }}
-                    className="px-3.5 py-2.5 rounded-[14px] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5 text-[#777b86]" />
-                    <span>Reset</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Desktop Table for Material Requisitions - Clean, Uncluttered Standard */}
-            <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[18px]">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#fafafb] text-[#777b86] font-bold uppercase text-[11px] tracking-wider border-b border-[#ececec]">
-                    <th className="py-2 px-3 whitespace-nowrap">Requisition Ref</th>
-                    <th className="py-2 px-3 whitespace-nowrap">Target Job Card</th>
-                    <th className="py-2 px-3">Material</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Quantity</th>
-                    <th className="py-2 px-3 text-center whitespace-nowrap">Status</th>
-                    <th className="py-2 px-3 text-right whitespace-nowrap">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#f2f2f3] text-[#17191c]">
-                  {filteredMaterialRequisitions.length === 0 ? (
+          ) : (
+            <>
+              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + Action */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-[#777b86]">
-                        No material requisitions found matching the selected filter/search criteria.
-                      </td>
+                      <th className="py-2.5 px-3 w-[22%]">ORDER / JC NO</th>
+                      <th className="py-2.5 px-2.5 w-[13%]">TARGET DATE</th>
+                      <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                      <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                     </tr>
-                  ) : (
-                    filteredMaterialRequisitions.map((req, idx) => {
-                      const isPending = req.status === 'Pending Store Issue';
-                      const isDispatched = req.status === 'Dispatched by Store';
-                      const isReceived = req.status === 'Received by Production';
-                      const isDiscrepant = req.status === 'Discrepancy Flagged';
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredPriorityOrders.map(prio => {
+                      const isP1 = prio.priorityLevel === 'P1_URGENT';
+                      const isP2 = prio.priorityLevel === 'P2_HIGH';
+                      const isHold = prio.priorityLevel === 'HOLD';
+                      const { masterCard, totalLotQty } = resolvePriorityMeta(prio);
+                      const isUnread = Boolean(prio.id) && isJobRecordUnread(`PRIO:${prio.id}`);
+                      const prioTag = isP1 ? 'P1' : isP2 ? 'P2' : isHold ? 'Hold' : 'P3';
+                      const prioTagClass = isP1
+                        ? 'bg-rose-50 text-rose-800 border-rose-200'
+                        : isP2
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : isHold
+                            ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                            : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]';
 
                       return (
-                        <tr key={idx} className="hover:bg-[#fafafb]/80 transition group">
-                          {/* Col 1: Requisition Ref & Timestamp */}
-                          <td className="py-2.5 px-3 align-middle whitespace-nowrap">
-                            <div 
-                              className="font-mono font-bold text-[#c09748] text-xs sm:text-[13px] group-hover:underline cursor-pointer" 
-                              onClick={() => handleOpenViewDetailsModal(req)}
-                            >
-                              {req.mrnNo}
-                            </div>
-                            <div className="text-[11px] text-[#777b86] font-mono mt-0.5">{req.date} • {req.time}</div>
-                          </td>
-
-                          {/* Col 2: Target Job Card & Customer */}
-                          <td className="py-2.5 px-3 align-middle">
-                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be] font-mono font-bold text-[11px] text-[#8a6521] whitespace-nowrap">
-                              {req.jobCardNo}
-                            </span>
-                            <div className="text-[11px] text-[#777b86] font-medium truncate max-w-[160px] mt-0.5">
-                              {req.customer}
+                        <tr key={prio.id} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New priority order" />
+                              <span className="truncate">{masterCard ? masterCard.jobCardNo : prio.id}</span>
+                              <span className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-bold border shrink-0 ${prioTagClass}`}>
+                                {prioTag}
+                              </span>
                             </div>
                           </td>
-
-                          {/* Col 3: Material */}
-                          <td className="py-2.5 px-3 align-middle">
-                            <div className="font-semibold text-[#17191c] text-xs sm:text-[13px] truncate max-w-[220px]" title={req.partDescription}>
-                              {req.partDescription}
-                            </div>
-                            <div className="font-mono text-[11px] text-[#777b86] mt-0.5">
-                              Code: {req.partCode}
-                            </div>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(prio.targetDate)}
                           </td>
-
-                          {/* Col 4: Quantity */}
-                          <td className="py-2.5 px-3 align-middle text-center whitespace-nowrap">
-                            <div className="font-mono font-bold text-xs sm:text-[13px] text-[#17191c]">
-                              {req.issuedQty !== undefined ? req.issuedQty : req.requestedQty} <span className="text-xs font-normal text-[#777b86]">{req.uom}</span>
-                            </div>
-                            {req.issuedSlipNo && (
-                              <div className="text-[11px] font-mono text-blue-700 font-bold mt-0.5">
-                                Slip: {req.issuedSlipNo}
-                              </div>
-                            )}
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={prio.customer}>
+                            {prio.customer}
                           </td>
-
-                          {/* Col 5: Status */}
-                          <td className="py-2.5 px-3 align-middle text-center whitespace-nowrap">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                              isPending
-                                ? 'bg-amber-50 text-amber-900 border-amber-300'
-                                : isDispatched
-                                ? 'bg-blue-50 text-blue-900 border-blue-200'
-                                : isReceived
-                                ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                                : 'bg-rose-50 text-rose-900 border-rose-300'
-                            }`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${
-                                isPending ? 'bg-amber-500' : isDispatched ? 'bg-blue-600 animate-pulse' : isReceived ? 'bg-emerald-600' : 'bg-rose-600'
-                              }`}></span>
-                              {req.status}
-                            </span>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                            {totalLotQty.toLocaleString('en-IN')} {prio.uom || 'Pcs'}
                           </td>
-
-                          {/* Col 6: Actions */}
-                          <td className="py-2.5 px-3 align-middle text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => handleOpenViewDetailsModal(req)}
-                                className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs cursor-pointer transition flex items-center gap-1.5 active:scale-95 shrink-0"
-                                title="View complete requisition dossier"
+                                onClick={() => {
+                                  if (prio.id) markJobRecordSeen(`PRIO:${prio.id}`);
+                                  setSelectedPriorityForView(prio);
+                                }}
+                                className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                title="View Priority Order Details, Gates & Painter Tasks"
                               >
-                                <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                                <span>Details</span>
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span className="hidden xl:inline">Details</span>
                               </button>
-
-                              {isDispatched && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenAcceptModal(req)}
-                                  className="px-3 py-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs shadow-xs cursor-pointer transition flex items-center gap-1 active:scale-95 shrink-0"
-                                >
-                                  <PackageCheck className="w-3.5 h-3.5" />
-                                  <span>Accept</span>
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (prio.id) markJobRecordSeen(`PRIO:${prio.id}`);
+                                  if (masterCard) {
+                                    setSelectedJobCardForView(masterCard);
+                                    setShowJobCardModal(true);
+                                  } else {
+                                    handleLaunchJobCardFromPriority(prio);
+                                  }
+                                }}
+                                disabled={!masterCard && isPlantDayClosed}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+                                title={masterCard ? 'Open Master Job Card Workspace' : 'Launch Master Job Card'}
+                              >
+                                <span>{masterCard ? 'Open' : 'Launch'}</span>
+                              </button>
                             </div>
                           </td>
                         </tr>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-            {/* Mobile View: Clean 3-Row Cards */}
-            <div className="grid grid-cols-1 gap-3 md:hidden">
-              {filteredMaterialRequisitions.map((req, idx) => {
-                const isPending = req.status === 'Pending Store Issue';
-                const isDispatched = req.status === 'Dispatched by Store';
-                const isReceived = req.status === 'Received by Production';
-                const isDiscrepant = req.status === 'Discrepancy Flagged';
+              {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                {filteredPriorityOrders.map(prio => {
+                  const isP1 = prio.priorityLevel === 'P1_URGENT';
+                  const isP2 = prio.priorityLevel === 'P2_HIGH';
+                  const isHold = prio.priorityLevel === 'HOLD';
+                  const { masterCard, totalLotQty, inwardPartsList, assignedPaintersCount, completedOkQty } = resolvePriorityMeta(prio);
+                  const isUnread = Boolean(prio.id) && isJobRecordUnread(`PRIO:${prio.id}`);
+                  const prioTag = isP1 ? 'P1 Urgent' : isP2 ? 'P2 High' : isHold ? 'On Hold' : 'P3 FIFO';
+                  const prioTagClass = isP1
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : isP2
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : isHold
+                        ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                        : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]';
 
-                return (
-                  <div
-                    key={idx}
-                    className={`p-4 rounded-[18px] border bg-white space-y-3 shadow-2xs ${
-                      isDiscrepant ? 'border-rose-200 bg-rose-50/20' : isDispatched ? 'border-blue-200 bg-blue-50/10' : 'border-[#ececec]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                      <div>
-                        <span className="font-mono font-bold text-xs text-[#c09748]">{req.mrnNo}</span>
-                        <div className="text-[10px] text-[#777b86]">{req.date} • {req.time}</div>
-                      </div>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                        isPending
-                          ? 'bg-amber-50 text-amber-900 border-amber-300'
-                          : isDispatched
-                            ? 'bg-blue-50 text-blue-900 border-blue-200'
-                            : isReceived
-                              ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                              : 'bg-rose-50 text-rose-900 border-rose-300'
-                      }`}>
-                        {req.status}
-                      </span>
-                    </div>
-
-                    <div className="text-xs space-y-1">
-                      <div className="font-bold text-[#17191c]">{req.jobCardNo} • {req.customer}</div>
-                      <div className="text-[#777b86]">{req.partDescription} ({req.partCode})</div>
-                      {req.colorName && <div className="text-[#8a6521]">Shade: {req.colorName}</div>}
-                    </div>
-
-                    <div className="p-2.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between text-xs">
-                      <div>
-                        <span className="text-[9px] text-[#777b86] uppercase block font-mono">Store Dispatched</span>
-                        <span className="font-mono font-bold text-[#8a6521]">
-                          {req.issuedQty !== undefined ? req.issuedQty : req.requestedQty} {req.uom}
+                  return (
+                    <div key={prio.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                      {/* Row 1: JC/Order No + Priority Pill + Target Date */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} title="New priority order" />
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                            {masterCard ? masterCard.jobCardNo : prio.id}
+                          </span>
+                          <span className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-mono font-bold border shrink-0 ${prioTagClass}`}>
+                            {prioTag}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(prio.targetDate)}
                         </span>
                       </div>
-                      {req.issuedSlipNo && (
-                        <div className="text-right">
-                          <span className="text-[9px] text-[#777b86] uppercase block font-mono">Store MIN Slip</span>
-                          <span className="font-mono font-bold text-blue-700">{req.issuedSlipNo}</span>
+
+                      {/* Row 2: Customer / Party + GRN / Challan Ref */}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0" title={prio.customer}>
+                          {prio.customer}
                         </div>
-                      )}
-                    </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {prio.grnNo || prio.challanNo || '-'}
+                        </span>
+                      </div>
 
-                    <div className="pt-2 flex items-center gap-2 border-t border-[#ececec]">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenViewDetailsModal(req)}
-                        className="flex-1 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>View Details</span>
-                      </button>
+                      {/* Row 3: Parts & Painters Count + Total Quantity */}
+                      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                        <span className="text-[#777b86] truncate">
+                          {inwardPartsList.length} Part{inwardPartsList.length === 1 ? '' : 's'} • {assignedPaintersCount} Painter{assignedPaintersCount === 1 ? '' : 's'}
+                        </span>
+                        <span className="font-mono font-bold text-[#17191c] shrink-0">
+                          {totalLotQty.toLocaleString('en-IN')} {prio.uom || 'Pcs'}
+                        </span>
+                      </div>
 
-                      {isDispatched && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenAcceptModal(req)}
-                          className="flex-1 py-2 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition"
-                        >
-                          <PackageCheck className="w-4 h-4" />
-                          <span>Accept Custody</span>
-                        </button>
-                      )}
+                      {/* Row 4: OK Progress / Status + Details / Open Actions */}
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-xs text-[#8a6521] truncate">
+                          OK: {completedOkQty.toLocaleString('en-IN')} {prio.uom || 'Pcs'}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (prio.id) markJobRecordSeen(`PRIO:${prio.id}`);
+                              setSelectedPriorityForView(prio);
+                            }}
+                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>Details</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (prio.id) markJobRecordSeen(`PRIO:${prio.id}`);
+                              if (masterCard) {
+                                setSelectedJobCardForView(masterCard);
+                                setShowJobCardModal(true);
+                              } else {
+                                handleLaunchJobCardFromPriority(prio);
+                              }
+                            }}
+                            disabled={!masterCard && isPlantDayClosed}
+                            className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs disabled:opacity-50"
+                          >
+                            <span>{masterCard ? 'Open' : 'Launch'}</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      ) : activeTab === 'REQUISITIONS' ? (
+        <div className="p-3 sm:p-4 space-y-3">
+          {filteredMaterialRequisitions.length === 0 ? (
+            <div className="p-8 text-center text-[#777b86] space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+              <ArrowRightLeft className="w-8 h-8 text-[#979799] mx-auto" />
+              <p className="font-serif text-base text-[#17191c]">No Store Demands Found</p>
+              <p className="text-xs">No material requisitions matching the current filter or search criteria.</p>
+              {(searchQuery.trim() || activeFilterCount > 0) && (
+                <button
+                  type="button"
+                  onClick={clearCurrentSearchAndFilters}
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                >
+                  Clear Search &amp; Filters
+                </button>
+              )}
             </div>
-          </div>
+          ) : (
+            <>
+              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + Action */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[20%]">MRN NO</th>
+                      <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
+                      <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                      <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
+                      <th className="py-2.5 px-3 w-[26%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredMaterialRequisitions.map((req, idx) => {
+                      const isDispatched = req.status === 'Dispatched by Store';
+                      const isDiscrepant = req.status === 'Discrepancy Flagged';
+                      const isUnread = Boolean(req.mrnNo) && isJobRecordUnread(`MRN:${req.mrnNo}`);
+                      const displayQty = Number(req.issuedQty !== undefined ? req.issuedQty : req.requestedQty || 0);
+
+                      return (
+                        <tr key={req.mrnNo || idx} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <UnreadRecordDot show={isUnread} title="New requisition" />
+                              <span className="truncate">{req.mrnNo}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(req.date)}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={req.customer}>
+                            {req.customer}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
+                            <span className={isDiscrepant ? 'text-rose-700' : isDispatched ? 'text-[#8a6521]' : 'text-[#17191c]'}>
+                              {displayQty.toLocaleString('en-IN')} {req.uom}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {isDispatched && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (req.mrnNo) markJobRecordSeen(`MRN:${req.mrnNo}`);
+                                    handleOpenAcceptModal(req);
+                                  }}
+                                  className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                >
+                                  <PackageCheck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                  <span>Accept</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenViewDetailsModal(req)}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                title="View complete requisition dossier"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>{isDispatched ? 'Details' : 'View Details'}</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                {filteredMaterialRequisitions.map((req, idx) => {
+                  const isPending = req.status === 'Pending Store Issue';
+                  const isDispatched = req.status === 'Dispatched by Store';
+                  const isDiscrepant = req.status === 'Discrepancy Flagged';
+                  const isUnread = Boolean(req.mrnNo) && isJobRecordUnread(`MRN:${req.mrnNo}`);
+                  const shortStatus =
+                    req.status === 'Received by Production'
+                      ? 'Received'
+                      : isDispatched
+                        ? 'Dispatched'
+                        : isDiscrepant
+                          ? 'Discrepancy'
+                          : isPending
+                            ? 'Pending Issue'
+                            : req.status;
+                  const statusToneClass = isDiscrepant
+                    ? 'text-rose-700'
+                    : isDispatched || req.status === 'Received by Production'
+                      ? 'text-[#8a6521]'
+                      : 'text-[#777b86]';
+
+                  return (
+                    <div key={req.mrnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                      {/* Row 1: MRN No + Demand Date */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <UnreadRecordDot show={isUnread} title="New requisition" />
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                            {req.mrnNo}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(req.date)}
+                        </span>
+                      </div>
+
+                      {/* Row 2: Customer / Party + Job Card No */}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0" title={req.customer}>
+                          {req.customer}
+                        </div>
+                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                          {req.jobCardNo}
+                        </span>
+                      </div>
+
+                      {/* Row 3: Demanded + Issued Qty / MIN Slip */}
+                      <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                        <span className="text-[#777b86] truncate">
+                          Demanded: {Number(req.requestedQty || 0).toLocaleString('en-IN')} {req.uom}
+                        </span>
+                        <span className="font-mono font-bold text-[#17191c] shrink-0">
+                          {req.issuedQty !== undefined
+                            ? `Issued: ${Number(req.issuedQty).toLocaleString('en-IN')} ${req.uom}`
+                            : (req.issuedSlipNo || 'Pending Store')}
+                        </span>
+                      </div>
+
+                      {/* Row 4: Status + View Details / Accept Actions */}
+                      <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                        <span className={`font-mono font-bold text-xs ${statusToneClass}`}>
+                          {shortStatus}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenViewDetailsModal(req)}
+                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>{isDispatched ? 'Details' : 'View Details'}</span>
+                          </button>
+                          {isDispatched && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (req.mrnNo) markJobRecordSeen(`MRN:${req.mrnNo}`);
+                                handleOpenAcceptModal(req);
+                              }}
+                              className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs"
+                            >
+                              <PackageCheck className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>Accept</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       ) : (
         /* ====================================================================== */
-        /* TAB 7: CENTRAL SPRAY BOOTH & PAINTER TECHNICIAN FLEET MANAGEMENT       */
+        /* TAB 3: SPRAY BOOTH & PAINTER TECHNICIAN FLEET MANAGEMENT               */
         /* ====================================================================== */
-        <div className="space-y-6">
-          {/* SECTION 1: SPRAY BOOTHS & PAINTING LINES FLEET */}
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#c09748] animate-pulse" />
-                  <h3 className="font-serif font-normal text-lg sm:text-2xl text-[#17191c]">
-                    Operational Painting Lines & Spray Booth Fleet
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold">
-                    {filteredBooths.filter(b => b.status === 'Active').length}/{filteredBooths.length} Active Lines
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-1">
-                  Configure shop floor spray booths and conveyor lines. Booths configured here appear across Job Card Point 3 allocation and Material Demands (MRN).
-                </p>
-              </div>
-
+        <div className="p-3 sm:p-4 space-y-3">
+          {/* Inner Switcher: Spray Booths vs Floor Painters (Zero Vertical Scroll) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
+            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
               <button
                 type="button"
-                onClick={() => {
-                  setEditingBooth(null);
-                  setShowBoothModal(true);
-                }}
-                className="px-4 py-2 rounded-full bg-[#17191c] hover:bg-[#23272f] text-[#c09748] font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition self-start sm:self-auto active:scale-95"
+                onClick={() => handleSwitchFleetSubTab('BOOTHS')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  fleetSubTab === 'BOOTHS'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
               >
-                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>+ Add Painting Booth</span>
+                <Settings className={`w-3.5 h-3.5 ${fleetSubTab === 'BOOTHS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Spray Booths</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  fleetSubTab === 'BOOTHS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                }`}>
+                  {filteredBooths.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchFleetSubTab('PAINTERS')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  fleetSubTab === 'PAINTERS'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <Users className={`w-3.5 h-3.5 ${fleetSubTab === 'PAINTERS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Floor Painters</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  fleetSubTab === 'PAINTERS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                }`}>
+                  {filteredPainters.length}
+                </span>
               </button>
             </div>
 
-            {/* Comprehensive Fleet Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {filteredBooths.map(booth => {
-                const isActive = booth.status === 'Active';
-                const isMaintenance = booth.status === 'Under Maintenance';
-                return (
-                  <div
-                    key={booth.id}
-                    className={`p-4 rounded-[20px] border transition flex flex-col justify-between gap-3.5 ${
-                      isActive
-                        ? 'border-[#f4e5be] bg-white hover:border-[#c09748] shadow-xs'
-                        : isMaintenance
-                        ? 'border-amber-200 bg-amber-50/30'
-                        : 'border-purple-200 bg-purple-50/30'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-[11px] font-mono font-bold text-[#8a6521] px-2 py-0.5 rounded-md bg-[#faf3e0] border border-[#f4e5be]">
-                          {booth.id}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleBoothStatus(booth.id)}
-                          title="Click to toggle booth operational status"
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition border ${
-                            isActive
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                              : isMaintenance
-                              ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
-                              : 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'
-                          }`}
-                        >
-                          {isActive ? '● Active Line' : isMaintenance ? '⚠️ Maintenance' : '🔄 Changeover'}
-                        </button>
-                      </div>
-
-                      <h4 className="font-bold text-sm text-[#17191c] leading-snug">
-                        {booth.name}
-                      </h4>
-                      <div className="text-xs text-[#777b86] mt-0.5 font-mono">
-                        {booth.type}
-                      </div>
-
-                      <div className="mt-3 p-2.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-[11px] text-[#777b86] space-y-1">
-                        <div className="flex justify-between">
-                          <span>Capacity:</span>
-                          <strong className="text-[#17191c]">{(booth.capacityPerShift || 1000).toLocaleString()} pcs/shift</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Air Pressure:</span>
-                          <strong className="text-[#17191c]">{booth.airPressureBar || 4.0} Bar</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Curing Temp:</span>
-                          <strong className="text-[#17191c]">{booth.curingTempC || 60}°C</strong>
-                        </div>
-                        {booth.primaryPainterName && (
-                          <div className="flex justify-between pt-1 border-t border-[#ececec]">
-                            <span>Primary Tech:</span>
-                            <span className="font-semibold text-[#8a6521]">{booth.primaryPainterName}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {booth.notes && (
-                        <p className="text-[10px] text-[#979799] italic mt-1.5 line-clamp-1">
-                          "{booth.notes}"
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="space-y-2 pt-2 border-t border-[#ececec]">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenRequisitionModal(undefined, booth.name)}
-                        disabled={isPlantDayClosed || !isActive}
-                        className={`w-full py-1.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-                          isActive && !isPlantDayClosed
-                            ? 'bg-[#17191c] hover:bg-[#23272f] text-[#c09748] cursor-pointer shadow-2xs'
-                            : 'bg-gray-100 text-gray-400 cursor-not-allowed'
-                        }`}
-                      >
-                        <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
-                        <span>Demand Material (MRN)</span>
-                      </button>
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingBooth(booth);
-                            setShowBoothModal(true);
-                          }}
-                          className="flex-1 py-1 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer flex items-center justify-center gap-1"
-                        >
-                          <Edit className="w-3 h-3 text-[#777b86]" />
-                          <span>Edit Booth</span>
-                        </button>
-
-                        {paintingBooths.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteBooth(booth.id, booth.name)}
-                            className="p-1.5 rounded-full text-[#979799] hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                            title="Delete Booth"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <span className="text-[11px] font-mono text-[#777b86]">
+              {fleetSubTab === 'BOOTHS'
+                ? `${filteredBooths.filter(b => b.status === 'Active').length} of ${filteredBooths.length} active lines`
+                : `${filteredPainters.length} technicians • Max 2 active slots`}
+            </span>
           </div>
 
-          {/* SECTION 2: FLOOR PAINTERS & COATING TECHNICIANS FLEET */}
-          <div className="bg-white rounded-[24px] border border-[#ececec] p-4 sm:p-6 shadow-xs space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#c09748] animate-pulse" />
-                  <h3 className="font-serif font-normal text-lg sm:text-2xl text-[#17191c]">
-                    Floor Painters & Coating Technicians Fleet
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold">
-                    {filteredPainters.length} Certified Painters
-                  </span>
-                </div>
-                <p className="text-xs text-[#777b86] mt-1">
-                  Yahan configure kiye gaye technicians hi Job Card creation me painter selection combobox me visible hote hain. Max 2 simultaneous job cards allowed per painter.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingPainter(null);
-                  setShowPainterModal(true);
-                }}
-                className="px-4 py-2 rounded-full bg-[#17191c] hover:bg-[#23272f] text-[#c09748] font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition self-start sm:self-auto active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>+ Add New Painter</span>
-              </button>
-            </div>
-
-            {/* Painters Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredPainters.map(painter => {
-                const activeJobsCount = getPainterActiveJobCount(painter.name);
-                const isCapped = !canAssignPainter(painter.name);
-                const stats = getPainterPerformanceStats(painter.id);
-
-                const painterJobCards = jobCards.filter(jc => {
-                  const pName = painter.name.toLowerCase().trim();
-                  const firstName = pName.split(' ')[0];
-                  const pCode = painter.code?.toLowerCase().trim();
-                  const assigned = (jc.assignedPainterName || (jc as any).painterName || '').toLowerCase().trim();
-                  const assignedId = (jc.assignedPainterId || '').toLowerCase().trim();
-                  return (
-                    assignedId === painter.id.toLowerCase() ||
-                    (pCode && (assigned.includes(pCode) || assignedId === pCode)) ||
-                    assigned === pName ||
-                    assigned.includes(pName) ||
-                    (firstName && assigned.includes(firstName))
-                  );
-                });
-                const hasExistingJobs = painterJobCards.length > 0;
-
-                return (
-                  <div
-                    key={painter.id}
-                    className={`p-4 rounded-[20px] border transition flex flex-col justify-between gap-3.5 ${
-                      isCapped
-                        ? 'border-amber-200 bg-amber-50/20'
-                        : 'border-[#ececec] bg-white hover:border-[#c09748] shadow-xs'
-                    }`}
+          {fleetSubTab === 'BOOTHS' ? (
+            /* SUB-VIEW 1: SPRAY BOOTHS & PAINTING LINES */
+            displayedBooths.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
+                <div>Koi Spray Booth current search/filter se match nahi hua.</div>
+                {(searchQuery.trim() || activeFilterCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
                   >
-                    <div>
-                      {/* Top Bar: Code badge & Status */}
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <div className="flex items-center gap-2">
-                          <span className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold flex items-center justify-center font-mono text-xs">
-                            {painter.code}
+                    Clear Search &amp; Filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* DESKTOP VIEW (>=1024px): 4-Key Zero-Scroll List Table */}
+                <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3 w-[18%]">BOOTH ID</th>
+                        <th className="py-2.5 px-3 w-[31%]">BOOTH / LINE NAME</th>
+                        <th className="py-2.5 px-2.5 w-[16%]">STATUS</th>
+                        <th className="py-2.5 px-2.5 w-[14%] text-right">CAP / SHIFT</th>
+                        <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                      {displayedBooths.map(booth => {
+                        const isActive = booth.status === 'Active';
+                        const isMaintenance = booth.status === 'Under Maintenance';
+                        const statusText = isActive ? 'Active Line' : isMaintenance ? 'Maintenance' : 'Changeover';
+                        const statusClass = isActive
+                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                          : isMaintenance
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]';
+
+                        return (
+                          <tr key={booth.id} className="hover:bg-[#fafafb] transition-colors">
+                            <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748] truncate">
+                              {booth.id}
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={`${booth.name} (${booth.type})`}>
+                              {booth.name}
+                            </td>
+                            <td className="py-2.5 px-2.5 whitespace-nowrap">
+                              <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${statusClass}`}>
+                                {statusText}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                              {(booth.capacityPerShift || 1000).toLocaleString('en-IN')} Pcs
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedBoothForView(booth)}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                  {displayedBooths.map(booth => {
+                    const isActive = booth.status === 'Active';
+                    const isMaintenance = booth.status === 'Under Maintenance';
+                    const statusText = isActive ? 'Active Line' : isMaintenance ? 'Maintenance' : 'Changeover';
+                    const statusTone = isActive ? 'text-[#8a6521]' : isMaintenance ? 'text-amber-800' : 'text-[#777b86]';
+
+                    return (
+                      <div key={booth.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                        {/* Row 1: Booth ID + Status */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                            {booth.id}
                           </span>
-                          <span className="text-[11px] font-mono text-[#777b86]">
-                            ID: {painter.id}
+                          <span className={`font-mono font-bold text-[11px] shrink-0 ${statusTone}`}>
+                            {statusText}
                           </span>
-                          {hasExistingJobs && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-bold flex items-center gap-0.5" title="ERP Protected">
-                              <Lock className="w-2.5 h-2.5" />
-                              <span>{painterJobCards.length} Jobs</span>
+                        </div>
+
+                        {/* Row 2: Booth Name */}
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate" title={booth.name}>
+                          {booth.name}
+                        </div>
+
+                        {/* Row 3: Booth Type + Shift Capacity */}
+                        <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                          <span className="text-[#777b86] truncate">{booth.type}</span>
+                          <span className="font-mono font-bold text-[#17191c] shrink-0">
+                            {(booth.capacityPerShift || 1000).toLocaleString('en-IN')} / shift
+                          </span>
+                        </div>
+
+                        {/* Row 4: Technical Specs + View Details */}
+                        <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                          <span className="font-mono text-[11px] text-[#777b86]">
+                            {booth.airPressureBar || 4.0} Bar • {booth.curingTempC || 60}°C
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBoothForView(booth)}
+                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs shrink-0"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )
+          ) : (
+            /* SUB-VIEW 2: FLOOR PAINTERS & COATING TECHNICIANS */
+            displayedPainters.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
+                <div>Koi Painter current search/filter se match nahi hua.</div>
+                {(searchQuery.trim() || activeFilterCount > 0) && (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* DESKTOP VIEW (>=1024px): 4-Key Zero-Scroll List Table */}
+                <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3 w-[18%]">CODE / ID</th>
+                        <th className="py-2.5 px-3 w-[29%]">PAINTER NAME</th>
+                        <th className="py-2.5 px-2.5 w-[18%]">STATION / BOOTH</th>
+                        <th className="py-2.5 px-2.5 w-[14%] text-right">WORKLOAD</th>
+                        <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                      {displayedPainters.map(painter => {
+                        const activeJobsCount = getPainterActiveJobCount(painter.name);
+                        const isCapped = !canAssignPainter(painter.name);
+
+                        return (
+                          <tr key={painter.id} className="hover:bg-[#fafafb] transition-colors">
+                            <td className="py-2.5 px-3 font-mono font-bold text-xs text-[#c09748]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="px-1.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-bold shrink-0">
+                                  {painter.code}
+                                </span>
+                                <span className="truncate">{painter.id}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={`${painter.name} • ${painter.specialization || 'General Spray Coating'}`}>
+                              {painter.name}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-xs text-[#777b86] truncate" title={painter.boothNo || 'Dynamic'}>
+                              {painter.boothNo || 'Dynamic'}
+                            </td>
+                            <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
+                              <span className={isCapped ? 'text-amber-700' : 'text-[#8a6521]'}>
+                                {activeJobsCount} / 2 Slots
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedPainterForView(painter)}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                  {displayedPainters.map(painter => {
+                    const activeJobsCount = getPainterActiveJobCount(painter.name);
+                    const isCapped = !canAssignPainter(painter.name);
+                    const stats = getPainterPerformanceStats(painter.id);
+
+                    return (
+                      <div key={painter.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
+                        {/* Row 1: Code & ID + Status */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono text-[10px] font-bold shrink-0">
+                              {painter.code}
                             </span>
-                          )}
-                        </div>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-200">
-                          ● Active
-                        </span>
-                      </div>
-
-                      {/* Name & Specialization */}
-                      <h4 className="font-bold text-sm text-[#17191c]">
-                        {painter.name}
-                      </h4>
-                      <div className="text-xs text-[#c09748] font-medium mt-0.5">
-                        {painter.specialization || 'General Spray Coating'}
-                      </div>
-
-                      {/* Station details */}
-                      <div className="mt-2 text-[11px] text-[#777b86] space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <Layers className="w-3.5 h-3.5 text-[#979799]" />
-                          <span>Station: <strong className="text-[#17191c]">{painter.boothNo || 'Dynamic Allocation'}</strong></span>
-                        </div>
-                        {painter.phone && (
-                          <div className="text-[10px] text-[#979799] font-mono">
-                            ☎ {painter.phone}
+                            <span className="font-mono font-bold text-xs text-[#c09748] truncate">
+                              {painter.id}
+                            </span>
                           </div>
-                        )}
-                      </div>
+                          <span className="font-mono font-bold text-[11px] text-[#8a6521] shrink-0">
+                            {painter.status || 'Active'}
+                          </span>
+                        </div>
 
-                      {/* Workload Meter (Max 2 Jobs) */}
-                      <div className="mt-3 p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1.5">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-[#17191c]">Active Workload:</span>
-                          <span className={`font-mono font-bold ${
-                            isCapped ? 'text-amber-700' : 'text-emerald-700'
-                          }`}>
+                        {/* Row 2: Painter Name + Station */}
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">
+                            {painter.name}
+                          </div>
+                          <span className="font-mono text-[11px] text-[#777b86] shrink-0 truncate max-w-[42%]">
+                            {painter.boothNo || 'Dynamic'}
+                          </span>
+                        </div>
+
+                        {/* Row 3: Specialization + Workload */}
+                        <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
+                          <span className="text-[#777b86] truncate">
+                            {painter.specialization || 'General Spray Coating'}
+                          </span>
+                          <span className={`font-mono font-bold shrink-0 ${isCapped ? 'text-amber-700' : 'text-[#8a6521]'}`}>
                             {activeJobsCount} / 2 Slots
                           </span>
                         </div>
 
-                        {/* Visual 2-slot bars */}
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <div className={`h-2 rounded-full transition ${
-                            activeJobsCount >= 1 ? 'bg-[#c09748]' : 'bg-[#e5e7eb]'
-                          }`} />
-                          <div className={`h-2 rounded-full transition ${
-                            activeJobsCount >= 2 ? 'bg-[#c09748]' : 'bg-[#e5e7eb]'
-                          }`} />
-                        </div>
-
-                        <div className="text-[10px] text-right font-medium">
-                          {isCapped ? (
-                            <span className="text-amber-700 font-semibold">⚠️ Floor Max Capacity (2/2)</span>
-                          ) : (
-                            <span className="text-emerald-700">✓ Ready to receive next Job Card</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Performance Quick Summary */}
-                      <div className="mt-2 pt-2 border-t border-[#ececec] flex items-center justify-between text-[10px] text-[#777b86]">
-                        <span>Done: <strong className="text-[#17191c]">{stats.completedJobs}</strong></span>
-                        <span>Pass Rate: <strong className="text-emerald-700">{stats.passRate}%</strong></span>
-                        <span>Rating: <strong className="text-[#8a6521]">★ {stats.rating}</strong></span>
-                      </div>
-                    </div>
-
-                    {/* Bottom Actions */}
-                    <div className="space-y-2 pt-2 border-t border-[#ececec]">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedPainterForDetail(painter)}
-                        className="w-full py-2 px-3 rounded-full bg-[#17191c] hover:bg-[#23272f] text-[#c09748] text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs active:scale-95"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                        <span>View Profile & Job History ({painterJobCards.length}) →</span>
-                      </button>
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingPainter(painter);
-                            setShowPainterModal(true);
-                          }}
-                          className="flex-1 py-1.5 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-                        >
-                          <Edit className="w-3 h-3 text-[#777b86]" />
-                          <span>Edit Profile</span>
-                        </button>
-
-                        {hasExistingJobs ? (
+                        {/* Row 4: Pass Rate & Rating + View Details */}
+                        <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#777b86]">
+                            <span>Pass: <strong className="text-[#8a6521]">{stats.passRate}%</strong></span>
+                            <span>•</span>
+                            <Star className="w-3 h-3 text-[#c09748]" />
+                            <strong className="text-[#17191c]">{stats.rating}</strong>
+                          </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              alert(`Cannot delete "${painter.name}": This technician has ${painterJobCards.length} Job Card(s) in system records. In order to preserve manufacturing audit trails and quality history, deletion is blocked. You can set their status to "On Leave" instead.`);
-                            }}
-                            className="p-1.5 rounded-full text-amber-700 bg-amber-50 hover:bg-amber-100 transition cursor-pointer border border-amber-300"
-                            title={`Protected: ${painterJobCards.length} Job Cards linked`}
+                            onClick={() => setSelectedPainterForView(painter)}
+                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs shrink-0"
                           >
-                            <Lock className="w-3.5 h-3.5 text-amber-700" />
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
                           </button>
-                        ) : painters.length > 1 ? (
-                          <button
-                            type="button"
-                            onClick={() => handleDeletePainter(painter.id, painter.name)}
-                            className="p-1.5 rounded-full text-[#979799] hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                            title="Delete Painter"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        ) : null}
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                    );
+                  })}
+                </div>
+              </>
+            )
+          )}
         </div>
       )}
+      </div>
 
       {/* Modal 1: Log Shift Progress */}
       {showBatchModal && selectedJobCardForProgress && (
@@ -3493,243 +2858,238 @@ export const JobCardsView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Store Material Requisition (MRN) Details Popup */}
-      {selectedReqForView && (
-        <div 
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
-          onClick={() => setSelectedReqForView(null)}
-        >
-          <div 
-            className="bg-white rounded-[24px] max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 text-xs max-h-[90vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150"
-            onClick={e => e.stopPropagation()}
+      {/* Modal: Store Material Requisition (MRN) Details Popup — Universal PK-OS Modal */}
+      {selectedReqForView && (() => {
+        const req = selectedReqForView;
+        const isDispatched = req.status === 'Dispatched by Store';
+        const isDiscrepant = req.status === 'Discrepancy Flagged';
+        const isReceived = req.status === 'Received by Production';
+
+        const statusBadge = isDiscrepant
+          ? { label: req.status, tone: 'rose' as const }
+          : isReceived
+            ? { label: req.status, tone: 'gold' as const }
+            : isDispatched
+              ? { label: req.status, tone: 'neutral' as const }
+              : { label: req.status, tone: 'amber' as const };
+
+        const mergedLines: Array<{
+          itemName: string;
+          rawCategory: RequisitionLineItem['category'];
+          partCode: string;
+          requestedQty: number;
+          issuedQty: number;
+          uom: string;
+        }> = [];
+        (req.requisitionLines || []).forEach((l: RequisitionLineItem) => {
+          if (l.category === 'COMPANY_CONSUMABLE') {
+            const existing = mergedLines.find(
+              x =>
+                x.rawCategory === 'COMPANY_CONSUMABLE' &&
+                x.itemName.trim().toLowerCase() === String(l.itemName || '').trim().toLowerCase() &&
+                x.uom === l.uom
+            );
+            if (existing) {
+              existing.requestedQty = Number((existing.requestedQty + Number(l.requestedQty || 0)).toFixed(2));
+              existing.issuedQty = Number((existing.issuedQty + Number(l.issuedQty || 0)).toFixed(2));
+              return;
+            }
+          }
+          mergedLines.push({
+            itemName: l.itemName,
+            rawCategory: l.category,
+            partCode: (l.partCode || l.itemCode || '').trim(),
+            requestedQty: Number(l.requestedQty || 0),
+            issuedQty: Number(l.issuedQty || 0),
+            uom: l.uom || req.uom
+          });
+        });
+
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'item', label: 'MATERIAL DESCRIPTION', align: 'left' },
+          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'req', label: 'DEMANDED', align: 'right', widthClass: 'w-24', mono: true },
+          { key: 'iss', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
+
+        const rows: RecordDetailTableRow[] =
+          mergedLines.length > 0
+            ? mergedLines.map((line, i) => ({
+                id: String(i + 1),
+                cells: {
+                  sr: i + 1,
+                  item: line.itemName,
+                  code: line.partCode || '-',
+                  req: line.requestedQty.toLocaleString('en-IN'),
+                  iss: line.issuedQty.toLocaleString('en-IN'),
+                  unit: line.uom
+                },
+                mobileTitle: line.itemName,
+                mobileSubcode: line.partCode || (line.rawCategory === 'COMPANY_CONSUMABLE' ? 'Company Consumable' : 'Party Substrate'),
+                mobileQty: `Req: ${line.requestedQty.toLocaleString('en-IN')} ${line.uom}`,
+                mobileSubQty: `Issued: ${line.issuedQty.toLocaleString('en-IN')} ${line.uom}`
+              }))
+            : [
+                {
+                  id: '1',
+                  cells: {
+                    sr: 1,
+                    item: req.partDescription || 'Coating Line Material',
+                    code: req.partCode || '-',
+                    req: Number(req.requestedQty || 0).toLocaleString('en-IN'),
+                    iss: Number(req.issuedQty || 0).toLocaleString('en-IN'),
+                    unit: req.uom
+                  },
+                  mobileTitle: req.partDescription || 'Coating Line Material',
+                  mobileSubcode: req.partCode || 'Coating Line Material',
+                  mobileQty: `Req: ${Number(req.requestedQty || 0).toLocaleString('en-IN')} ${req.uom}`,
+                  mobileSubQty: `Issued: ${Number(req.issuedQty || 0).toLocaleString('en-IN')} ${req.uom}`
+                }
+              ];
+
+        const footerSummaryRows: RecordDetailFooterRow[] = [
+          {
+            label: 'Total Demanded Quantity',
+            qty: Number(req.requestedQty || 0).toLocaleString('en-IN'),
+            unit: req.uom,
+            highlighted: true
+          },
+          ...(req.receivedQty !== undefined
+            ? [
+                {
+                  label: 'Physical Floor Received',
+                  qty: Number(req.receivedQty).toLocaleString('en-IN'),
+                  unit: req.uom
+                }
+              ]
+            : [])
+        ];
+
+        const groupedPainters =
+          req.painterDemands && req.painterDemands.length > 0
+            ? groupPainterDemandsByPainter(req.painterDemands)
+            : [];
+
+        const shortPriority = req.urgency?.includes('High')
+          ? 'High'
+          : req.urgency?.includes('Urgent')
+            ? 'Urgent'
+            : 'Normal';
+        const priorityTone = req.urgency?.includes('High')
+          ? ('rose' as const)
+          : req.urgency?.includes('Urgent')
+            ? ('amber' as const)
+            : ('default' as const);
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedReqForView(null)}
+            title="Store Material Demand (MRN)"
+            refNo={req.mrnNo}
+            statusBadge={statusBadge}
+            badges={[
+              { label: req.woNo ? `WO: ${req.woNo}` : req.jobCardNo, tone: 'neutral' },
+              { label: `${req.plant} Unit`, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Job Card No.', value: req.jobCardNo, mono: true, tone: 'gold' },
+              { label: 'Store MIN Slip', value: req.issuedSlipNo || 'Pending Issue', mono: true, tone: req.issuedSlipNo ? 'default' : 'amber' },
+              { label: 'Demand Date', value: formatDateDDMMYYYY(req.date), mono: true },
+              { label: 'Demand Time', value: req.time || '-', mono: true }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: req.customer },
+              { label: 'Priority / Shift', value: `${shortPriority} • ${req.requiredShift || 'Day'}`, tone: priorityTone },
+              { label: 'Source GRNs', value: req.sourceGrnNo || 'Direct Stock', mono: Boolean(req.sourceGrnNo) }
+            ]}
+            tableTitle={`Demanded Materials (${rows.length})`}
+            tableTotalLabel={`${rows.length} Item${rows.length === 1 ? '' : 's'}`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={footerSummaryRows}
+            signoffs={[
+              { label: 'Raised By (Production)', value: req.requestedBy || 'Production' },
+              ...(req.storeInchargeName ? [{ label: 'Issued By (Store)', value: req.storeInchargeName }] : []),
+              ...(req.receivedBy ? [{ label: 'Received By (Floor)', value: req.receivedBy }] : [])
+            ]}
+            remarks={req.productionRemarks}
+            remarksLabel="Floor Notes & Remarks"
+            actions={
+              isDispatched
+                ? [
+                    {
+                      label: 'Accept Floor Custody',
+                      icon: <PackageCheck className="w-3.5 h-3.5" />,
+                      variant: 'gold',
+                      onClick: () => {
+                        setSelectedReqForView(null);
+                        handleOpenAcceptModal(req);
+                      }
+                    }
+                  ]
+                : []
+            }
           >
-            {/* Header */}
-            <div className="flex justify-between items-start pb-3 border-b border-[#ececec]">
-              <div>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold">
-                  STORE REQUISITION & FLOOR HANDSHAKE
-                </span>
-                <h3 className="text-lg font-serif font-normal text-[#17191c] mt-1 flex items-center gap-2">
-                  <span>{selectedReqForView.mrnNo}</span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                    selectedReqForView.status === 'Pending Store Issue'
-                      ? 'bg-amber-50 text-amber-900 border-amber-300'
-                      : selectedReqForView.status === 'Dispatched by Store'
-                      ? 'bg-blue-50 text-blue-900 border-blue-200'
-                      : selectedReqForView.status === 'Received by Production'
-                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                      : 'bg-rose-50 text-rose-900 border-rose-300'
-                  }`}>
-                    {selectedReqForView.status}
-                  </span>
-                </h3>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setSelectedReqForView(null)}
-                className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Section 1: Target Job Card & Customer */}
-            <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-              <span className="text-[10px] font-mono uppercase font-bold text-[#777b86] block">
-                Target Production Job Card & Customer
-              </span>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <span className="text-[#777b86] block text-[10px]">Job Card No:</span>
-                  <strong className="font-mono text-[#17191c] text-sm">{selectedReqForView.jobCardNo}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86] block text-[10px]">Work Order Ref:</span>
-                  <strong className="font-mono text-[#8a6521] text-sm">WO: {selectedReqForView.woNo}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86] block text-[10px]">Customer / Party:</span>
-                  <strong className="text-[#17191c]">{selectedReqForView.customer}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86] block text-[10px]">Plant Unit:</span>
-                  <strong className="text-[#17191c]">{selectedReqForView.plant}</strong>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Material Specifications & Exact Quantity */}
-            <div className="p-3.5 rounded-[16px] bg-white border border-[#ececec] space-y-2.5">
-              <span className="text-[10px] font-mono uppercase font-bold text-[#8a6521] block">
-                Material Specifications & Dispatched Quantities
-              </span>
-              
-              <div className="space-y-1">
-                <div className="text-sm font-bold text-[#17191c]">{selectedReqForView.partDescription}</div>
-                <div className="flex items-center gap-2 font-mono text-[11px] text-[#777b86]">
-                  <span>Item Code: <strong className="text-[#17191c]">{selectedReqForView.partCode}</strong></span>
-                  {selectedReqForView.colorName && (
-                    <span>• Shade: <strong className="text-[#8a6521]">{selectedReqForView.colorName}</strong></span>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 font-mono">
-                <div className="p-2.5 rounded-[12px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[9.5px] uppercase text-[#777b86] font-bold block">Demanded Qty</span>
-                  <span className="text-base font-bold text-[#17191c]">{selectedReqForView.requestedQty} {selectedReqForView.uom}</span>
-                  <span className="text-[9px] text-[#777b86] block mt-0.5">By {selectedReqForView.requestedBy ? selectedReqForView.requestedBy.split(' ')[0] : 'User'}</span>
-                </div>
-
-                <div className="p-2.5 rounded-[12px] bg-[#faf7ed] border border-[#f4e5be]">
-                  <span className="text-[9.5px] uppercase text-[#8a6521] font-bold block">Store Issued Qty</span>
-                  <span className="text-base font-bold text-[#8a6521]">
-                    {selectedReqForView.issuedQty !== undefined
-                      ? `${selectedReqForView.issuedQty} ${selectedReqForView.uom}`
-                      : 'Pending Transfer'}
-                  </span>
-                  <span className="text-[9px] text-[#8a6521] block mt-0.5">
-                    Slip: {selectedReqForView.issuedSlipNo || 'Pending'}
-                  </span>
-                </div>
-
-                <div className="p-2.5 rounded-[12px] bg-white border border-[#ececec] col-span-2 sm:col-span-1">
-                  <span className="text-[9.5px] uppercase text-[#777b86] font-bold block">Physical Received</span>
-                  <span className={`text-base font-bold ${selectedReqForView.receivedQty ? 'text-emerald-700' : 'text-[#979799]'}`}>
-                    {selectedReqForView.receivedQty !== undefined ? `${selectedReqForView.receivedQty} ${selectedReqForView.uom}` : 'Not Recd'}
-                  </span>
-                  <span className="text-[9px] text-[#777b86] block mt-0.5">
-                    {selectedReqForView.receivedBy ? `By ${selectedReqForView.receivedBy.split(' ')[0]}` : 'Pending Handshake'}
-                  </span>
-                </div>
-              </div>
-              {selectedReqForView.requisitionLines && selectedReqForView.requisitionLines.length > 0 && (
-                <div className="pt-2 border-t border-[#ececec] space-y-1.5">
-                  <span className="text-[10px] font-mono uppercase font-bold text-[#777b86] block">
-                    Exact Consolidated Store Release Lines
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectedReqForView.requisitionLines.map((rl, rIdx) => (
-                      <span
-                        key={rl.id || rIdx}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono border ${
-                          rl.category === 'COMPANY_CONSUMABLE'
-                            ? 'bg-blue-50/70 border-blue-200 text-blue-900'
-                            : 'bg-[#faf7ed] border-[#f4e5be] text-[#8a6521]'
-                        }`}
-                      >
-                        {rl.itemName}: <strong>{rl.requestedQty} {rl.uom}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {selectedReqForView.painterDemands && selectedReqForView.painterDemands.length > 0 && (
-                <div className="pt-2 border-t border-[#ececec] space-y-2">
-                  <span className="text-[10px] font-mono uppercase font-bold text-[#8a6521] block">
-                    Painter-Wise Floor Demand Report ({selectedReqForView.painterDemands.length} Painter{selectedReqForView.painterDemands.length > 1 ? 's' : ''})
-                  </span>
-                  <div className="space-y-1.5">
-                    {selectedReqForView.painterDemands.map((pd, pIdx) => (
-                      <div key={pd.assignmentId || pIdx} className="p-2.5 rounded-[12px] bg-[#fafafb] border border-[#ececec] space-y-1 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-[#17191c]">
-                            {pd.painterName} <span className="font-mono text-[10.5px] text-[#777b86]">({pd.boothNumber})</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono text-[10.5px] font-bold">
-                            Party: {pd.partDescription || pd.partCode} • {pd.partyTargetQty.toLocaleString('en-IN')} Pcs
-                          </span>
-                        </div>
-                        {pd.companyMaterials && pd.companyMaterials.length > 0 && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {pd.companyMaterials.map((cm, cmIdx) => (
-                              <span key={cmIdx} className="px-2 py-0.5 rounded-full bg-white border border-[#ececec] text-[10px] font-mono text-[#17191c]">
-                                {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
+            {(groupedPainters.length > 0 || isReceived || req.status === 'Pending Store Issue') && (
+              <div className="space-y-3">
+                {groupedPainters.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                      Painter-Wise Allocation ({groupedPainters.length} Painter{groupedPainters.length > 1 ? 's' : ''})
+                    </span>
+                    <div className="border border-[#ececec] rounded-[16px] divide-y divide-[#ececec] bg-[#fafafb]">
+                      {groupedPainters.map(gp => (
+                        <div key={gp.painterKey} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="text-[#17191c]">
+                            <strong>{gp.painterName}</strong>
+                            <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
+                            {gp.partyBreakdownLabel && (
+                              <span className="text-[#777b86] ml-2">
+                                • <strong className="text-[#8a6521]">{gp.partyBreakdownLabel}</strong>
                               </span>
-                            ))}
+                            )}
                           </div>
-                        )}
-                      </div>
-                    ))}
+                          {gp.companyMaterials.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {gp.companyMaterials.map((cm, cmi) => (
+                                <span key={cmi} className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10px] font-mono text-[#17191c]">
+                                  {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
 
-            {/* Section 3: Store Dispatch & Receipt Verification Details */}
-            <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
-              <span className="text-[10px] font-mono uppercase font-bold text-[#777b86] block">
-                Dispatch Slip & Verification Log
-              </span>
-              <div className="grid grid-cols-2 gap-3 text-[11px] font-mono">
-                <div>
-                  <span className="text-[#777b86] block">Store Issue Slip (MIN):</span>
-                  <strong className="text-blue-700">{selectedReqForView.issuedSlipNo || 'Pending Issue Slip'}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86] block">Source Inward Lot / GRN:</span>
-                  <strong className="text-[#17191c]">{selectedReqForView.sourceGrnNo || 'Direct Stock'}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86] block">Requisition Raised At:</span>
-                  <strong className="text-[#17191c]">{selectedReqForView.date} {selectedReqForView.time}</strong>
-                </div>
-                <div>
-                  <span className="text-[#777b86] block">Urgency / Shift:</span>
-                  <strong className="text-rose-700">{selectedReqForView.urgency} ({selectedReqForView.requiredShift})</strong>
-                </div>
-              </div>
+                {isReceived && (
+                  <div className="p-3 rounded-[14px] bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-xs flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-[#c09748] shrink-0" />
+                    <span>
+                      Floor custody accepted by <strong>{req.receivedBy}</strong> ({req.receivedQty} {req.uom} active in Job Card WIP).
+                    </span>
+                  </div>
+                )}
 
-              {selectedReqForView.productionRemarks && (
-                <div className="text-[11px] text-[#777b86] pt-1.5 border-t border-[#ececec]">
-                  Floor Notes: <strong className="text-[#17191c] font-sans">{selectedReqForView.productionRemarks}</strong>
-                </div>
-              )}
-            </div>
-
-            {/* Section 4: Status Guidance & Instant Accept Action */}
-            {selectedReqForView.status === 'Dispatched by Store' && (
-              <div className="p-3 rounded-[14px] bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <PackageCheck className="w-4 h-4 text-blue-700 shrink-0" />
-                  <span>Store has dispatched <strong>{selectedReqForView.issuedQty || selectedReqForView.requestedQty} {selectedReqForView.uom}</strong>. Please verify physical trolley and accept.</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const req = selectedReqForView;
-                    setSelectedReqForView(null);
-                    handleOpenAcceptModal(req);
-                  }}
-                  className="px-4 py-2 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-xs cursor-pointer transition shrink-0 flex items-center gap-1.5 active:scale-95"
-                >
-                  <PackageCheck className="w-3.5 h-3.5" />
-                  <span>Accept Custody</span>
-                </button>
+                {req.status === 'Pending Store Issue' && (
+                  <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                    <span>
+                      Requisition is pending at Central Store. Storekeeper will pick and dispatch material with a MIN slip.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
-
-            {selectedReqForView.status === 'Received by Production' && (
-              <div className="p-3 rounded-[14px] bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>
-                  ✓ Floor custody accepted by <strong>{selectedReqForView.receivedBy}</strong> ({selectedReqForView.receivedQty} {selectedReqForView.uom} active in Job Card WIP).
-                </span>
-              </div>
-            )}
-
-            {selectedReqForView.status === 'Pending Store Issue' && (
-              <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
-                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
-                <span>
-                  Requisition is pending at Central Store. Storekeeper will pick and dispatch material with a MIN slip.
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+          </RecordDetailsModal>
+        );
+      })()}
 
       {/* Modal 6: Floor Custody Verification & Acceptance Handshake */}
       {showAcceptModal && selectedReqForAccept && (
@@ -3854,14 +3214,6 @@ export const JobCardsView: React.FC = () => {
                 >
                   <PackageCheck className="w-4 h-4" />
                   <span>Acknowledge Custody</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAcceptAndOpenPir}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-[#17191c] hover:bg-black text-[#c09748] font-bold shadow-xs cursor-pointer transition flex items-center justify-center gap-1.5 active:scale-95"
-                >
-                  <Sparkles className="w-4 h-4 text-[#c09748]" />
-                  <span>✓ Accept & Generate PIR Report</span>
                 </button>
               </div>
             </form>
@@ -4383,18 +3735,6 @@ export const JobCardsView: React.FC = () => {
       })()}
 
       {/* ====================================================================== */}
-      {/* MODAL 10B: PRE-PRODUCTION INSPECTION (PIR / PRE-SPRAY CHECK) MODAL     */}
-      {/* ====================================================================== */}
-      <PreProductionInspectionModal
-        isOpen={showPirModal}
-        onClose={() => {
-          setShowPirModal(false);
-          setSelectedJcForPir(null);
-        }}
-        jobCard={selectedJcForPir}
-      />
-
-      {/* ====================================================================== */}
       {/* MODAL 11: FPA (FIRST PART APPROVAL) GOLDEN SAMPLE TEST MODAL           */}
       {/* ====================================================================== */}
       <FPAModal
@@ -4625,6 +3965,457 @@ export const JobCardsView: React.FC = () => {
           return res;
         }}
       />
+
+      {/* Master Job Card / Priority Order View Details Modal */}
+      {selectedPriorityForView && (() => {
+        const prio = selectedPriorityForView;
+        const {
+          masterCard,
+          totalLotQty,
+          inwardPartsList,
+          activeJcAssignments,
+          expiredJcAssignmentsCount,
+          assignedPaintersCount,
+          completedOkQty,
+          isFpaApproved,
+          jcIpqcCount
+        } = resolvePriorityMeta(prio);
+        const isP1 = prio.priorityLevel === 'P1_URGENT';
+        const isP2 = prio.priorityLevel === 'P2_HIGH';
+        const isHold = prio.priorityLevel === 'HOLD';
+        const unit = prio.uom || 'Pcs';
+
+        const statusBadge = isP1
+          ? { label: 'P1 Critical', tone: 'rose' as const }
+          : isP2
+            ? { label: 'P2 High', tone: 'amber' as const }
+            : isHold
+              ? { label: 'On Hold', tone: 'neutral' as const }
+              : { label: 'P3 Standard', tone: 'gold' as const };
+
+        const columns: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+          { key: 'desc', label: 'PART DESCRIPTION', align: 'left' },
+          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'qty', label: 'TARGET QTY', align: 'right', widthClass: 'w-28', mono: true, emphasis: 'gold' }
+        ];
+
+        const rows: RecordDetailTableRow[] = inwardPartsList.map((part, idx) => ({
+          id: `${part.partCode}-${idx}`,
+          cells: {
+            sr: idx + 1,
+            desc: part.partDescription || prio.partDescription,
+            code: part.partCode || '-',
+            qty: `${Number(part.targetQty || 0).toLocaleString('en-IN')} ${unit}`
+          },
+          mobileTitle: part.partDescription || prio.partDescription,
+          mobileSubcode: part.partCode || 'Substrate',
+          mobileQty: `${Number(part.targetQty || 0).toLocaleString('en-IN')} ${unit}`,
+          mobileSubQty: 'Target'
+        }));
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedPriorityForView(null)}
+            title="Master Job Card & Priority"
+            refNo={masterCard ? masterCard.jobCardNo : prio.id}
+            statusBadge={statusBadge}
+            badges={[
+              { label: prio.status === 'Priority Assigned' ? 'Pending Launch' : prio.status, tone: masterCard ? 'gold' : 'amber' },
+              { label: `${prio.plant} Unit`, tone: 'neutral' },
+              ...(expiredJcAssignmentsCount > 0 ? [{ label: `${expiredJcAssignmentsCount} Expired`, tone: 'rose' as const }] : [])
+            ]}
+            heroSlots={[
+              { label: 'Target Date', value: formatDateDDMMYYYY(prio.targetDate), mono: true },
+              { label: 'GRN Ref', value: prio.grnNo || '-', mono: true },
+              { label: 'Challan No.', value: prio.challanNo || '-', mono: true },
+              { label: 'Total Quantity', value: `${totalLotQty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Customer / Party', value: prio.customer },
+              { label: 'Painters Assigned', value: `${assignedPaintersCount} Assigned`, mono: true },
+              { label: 'OK Completed', value: `${completedOkQty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: completedOkQty > 0 ? 'gold' : 'default' }
+            ]}
+            tableTitle={`Parts & Substrates (${rows.length})`}
+            tableTotalLabel={`${rows.length} Part${rows.length === 1 ? '' : 's'}`}
+            columns={columns}
+            rows={rows}
+            footerSummaryRows={[
+              {
+                label: 'Total Order Quantity',
+                qty: totalLotQty.toLocaleString('en-IN'),
+                unit,
+                highlighted: true
+              }
+            ]}
+            remarks={prio.plantHeadRemarks}
+            remarksLabel="Plant Head Directive"
+            actions={[
+              {
+                label: masterCard ? 'Open Job Card' : 'Launch Job Card',
+                icon: masterCard ? <CheckCircle className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => {
+                  setSelectedPriorityForView(null);
+                  if (masterCard) {
+                    setSelectedJobCardForView(masterCard);
+                    setShowJobCardModal(true);
+                  } else {
+                    handleLaunchJobCardFromPriority(prio);
+                  }
+                }
+              },
+              ...(masterCard
+                ? [
+                    {
+                      label: 'Download PDF',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      variant: 'primary' as const,
+                      onClick: () =>
+                        downloadStandardJobCardPdf(masterCard, {
+                          assignments: painterAssignments,
+                          materialLogs: assignmentMaterialLogs,
+                          requisitions: materialRequisitions
+                        })
+                    },
+                    {
+                      label: 'Delete Card',
+                      icon: <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
+                      variant: 'secondary' as const,
+                      onClick: () => {
+                        if (window.confirm(`Are you sure you want to permanently delete Job Card ${masterCard.jobCardNo}?`)) {
+                          deleteJobCard(masterCard.jobCardNo);
+                          setSelectedPriorityForView(null);
+                          setToastMessage(`✓ Job Card ${masterCard.jobCardNo} permanently deleted.`);
+                          setTimeout(() => setToastMessage(null), 3500);
+                        }
+                      }
+                    }
+                  ]
+                : [])
+            ]}
+          >
+            {masterCard && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedJcForFpa(masterCard);
+                      setShowFpaModal(true);
+                    }}
+                    className={`px-3 py-1 rounded-full text-[11px] font-mono font-semibold border cursor-pointer transition ${
+                      isFpaApproved
+                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                        : 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4] hover:bg-[#e5e7eb]'
+                    }`}
+                  >
+                    Gate 1: FPA {isFpaApproved ? '(Approved)' : '(Pending)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedJcForIpqc(masterCard);
+                      setShowIpqcModal(true);
+                    }}
+                    className="px-3 py-1 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#17191c] border border-[#ececec] text-[11px] font-mono font-semibold cursor-pointer transition"
+                  >
+                    Gate 2: IPQC ({jcIpqcCount})
+                  </button>
+                </div>
+
+                {activeJcAssignments.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+                      Active Painter Tasks ({activeJcAssignments.length})
+                    </span>
+                    <div className="border border-[#ececec] rounded-[16px] bg-white divide-y divide-[#ececec]">
+                      {activeJcAssignments.map(asg => {
+                        const remQty = Math.max(
+                          0,
+                          Number(asg.dailyTargetQty || 0) -
+                            Number(asg.actualCompletedQty || 0) -
+                            Number(asg.scrapQty || 0)
+                        );
+                        return (
+                          <div key={asg.id} className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-bold text-[#8a6521] text-[11px]">
+                                  {asg.assignmentId || asg.id}
+                                </span>
+                                <strong className="text-[#17191c]">{asg.painterName}</strong>
+                                <span className="text-[11px] text-[#777b86] font-mono">
+                                  • {asg.boothNumber}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#777b86]">
+                                {asg.partDescription || asg.partCode || 'Coating Task'} • Done:{' '}
+                                <strong className="text-[#8a6521] font-mono">{asg.actualCompletedQty || 0}</strong> /{' '}
+                                <strong className="text-[#17191c] font-mono">{asg.dailyTargetQty} {unit}</strong>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  downloadStandardJobCardPdf(masterCard, {
+                                    assignments: painterAssignments,
+                                    materialLogs: assignmentMaterialLogs,
+                                    requisitions: materialRequisitions,
+                                    focusedPainterName: asg.painterName
+                                  })
+                                }
+                                className="h-7 px-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>PDF</span>
+                              </button>
+                              {remQty > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setReassigningAssignment(asg)}
+                                  className="h-7 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                                >
+                                  <ArrowRightLeft className="w-3 h-3 text-[#c09748]" />
+                                  <span>Reassign</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </RecordDetailsModal>
+        );
+      })()}
+
+      {/* Spray Booth / Painting Line Details Modal */}
+      {selectedBoothForView && (() => {
+        const booth = paintingBooths.find(b => b.id === selectedBoothForView.id) || selectedBoothForView;
+        const isActive = booth.status === 'Active';
+        const isMaintenance = booth.status === 'Under Maintenance';
+        const statusBadge = isActive
+          ? { label: 'Active Line', tone: 'gold' as const }
+          : isMaintenance
+            ? { label: 'Maintenance', tone: 'amber' as const }
+            : { label: 'Changeover', tone: 'neutral' as const };
+
+        const bNameLower = (booth.name || '').toLowerCase();
+        const boothAssignments = painterAssignments.filter(a => {
+          const bn = (a.boothNumber || '').toLowerCase();
+          return Boolean(bn) && (bn.includes(bNameLower) || bNameLower.includes(bn) || bn.includes((booth.id || '').toLowerCase()));
+        });
+
+        const columns: RecordDetailTableColumn[] = boothAssignments.length > 0 ? [
+          { key: 'asg', label: 'TASK ID', align: 'left', widthClass: 'w-28', mono: true, emphasis: 'gold' },
+          { key: 'jc', label: 'JOB CARD / PAINTER', align: 'left' },
+          { key: 'part', label: 'PART / COLOR', align: 'left', widthClass: 'w-40' },
+          { key: 'qty', label: 'PROGRESS', align: 'right', widthClass: 'w-28', mono: true }
+        ] : [];
+
+        const rows: RecordDetailTableRow[] = boothAssignments.map(asg => ({
+          id: asg.id,
+          cells: {
+            asg: asg.assignmentId || asg.id,
+            jc: `${asg.jobCardNo} • ${asg.painterName}`,
+            part: asg.partDescription || asg.partCode || asg.color || '-',
+            qty: `${Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')} / ${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')}`
+          },
+          mobileTitle: `${asg.jobCardNo} • ${asg.painterName}`,
+          mobileSubcode: asg.assignmentId || asg.id,
+          mobileQty: `${Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')} / ${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')}`,
+          mobileSubQty: asg.status || 'Active'
+        }));
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedBoothForView(null)}
+            title="Spray Booth & Line Specs"
+            refNo={booth.id}
+            statusBadge={statusBadge}
+            badges={[
+              { label: `${booth.plant} Unit`, tone: 'neutral' },
+              { label: booth.type, tone: 'neutral' }
+            ]}
+            heroSlots={[
+              { label: 'Line Name', value: booth.name },
+              { label: 'Capacity / Shift', value: `${(booth.capacityPerShift || 1000).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' },
+              { label: 'Air Pressure', value: `${booth.airPressureBar || 4.0} Bar`, mono: true },
+              { label: 'Curing Temp', value: `${booth.curingTempC || 60}°C`, mono: true }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Assigned Technician(s)', value: getBoothPrimaryTechLabel(booth), tone: 'gold' },
+              { label: 'Line Type', value: booth.type },
+              { label: 'Floor Tasks Linked', value: `${boothAssignments.length} Tasks`, mono: true }
+            ]}
+            tableTitle={boothAssignments.length > 0 ? `Floor Tasks on Booth (${boothAssignments.length})` : undefined}
+            tableTotalLabel={boothAssignments.length > 0 ? `${boothAssignments.length} Task${boothAssignments.length === 1 ? '' : 's'}` : undefined}
+            columns={columns}
+            rows={rows}
+            remarks={booth.notes}
+            remarksLabel="Booth Technical Notes"
+            actions={[
+              ...(isActive && !isPlantDayClosed
+                ? [
+                    {
+                      label: 'Request MRN',
+                      icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        setSelectedBoothForView(null);
+                        handleOpenRequisitionModal(undefined, booth.name);
+                      }
+                    }
+                  ]
+                : []),
+              {
+                label: 'Toggle Status',
+                icon: <Settings className="w-3.5 h-3.5" />,
+                variant: 'primary',
+                onClick: () => toggleBoothStatus(booth.id)
+              },
+              {
+                label: 'Edit Booth',
+                icon: <Edit className="w-3.5 h-3.5" />,
+                variant: 'primary',
+                onClick: () => {
+                  setSelectedBoothForView(null);
+                  setEditingBooth(booth);
+                  setShowBoothModal(true);
+                }
+              },
+              ...(paintingBooths.length > 1
+                ? [
+                    {
+                      label: 'Delete Booth',
+                      icon: <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
+                      variant: 'secondary' as const,
+                      onClick: () => {
+                        handleDeleteBooth(booth.id, booth.name);
+                        setSelectedBoothForView(null);
+                      }
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        );
+      })()}
+
+      {/* Floor Painter & Coating Technician Details Modal */}
+      {selectedPainterForView && (() => {
+        const painter = painters.find(p => p.id === selectedPainterForView.id) || selectedPainterForView;
+        const activeJobsCount = getPainterActiveJobCount(painter.name);
+        const isCapped = !canAssignPainter(painter.name);
+        const stats = getPainterPerformanceStats(painter.id);
+        const painterJobCards = getPainterLinkedJobCards(painter);
+        const hasExistingJobs = painterJobCards.length > 0;
+
+        const columns: RecordDetailTableColumn[] = painterJobCards.length > 0 ? [
+          { key: 'jc', label: 'JOB CARD NO', align: 'left', widthClass: 'w-36', mono: true, emphasis: 'gold' },
+          { key: 'customer', label: 'CUSTOMER / PARTY', align: 'left' },
+          { key: 'part', label: 'PART & COLOR', align: 'left', widthClass: 'w-44' },
+          { key: 'qty', label: 'QTY / STATUS', align: 'right', widthClass: 'w-32', mono: true }
+        ] : [];
+
+        const rows: RecordDetailTableRow[] = painterJobCards.map(jc => ({
+          id: jc.jobCardNo,
+          cells: {
+            jc: jc.jobCardNo,
+            customer: jc.customer,
+            part: `${jc.partDescription || jc.partCode || '-'} (${jc.color || '-'})`,
+            qty: `${Number(jc.goodQty || 0).toLocaleString('en-IN')} / ${Number(jc.targetQty || 0).toLocaleString('en-IN')} • ${jc.status}`
+          },
+          mobileTitle: `${jc.jobCardNo} • ${jc.customer}`,
+          mobileSubcode: `${jc.partDescription || jc.partCode || '-'} (${jc.color || '-'})`,
+          mobileQty: `${Number(jc.goodQty || 0).toLocaleString('en-IN')} / ${Number(jc.targetQty || 0).toLocaleString('en-IN')}`,
+          mobileSubQty: jc.status
+        }));
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedPainterForView(null)}
+            title="Painter & Technician Dossier"
+            refNo={`${painter.code} • ${painter.id}`}
+            statusBadge={{
+              label: painter.status || 'Active',
+              tone: painter.status && painter.status !== 'Active' ? 'amber' : 'gold'
+            }}
+            badges={[
+              { label: `${painter.boothNo || 'Dynamic'} Station`, tone: 'neutral' },
+              { label: painter.shift || 'Day Shift', tone: 'neutral' },
+              { label: `${activeJobsCount}/2 Active Slots`, tone: isCapped ? 'amber' : 'gold' }
+            ]}
+            heroSlots={[
+              { label: 'Technician Name', value: painter.name },
+              { label: 'Active Workload', value: `${activeJobsCount} / 2 Slots`, mono: true, tone: isCapped ? 'amber' : 'gold' },
+              { label: 'QA Pass Rate', value: `${stats.passRate}%`, mono: true, tone: 'gold' },
+              { label: 'Floor Rating', value: `${stats.rating} / 5.0`, mono: true, tone: 'gold' }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Specialization', value: painter.specialization || 'General Spray Coating' },
+              { label: 'Assigned Station', value: painter.boothNo || 'Dynamic' },
+              { label: 'Phone / Contact', value: painter.phone || 'Not Recorded', mono: true },
+              { label: 'Completed Jobs', value: `${stats.completedJobs}`, mono: true },
+              { label: 'Linked Job Cards', value: `${painterJobCards.length}`, mono: true },
+              { label: 'Unit / Plant', value: painter.plant || activePlant }
+            ]}
+            tableTitle={painterJobCards.length > 0 ? `Linked Job Cards (${painterJobCards.length})` : undefined}
+            tableTotalLabel={painterJobCards.length > 0 ? `${painterJobCards.length} Card${painterJobCards.length === 1 ? '' : 's'}` : undefined}
+            columns={columns}
+            rows={rows}
+            actions={[
+              {
+                label: 'Full Ledger View',
+                icon: <Eye className="w-3.5 h-3.5" />,
+                variant: 'gold',
+                onClick: () => {
+                  setSelectedPainterForView(null);
+                  setSelectedPainterForDetail(painter);
+                }
+              },
+              {
+                label: 'Edit Painter',
+                icon: <Edit className="w-3.5 h-3.5" />,
+                variant: 'primary',
+                onClick: () => {
+                  setSelectedPainterForView(null);
+                  setEditingPainter(painter);
+                  setShowPainterModal(true);
+                }
+              },
+              ...(painters.length > 1
+                ? [
+                    {
+                      label: hasExistingJobs ? `Locked (${painterJobCards.length})` : 'Delete Painter',
+                      icon: hasExistingJobs ? <Lock className="w-3.5 h-3.5 text-amber-700" /> : <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
+                      variant: 'secondary' as const,
+                      onClick: () => {
+                        if (hasExistingJobs) {
+                          alert(`Cannot delete "${painter.name}": This technician has ${painterJobCards.length} Job Card(s) in system records. Set their status to "On Leave" instead.`);
+                          return;
+                        }
+                        handleDeletePainter(painter.id, painter.name);
+                        setSelectedPainterForView(null);
+                      }
+                    }
+                  ]
+                : [])
+            ]}
+          />
+        );
+      })()}
     </div>
   );
 };
