@@ -528,7 +528,7 @@ export const OQCModal: React.FC<OQCModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="max-h-[400px] sm:max-h-[320px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                    <div className="max-h-[400px] sm:max-h-[320px] overflow-y-auto overscroll-auto divide-y divide-[#f2f2f3]">
                       {visualItems.map(param => {
                         const isOk = param[activeVisualSample] === 'Pass';
                         const failedSamples = (['s1', 's2', 's3', 's4', 's5'] as const)

@@ -1366,7 +1366,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                         </button>
                       </div>
 
-                      <div className="max-h-[580px] sm:max-h-[360px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                      <div className="divide-y divide-[#f2f2f3]">
                         {[
                           { key: 'bubble' as keyof FPAVisualCheckRow, title: 'Bubble', desc: 'Solvent pop / air traps' },
                           { key: 'dustSpot' as keyof FPAVisualCheckRow, title: 'Dust Spot', desc: 'Particle nibs / contamination' },

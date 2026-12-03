@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Fix Inner Checklist Scroll Trapping Across QC Modals (`FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx`: Removed unnecessary `max-h-[580px] sm:max-h-[360px] overflow-y-auto overscroll-contain` wrapper on 6-row `Visual Audit (S1–S5)` so wheel/touch gestures inside the list scroll the parent modal body smoothly.
+    - `src/portal/components/IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`: Changed inner checklist containers from `overscroll-contain` to `overscroll-auto` so non-overflowing or boundary-reached checklists chain scroll smoothly to the outer modal body.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Side-by-Side Gallery/Files & Camera Upload Triggers (`ProofPhotoUploadSlot.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`)
   - Files touched:
     - `src/portal/components/ProofPhotoUploadSlot.tsx`: Extracted shared PK-OS proof photo uploader rendering side-by-side **`Gallery / File`** + **`Camera`** buttons strictly on Mobile & Tablet (`<1024px`, `lg:hidden`), and a single clean **`Choose Image File`** button on Desktop (`>=1024px`, `hidden lg:flex`).
@@ -48,9 +54,3 @@
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (header stepper bar, search `Upload Manual Photo`): Removed top duplicate 2-button mode bar (`Create FPA in Software` / `Upload Manual Sheet + Photo`), kept connected `1 — 2` software steps, and placed standalone unlinked `Upload Manual Photo` pill directly after step 2 on the same row.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Complete 14-Field FPA Header & Traceability Card (`FPAModal.tsx`, `pdfStandardHeader.ts`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, `approvalTime`, `showEditDetails`): Added shared prefilled + editable traceability card in both Software Step 1 and Photo Upload mode displaying all 14 fields (`Date` via `PaintkingDatePicker`, auto `Report No`, `Part Description`, `Part Code`, `Family`, `Customer`, `Work Order Number`, `Paint Description`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity`, `Painter Name`, `Painting Booth`, `Startup Time`, `Approval Time`) with inline `Edit Details` toggle and batch sync into `chemicalBatches`.
-    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`, search `PART CODE, DESC & FAMILY`): Updated Section 1 metadata grid to explicitly print `Family`, `Part Description`, `Paint Batch`, `Thinner Batch`, `Startup Time`, and `Approval Time`.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, `8.62s`).

@@ -3640,7 +3640,7 @@ export const QAView: React.FC = () => {
                                   </button>
                                 </div>
 
-                                <div className="max-h-[370px] sm:max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                                <div className="max-h-[370px] sm:max-h-[300px] overflow-y-auto overscroll-auto divide-y divide-[#f2f2f3]">
                                   {OQC_VISUAL_PARAM_NAMES.map((paramName, idx) => {
                                     const isPass = defaultVisualMap[paramName] === 'Pass';
                                     return (

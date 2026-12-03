@@ -528,7 +528,7 @@ export const PDIModal: React.FC<PDIModalProps> = ({
                       </button>
                     </div>
 
-                    <div className="max-h-[400px] sm:max-h-[300px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                    <div className="max-h-[400px] sm:max-h-[300px] overflow-y-auto overscroll-auto divide-y divide-[#f2f2f3]">
                       {aestheticChecks.map(item => (
                         <div
                           key={item.num}

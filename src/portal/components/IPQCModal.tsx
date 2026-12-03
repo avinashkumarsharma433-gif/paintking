@@ -917,7 +917,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                       </button>
                     </div>
 
-                    <div className="max-h-[400px] sm:max-h-[320px] overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                    <div className="max-h-[400px] sm:max-h-[320px] overflow-y-auto overscroll-auto divide-y divide-[#f2f2f3]">
                       {(
                         [
                           { field: 'bubble', num: 1, title: 'Bubble', method: 'Visual Surface Inspection' },
