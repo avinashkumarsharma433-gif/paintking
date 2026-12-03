@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Streamlined FPA Header Pill Bar (`FPAModal.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (header stepper bar, search `Upload Manual Photo`): Removed top duplicate 2-button mode bar (`Create FPA in Software` / `Upload Manual Sheet + Photo`), kept connected `1 — 2` software steps, and placed standalone unlinked `Upload Manual Photo` pill directly after step 2 on the same row.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Complete 14-Field FPA Header & Traceability Card (`FPAModal.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, `approvalTime`, `showEditDetails`): Added shared prefilled + editable traceability card in both Software Step 1 and Photo Upload mode displaying all 14 fields (`Date` via `PaintkingDatePicker`, auto `Report No`, `Part Description`, `Part Code`, `Family`, `Customer`, `Work Order Number`, `Paint Description`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity`, `Painter Name`, `Painting Booth`, `Startup Time`, `Approval Time`) with inline `Edit Details` toggle and batch sync into `chemicalBatches`.
@@ -52,8 +57,3 @@
   - Files touched:
     - `src/portal/components/OQCModal.tsx` (`OQCModal`, `handleSubmit`, search `Outgoing Quality Control (OQC)`): Upgraded to compact `h-[100dvh] sm:max-h-[90dvh] sm:max-w-3xl` editorial shell with `body`/`html`/`<main>` scroll-lock `useEffect` + `overscroll-contain`, sticky header (`GATE 3 • PK-QA-OQC-001` replacing `QUALITY GATE 4`) + connected 2-pill stepper (`1. Visual & ΔE` | `2. Lot & Sign-Off`); replaced horizontal 9-col tables with S1–S5 sample pill switchers + unified white `divide-y` 11-point Visual checklist card + optional FPA/IPQC-linked Spectrometer `ΔE` card (blank defaults, no fake `42.15/0.38` when omitted); Step 2 `Lot Sampling & Disposition` (`Accepted | Hold | Rejected` segmented pill, clamped rejected qty) + clean `Authorization & Sign-Off` card; sticky footer with `key`s and `currentStep !== 2` submit guard.
   - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
-
-- 2026-12-02: In-Process Quality Control (`IPQCModal.tsx`) 2-Step PK-OS Editorial Redesign
-  - Files touched:
-    - `src/portal/components/IPQCModal.tsx` (`IPQCModal`, `handleUpdateSlotField`, `handleSubmit`, search `QA Remarks & Sign-Off`): Upgraded to compact `h-[100dvh] sm:max-h-[90dvh] sm:max-w-3xl` editorial shell with `body`/`html`/`<main>` scroll-lock `useEffect` + `overscroll-contain`, sticky header (`GATE 2`) + connected 2-pill stepper (`1. Quality Checklist` | `2. QA Sign-Off`); completely removed time-window grid, `Missing`/`Locked`/`Slot Already Logged` locks, and all `Shift A`/`Shift B` split UI/toggles (keeping `TIME_SLOTS`/`getDefaultActiveSlotKey` exported for `QAView`); unified white `divide-y` checklist card for Parameters 1–6 (`OK | NOT OK`), conditional FPA-linked `ΔE` card, single clean `QA Remarks & Sign-Off` card (`Remarks`, `Inspected By`, `Floor Supervisor`, `Verified By`), unique footer `key`s, and `currentStep !== 2` submit guard.
-  - Status: Verified with `npx tsc --noEmit` and `npm run lint`.

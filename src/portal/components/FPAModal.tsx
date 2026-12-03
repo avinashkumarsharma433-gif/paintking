@@ -13,7 +13,6 @@ import {
   Target,
   AlertCircle,
   Camera,
-  FileText,
   Upload,
   Trash2,
   Loader2,
@@ -990,81 +989,68 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                 </button>
               </div>
 
-              {/* Dual Submission Mode Switcher (Software Form vs Manual Sheet + Piece Photo) */}
-              <div className="p-1 rounded-full bg-[#fafafb] border border-[#ececec] grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubmissionMode('SOFTWARE_FORM');
-                    setUploadError(null);
-                  }}
-                  className={`px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                    submissionMode === 'SOFTWARE_FORM'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Create FPA in Software</span>
-                </button>
+              {/* Connected 1–2 Software Stepper + Independent Unlinked Photo Upload Pill */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+                  {[
+                    { num: 1 as const, label: `1. Line & Visual (${passedVisualChecksCount}/${totalVisualChecksCount})` },
+                    { num: 2 as const, label: '2. Adhesion, ΔE & Release' }
+                  ].map((st, idx, arr) => {
+                    const isActive = submissionMode === 'SOFTWARE_FORM' && currentStep === st.num;
+                    const isDone = submissionMode === 'SOFTWARE_FORM' && currentStep > st.num;
+                    return (
+                      <React.Fragment key={st.num}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubmissionMode('SOFTWARE_FORM');
+                            setCurrentStep(st.num);
+                            setUploadError(null);
+                          }}
+                          className={`flex-1 sm:flex-initial px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
+                            isActive
+                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                              : isDone
+                              ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
+                              : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                          }`}
+                        >
+                          <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
+                            isActive
+                              ? 'bg-[#c09748] text-white'
+                              : isDone
+                              ? 'bg-[#8a6521] text-white'
+                              : 'bg-gray-200 text-[#777b86]'
+                          }`}>
+                            {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
+                          </span>
+                          <span className="truncate">{st.label}</span>
+                        </button>
+                        {idx < arr.length - 1 && (
+                          <div className="w-3 sm:w-6 h-px bg-[#dcdfe4] shrink-0" />
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+
+                {/* Unlinked Direct Photo Upload Pill */}
                 <button
                   type="button"
                   onClick={() => {
                     setSubmissionMode('PHOTO_UPLOAD');
                     setUploadError(null);
                   }}
-                  className={`px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`w-full sm:w-auto sm:ml-auto px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 active:scale-95 ${
                     submissionMode === 'PHOTO_UPLOAD'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                      : 'bg-[#fafafb] text-[#17191c] border-[#dcdfe4] hover:bg-[#f2f2f3]'
                   }`}
                 >
-                  <Camera className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Upload Manual Sheet + Photo</span>
+                  <Camera className={`w-3.5 h-3.5 shrink-0 ${submissionMode === 'PHOTO_UPLOAD' ? 'text-[#c09748]' : 'text-[#777b86]'}`} />
+                  <span>Upload Manual Photo</span>
                 </button>
               </div>
-
-              {/* Connected 2-Pill Stepper (Software Mode Only) */}
-              {submissionMode === 'SOFTWARE_FORM' && (
-              <div className="flex items-center gap-2">
-                {[
-                  { num: 1 as const, label: `1. Line & Visual (${passedVisualChecksCount}/${totalVisualChecksCount})` },
-                  { num: 2 as const, label: '2. Adhesion, ΔE & Release' }
-                ].map((st, idx, arr) => {
-                  const isActive = currentStep === st.num;
-                  const isDone = currentStep > st.num;
-                  return (
-                    <React.Fragment key={st.num}>
-                      <button
-                        type="button"
-                        onClick={() => setCurrentStep(st.num)}
-                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
-                          isActive
-                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                            : isDone
-                            ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
-                            : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
-                        }`}
-                      >
-                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
-                          isActive
-                            ? 'bg-[#c09748] text-white'
-                            : isDone
-                            ? 'bg-[#8a6521] text-white'
-                            : 'bg-gray-200 text-[#777b86]'
-                        }`}>
-                          {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
-                        </span>
-                        <span className="truncate">{st.label}</span>
-                      </button>
-                      {idx < arr.length - 1 && (
-                        <div className="w-4 sm:w-8 h-px bg-[#dcdfe4] shrink-0" />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-              )}
             </div>
 
             {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
