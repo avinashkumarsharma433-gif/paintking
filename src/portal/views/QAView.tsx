@@ -83,6 +83,9 @@ export const QAView: React.FC = () => {
     submitPdiClearance,
     jobCards,
     painterAssignments,
+    assignmentMaterialLogs,
+    stockBatches,
+    paintMixing,
     grnList,
     universalJobs,
     materialInwardLogs,
@@ -3065,7 +3068,18 @@ export const QAView: React.FC = () => {
                                   {isCurrentSlotLogged && latestReport && (
                                     <button
                                       type="button"
-                                      onClick={() => downloadStandardIPQCPdf(latestReport)}
+                                      onClick={() =>
+                                        downloadStandardIPQCPdf(latestReport, {
+                                          jobCards,
+                                          painterAssignments,
+                                          materialRequisitions,
+                                          assignmentMaterialLogs,
+                                          stockBatches,
+                                          materialInwardLogs,
+                                          paintMixing,
+                                          activePlant
+                                        })
+                                      }
                                       className="p-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer shadow-2xs"
                                       title="Download Latest IPQC Report PDF"
                                     >
@@ -3143,7 +3157,18 @@ export const QAView: React.FC = () => {
                               {isCurrentSlotLogged && latestReport && (
                                 <button
                                   type="button"
-                                  onClick={() => downloadStandardIPQCPdf(latestReport)}
+                                  onClick={() =>
+                                    downloadStandardIPQCPdf(latestReport, {
+                                      jobCards,
+                                      painterAssignments,
+                                      materialRequisitions,
+                                      assignmentMaterialLogs,
+                                      stockBatches,
+                                      materialInwardLogs,
+                                      paintMixing,
+                                      activePlant
+                                    })
+                                  }
                                   className="h-8 w-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] flex items-center justify-center cursor-pointer"
                                   title="Download Latest IPQC PDF"
                                 >
@@ -6064,7 +6089,18 @@ export const QAView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => downloadStandardIPQCPdf(rep)}
+                            onClick={() =>
+                              downloadStandardIPQCPdf(rep, {
+                                jobCards,
+                                painterAssignments,
+                                materialRequisitions,
+                                assignmentMaterialLogs,
+                                stockBatches,
+                                materialInwardLogs,
+                                paintMixing,
+                                activePlant
+                              })
+                            }
                             className="h-7 w-7 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] flex items-center justify-center cursor-pointer transition"
                             title="Download IPQC PDF"
                           >
@@ -6118,7 +6154,17 @@ export const QAView: React.FC = () => {
                 label: 'Download Batch PDF',
                 icon: <Download className="w-3.5 h-3.5" />,
                 variant: 'gold',
-                onClick: () => downloadStandardIPQCPdf(rep)
+                onClick: () =>
+                  downloadStandardIPQCPdf(rep, {
+                    jobCards,
+                    painterAssignments,
+                    materialRequisitions,
+                    assignmentMaterialLogs,
+                    stockBatches,
+                    materialInwardLogs,
+                    paintMixing,
+                    activePlant
+                  })
               }
             ]}
           >
@@ -6208,16 +6254,24 @@ export const QAView: React.FC = () => {
               { label: 'Colorimetry ΔE', value: hasFpaDelta ? `${fpa.deltaE} (≤ ${tol})` : 'N/A (Visual Only)', mono: true, tone: hasFpaDelta ? (isApproved ? 'gold' : 'rose') : undefined },
               { label: 'Cross-Cut 5B', value: `${fpa.adhesionPercent}% (${fpa.crossCutTest || 'Pass'})`, mono: true, tone: 'gold' },
               {
-                label: fpa.glossGU !== undefined ? 'Viscosity & Gloss' : 'Viscosity (Ford 4)',
-                value: `${fpa.viscositySec}s${fpa.glossGU !== undefined ? ` • ${fpa.glossGU} GU` : ''}`,
+                label: fpa.submissionMode !== 'PHOTO_UPLOAD' && fpa.glossGU !== undefined ? 'Viscosity & Gloss' : fpa.glossGU !== undefined ? 'Gloss (60° GU)' : 'Viscosity (Ford 4)',
+                value:
+                  fpa.submissionMode === 'PHOTO_UPLOAD'
+                    ? fpa.glossGU !== undefined
+                      ? `${fpa.glossGU} GU`
+                      : 'N/A'
+                    : `${fpa.viscositySec || 0}s${fpa.glossGU !== undefined ? ` • ${fpa.glossGU} GU` : ''}`,
                 mono: true
               }
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
               { label: 'Customer / Party', value: fpa.customer },
-              { label: 'Part Code & Shade', value: `${fpa.partCode} • ${fpa.color}` },
-              { label: 'Booth & Painter', value: `${fpa.booth || 'Booth #1'} • ${fpa.painter || 'Assigned Painter'}` }
+              {
+                label: 'Part Code & Shade',
+                value: `${fpa.partCode} • ${fpa.color && !/multi-colour|painter-wise/i.test(fpa.color) ? fpa.color : 'N/A'}`
+              },
+              { label: 'Booth & Painter', value: `${fpa.booth || 'N/A'} • ${fpa.painter || 'N/A'}` }
             ]}
             remarks={fpa.remarks || 'Visual and adhesion parameters 100% compliant. Cleared for line setup.'}
             remarksLabel="QC Engineer Observations"
@@ -6229,7 +6283,17 @@ export const QAView: React.FC = () => {
                 label: 'Download FPA PDF',
                 icon: <Download className="w-3.5 h-3.5" />,
                 variant: 'gold',
-                onClick: () => downloadStandardFPAPdf(fpa)
+                onClick: () =>
+                  downloadStandardFPAPdf(fpa, {
+                    jobCards,
+                    painterAssignments,
+                    materialRequisitions,
+                    assignmentMaterialLogs,
+                    stockBatches,
+                    materialInwardLogs,
+                    paintMixing,
+                    activePlant
+                  })
               }
             ]}
           >

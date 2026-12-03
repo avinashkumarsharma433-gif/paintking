@@ -264,6 +264,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     painterAssignments,
     assignmentMaterialLogs,
     materialRequisitions,
+    stockBatches,
+    materialInwardLogs,
+    paintMixing,
     deleteJobCard,
     createPainterAssignment,
     createPainterAssignmentsBatch,
@@ -2632,7 +2635,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 <>
                   <button
                     type="button"
-                    onClick={() => downloadStandardFPAPdf(activeFpaRecord)}
+                    onClick={() =>
+                      downloadStandardFPAPdf(activeFpaRecord, {
+                        jobCards,
+                        painterAssignments,
+                        materialRequisitions,
+                        assignmentMaterialLogs,
+                        stockBatches,
+                        materialInwardLogs,
+                        paintMixing,
+                        activePlant
+                      })
+                    }
                     className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
                     title="Download Official FPA PDF"
                   >
@@ -2838,7 +2852,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
                   <button
                     type="button"
-                    onClick={() => downloadStandardIPQCPdf(rec)}
+                    onClick={() =>
+                      downloadStandardIPQCPdf(rec, {
+                        jobCards,
+                        painterAssignments,
+                        materialRequisitions,
+                        assignmentMaterialLogs,
+                        stockBatches,
+                        materialInwardLogs,
+                        paintMixing,
+                        activePlant
+                      })
+                    }
                     className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#ececec] hover:border-[#f4e5be] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs self-start sm:self-auto shrink-0"
                     title="Download Official IPQC PDF"
                   >

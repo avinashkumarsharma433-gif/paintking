@@ -15,7 +15,7 @@ import {
   AlertCircle,
   Lock
 } from 'lucide-react';
-import { downloadStandardIPQCPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { downloadStandardIPQCPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
 
@@ -257,194 +257,32 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       setPartDescription(jobCard.partDescription || '');
       setCustomer(jobCard.customer || '');
 
-      const isGenericColour = (v?: string) => !v || /multi-colour|painter-wise/i.test(v);
-      const isPaintHint = (mType?: string, text?: string) =>
-        mType === 'paint' ||
-        mType === 'primer' ||
-        mType === 'Base Paint' ||
-        mType === 'Topcoat' ||
-        /paint|basecoat|topcoat|pu|primer|clear|lacquer/i.test(text || '');
-      const isThinnerHint = (mType?: string, text?: string) =>
-        mType === 'thinner' ||
-        mType === 'Thinner' ||
-        mType === 'Cleaning Solvent' ||
-        /thinner|solvent|reducer/i.test(text || '');
-
-      const jcLower = jobCard.jobCardNo.toLowerCase();
-      const parentLower = jobCard.parentJobCardId?.toLowerCase();
-      const jcWoLower = (jobCard.woNo || jobCard.wNo || '').trim().toLowerCase();
-      const jcItemCode = (jobCard.partCode || '').trim().toLowerCase();
-      const plantKey = jobCard.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant);
-
-      const matchingRequisitions = materialRequisitions.filter(r => {
-        const rJc = (r.jobCardNo || '').toLowerCase();
-        const rWo = (r.woNo || '').trim().toLowerCase();
-        return rJc === jcLower || (Boolean(parentLower) && rJc === parentLower) || (Boolean(jcWoLower) && rWo === jcWoLower);
-      });
-      const linkedAssignments = painterAssignments.filter(a => {
-        const aJc = (a.masterJobCardNo || a.masterJobCardId || '').toLowerCase();
-        return aJc === jcLower || (Boolean(parentLower) && aJc === parentLower);
-      });
-      const linkedLogs = [
-        ...assignmentMaterialLogs.filter(l => {
-          const lJc = (l.masterJobCardNo || l.masterJobCardId || '').toLowerCase();
-          return lJc === jcLower || (Boolean(parentLower) && lJc === parentLower);
-        }),
-        ...linkedAssignments.flatMap(a => a.materialLogs || [])
-      ];
-      const matchingPmx = paintMixing.find(p => p.woNo === jobCard.woNo || (!isGenericColour(jobCard.color) && p.color === jobCard.color));
-
-      let reqPaintBatch = '';
-      let reqThinnerBatch = '';
-      let reqPaintDesc = '';
-      const linkedGrns = new Set<string>();
-      const linkedChemItemCodes = new Set<string>();
-      const collectedShades = new Set<string>();
-
-      const addShade = (raw?: string) => {
-        const t = (raw || '').trim();
-        if (!t || /multi-colour|painter-wise|standard|none|^n\/a$/i.test(t)) return;
-        t.split(',').forEach(part => {
-          const clean = part.trim();
-          if (clean) collectedShades.add(clean);
-        });
-      };
-
-      addShade(jobCard.color);
-      addShade(activeFpa?.color);
-      linkedAssignments.forEach(a => {
-        addShade(a.colorShade);
-        (a.plannedMaterials || []).forEach(pm => {
-          addShade(pm.colour);
-          if (!reqPaintDesc && isPaintHint(pm.materialType, pm.materialName) && pm.materialName) {
-            reqPaintDesc = pm.materialName.trim();
-          }
-        });
+      const liveTrace = resolveJobCardTraceability(jobCard, {
+        painterAssignments,
+        materialRequisitions,
+        assignmentMaterialLogs,
+        stockBatches,
+        materialInwardLogs,
+        paintMixing,
+        activePlant
       });
 
-      matchingRequisitions.forEach(req => {
-        addShade(req.colorName);
-        if (req.sourceGrnNo) {
-          req.sourceGrnNo.split(',').forEach(g => {
-            if (g.trim()) linkedGrns.add(g.trim().toLowerCase());
-          });
-        }
-        (req.requisitionLines || []).forEach(rl => {
-          if (rl.category === 'PARTY_MATERIAL' || rl.materialType === 'substrate') return;
-          if (rl.itemCode) linkedChemItemCodes.add(rl.itemCode.trim().toLowerCase());
-          addShade(rl.colour);
-          if (!reqPaintDesc && isPaintHint(rl.materialType, rl.itemName) && rl.itemName) {
-            reqPaintDesc = rl.itemName.trim();
-          }
-          const bVal = (rl.issuedLines || [])
-            .map(il => {
-              if (il.grnNo) linkedGrns.add(il.grnNo.trim().toLowerCase());
-              return il.supplierBatchNo || (il.batchId ? stockBatches.find(sb => sb.batchId === il.batchId)?.supplierBatchNo || '' : '');
-            })
-            .find(Boolean) || '';
-          if (!bVal) return;
-          if (!reqPaintBatch && isPaintHint(rl.materialType, rl.itemName)) reqPaintBatch = bVal;
-          else if (!reqThinnerBatch && isThinnerHint(rl.materialType, rl.itemName)) reqThinnerBatch = bVal;
-        });
-        [...(req.batchLines || []), ...(req.issuedBatchLines || [])].forEach(bl => {
-          if (bl.grnNo) linkedGrns.add(bl.grnNo.trim().toLowerCase());
-          const sb = bl.batchId ? stockBatches.find(s => s.batchId === bl.batchId) : undefined;
-          if (sb?.colour) addShade(sb.colour);
-          if (!reqPaintDesc && sb && isPaintHint(sb.materialType, sb.itemName) && sb.itemName) reqPaintDesc = sb.itemName.trim();
-          const bVal = bl.supplierBatchNo || sb?.supplierBatchNo || '';
-          if (!bVal || sb?.materialType === 'substrate') return;
-          if (!reqPaintBatch && (sb ? isPaintHint(sb.materialType, sb.itemName) : !/thinner|solvent|reducer|hardener|catalyst/i.test(bVal))) {
-            reqPaintBatch = bVal;
-          } else if (!reqThinnerBatch && (sb ? isThinnerHint(sb.materialType, sb.itemName) : /thinner|solvent|reducer/i.test(bVal))) {
-            reqThinnerBatch = bVal;
-          }
-        });
-      });
-
-      const paintMat = jobCard.issuedMaterials?.find(m => isPaintHint(m.materialType, m.itemDescription));
-      const thinnerMat = jobCard.issuedMaterials?.find(m => isThinnerHint(m.materialType, m.itemDescription));
-      const logPaint = linkedLogs.find(l => isPaintHint(l.materialType, l.materialName));
-      const logThinner = linkedLogs.find(l => Boolean(l.batchNumber) && isThinnerHint(l.materialType, l.materialName));
-
-      const linkedStockPaint = stockBatches.find(
-        sb =>
-          (!sb.plant || sb.plant === plantKey) &&
-          isPaintHint(sb.materialType, sb.itemName) &&
-          ((sb.grnNo && linkedGrns.has(sb.grnNo.toLowerCase())) ||
-            (sb.itemCode && (linkedChemItemCodes.has(sb.itemCode.toLowerCase()) || sb.itemCode.toLowerCase() === jcItemCode)) ||
-            (sb.partCode && sb.partCode.toLowerCase() === jcItemCode))
-      );
-      const linkedStockThinner = stockBatches.find(
-        sb =>
-          (!sb.plant || sb.plant === plantKey) &&
-          Boolean(sb.supplierBatchNo) &&
-          isThinnerHint(sb.materialType, sb.itemName) &&
-          ((sb.grnNo && linkedGrns.has(sb.grnNo.toLowerCase())) ||
-            (sb.itemCode && (linkedChemItemCodes.has(sb.itemCode.toLowerCase()) || sb.itemCode.toLowerCase() === jcItemCode)) ||
-            (sb.partCode && sb.partCode.toLowerCase() === jcItemCode))
-      );
-      const linkedInwardItems = materialInwardLogs
-        .filter(inw => {
-          if (inw.plant && inw.plant !== plantKey) return false;
-          const grnMatch = inw.grnNo && linkedGrns.has(inw.grnNo.toLowerCase());
-          const poMatch = Boolean(jcWoLower) && Boolean(inw.poNumber) && inw.poNumber.trim().toLowerCase() === jcWoLower;
-          const itemMatch = (inw.items || []).some(
-            it => Boolean(it.itemCode) && (linkedChemItemCodes.has(it.itemCode!.trim().toLowerCase()) || (Boolean(jcItemCode) && it.itemCode!.trim().toLowerCase() === jcItemCode))
-          );
-          return grnMatch || poMatch || itemMatch;
-        })
-        .flatMap(inw => inw.items || []);
-      const inwardPaint = linkedInwardItems.find(it => isPaintHint(it.materialType, it.materialName));
-      const inwardThinner = linkedInwardItems.find(it => Boolean(it.batchNo) && isThinnerHint(it.materialType, it.materialName));
-
-      if (matchingPmx?.color) addShade(matchingPmx.color);
-
-      const resolvedColor =
-        collectedShades.size > 0
-          ? Array.from(collectedShades).join(', ')
-          : !isGenericColour(jobCard.color)
-          ? jobCard.color || ''
+      const fpaShade = activeFpa?.color && !/multi-colour|painter-wise/i.test(activeFpa.color) ? activeFpa.color : '';
+      const fpaPaintDesc =
+        activeFpa?.paintDescription && !/multi-colour|painter-wise/i.test(activeFpa.paintDescription)
+          ? activeFpa.paintDescription
           : '';
-      const resolvedPaintDesc =
-        (!isGenericColour(activeFpa?.paintDescription) ? activeFpa?.paintDescription : '') ||
-        (!isGenericColour(jobCard.paintDescription) ? jobCard.paintDescription : '') ||
-        paintMat?.itemDescription ||
-        reqPaintDesc ||
-        logPaint?.materialName ||
-        linkedStockPaint?.itemName ||
-        inwardPaint?.materialName ||
-        matchingPmx?.paintCode ||
-        '';
-      const resolvedPaintBatch =
-        jobCard.paintBatch ||
-        activeFpa?.paintBatch ||
-        paintMat?.batchNo ||
-        paintMat?.batchLines?.[0]?.supplierBatchNo ||
-        reqPaintBatch ||
-        logPaint?.batchNumber ||
-        matchingPmx?.batchNo ||
-        matchingPmx?.paintBatch ||
-        linkedStockPaint?.supplierBatchNo ||
-        inwardPaint?.batchNo ||
-        '';
-      const resolvedThinnerBatch =
-        jobCard.thinnerBatch ||
-        activeFpa?.thinnerBatch ||
-        thinnerMat?.batchNo ||
-        thinnerMat?.batchLines?.[0]?.supplierBatchNo ||
-        reqThinnerBatch ||
-        logThinner?.batchNumber ||
-        matchingPmx?.thinnerBatch ||
-        linkedStockThinner?.supplierBatchNo ||
-        inwardThinner?.batchNo ||
-        '';
+      const fpaPaintBatch = activeFpa?.paintBatch || '';
+      const fpaThinnerBatch = activeFpa?.thinnerBatch || '';
+      const fpaPainter = activeFpa?.painter || '';
+      const fpaBooth = activeFpa?.booth || '';
 
-      setColor(resolvedColor);
-      setPaintDescription(resolvedPaintDesc);
-      setPaintBatchNumber(resolvedPaintBatch);
-      setThinnerBatchNumber(resolvedThinnerBatch);
-      setPainter(jobCard.assignedPainterName || jobCard.painterName || activeFpa?.painter || '');
-      setPaintingBooth(jobCard.boothNo || activeFpa?.booth || '');
+      setColor(liveTrace.color || fpaShade);
+      setPaintDescription(liveTrace.paintDescription || fpaPaintDesc);
+      setPaintBatchNumber(liveTrace.paintBatch || fpaPaintBatch);
+      setThinnerBatchNumber(liveTrace.thinnerBatch || fpaThinnerBatch);
+      setPainter(liveTrace.painter || fpaPainter);
+      setPaintingBooth(liveTrace.booth || fpaBooth);
       setSupervisorShiftA(activeFpa?.acceptanceProductionIncharge || '');
       setInspectedByShiftA(currentUser?.name || '');
       setVerifiedBy('');
@@ -772,7 +610,18 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => downloadStandardIPQCPdf(createdIpqc)}
+                  onClick={() =>
+                    downloadStandardIPQCPdf(createdIpqc, {
+                      jobCards: jobCard ? [jobCard] : [],
+                      painterAssignments,
+                      materialRequisitions,
+                      assignmentMaterialLogs,
+                      stockBatches,
+                      materialInwardLogs,
+                      paintMixing,
+                      activePlant
+                    })
+                  }
                   className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 shrink-0"
                 >
                   <Download className="w-3.5 h-3.5 text-[#8a6521]" />

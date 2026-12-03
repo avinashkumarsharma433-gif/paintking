@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-03: Shared Live FPA/IPQC Traceability Resolver & Legacy Placeholder Sanitization (`pdfStandardHeader.ts`, `FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`)
+  - Files touched:
+    - `src/portal/utils/pdfStandardHeader.ts` (`resolveJobCardTraceability`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `resolveJobCardTraceability`): Extracted single shared chemical/shade/batch/painter/booth resolver covering `storeDemandMrnNo`/`storeMinNo`, `plannedMaterials[].stockBatchId`, `requisitionLines`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; sanitized legacy placeholders (`Multi-Colour / Painter-Wise...`, `<partDescription> Family`, unentered `15s` viscosity in `PHOTO_UPLOAD` mode) and added live context enrichment when downloading PDFs for existing records.
+    - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx` (`liveTrace`, search `resolveJobCardTraceability`): Replaced duplicated inline lookup logic with `resolveJobCardTraceability`; fixed `FPAModal` saving `viscositySec: 0` in `PHOTO_UPLOAD` mode and removed hardcoded `'Ramesh Kumar'` / `'Sunil Verma'` / `'Amit Verma'` defaults.
+    - `src/portal/views/QAView.tsx`, `src/portal/components/JobCardModal.tsx`, `src/portal/views/PainterWorkspaceView.tsx`: Passed live store context to `downloadStandardFPAPdf` and `downloadStandardIPQCPdf` and cleaned legacy fallback text in `QAView` FPA details modal.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Overhaul Dual-Mode FPA & IPQC PDF Generation and Real IPQC Prefill (`pdfStandardHeader.ts`, `IPQCModal.tsx`)
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts` (`drawPhotoModeAuditTable`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `drawPhotoModeAuditTable`): Added shared PK-OS `#f2f2f3` 2-col audit table helper for `PHOTO_UPLOAD` mode so FPA and IPQC PDFs render mode-accurate dispositions & proof annex summaries instead of fake S1–S5 `OK` grids or empty 8-slot grids; removed all hardcoded fake batch/shade/operator/QA names (`BAT-PPG-2609-R4`, `THN-2609-02`, `Ramesh Kumar`, `Sunil Verma`, `Rajesh Nair`, `Satish Sharma`, `Vikram Patel`, `Kailash Yadav`) and fake LAB/viscosity defaults across both modes; updated gates (`QUALITY GATE 1` for FPA, `QUALITY GATE 2` for IPQC), fixed dynamic `loggedSlotKey` fallback & Delta-E tolerance coloring, and added multi-line wrapped remarks.
@@ -50,8 +57,3 @@
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`useEffect` batch resolver, `renderTraceabilityDetailsCard`, search `Line Parameter Verification`): Made `Date`, `Paint Batch No`, and `Thinner Batch No` read-only prefilled fields resolved cleanly across `jobCard`, `matchingRequisition.issuedBatchLines`, `matchingPaintMixing`, `stockBatches`, and `materialInwardLogs` (matching plant + itemCode/type); removed `Startup Time` and `Approval Time` inputs and unused `PaintkingDatePicker` import.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Canonical PK-OS 2-Zone Detail & Input Template (`FPAModal.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Line & Batch Verification Inputs`): Replaced pill-chip header box with PaintKing's canonical `RecordDetailsModal` 2-Zone editorial layout (Zone 1 `#faf7ed` Champagne hero strip for `Report No`, `Work Order No`, `Painter Name`, `Painting Booth`; Zone 2 `#fafafb` 3-col metadata grid with `break-words` for `Customer`, `Part Code`, `Part Description`, `Family`, `Paint Description`, `Colour / Finish`; Zone 3 clean white 3x2 card for editable inputs `Date`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity (s)`, `Startup Time`, `Approval Time`); removed `showEditDetails`, `Pencil`, and `formatDateDDMMYYYY`.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

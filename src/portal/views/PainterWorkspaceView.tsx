@@ -51,6 +51,11 @@ export const PainterWorkspaceView: React.FC = () => {
     fpaRecords,
     ipqcRecords,
     painterAssignments,
+    materialRequisitions,
+    assignmentMaterialLogs,
+    stockBatches,
+    materialInwardLogs,
+    paintMixing,
     closePainterAssignment
   } = usePortalStore();
 
@@ -780,7 +785,18 @@ export const PainterWorkspaceView: React.FC = () => {
                               {linkedFpa && (
                                 <button
                                   type="button"
-                                  onClick={() => downloadStandardFPAPdf(linkedFpa)}
+                                  onClick={() =>
+                                    downloadStandardFPAPdf(linkedFpa, {
+                                      jobCards,
+                                      painterAssignments,
+                                      materialRequisitions,
+                                      assignmentMaterialLogs,
+                                      stockBatches,
+                                      materialInwardLogs,
+                                      paintMixing,
+                                      activePlant
+                                    })
+                                  }
                                   className="text-[10px] text-[#c09748] hover:text-[#8a6521] underline font-semibold flex items-center gap-0.5 cursor-pointer"
                                 >
                                   <Download className="w-2.5 h-2.5" />
@@ -799,7 +815,18 @@ export const PainterWorkspaceView: React.FC = () => {
                                   {linkedIpqc.map((ipq, idx) => (
                                     <span
                                       key={idx}
-                                      onClick={() => downloadStandardIPQCPdf(ipq)}
+                                      onClick={() =>
+                                        downloadStandardIPQCPdf(ipq, {
+                                          jobCards,
+                                          painterAssignments,
+                                          materialRequisitions,
+                                          assignmentMaterialLogs,
+                                          stockBatches,
+                                          materialInwardLogs,
+                                          paintMixing,
+                                          activePlant
+                                        })
+                                      }
                                       title={`Click to download IPQC PDF (${ipq.reportNo})`}
                                       className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 font-mono text-[9.5px] font-bold cursor-pointer hover:bg-emerald-100 flex items-center gap-1"
                                     >
