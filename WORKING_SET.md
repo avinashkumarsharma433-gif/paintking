@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Move QA Pending/Reports 2-Pill Switcher Into Card Toolbar (`QAView.tsx`)
+  - Files touched:
+    - `src/portal/views/QAView.tsx` (`activeGateSubInfo`, `getQaTabTitleSummary`, search `Unified Toolbar: Inline Gate Switcher`): Moved the `activeGateSubInfo` 2-pill switcher (`Pending Inward | IQC Reports`, `Pending Golden | FPA Reports`, `Active Lines | Audit Logs`, `Ready Lots | OQC Reports`, `Ready for PDI | Cleared Certs`) onto the left side of the unified card toolbar beside Search & Filter (matching `StoresView`), replacing the redundant `1 Pending IQC Lot` serif heading whenever `activeGateSubInfo` is active and keeping `getQaTabTitleSummary()` as fallback when `!activeGateSubInfo`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Remove Returns Tab, 20:45 Cutoff & 4 Returns Badge From Store (`StoresView.tsx`, `PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/views/StoresView.tsx` (`stockViewMode`, `handleSelectStoreTab`, search `Stock & Issues`): Removed the unused `Returns` sub-view, `20:45 Cutoff` auto-return trigger, `BalanceReturnModal`, RTN details modal, and return filter/state dead code since chemicals follow `Issued = Used` and unpainted parts carry forward as Floor WIP (`Stock & Issues` now shows strictly `Stock Ledger` | `Floor Demands` | `Issue Slips`).
@@ -52,12 +57,4 @@
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx`, `src/portal/PortalApp.tsx`, `src/portal/utils/portalAuth.ts`: Removed Equipment Calibration menu entry, `CalibrationView` route, and `ALL_PORTAL_MODULES` toggle while keeping `PortalTab` backwards-compatible for stored state.
     - `src/portal/views/QAView.tsx` (`activeSubTab`, `CALIBRATION`): Removed Calibration tab button, `CalibrationView` section, and unused imports cleanly while preserving `CalibrationView.tsx` & store data for future re-enabling.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Canonical 2-Zone Business Details Card Across All QC Creation Forms (`QCBusinessDetailsCard.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
-  - Files touched:
-    - `src/portal/components/QCBusinessDetailsCard.tsx` (`QCBusinessDetailsCard`, `buildProductionQcBusinessProps`): Extracted shared PaintKing 2-Zone editorial Business Details card (`Zone 1` Champagne Hero Strip + `Zone 2` `#fafafb` Metadata Grid with `'N/A'` fallbacks).
-    - `src/portal/components/FPAModal.tsx`: Replaced inline 2-Zone JSX in `renderTraceabilityDetailsCard` with `<QCBusinessDetailsCard {...buildProductionQcBusinessProps(...)} />`.
-    - `src/portal/components/IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`: Added `<QCBusinessDetailsCard />` at the top of Step 1 (and Photo Mode in IPQC) with live traceability via `resolveJobCardTraceability` and upstream FPA/IPQC enrichment.
-    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `activeOqcGroupJcNo`, `showUniversalIqcModal`, `showUniversalQaModal`, search `QCBusinessDetailsCard`): Upgraded Master IQC strip, Batch OQC Step 1, and Universal IQC/QA modals to `<QCBusinessDetailsCard />` and enabled smooth scroll in Master IQC Step 1.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

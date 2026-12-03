@@ -1982,16 +1982,56 @@ export const QAView: React.FC = () => {
 
       {/* Unified QA Gate Container (IQC, FPA, IPQC, OQC, PDI) */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
-          {/* Unified Toolbar: Serif Title Summary + Compact Search + Filter Trigger */}
-          <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
-            <div className="hidden md:flex items-center gap-2 shrink-0">
-              <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
-                {getQaTabTitleSummary()}
-              </span>
+          {/* Unified Toolbar: Inline Gate Switcher (or Serif Summary fallback) + Compact Search + Filter Trigger */}
+          <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
+            <div className="order-1 flex items-center gap-2 min-w-0 w-full lg:w-auto overflow-x-auto no-scrollbar shrink-0">
+              {activeGateSubInfo ? (
+                <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => activeGateSubInfo.onChange('PENDING')}
+                    className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                      activeGateSubInfo.current === 'PENDING'
+                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                        : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                    }`}
+                  >
+                    <Clock className={`w-3.5 h-3.5 ${activeGateSubInfo.current === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                    <span>{activeGateSubInfo.pendingLabel}</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      activeGateSubInfo.current === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                    }`}>
+                      {activeGateSubInfo.pendingCount}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => activeGateSubInfo.onChange('COMPLETED')}
+                    className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                      activeGateSubInfo.current === 'COMPLETED'
+                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                        : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                    }`}
+                  >
+                    <CheckCircle2 className={`w-3.5 h-3.5 ${activeGateSubInfo.current === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                    <span>{activeGateSubInfo.completedLabel}</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      activeGateSubInfo.current === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                    }`}>
+                      {activeGateSubInfo.completedCount}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <span className="hidden md:inline text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+                  {getQaTabTitleSummary()}
+                </span>
+              )}
             </div>
 
-            <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
-              <div className="relative flex-1 min-w-0 md:max-w-[280px]">
+            <div className="order-2 w-full lg:w-auto lg:flex-1 flex items-center lg:justify-end gap-1.5 sm:gap-2 min-w-0">
+              <div className="relative flex-1 min-w-0 lg:max-w-[280px]">
                 <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
                   <Search className="w-3.5 h-3.5 text-[#777b86]" />
                 </div>
@@ -2042,51 +2082,6 @@ export const QAView: React.FC = () => {
             statusOptions={tabFilterConfig.statusOptions}
             getMatchCount={getDraftMatchCount}
           />
-
-          {/* Unified Pending / Completed Inner Switcher */}
-          {activeGateSubInfo && (
-            <div className="px-3 sm:px-4 pt-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => activeGateSubInfo.onChange('PENDING')}
-                  className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                    activeGateSubInfo.current === 'PENDING'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                  }`}
-                >
-                  <Clock className={`w-3.5 h-3.5 ${activeGateSubInfo.current === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                  <span>{activeGateSubInfo.pendingLabel}</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                    activeGateSubInfo.pendingCount > 0
-                      ? (activeGateSubInfo.current === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-amber-100 text-amber-900')
-                      : 'bg-white text-[#777b86]'
-                  }`}>
-                    {activeGateSubInfo.pendingCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => activeGateSubInfo.onChange('COMPLETED')}
-                  className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                    activeGateSubInfo.current === 'COMPLETED'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                  }`}
-                >
-                  <CheckCircle2 className={`w-3.5 h-3.5 ${activeGateSubInfo.current === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                  <span>{activeGateSubInfo.completedLabel}</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                    activeGateSubInfo.current === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                  }`}>
-                    {activeGateSubInfo.completedCount}
-                  </span>
-                </button>
-              </div>
-            </div>
-          )}
 
       {/* IQC SECTION HEADER & SUB-TABS */}
       {activeSubTab === 'IQC' && (
