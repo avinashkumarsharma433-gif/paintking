@@ -2487,38 +2487,34 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
     }
   };
 
-  // Row 1: REPORT NO. (JOB CARD) | INSPECTION DATE & TIME | PRODUCTION PLANT
+  // Row 1: REPORT NO. (JOB CARD) | DATE & STARTUP/APPROVAL TIME | PLANT & PAINTING BOOTH
   const repText = `${fpa.reportNo} (${fpa.jobCardNo || '-'})`;
-  const timeText = `${formatDateDDMMYYYY(fpa.date)} • ${fpa.approvalTime || fpa.startupTime || '09:15 AM'}`;
-  const plantText = `${fpa.plant || 'Haridwar'} Unit (Booth: ${fpa.booth || 'Booth #1'})`;
+  const timeText = `${formatDateDDMMYYYY(fpa.date)} • Start: ${fpa.startupTime || '-'} | Appr: ${fpa.approvalTime || '-'}`;
+  const plantText = `${fpa.plant || 'Haridwar'} Unit • Booth: ${fpa.booth || 'Booth #1'}`;
   drawMetaField('REPORT NO. (JOB CARD REF)', repText, metaCol1X, metaY + 5.5, metaY + 11.0, 54);
-  drawMetaField('INSPECTION DATE & TIME', timeText, metaCol2X, metaY + 5.5, metaY + 11.0, 54);
-  drawMetaField('PRODUCTION PLANT & BOOTH', plantText, metaCol3X, metaY + 5.5, metaY + 11.0, 48);
+  drawMetaField('DATE, STARTUP & APPROVAL TIME', timeText, metaCol2X, metaY + 5.5, metaY + 11.0, 54);
+  drawMetaField('PLANT & PAINTING BOOTH', plantText, metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
-  // Row 2: WORK ORDER NO. | CUSTOMER / PARTY NAME | SHADE / FINISH
-  const shadeText = `${fpa.color || '-'} (${fpa.paintDescription || '2K PU'})`;
-  drawMetaField('WORK ORDER NO.', fpa.woNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
+  // Row 2: WORK ORDER NUMBER | CUSTOMER / PARTY NAME | PAINT DESCRIPTION & SHADE
+  const shadeText = `${fpa.paintDescription || '-'} (${fpa.color || '-'})`;
+  drawMetaField('WORK ORDER NUMBER', fpa.woNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('CUSTOMER / PARTY NAME', fpa.customer || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('COATING & SHADE', shadeText, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
+  drawMetaField('PAINT DESCRIPTION & SHADE', shadeText, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
-  // Row 3: PART CODE & DESCRIPTION | CHEMICAL BATCH TRACEABILITY | PAINTER & VISCOSITY
-  const partText = `${fpa.partCode || '-'} - ${fpa.partDescription || fpa.family || 'Component'}`;
-  
-  // Construct complete chemical batches string from all materials issued in Job Card
-  let batchParts: string[] = [];
-  if (fpa.chemicalBatches && fpa.chemicalBatches.length > 0) {
-    batchParts = fpa.chemicalBatches.map(b => `${b.type.toUpperCase()}: ${b.batchNo}`);
-  } else {
-    if (fpa.paintBatch) batchParts.push(`PNT: ${fpa.paintBatch}`);
-    if (fpa.hardenerBatch) batchParts.push(`HDN: ${fpa.hardenerBatch}`);
-    if (fpa.thinnerBatch) batchParts.push(`THN: ${fpa.thinnerBatch}`);
-  }
-  const batchText = batchParts.join(' • ') || 'Store MIN Linked';
+  // Row 3: PART CODE, DESC & FAMILY | PAINT & THINNER BATCH NO. | PAINTER & PAINT VISCOSITY
+  const partText = `${fpa.partCode || '-'} - ${fpa.partDescription || '-'}${fpa.family ? ` [${fpa.family}]` : ''}`;
 
-  const painterViscText = `${fpa.painter || 'Painter'} | Viscosity: ${fpa.viscositySec || 15}s (Ford-4)`;
-  drawMetaField('PART CODE & DESCRIPTION', partText, metaCol1X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('CHEMICAL BATCHES (MIN TRACEABILITY)', batchText, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('PAINTER & VISCOSITY', painterViscText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
+  const batchParts: string[] = [
+    `Paint: ${fpa.paintBatch || '-'}`,
+    `Thinner: ${fpa.thinnerBatch || '-'}`
+  ];
+  if (fpa.hardenerBatch) batchParts.push(`Hardener: ${fpa.hardenerBatch}`);
+  const batchText = batchParts.join(' | ');
+
+  const painterViscText = `${fpa.painter || '-'} | Viscosity: ${fpa.viscositySec || 15}s (Ford-4)`;
+  drawMetaField('PART CODE, DESC & FAMILY', partText, metaCol1X, metaY + 31.5, metaY + 37.0, 54);
+  drawMetaField('PAINT & THINNER BATCH NO.', batchText, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
+  drawMetaField('PAINTER NAME & VISCOSITY', painterViscText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
 
   let currentY = metaY + metaBoxHeight + 8;
 

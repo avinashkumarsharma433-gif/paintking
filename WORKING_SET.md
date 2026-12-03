@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Complete 14-Field FPA Header & Traceability Card (`FPAModal.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, `approvalTime`, `showEditDetails`): Added shared prefilled + editable traceability card in both Software Step 1 and Photo Upload mode displaying all 14 fields (`Date` via `PaintkingDatePicker`, auto `Report No`, `Part Description`, `Part Code`, `Family`, `Customer`, `Work Order Number`, `Paint Description`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity`, `Painter Name`, `Painting Booth`, `Startup Time`, `Approval Time`) with inline `Edit Details` toggle and batch sync into `chemicalBatches`.
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`, search `PART CODE, DESC & FAMILY`): Updated Section 1 metadata grid to explicitly print `Family`, `Part Description`, `Paint Batch`, `Thinner Batch`, `Startup Time`, and `Approval Time`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`, 0 errors) and `npm run build` (`vite build`, `8.62s`).
+
 - 2026-12-03: Organized Cloudinary Folder Hierarchy & Proof Metadata (`imageCompression.ts`, `FPAModal.tsx`, `IPQCModal.tsx`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts` (`buildCloudinaryProofTarget`, `uploadCompressedProofToCloudinary`, `CloudinaryProofUploadOptions`): Organized every Cloudinary upload into `paintking/erp_portal/<plant>/<category>/<YYYY-MM>/<job_card_or_wo>/<proof_type>_<part>_<timestamp>.jpg` (`asset_folder` + `public_id` + searchable `tags` & `context` metadata), with strict segment sanitization.
@@ -51,8 +57,3 @@
   - Files touched:
     - `src/portal/components/IPQCModal.tsx` (`IPQCModal`, `handleUpdateSlotField`, `handleSubmit`, search `QA Remarks & Sign-Off`): Upgraded to compact `h-[100dvh] sm:max-h-[90dvh] sm:max-w-3xl` editorial shell with `body`/`html`/`<main>` scroll-lock `useEffect` + `overscroll-contain`, sticky header (`GATE 2`) + connected 2-pill stepper (`1. Quality Checklist` | `2. QA Sign-Off`); completely removed time-window grid, `Missing`/`Locked`/`Slot Already Logged` locks, and all `Shift A`/`Shift B` split UI/toggles (keeping `TIME_SLOTS`/`getDefaultActiveSlotKey` exported for `QAView`); unified white `divide-y` checklist card for Parameters 1–6 (`OK | NOT OK`), conditional FPA-linked `ΔE` card, single clean `QA Remarks & Sign-Off` card (`Remarks`, `Inspected By`, `Floor Supervisor`, `Verified By`), unique footer `key`s, and `currentStep !== 2` submit guard.
   - Status: Verified with `npx tsc --noEmit` and `npm run lint`.
-
-- 2026-12-02: Optional FPA Spectrometer ΔE Checklist & Automatic IPQC Skip (`FPAModal.tsx`, `IPQCModal.tsx`)
-  - Files touched:
-    - `portalTypes.ts`, `PortalStoreContext.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`, `pdfStandardHeader.ts`, `QAView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`, `MncAuditView.tsx`: Added `requiresDeltaE?: boolean` (and optional `L/a/b/deltaE`) to `FPARecord`/`IPQCRecord`; made FPA Section 2B Spectrometer ΔE toggleable/optional (`+ Add ΔE Check` / `Skip ΔE`, off by default) without storing fake numbers; updated `IPQCModal` to inspect `activeFpa` and completely hide/skip Spectrometer ΔE inputs & PDF rows 5–8 whenever FPA skipped ΔE.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build` (8.19s).
