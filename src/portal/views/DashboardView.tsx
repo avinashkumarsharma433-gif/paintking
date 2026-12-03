@@ -21,7 +21,6 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Clock,
   Eye,
   Flag,
   Layers,
@@ -248,11 +247,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     return Array.from(new Set(storeStockItems.map(item => item.customer).filter(Boolean))).sort();
   }, [storeStockItems]);
 
-  const p1Count = storeStockItems.filter(s => s.priorityRecord?.priorityLevel === 'P1_URGENT').length;
-  const p2Count = storeStockItems.filter(s => s.priorityRecord?.priorityLevel === 'P2_HIGH').length;
-  const p3Count = storeStockItems.filter(s => s.priorityRecord?.priorityLevel === 'P3_NORMAL').length;
-  const unassignedCount = storeStockItems.filter(s => !s.priorityRecord).length;
-
   const matchesLotFilters = (item: DashboardStoreLotItem, filters: ListFilterState, search: string): boolean => {
     if (filters.party !== 'ALL' && item.customer !== filters.party) return false;
     if (!matchesDateRange(item.receivedDate, filters.fromDate, filters.toDate)) return false;
@@ -280,10 +274,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
   }, [storeStockItems, listFilters, prioritySearch]);
 
   const activeFilterCount = countActiveFilters(listFilters);
-
-  const handleSelectPriorityPill = (status: 'ALL' | 'P1_URGENT' | 'P2_HIGH' | 'P3_NORMAL' | 'UNASSIGNED') => {
-    setListFilters(prev => ({ ...prev, status }));
-  };
 
   const handleOpenPriorityModal = (stockItem: DashboardStoreLotItem) => {
     setSelectedStockForPriority(stockItem);
@@ -440,45 +430,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         </div>
       )}
 
-      {/* 2. Canvas Priority Pill Tabs (Calm PK-OS Switcher) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-        {(
-          [
-            { key: 'ALL', label: 'All Party Lots', count: storeStockItems.length, icon: Layers },
-            { key: 'P1_URGENT', label: 'P1 Urgent', count: p1Count, icon: AlertTriangle },
-            { key: 'P2_HIGH', label: 'P2 High', count: p2Count, icon: Zap },
-            { key: 'P3_NORMAL', label: 'P3 Standard', count: p3Count, icon: Flag },
-            { key: 'UNASSIGNED', label: 'Unassigned', count: unassignedCount, icon: Clock }
-          ] as const
-        ).map(tab => {
-          const Icon = tab.icon;
-          const isActive = listFilters.status === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => handleSelectPriorityPill(tab.key)}
-              className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition inline-flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-                isActive
-                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                  : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-              <span>{tab.label}</span>
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  isActive ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-                }`}
-              >
-                {tab.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 3. Unified Store Material Priority Container */}
+      {/* 2. Unified Store Material Priority Container */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
         {/* Toolbar: Serif Count + Search + Filters */}
         <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
