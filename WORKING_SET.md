@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Merge Floor Demands & Issue Slips Under Unified Stock & Issues Tab (`StoresView.tsx`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`stockViewMode`, `handleSelectStoreTab`, search `Stock & Issues`): Unified `Stock Ledger`, `Floor Demands` (`REQUISITIONS`), and `Issue Slips` (`ISSUED_SLIPS`) inside one **`Stock & Issues`** (`TRACKER`) tab, reduced Store top pills from 6 to 4 (`Inward (GRN)`, `Stock & Issues`, `Returns`, `FG Dispatch`), moved the `Pending GRN` / `GRN Register` and `Stock Ledger` / `Floor Demands` / `Issue Slips` switchers inline into the card toolbar to eliminate duplicate stacked count headings, and persisted every inner switcher click to `setActiveSubTab`.
+    - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, `isSubActive`): Reduced Stores sidebar links to the matching 4 modules (`Inward GRN`, `Stock & Floor Issues`, `Returns`, `FG Dispatch`) with parent highlights for `REQUISITIONS`/`ISSUED_SLIPS`/`GRN_REGISTER`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Persist Active Sub-Tab Across Refresh Across All ERP Modules (`PortalStoreContext.tsx`, `PortalApp.tsx`, `PortalSidebar.tsx`, `StoresView.tsx`, `PackingView.tsx`, `QAView.tsx`, `JobCardsView.tsx`, `GatePassView.tsx`, `PainterWorkspaceView.tsx`)
   - Files touched:
     - `src/portal/context/PortalStoreContext.tsx` (`activeSubTab`, `setActiveSubTab`, `clearLocalPortalCache`): Persisted `activeSubTab` to `localStorage` (`pk_portal_active_subtab`) & `?subtab=` URL query param and cleared it on cache reset/logout.
@@ -54,11 +60,4 @@
     - `src/portal/components/FPAModal.tsx`: Replaced inline 2-Zone JSX in `renderTraceabilityDetailsCard` with `<QCBusinessDetailsCard {...buildProductionQcBusinessProps(...)} />`.
     - `src/portal/components/IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`: Added `<QCBusinessDetailsCard />` at the top of Step 1 (and Photo Mode in IPQC) with live traceability via `resolveJobCardTraceability` and upstream FPA/IPQC enrichment.
     - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `activeOqcGroupJcNo`, `showUniversalIqcModal`, `showUniversalQaModal`, search `QCBusinessDetailsCard`): Upgraded Master IQC strip, Batch OQC Step 1, and Universal IQC/QA modals to `<QCBusinessDetailsCard />` and enabled smooth scroll in Master IQC Step 1.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Shared Live FPA/IPQC Traceability Resolver & Legacy Placeholder Sanitization (`pdfStandardHeader.ts`, `FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`)
-  - Files touched:
-    - `src/portal/utils/pdfStandardHeader.ts` (`resolveJobCardTraceability`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `resolveJobCardTraceability`): Extracted single shared chemical/shade/batch/painter/booth resolver covering `storeDemandMrnNo`/`storeMinNo`, `plannedMaterials[].stockBatchId`, `requisitionLines`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; sanitized legacy placeholders (`Multi-Colour / Painter-Wise...`, `<partDescription> Family`, unentered `15s` viscosity in `PHOTO_UPLOAD` mode) and added live context enrichment when downloading PDFs for existing records.
-    - `src/portal/components/FPAModal.tsx` & `src/portal/components/IPQCModal.tsx` (`liveTrace`, search `resolveJobCardTraceability`): Replaced duplicated inline lookup logic with `resolveJobCardTraceability`; fixed `FPAModal` saving `viscositySec: 0` in `PHOTO_UPLOAD` mode and removed hardcoded `'Ramesh Kumar'` / `'Sunil Verma'` / `'Amit Verma'` defaults.
-    - `src/portal/views/QAView.tsx`, `src/portal/components/JobCardModal.tsx`, `src/portal/views/PainterWorkspaceView.tsx`: Passed live store context to `downloadStandardFPAPdf` and `downloadStandardIPQCPdf` and cleaned legacy fallback text in `QAView` FPA details modal.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

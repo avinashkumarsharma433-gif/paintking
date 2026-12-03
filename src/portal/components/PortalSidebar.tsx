@@ -325,6 +325,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                           (activeSubTab === sub.subTab ||
                             (!activeSubTab && sIdx === 0) ||
                             (item.id === 'stores' && sub.subTab === 'PENDING' && activeSubTab === 'GRN_REGISTER') ||
+                            (item.id === 'stores' && sub.subTab === 'TRACKER' && (activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS')) ||
                             (item.id === 'packing' && sub.subTab === 'fg_labels' && (activeSubTab === 'PACKING_SLIPS' || activeSubTab === 'TRACEABILITY' || activeSubTab === 'PALLET')) ||
                             (item.id === 'qa' && !activeSubTab && sub.subTab === 'IQC'));
                         return (
@@ -648,12 +649,10 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       badgeColor: 'bg-amber-50 border border-amber-200 text-amber-800',
       roles: ['DIRECTOR', 'PLANT_HEAD', 'STORES'],
       subItems: [
-        { label: 'Inward GRN & Register', subTab: 'PENDING' },
-        { label: 'Stock Tracker', subTab: 'TRACKER' },
-        { label: 'Production Demands (MRN)', subTab: 'REQUISITIONS' },
-        { label: 'Issued Slips (MIN)', subTab: 'ISSUED_SLIPS' },
-        { label: 'Floor Returns (RTN)', subTab: 'RETURNS' },
-        { label: 'FG Stock & Billing', subTab: 'FG_DISPATCH' }
+        { label: 'Inward GRN', subTab: 'PENDING' },
+        { label: 'Stock & Floor Issues', subTab: 'TRACKER' },
+        { label: 'Returns', subTab: 'RETURNS' },
+        { label: 'FG Dispatch', subTab: 'FG_DISPATCH' }
       ]
     },
     {
