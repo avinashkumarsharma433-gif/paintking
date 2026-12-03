@@ -1,8 +1,8 @@
 # WORKING SET
 
-- 2026-12-03: Move Painter Floor Desk to Development Card & Label All Dev Items as Draft (`PortalSidebar.tsx`)
+- 2026-12-03: Move Human Resources & Admin Into Development Card as Draft (`PortalSidebar.tsx`)
   - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Painter Floor Desk`): Moved **Painter Floor Desk (`PK-PRD-FLR-001`)** into the collapsible **Development (`Draft • 3`)** card alongside **Billing & PO Rec** and **Equipment Calibration**; removed unused `pendingVerificationJobsCount` destructure and replaced all `'Active'` badges/sub-labels inside Development with `'Draft'`.
+    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Human Resources & Admin`): Moved **Human Resources & Admin (`PK-HR-LV-01`)** into the **Development (`Draft • 4`)** drawer with `badge: 'Draft'` and role-filtered `subItems` (`TERMINAL`, `REGISTER`, `DIRECTORY`, `LEAVE`, `LAB`, `PAYROLL`, `SHIFTS`) without modifying `HRSuiteView.tsx` or any underlying HR data models.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
 
 - 2026-12-03: Remove Equipment Calibration From Sidebar & QA Tabs (`PortalSidebar.tsx`, `PortalApp.tsx`, `QAView.tsx`, `portalAuth.ts`)

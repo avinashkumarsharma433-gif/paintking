@@ -207,24 +207,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       ]
     },
     {
-      id: 'hr_leave',
-      label: 'Human Resources & Admin',
-      subtitle: 'Attendance, Biometrics & Payroll',
-      docCode: 'PK-HR-LV-01',
-      icon: UserCheck,
-      badge: null,
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'OPERATOR', 'SECURITY', 'BILLING'],
-      subItems: [
-        { label: 'Live Face Terminal', subTab: 'TERMINAL' },
-        { label: 'Attendance Register', subTab: 'REGISTER', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING'] },
-        { label: 'Employee Master & Biometrics', subTab: 'DIRECTORY', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Leave Sanctions (PK-HR-LV-01)', subTab: 'LEAVE', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING', 'SECURITY', 'OPERATOR'] },
-        { label: 'Recognition Lab (Admin)', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Payroll & OT Wages', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Shift Rules & Holidays', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
-      ]
-    },
-    {
       id: 'user_management',
       label: 'Users & Access Control',
       subtitle: 'Create Logins, Plants & Modules',
@@ -278,6 +260,24 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Delivery Challans (Rule 55)', subTab: 'DELIVERY_CHALLAN' },
         { label: 'PDI Passed Clearance Queue', subTab: 'PDI_CLEARED' },
         { label: 'Customer PO Reconciliation', subTab: 'PO_RECON' }
+      ]
+    },
+    {
+      id: 'hr_leave',
+      label: 'Human Resources & Admin',
+      subtitle: 'Attendance, Biometrics & Payroll',
+      docCode: 'PK-HR-LV-01',
+      icon: UserCheck,
+      badge: 'Draft',
+      defaultSubTab: 'TERMINAL',
+      subItems: [
+        { label: 'Live Face Terminal', subTab: 'TERMINAL' },
+        { label: 'Attendance Register', subTab: 'REGISTER', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING'] },
+        { label: 'Employee Master & Biometrics', subTab: 'DIRECTORY', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Leave Sanctions (PK-HR-LV-01)', subTab: 'LEAVE', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING', 'SECURITY', 'OPERATOR'] },
+        { label: 'Recognition Lab (Admin)', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Payroll & OT Wages', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Shift Rules & Holidays', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
       ]
     },
     {
@@ -629,7 +629,16 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
 
                           {isDevItemActive && dev.subItems && dev.subItems.length > 0 && (
                             <div className="pl-4 space-y-0.5">
-                              {dev.subItems.map((sub, sIdx) => {
+                              {dev.subItems
+                                .filter(
+                                  sub =>
+                                    !sub.allowedRoles ||
+                                    currentUser.role === 'SUPER_ADMIN' ||
+                                    currentUser.role === 'DIRECTOR' ||
+                                    currentUser.role === 'PLANT_HEAD' ||
+                                    sub.allowedRoles.includes(currentUser.role)
+                                )
+                                .map((sub, sIdx) => {
                                 const isSubActive = activeSubTab === sub.subTab || (!activeSubTab && sIdx === 0);
                                 return (
                                   <button
