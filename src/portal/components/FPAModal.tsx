@@ -17,9 +17,8 @@ import {
   Trash2,
   Loader2
 } from 'lucide-react';
-import { downloadStandardFPAPdf } from '../utils/pdfStandardHeader';
+import { downloadStandardFPAPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
-import { PaintkingDatePicker } from './PaintkingDatePicker';
 
 interface FPAModalProps {
   isOpen: boolean;
@@ -34,7 +33,15 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   jobCard,
   onSuccess
 }) => {
-  const { createFPARecord, activePlant, currentUser, materialRequisitions, paintMixing } = usePortalStore();
+  const {
+    createFPARecord,
+    activePlant,
+    currentUser,
+    materialRequisitions,
+    paintMixing,
+    materialInwardLogs,
+    stockBatches
+  } = usePortalStore();
 
   const matchingRequisition = useMemo(() => {
     if (!jobCard) return null;
@@ -115,10 +122,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   const [chemicalBatches, setChemicalBatches] = useState<Array<{ name: string; type: string; batchNo: string }>>([]);
   const [painter, setPainter] = useState<string>('');
   const [booth, setBooth] = useState<string>('');
-  const [startupTime, setStartupTime] = useState<string>('08:30 AM');
-  const [approvalTime, setApprovalTime] = useState<string>(() =>
-    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
-  );
   const [viscositySec, setViscositySec] = useState<number>(15);
 
   // 1. Visual Checks Matrix (A. Bubble, B. Dust Spot, C. Over Paint, D. Paint Missing, E. Colour, F. Overall Finishing across S1..S5)
@@ -210,9 +213,82 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         /hardener|catalyst|activator|curing/i.test(m.itemDescription)
       );
 
-      const resolvedPaintBatch = jobCard.paintBatch || paintMat?.batchNo || paintMat?.batchLines?.[0]?.supplierBatchNo || '';
-      const resolvedThinnerBatch = jobCard.thinnerBatch || thinnerMat?.batchNo || thinnerMat?.batchLines?.[0]?.supplierBatchNo || '';
-      const resolvedHardenerBatch = jobCard.hardenerBatch || hardenerMat?.batchNo || hardenerMat?.batchLines?.[0]?.supplierBatchNo || '';
+      const plantKey = jobCard.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant);
+      const jcItemCode = (jobCard.partCode || '').trim().toLowerCase();
+
+      const reqPaintBatch = matchingRequisition?.issuedBatchLines?.find(
+        b => b.supplierBatchNo && !/thinner|solvent|reducer|hardener|catalyst/i.test(b.supplierBatchNo)
+      )?.supplierBatchNo;
+      const reqThinnerBatch = matchingRequisition?.issuedBatchLines?.find(
+        b => b.supplierBatchNo && /thinner|solvent|reducer/i.test(b.supplierBatchNo)
+      )?.supplierBatchNo;
+
+      const stockPaintBatch =
+        stockBatches.find(
+          sb =>
+            sb.materialType === 'paint' &&
+            (!sb.plant || sb.plant === plantKey) &&
+            (sb.itemCode?.toLowerCase() === jcItemCode ||
+              (jobCard.color && sb.colour?.toLowerCase() === jobCard.color.toLowerCase()))
+        )?.supplierBatchNo ||
+        stockBatches.find(sb => sb.materialType === 'paint' && (!sb.plant || sb.plant === plantKey) && sb.supplierBatchNo)?.supplierBatchNo;
+
+      const stockThinnerBatch =
+        stockBatches.find(
+          sb => sb.materialType === 'thinner' && (!sb.plant || sb.plant === plantKey) && sb.itemCode?.toLowerCase() === jcItemCode
+        )?.supplierBatchNo ||
+        stockBatches.find(sb => sb.materialType === 'thinner' && (!sb.plant || sb.plant === plantKey) && sb.supplierBatchNo)?.supplierBatchNo;
+
+      const inwardItemsForPlant = materialInwardLogs
+        .filter(inw => !inw.plant || inw.plant === plantKey)
+        .flatMap(inw => inw.items || []);
+
+      const inwardPaintBatch =
+        inwardItemsForPlant.find(
+          it =>
+            Boolean(it.batchNo) &&
+            (it.materialType === 'paint' || /paint|basecoat|topcoat|pu/i.test(it.materialName || '')) &&
+            (!jcItemCode || !it.itemCode || it.itemCode.toLowerCase() === jcItemCode)
+        )?.batchNo ||
+        inwardItemsForPlant.find(
+          it => Boolean(it.batchNo) && (it.materialType === 'paint' || /paint|basecoat|topcoat|pu/i.test(it.materialName || ''))
+        )?.batchNo;
+
+      const inwardThinnerBatch =
+        inwardItemsForPlant.find(
+          it =>
+            Boolean(it.batchNo) &&
+            (it.materialType === 'thinner' || /thinner|solvent|reducer/i.test(it.materialName || '')) &&
+            (!jcItemCode || !it.itemCode || it.itemCode.toLowerCase() === jcItemCode)
+        )?.batchNo ||
+        inwardItemsForPlant.find(
+          it => Boolean(it.batchNo) && (it.materialType === 'thinner' || /thinner|solvent|reducer/i.test(it.materialName || ''))
+        )?.batchNo;
+
+      const resolvedPaintBatch =
+        jobCard.paintBatch ||
+        paintMat?.batchNo ||
+        paintMat?.batchLines?.[0]?.supplierBatchNo ||
+        reqPaintBatch ||
+        matchingPaintMixing?.paintBatch ||
+        stockPaintBatch ||
+        inwardPaintBatch ||
+        '';
+      const resolvedThinnerBatch =
+        jobCard.thinnerBatch ||
+        thinnerMat?.batchNo ||
+        thinnerMat?.batchLines?.[0]?.supplierBatchNo ||
+        reqThinnerBatch ||
+        matchingPaintMixing?.thinnerBatch ||
+        stockThinnerBatch ||
+        inwardThinnerBatch ||
+        '';
+      const resolvedHardenerBatch =
+        jobCard.hardenerBatch ||
+        hardenerMat?.batchNo ||
+        hardenerMat?.batchLines?.[0]?.supplierBatchNo ||
+        matchingPaintMixing?.hardenerBatch ||
+        '';
 
       if (allChems.length === 0) {
         if (resolvedPaintBatch) {
@@ -239,8 +315,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       } else {
         setViscositySec(15);
       }
-      setStartupTime(jobCard.issueTime || jobCard.startTime || '08:30 AM');
-      setApprovalTime(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
       setDeltaToleranceLimit(0.70);
       setIncludeDeltaE(false);
       setSubmissionMode('SOFTWARE_FORM');
@@ -362,8 +436,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     e.preventDefault();
     setUploadError(null);
 
-    const liveApprovalTime =
-      approvalTime.trim() || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+    const liveApprovalTime = new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 
     // Sync any manual Paint / Thinner batch edits back into chemicalBatches for PDF traceability
     const resolvedChemicalBatches = [...chemicalBatches];
@@ -403,7 +476,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         chemicalBatches: resolvedChemicalBatches,
         painter,
         booth,
-        startupTime,
+        startupTime: jobCard?.issueTime || jobCard?.startTime || liveApprovalTime,
         approvalTime: manualDecision === 'Approved' ? liveApprovalTime : 'Under Review / Hold',
         viscositySec: Number(viscositySec) || 15,
         sample1: manualDecision === 'Approved' ? 'Pass' : 'Fail',
@@ -478,7 +551,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       chemicalBatches: resolvedChemicalBatches,
       painter,
       booth,
-      startupTime,
+      startupTime: jobCard?.issueTime || jobCard?.startTime || liveApprovalTime,
       approvalTime: isEligibleForApproval ? liveApprovalTime : 'Under Review / Hold',
       viscositySec: Number(viscositySec),
       visualChecks,
@@ -522,10 +595,10 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   const renderTraceabilityDetailsCard = () => (
     <div className="space-y-2.5">
-      {/* Zone 1: Champagne Hero Strip (Exact PK-OS RecordDetailsModal Pattern) */}
+      {/* Zone 1: Prefilled Champagne Hero Strip (Date, Work Order, Painter, Booth) */}
       <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-2.5">
         {[
-          { label: 'Report No', value: `PK-FPA-${new Date().getFullYear()}-AUTO`, mono: true, tone: 'gold' as const },
+          { label: 'Date', value: date ? formatDateDDMMYYYY(date) : '-', mono: true, tone: 'gold' as const },
           { label: 'Work Order No', value: woNo || '-', mono: true, tone: 'default' as const },
           { label: 'Painter Name', value: painter || '-', mono: false, tone: 'default' as const },
           { label: 'Painting Booth', value: booth || '-', mono: false, tone: 'gold' as const }
@@ -548,15 +621,17 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         ))}
       </div>
 
-      {/* Zone 2: Prefilled Job & Coating Specification Metadata Grid */}
-      <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3.5 grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-3">
+      {/* Zone 2: Prefilled Job, Coating & Inward Chemical Batch Grid */}
+      <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3.5 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3">
         {[
           { label: 'Customer', value: customer || '-' },
           { label: 'Part Code', value: partCode || '-', mono: true },
           { label: 'Part Description', value: partDescription || '-' },
           { label: 'Family', value: family || '-' },
           { label: 'Paint Description', value: paintDescription || '-' },
-          { label: 'Colour / Finish', value: color || '-', gold: true }
+          { label: 'Colour / Finish', value: color || '-', gold: true },
+          { label: 'Paint Batch No', value: paintBatch || 'Inward Linked', mono: true, gold: Boolean(paintBatch) },
+          { label: 'Thinner Batch No', value: thinnerBatch || 'Inward Linked', mono: true, gold: Boolean(thinnerBatch) }
         ].map(field => (
           <div key={field.label} className="space-y-0.5 min-w-0">
             <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
@@ -573,78 +648,27 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         ))}
       </div>
 
-      {/* Zone 3: Typeable / Operational FPA Line & Batch Fields */}
-      <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:p-4 space-y-3">
-        <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
-          Line &amp; Batch Verification Inputs
-        </span>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Date <span className="text-[#c09748]">*</span>
-            </label>
-            <PaintkingDatePicker value={date} onChange={setDate} placeholder="DD-MM-YYYY" />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Paint Batch Number
-            </label>
-            <input
-              type="text"
-              value={paintBatch}
-              onChange={e => setPaintBatch(e.target.value)}
-              placeholder="Enter paint batch..."
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Thinner Batch Number
-            </label>
-            <input
-              type="text"
-              value={thinnerBatch}
-              onChange={e => setThinnerBatch(e.target.value)}
-              placeholder="Enter thinner batch..."
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Paint Viscosity (s) <span className="text-[#c09748]">*</span>
-            </label>
-            <input
-              type="number"
-              value={viscositySec}
-              onChange={e => setViscositySec(Number(e.target.value))}
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Startup Time <span className="text-[#c09748]">*</span>
-            </label>
-            <input
-              type="text"
-              value={startupTime}
-              onChange={e => setStartupTime(e.target.value)}
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] focus:outline-none transition"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Approval Time <span className="text-[#c09748]">*</span>
-            </label>
-            <input
-              type="text"
-              value={approvalTime}
-              onChange={e => setApprovalTime(e.target.value)}
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] focus:outline-none transition"
-              required
-            />
-          </div>
+      {/* Zone 3: Typeable QA Measurement Input */}
+      <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div>
+          <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+            Line Parameter Verification
+          </span>
+          <span className="text-[11px] text-[#777b86]">
+            Ford Cup No. 4 Paint Viscosity at spray startup (Std: 14–16 sec)
+          </span>
+        </div>
+        <div className="w-full sm:w-44 shrink-0">
+          <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+            Paint Viscosity (s) <span className="text-[#c09748]">*</span>
+          </label>
+          <input
+            type="number"
+            value={viscositySec}
+            onChange={e => setViscositySec(Number(e.target.value))}
+            className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
+            required
+          />
         </div>
       </div>
     </div>

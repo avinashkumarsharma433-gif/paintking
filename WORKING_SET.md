@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Auto-Prefill FPA Date/Paint/Thinner Batches & Remove Startup/Approval Inputs (`FPAModal.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (`useEffect` batch resolver, `renderTraceabilityDetailsCard`, search `Line Parameter Verification`): Made `Date`, `Paint Batch No`, and `Thinner Batch No` read-only prefilled fields resolved cleanly across `jobCard`, `matchingRequisition.issuedBatchLines`, `matchingPaintMixing`, `stockBatches`, and `materialInwardLogs` (matching plant + itemCode/type); removed `Startup Time` and `Approval Time` inputs and unused `PaintkingDatePicker` import.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Canonical PK-OS 2-Zone Detail & Input Template (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Line & Batch Verification Inputs`): Replaced pill-chip header box with PaintKing's canonical `RecordDetailsModal` 2-Zone editorial layout (Zone 1 `#faf7ed` Champagne hero strip for `Report No`, `Work Order No`, `Painter Name`, `Painting Booth`; Zone 2 `#fafafb` 3-col metadata grid with `break-words` for `Customer`, `Part Code`, `Part Description`, `Family`, `Paint Description`, `Colour / Finish`; Zone 3 clean white 3x2 card for editable inputs `Date`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity (s)`, `Startup Time`, `Approval Time`); removed `showEditDetails`, `Pencil`, and `formatDateDDMMYYYY`.
@@ -52,8 +57,3 @@
   - Files touched:
     - `src/index.css` (`::-webkit-scrollbar`, `::-webkit-scrollbar-track`, `::-webkit-scrollbar-thumb`, search `Scrollbar styling`): Reduced vertical/horizontal scrollbar thickness by 50% (`8px` -> `4px` width, `6px` -> `4px` height), set track background to `transparent`, and softened thumb color to `#d1d3d9` (`#c09748` hover).
   - Status: Verified with `npx tsc --noEmit` and `npm run lint` (exit code 0).
-
-- 2026-12-03: Uniform `85dvh` Fixed Height & Dedicated Checklist Scroll Across All QC Modals (`QAView.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `activeOqcGroupJcNo`), `src/portal/components/FPAModal.tsx`, `src/portal/components/IPQCModal.tsx`, `src/portal/components/OQCModal.tsx`: Locked every QC modal to identical `h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh]` height across all steps; isolated Step 1 visual/quality checklists into pinned-header dedicated scroll containers sized to show up to 7 rows on mobile (`max-h-[580px] sm:max-h-[360px]` on FPA, `max-h-[400px] sm:max-h-[320px]` on IPQC & OQC, `max-h-[370px] sm:max-h-[300px]` on Batch OQC), while outer scrolling reaches secondary sections cleanly.
-  - Status: Verified with `npx tsc --noEmit` and `npm run lint`.
