@@ -1,10 +1,9 @@
 # WORKING SET
 
-- 2026-12-03: Add Collapsible "Development" Card in Left Sidebar Hosting Calibration (`PortalSidebar.tsx`, `PortalApp.tsx`, `portalAuth.ts`)
+- 2026-12-03: Move Billing & PO Rec Into Left Sidebar "Development" Drawer (`PortalSidebar.tsx`)
   - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `__development__`): Added dedicated collapsible **Development** (`WIP • N`) drawer card at the bottom of the left sidebar hosting upcoming/unfinalized modules, starting with **Equipment Calibration** (`PK-MTN-CAL-01`).
-    - `src/portal/PortalApp.tsx` (`CalibrationView` route) & `src/portal/utils/portalAuth.ts` (`canAccessPortalTab`): Reconnected `case 'calibration': return <CalibrationView />` and permitted Director/Plant Head/QA access so Calibration opens cleanly from the Development drawer while staying hidden from QA Hub tabs.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Tax Invoices (Section 31)`): Moved **Billing & PO Rec (`PK-ACC-INV-001 • In Dev`)** from main navigation into the collapsible **Development (`WIP • 2`)** drawer alongside **Equipment Calibration**, with expandable sub-tab shortcuts when active.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
 
 - 2026-12-03: Remove Equipment Calibration From Sidebar & QA Tabs (`PortalSidebar.tsx`, `PortalApp.tsx`, `QAView.tsx`, `portalAuth.ts`)
   - Files touched:

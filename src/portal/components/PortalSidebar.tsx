@@ -156,22 +156,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       ]
     },
     {
-      id: 'billing',
-      label: 'Billing & PO Rec',
-      subtitle: 'In Development — Tally Used Currently',
-      docCode: 'PK-ACC-INV-001',
-      icon: ReceiptText,
-      badge: 'In Dev',
-      badgeColor: 'bg-[#f2f2f3] border border-[#dcdfe4] text-[#777b86]',
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'BILLING'],
-      subItems: [
-        { label: 'Tax Invoices (Section 31)', subTab: 'TAX_INVOICE' },
-        { label: 'Delivery Challans (Rule 55)', subTab: 'DELIVERY_CHALLAN' },
-        { label: 'PDI Passed Clearance Queue', subTab: 'PDI_CLEARED' },
-        { label: 'Customer PO Reconciliation', subTab: 'PO_RECON' }
-      ]
-    },
-    {
       id: 'stores',
       label: 'Stores & Inward GRN',
       subtitle: 'Stock Balances & Material Demands',
@@ -281,7 +265,23 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     icon: any;
     badge?: string;
     defaultSubTab?: string;
+    subItems?: SubMenuItem[];
   }> = [
+    {
+      id: 'billing',
+      label: 'Billing & PO Rec',
+      subtitle: 'Tally Used Currently',
+      docCode: 'PK-ACC-INV-001',
+      icon: ReceiptText,
+      badge: 'In Dev',
+      defaultSubTab: 'TAX_INVOICE',
+      subItems: [
+        { label: 'Tax Invoices (Section 31)', subTab: 'TAX_INVOICE' },
+        { label: 'Delivery Challans (Rule 55)', subTab: 'DELIVERY_CHALLAN' },
+        { label: 'PDI Passed Clearance Queue', subTab: 'PDI_CLEARED' },
+        { label: 'Customer PO Reconciliation', subTab: 'PO_RECON' }
+      ]
+    },
     {
       id: 'calibration',
       label: 'Equipment Calibration',
@@ -584,50 +584,76 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
                   transition={{ duration: 0.2, ease: 'easeInOut' }}
                   className="overflow-hidden bg-[#fafafb] border-t border-[#ececec]/60"
                 >
-                  <div className="p-2 space-y-1">
+                  <div className="p-2 space-y-1.5">
                     {visibleDevItems.map(dev => {
                       const DevIcon = dev.icon;
                       const isDevItemActive = activeTab === dev.id;
                       return (
-                        <button
-                          key={dev.id}
-                          type="button"
-                          onClick={() => handleSubItemClick(dev.id, dev.defaultSubTab || '')}
-                          className={`w-full text-left p-2 rounded-[12px] border flex items-center justify-between gap-2 transition cursor-pointer ${
-                            isDevItemActive
-                              ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] shadow-2xs'
-                              : 'bg-white border-[#ececec] text-[#17191c] hover:border-[#f4e5be] hover:bg-[#faf7ed]/60'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div
-                              className={`p-1 rounded-lg shrink-0 ${
-                                isDevItemActive ? 'bg-[#c09748] text-white' : 'bg-[#f2f2f3] text-[#777b86]'
-                              }`}
-                            >
-                              <DevIcon className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-bold truncate leading-tight">
-                                {dev.label}
+                        <div key={dev.id} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSubItemClick(dev.id, dev.defaultSubTab || '')}
+                            className={`w-full text-left p-2 rounded-[12px] border flex items-center justify-between gap-2 transition cursor-pointer ${
+                              isDevItemActive
+                                ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] shadow-2xs'
+                                : 'bg-white border-[#ececec] text-[#17191c] hover:border-[#f4e5be] hover:bg-[#faf7ed]/60'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div
+                                className={`p-1 rounded-lg shrink-0 ${
+                                  isDevItemActive ? 'bg-[#c09748] text-white' : 'bg-[#f2f2f3] text-[#777b86]'
+                                }`}
+                              >
+                                <DevIcon className="w-3.5 h-3.5" />
                               </div>
-                              <div className="text-[9.5px] font-mono text-[#777b86] truncate">
-                                {dev.docCode} • {dev.subtitle}
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-bold truncate leading-tight">
+                                  {dev.label}
+                                </div>
+                                <div className="text-[9.5px] font-mono text-[#777b86] truncate">
+                                  {dev.docCode} • {dev.subtitle}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                          {dev.badge && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold shrink-0 ${
-                                isDevItemActive
-                                  ? 'bg-[#c09748] text-white'
-                                  : 'bg-[#f2f2f3] text-[#777b86]'
-                              }`}
-                            >
-                              {isDevItemActive ? 'Active' : dev.badge}
-                            </span>
+                            {dev.badge && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-full text-[9px] font-mono font-bold shrink-0 ${
+                                  isDevItemActive
+                                    ? 'bg-[#c09748] text-white'
+                                    : 'bg-[#f2f2f3] text-[#777b86]'
+                                }`}
+                              >
+                                {isDevItemActive ? 'Active' : dev.badge}
+                              </span>
+                            )}
+                          </button>
+
+                          {isDevItemActive && dev.subItems && dev.subItems.length > 0 && (
+                            <div className="pl-4 space-y-0.5">
+                              {dev.subItems.map((sub, sIdx) => {
+                                const isSubActive = activeSubTab === sub.subTab || (!activeSubTab && sIdx === 0);
+                                return (
+                                  <button
+                                    key={sub.subTab}
+                                    type="button"
+                                    onClick={() => handleSubItemClick(dev.id, sub.subTab)}
+                                    className={`w-full text-left py-1 px-2.5 rounded-lg text-[10.5px] flex items-center justify-between gap-2 transition cursor-pointer ${
+                                      isSubActive
+                                        ? 'bg-[#faf3e0] text-[#8a6521] font-bold border border-[#f4e5be]'
+                                        : 'text-[#777b86] hover:text-[#17191c] hover:bg-white'
+                                    }`}
+                                  >
+                                    <span className="truncate">{sub.label}</span>
+                                    {isSubActive && (
+                                      <span className="text-[9px] font-mono text-[#c09748] font-bold shrink-0">Active</span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           )}
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
