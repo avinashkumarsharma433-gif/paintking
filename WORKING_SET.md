@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-03: Overhaul Dual-Mode FPA & IPQC PDF Generation and Real IPQC Prefill (`pdfStandardHeader.ts`, `IPQCModal.tsx`)
+  - Files touched:
+    - `src/portal/utils/pdfStandardHeader.ts` (`drawPhotoModeAuditTable`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `drawPhotoModeAuditTable`): Added shared PK-OS `#f2f2f3` 2-col audit table helper for `PHOTO_UPLOAD` mode so FPA and IPQC PDFs render mode-accurate dispositions & proof annex summaries instead of fake S1–S5 `OK` grids or empty 8-slot grids; removed all hardcoded fake batch/shade/operator/QA names (`BAT-PPG-2609-R4`, `THN-2609-02`, `Ramesh Kumar`, `Sunil Verma`, `Rajesh Nair`, `Satish Sharma`, `Vikram Patel`, `Kailash Yadav`) and fake LAB/viscosity defaults across both modes; updated gates (`QUALITY GATE 1` for FPA, `QUALITY GATE 2` for IPQC), fixed dynamic `loggedSlotKey` fallback & Delta-E tolerance coloring, and added multi-line wrapped remarks.
+    - `src/portal/components/IPQCModal.tsx` (`useEffect`, `createEmptyTimeSlots`, `handleSubmit`, search `createEmptyTimeSlots`): Resolved real Paint Description, Colour/Finish, Paint/Thinner batches from `jobCard`, `activeFpa`, `materialRequisitions`, `painterAssignments`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; initialized only active time slot; normalized Adhesion/OverallFinishing checks on submit.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Minimalist Upload Manual Photo View in FPA Modal (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard(false)`, `PHOTO_UPLOAD` view): Removed info banner, `Line Parameter Verification` (`Viscosity`/`Gloss`), and `Inspector Sign-Off & Remarks` clutter from `Upload Manual Photo` mode, keeping strictly (1) prefilled Business Details, (2) 2 proof photo upload fields, and (3) the 2 bottom QC Decision buttons (`Approved` / `Hold`).
@@ -49,8 +55,3 @@
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Line & Batch Verification Inputs`): Replaced pill-chip header box with PaintKing's canonical `RecordDetailsModal` 2-Zone editorial layout (Zone 1 `#faf7ed` Champagne hero strip for `Report No`, `Work Order No`, `Painter Name`, `Painting Booth`; Zone 2 `#fafafb` 3-col metadata grid with `break-words` for `Customer`, `Part Code`, `Part Description`, `Family`, `Paint Description`, `Colour / Finish`; Zone 3 clean white 3x2 card for editable inputs `Date`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity (s)`, `Startup Time`, `Approval Time`); removed `showEditDetails`, `Pencil`, and `formatDateDDMMYYYY`.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Clean Decluttered FPA Traceability Card (`FPAModal.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Edit FPA Header Details`): Removed duplicate card subheader banner and `•`-concatenated truncation fields; restored clean 4-column summary (`Part & Code`, `Colour / Finish`, `Painter & Booth`, `Paint Spec`) + conditional metadata chips (`Date`, `Family`, `Paint`, `Thinner`) + compact `Edit` pill toggle + 3-col `Viscosity / Startup Time / Approval Time` row.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).

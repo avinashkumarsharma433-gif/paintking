@@ -2399,7 +2399,94 @@ export const downloadStandardGRNPdf = (grn: GoodsReceiptNote): void => {
  * Doc: PK-QA-FPA-001 | Issue Date: 01.01.2021 | Rev: 02 | Rev Date: 13.02.2021
  * =========================================================================
  */
+interface PdfSummaryRow {
+  label: string;
+  value: string;
+  tone?: 'pass' | 'fail' | 'gold' | 'neutral';
+}
+
+const drawPhotoModeAuditTable = (
+  doc: jsPDF,
+  sectionHeading: string,
+  col1Title: string,
+  col2Title: string,
+  rows: PdfSummaryRow[],
+  startY: number
+): number => {
+  const borderColor: [number, number, number] = [180, 185, 195];
+  const leftX = 14;
+  const usableW = 182;
+  const rightX = leftX + usableW;
+  const splitX = leftX + 64;
+  let y = startY;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(sectionHeading, leftX, y);
+
+  y += 4.5;
+  const tableStartY = y;
+  const headerH = 6.5;
+
+  doc.setFillColor(242, 242, 243);
+  doc.rect(leftX, y, usableW, headerH, 'F');
+  doc.setDrawColor(...borderColor);
+  doc.setLineWidth(0.45);
+  doc.line(leftX, y, rightX, y);
+  doc.line(leftX, y + headerH, rightX, y + headerH);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.0);
+  doc.setTextColor(23, 25, 28);
+  doc.text(col1Title, leftX + 3.5, y + 4.4);
+  doc.text(col2Title, splitX + 3.5, y + 4.4);
+  y += headerH;
+
+  rows.forEach((row, idx) => {
+    const valLines: string[] = doc.splitTextToSize(row.value || 'N/A', usableW - (splitX - leftX) - 7);
+    const lineCount = Math.min(valLines.length, 2);
+    const rowH = lineCount > 1 ? 10.2 : 7.4;
+
+    doc.setFillColor(idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 251);
+    doc.rect(leftX, y, usableW, rowH, 'F');
+    doc.setDrawColor(...borderColor);
+    doc.setLineWidth(0.45);
+    doc.line(leftX, y + rowH, rightX, y + rowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.0);
+    doc.setTextColor(55, 60, 70);
+    doc.text(row.label, leftX + 3.5, y + (rowH / 2) + 1.0);
+
+    doc.setFont('helvetica', row.tone === 'pass' || row.tone === 'fail' ? 'bold' : 'normal');
+    doc.setFontSize(7.4);
+    if (row.tone === 'pass') doc.setTextColor(16, 116, 55);
+    else if (row.tone === 'fail') doc.setTextColor(220, 38, 38);
+    else if (row.tone === 'gold') doc.setTextColor(138, 101, 33);
+    else doc.setTextColor(23, 25, 28);
+
+    if (lineCount <= 1) {
+      doc.text(valLines[0] || 'N/A', splitX + 3.5, y + (rowH / 2) + 1.0);
+    } else {
+      doc.text(valLines[0], splitX + 3.5, y + 4.1);
+      doc.text(valLines[1], splitX + 3.5, y + 7.9);
+    }
+
+    y += rowH;
+  });
+
+  doc.setDrawColor(...borderColor);
+  doc.setLineWidth(0.45);
+  doc.line(leftX, tableStartY, leftX, y);
+  doc.line(splitX, tableStartY, splitX, y);
+  doc.line(rightX, tableStartY, rightX, y);
+
+  return y + 7.5;
+};
+
 export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
+  const isPhotoMode = fpa.submissionMode === 'PHOTO_UPLOAD';
   const fpaProofPhotos = await getValidProofPhotosAsync([
     { label: 'Manual FPA Report Sheet & Piece Proof Photo', dataUrl: fpa.manualReportPhotoUrl },
     { label: 'Adhesion Tape Impression + Master Sample Photo', dataUrl: fpa.tapeSamplePhotoUrl },
@@ -2427,7 +2514,7 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   // Top PaintKing Official Header
   const startY = drawStandardPdfHeader(doc);
 
-  // 1. Document Title & Control Strip (Matching IQC & PIR Standard)
+  // 1. Document Title & Control Strip
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(23, 25, 28);
@@ -2437,15 +2524,15 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setFontSize(7.2);
   doc.setTextColor(138, 101, 33);
   doc.text(
-    fpa.submissionMode === 'PHOTO_UPLOAD'
-      ? 'MODE: MANUAL SHEET + PHOTO PROOF'
-      : 'MODE: SOFTWARE FPA + PROOF PHOTOS',
+    isPhotoMode
+      ? 'DOC: PK-QA-FPA-001 • GATE 1 (MANUAL PHOTO MODE)'
+      : 'DOC: PK-QA-FPA-001 • QUALITY GATE 1',
     196,
     startY + 5,
     { align: 'right' }
   );
 
-  // 2. Section 1: Standard 3-Row Metadata Container (Matching IQC, PIR & GRN)
+  // 2. Section 1: Standard 3-Row Metadata Container
   const metaY = startY + 8;
   const metaBoxHeight = 44;
   doc.setDrawColor(220, 222, 228);
@@ -2490,18 +2577,21 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   // Row 1: REPORT NO. (JOB CARD) | DATE & STARTUP/APPROVAL TIME | PLANT & PAINTING BOOTH
   const repText = `${fpa.reportNo} (${fpa.jobCardNo || 'N/A'})`;
   const timeText = `${formatDateDDMMYYYY(fpa.date)} • Start: ${fpa.startupTime || 'N/A'} | Appr: ${fpa.approvalTime || 'N/A'}`;
-  const plantText = `${fpa.plant || 'Haridwar'} Unit • Booth: ${fpa.booth || 'N/A'}`;
+  const plantText = `${fpa.plant || 'N/A'} Unit • Booth: ${fpa.booth || 'N/A'}`;
   drawMetaField('REPORT NO. (JOB CARD REF)', repText, metaCol1X, metaY + 5.5, metaY + 11.0, 54);
   drawMetaField('DATE, STARTUP & APPROVAL TIME', timeText, metaCol2X, metaY + 5.5, metaY + 11.0, 54);
   drawMetaField('PLANT & PAINTING BOOTH', plantText, metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
   // Row 2: WORK ORDER NUMBER | CUSTOMER / PARTY NAME | PAINT DESCRIPTION & SHADE
-  const shadeText = `${fpa.paintDescription || 'N/A'} (${fpa.color || 'N/A'})`;
+  const shadeText =
+    fpa.paintDescription && fpa.color
+      ? `${fpa.paintDescription} (${fpa.color})`
+      : fpa.paintDescription || fpa.color || 'N/A';
   drawMetaField('WORK ORDER NUMBER', fpa.woNo || 'N/A', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('CUSTOMER / PARTY NAME', fpa.customer || 'N/A', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('PAINT DESCRIPTION & SHADE', shadeText, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
-  // Row 3: PART CODE, DESC & FAMILY | PAINT & THINNER BATCH NO. | PAINTER & PAINT VISCOSITY
+  // Row 3: PART CODE, DESC & FAMILY | PAINT & THINNER BATCH NO. | PAINTER & LINE PARAMS
   const partText = `${fpa.partCode || 'N/A'} - ${fpa.partDescription || 'N/A'}${fpa.family ? ` [${fpa.family}]` : ''}`;
 
   const batchParts: string[] = [
@@ -2511,15 +2601,72 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   if (fpa.hardenerBatch) batchParts.push(`Hardener: ${fpa.hardenerBatch}`);
   const batchText = batchParts.join(' | ');
 
-  const painterViscText = `${fpa.painter || 'N/A'} | Visc: ${fpa.viscositySec || 15}s (Ford-4)${
-    fpa.glossGU !== undefined ? ` | Gloss: ${fpa.glossGU} GU` : ''
-  }`;
+  const viscPart = fpa.viscositySec && fpa.viscositySec > 0 ? ` | Visc: ${fpa.viscositySec}s (Ford-4)` : '';
+  const glossPart = fpa.glossGU !== undefined ? ` | Gloss: ${fpa.glossGU} GU` : '';
+  const painterViscText = `${fpa.painter || 'N/A'}${viscPart}${glossPart}`;
   drawMetaField('PART CODE, DESC & FAMILY', partText, metaCol1X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('PAINT & THINNER BATCH NO.', batchText, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('PAINTER NAME & VISCOSITY', painterViscText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
+  drawMetaField('PAINTER & LINE PARAMETERS', painterViscText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
 
   let currentY = metaY + metaBoxHeight + 8;
 
+  const hasFpaDelta =
+    !isPhotoMode &&
+    fpa.requiresDeltaE !== false &&
+    (fpa.deltaE !== undefined || Boolean(fpa.deltaSamples?.deltaE?.length));
+
+  if (isPhotoMode) {
+    const isApproved = fpa.overallResult === 'Approved';
+    const attachedLabels = [
+      fpa.tapeSamplePhotoUrl ? 'Tape + Master Sample Photo' : '',
+      fpa.productionPiecePhotoUrl ? 'Production Piece(s) Photo' : '',
+      fpa.manualReportPhotoUrl ? 'Manual FPA Sheet Photo' : ''
+    ].filter(Boolean);
+
+    currentY = drawPhotoModeAuditTable(
+      doc,
+      '1. MANUAL FPA SUBMISSION & PHOTOGRAPHIC PROOF DISPOSITION (GATE 1)',
+      'VERIFICATION ITEM',
+      'RECORDED STATUS & PHYSICAL EVIDENCE',
+      [
+        {
+          label: 'Submission Workflow',
+          value: 'Upload Manual Photo Mode (Physical Tape & Production Piece Evidence)',
+          tone: 'gold'
+        },
+        {
+          label: 'Gate 1 QA Decision',
+          value: isApproved
+            ? 'APPROVED — Cleared for Mass Production & IPQC Gate 2'
+            : `${(fpa.overallResult || 'HOLD').toUpperCase()} — Lot Held Pending Corrective Action`,
+          tone: isApproved ? 'pass' : 'fail'
+        },
+        {
+          label: 'Tape & Master Sample',
+          value: fpa.tapeSamplePhotoUrl ? 'Photographic Proof Attached (See Page 2 Annex)' : 'Not Attached',
+          tone: fpa.tapeSamplePhotoUrl ? 'pass' : 'fail'
+        },
+        {
+          label: 'Production Piece Proof',
+          value: fpa.productionPiecePhotoUrl ? 'Photographic Proof Attached (See Page 2 Annex)' : 'Not Attached',
+          tone: fpa.productionPiecePhotoUrl ? 'pass' : 'fail'
+        },
+        {
+          label: 'Colorimetry (Delta-E)',
+          value: 'Not Applicable in Manual Photo Mode (OQC Gate 3 Inherits N/A)'
+        },
+        {
+          label: 'Annex Index',
+          value:
+            fpaProofPhotos.length > 0
+              ? `${fpaProofPhotos.length} Proof Image(s) Embedded on Page 2 (${attachedLabels.join(' + ')})`
+              : 'No downloadable proof images attached to record',
+          tone: fpaProofPhotos.length > 0 ? 'neutral' : 'fail'
+        }
+      ],
+      currentY
+    );
+  } else {
   // =========================================================================
   // TABLE 1: VISUAL TEST (SR NO 1) ACROSS S1 TO S5 SAMPLES
   // Parameters: Bubble, Dust Spot, Over Paint, Paint Missing, Colour, Overall Finishing
@@ -2588,15 +2735,18 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
     // Render S1 - S5 values
     doc.setFont('helvetica', 'bold');
     sampleHeaders.forEach((_, sIdx) => {
-      const cellVal = fpa.visualChecks?.[vp.key]?.[sIdx] || 'Pass';
-      const isOk = cellVal === 'Pass';
+      const sampleFallback = fpa[`sample${sIdx + 1}` as 'sample1' | 'sample2' | 'sample3' | 'sample4' | 'sample5'];
+      const cellVal = fpa.visualChecks?.[vp.key]?.[sIdx] ?? sampleFallback;
       const subCenterX = sampleSubColX[sIdx] + (sampleSubColX[sIdx + 1] - sampleSubColX[sIdx]) / 2;
-      if (isOk) {
+      if (cellVal === 'Pass') {
         doc.setTextColor(16, 116, 55);
         doc.text('OK', subCenterX, currentY + 3.7, { align: 'center' });
-      } else {
+      } else if (cellVal === 'Fail') {
         doc.setTextColor(220, 38, 38);
         doc.text('FAIL', subCenterX, currentY + 3.7, { align: 'center' });
+      } else {
+        doc.setTextColor(119, 123, 134);
+        doc.text('-', subCenterX, currentY + 3.7, { align: 'center' });
       }
     });
 
@@ -2615,7 +2765,6 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
 
   // =========================================================================
   // SECTION 2: ADHESION TEST (ASTM 5B CROSS CUT WITH DEDICATED TAPE BOX)
-  // Clean, perfectly aligned industrial layout matching Section 1 & 3 standards
   // =========================================================================
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -2623,7 +2772,6 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.text('2. CROSS-HATCH ADHESION TEST & PHYSICAL TAPE SPECIMEN (ASTM D3359 / 5B)', 14, currentY);
 
   currentY += 4.5;
-  const adhStartY = currentY;
   const adhRowH = 22;
 
   // Outer Box Frame
@@ -2633,11 +2781,6 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setLineWidth(TABLE_LINE_WIDTH);
   doc.rect(14, currentY, 182, adhRowH, 'S');
 
-  // Adhesion Columns: 
-  // Col 1: Sr (14-23: 9mm)
-  // Col 2: Parameter (23-80: 57mm)
-  // Col 3: Status Result Box (80-120: 40mm)
-  // Col 4: Physical 3M Tape Box (120-196: 76mm)
   doc.line(23, currentY, 23, currentY + adhRowH);
   doc.line(80, currentY, 80, currentY + adhRowH);
   doc.line(120, currentY, 120, currentY + adhRowH);
@@ -2648,17 +2791,17 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setTextColor(23, 25, 28);
   doc.text('A', 18.5, currentY + adhRowH / 2 + 1, { align: 'center' });
 
-  // Col 2: Only "Cross-Cut Tape Adhesion Test"
+  // Col 2: Parameter Label
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
   doc.text('Cross-Cut Tape Adhesion Test', 27, currentY + adhRowH / 2 + 1.2);
 
-  // Col 3: Only Pass / Fail box
+  // Col 3: Pass / Fail box
   const isAdhOk = fpa.crossCutTest === 'Pass' && (fpa.adhesionPercent ?? 100) === 100;
   const statusBoxW = 28;
   const statusBoxH = 12;
-  const statusBoxX = 80 + (40 - statusBoxW) / 2; // 86
+  const statusBoxX = 80 + (40 - statusBoxW) / 2;
   const statusBoxY = currentY + (adhRowH - statusBoxH) / 2;
 
   doc.setDrawColor(isAdhOk ? 16 : 220, isAdhOk ? 116 : 38, isAdhOk ? 55 : 38);
@@ -2671,10 +2814,10 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setTextColor(isAdhOk ? 16 : 220, isAdhOk ? 116 : 38, isAdhOk ? 55 : 38);
   doc.text(isAdhOk ? 'Pass' : 'Fail', statusBoxX + statusBoxW / 2, statusBoxY + statusBoxH / 2 + 1.5, { align: 'center' });
 
-  // Col 4: Only "Tape Impression" inside physical box
+  // Col 4: Physical Tape Impression Box
   const tapeBoxW = 66;
   const tapeBoxH = 15;
-  const tapeBoxX = 120 + (76 - tapeBoxW) / 2; // 125
+  const tapeBoxX = 120 + (76 - tapeBoxW) / 2;
   const tapeBoxY = currentY + (adhRowH - tapeBoxH) / 2;
 
   doc.setDrawColor(90, 95, 105);
@@ -2684,17 +2827,18 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(50, 55, 65);
-  doc.text('Tape Impression', tapeBoxX + tapeBoxW / 2, tapeBoxY + tapeBoxH / 2 + 1.2, { align: 'center' });
+  doc.text(
+    fpa.tapeSamplePhotoUrl ? 'Tape Impression (Photo on Page 2)' : 'Tape Impression',
+    tapeBoxX + tapeBoxW / 2,
+    tapeBoxY + tapeBoxH / 2 + 1.2,
+    { align: 'center' }
+  );
 
   currentY += adhRowH + 6.5;
 
   // =========================================================================
   // TABLE 3: CIELAB SPECTROMETER COLORIMETRIC DELTA-E TEST ACROSS S1 TO S5
   // =========================================================================
-  const hasFpaDelta =
-    fpa.requiresDeltaE !== false &&
-    (fpa.deltaE !== undefined || Boolean(fpa.deltaSamples?.deltaE?.length));
-
   if (!hasFpaDelta) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
@@ -2712,182 +2856,206 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
     doc.text('NOT APPLICABLE / SKIPPED IN FPA - Visual (5/5) & Cross-Cut 5B Adhesion Verified Only', 105, currentY + 6.2, { align: 'center' });
     currentY += 15.0;
   } else {
-  const deltaLimit = fpa.deltaToleranceLimit !== undefined ? Number(fpa.deltaToleranceLimit) : 0.70;
-  const masterL = (Number(fpa.masterLab?.masterL ?? fpa.masterL ?? 42.00)).toFixed(2);
-  const masterA = (Number(fpa.masterLab?.masterA ?? fpa.masterA ?? 54.00)).toFixed(2);
-  const masterB = (Number(fpa.masterLab?.masterB ?? fpa.masterB ?? 28.00)).toFixed(2);
-  const plaqueRef = fpa.masterLab?.masterPlaqueRef || 'OEM Approved Master Plaque #01';
+    const deltaLimit = fpa.deltaToleranceLimit !== undefined ? Number(fpa.deltaToleranceLimit) : 0.70;
+    const rawMasterL = fpa.masterLab?.masterL ?? fpa.masterL;
+    const rawMasterA = fpa.masterLab?.masterA ?? fpa.masterA;
+    const rawMasterB = fpa.masterLab?.masterB ?? fpa.masterB;
+    const masterL = rawMasterL !== undefined && rawMasterL !== '' ? Number(rawMasterL).toFixed(2) : 'N/A';
+    const masterA = rawMasterA !== undefined && rawMasterA !== '' ? Number(rawMasterA).toFixed(2) : 'N/A';
+    const masterB = rawMasterB !== undefined && rawMasterB !== '' ? Number(rawMasterB).toFixed(2) : 'N/A';
+    const plaqueRef = fpa.masterLab?.masterPlaqueRef || 'N/A';
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(23, 25, 28);
-  doc.text(`3. CIELAB SPECTROPHOTOMETER COLOR DELTA TEST (TOLERANCE: Delta-E <= ${deltaLimit.toFixed(2)})`, 14, currentY);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(23, 25, 28);
+    doc.text(`3. CIELAB SPECTROPHOTOMETER COLOR DELTA TEST (TOLERANCE: Delta-E <= ${deltaLimit.toFixed(2)})`, 14, currentY);
 
-  currentY += 4.5;
-  const deltaTableStartY = currentY;
-  const deltaCols = [14, 23, 56, 92, 126, 196];
+    currentY += 4.5;
+    const deltaTableStartY = currentY;
+    const deltaCols = [14, 23, 56, 92, 126, 196];
 
-  // Table Header
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 6.2, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY, 196, currentY);
-  doc.line(14, currentY + 6.2, 196, currentY + 6.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(23, 25, 28);
-  doc.text('SR', 18.5, currentY + 4.2, { align: 'center' });
-  doc.text('PARAMETER', 25, currentY + 4.2);
-  doc.text('MASTER TARGET', 74, currentY + 4.2, { align: 'center' });
-  doc.text('INSTRUMENT', 109, currentY + 4.2, { align: 'center' });
-
-  sampleHeaders.forEach((sh, sIdx) => {
-    const subCenterX = sampleSubColX[sIdx] + (sampleSubColX[sIdx + 1] - sampleSubColX[sIdx]) / 2;
-    doc.text(sh, subCenterX, currentY + 4.2, { align: 'center' });
-  });
-
-  currentY += 6.2;
-
-  const defaultL = (fpa.L !== undefined ? fpa.L : 42.15).toFixed(2);
-  const defaultA = (fpa.a !== undefined ? fpa.a : 54.30).toFixed(2);
-  const defaultB = (fpa.b !== undefined ? fpa.b : 28.10).toFixed(2);
-  const defaultDeltaE = (fpa.deltaE !== undefined ? fpa.deltaE : 0.38).toFixed(2);
-
-  const deltaRowsData = [
-    {
-      code: 'A',
-      param: 'L* (Lightness / Darkness)',
-      master: masterL,
-      tech: 'Spectrometer',
-      vals: fpa.deltaSamples?.L?.map(v => (Number(v) || 0).toFixed(2)) || [defaultL, defaultL, defaultL, defaultL, defaultL]
-    },
-    {
-      code: 'B',
-      param: 'a* (Red / Green Axis)',
-      master: masterA,
-      tech: 'Spectrometer',
-      vals: fpa.deltaSamples?.a?.map(v => (Number(v) || 0).toFixed(2)) || [defaultA, defaultA, defaultA, defaultA, defaultA]
-    },
-    {
-      code: 'C',
-      param: 'b* (Yellow / Blue Axis)',
-      master: masterB,
-      tech: 'Spectrometer',
-      vals: fpa.deltaSamples?.b?.map(v => (Number(v) || 0).toFixed(2)) || [defaultB, defaultB, defaultB, defaultB, defaultB]
-    },
-    {
-      code: 'D',
-      param: 'Delta-E (Color Variance)',
-      master: `<= ${deltaLimit.toFixed(2)}`,
-      tech: 'Spectrometer',
-      vals: fpa.deltaSamples?.deltaE?.map(v => (Number(v) || 0).toFixed(2)) || [defaultDeltaE, defaultDeltaE, defaultDeltaE, defaultDeltaE, defaultDeltaE]
-    }
-  ];
-
-  deltaRowsData.forEach((dr, drIdx) => {
-    const isDeltaRow = dr.code === 'D';
-    if (isDeltaRow) {
-      doc.setFillColor(250, 247, 237); // Champagne tint for Delta-E
-    } else {
-      const isEven = drIdx % 2 === 0;
-      doc.setFillColor(isEven ? 255 : 250, isEven ? 255 : 250, isEven ? 255 : 251);
-    }
-    doc.rect(14, currentY, 182, 5.4, 'F');
+    // Table Header
+    doc.setFillColor(242, 242, 243);
+    doc.rect(14, currentY, 182, 6.2, 'F');
     doc.setDrawColor(...TABLE_BORDER_COLOR);
     doc.setLineWidth(TABLE_LINE_WIDTH);
-    doc.line(14, currentY + 5.4, 196, currentY + 5.4);
+    doc.line(14, currentY, 196, currentY);
+    doc.line(14, currentY + 6.2, 196, currentY + 6.2);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.8);
     doc.setTextColor(23, 25, 28);
-    doc.text(dr.code, 18.5, currentY + 3.7, { align: 'center' });
+    doc.text('SR', 18.5, currentY + 4.2, { align: 'center' });
+    doc.text('PARAMETER', 25, currentY + 4.2);
+    doc.text('MASTER TARGET', 74, currentY + 4.2, { align: 'center' });
+    doc.text('INSTRUMENT', 109, currentY + 4.2, { align: 'center' });
 
-    doc.setFont('helvetica', isDeltaRow ? 'bold' : 'normal');
-    if (isDeltaRow) {
-      doc.setTextColor(138, 101, 33);
-    } else {
-      doc.setTextColor(23, 25, 28);
-    }
-    doc.text(dr.param, 25, currentY + 3.7);
-
-    // Master Target Value (Centered in Col 3: x = 56 to 92)
-    doc.setFont('helvetica', 'bold');
-    doc.text(dr.master, 74, currentY + 3.7, { align: 'center' });
-
-    // Instrument (Centered in Col 4: x = 92 to 126)
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(70, 75, 85);
-    doc.text(dr.tech, 109, currentY + 3.7, { align: 'center' });
-
-    // S1 - S5 readings
-    sampleHeaders.forEach((_, sIdx) => {
-      const cellVal = dr.vals[sIdx] || '-';
-      const numVal = parseFloat(cellVal);
+    sampleHeaders.forEach((sh, sIdx) => {
       const subCenterX = sampleSubColX[sIdx] + (sampleSubColX[sIdx + 1] - sampleSubColX[sIdx]) / 2;
-
-      if (isDeltaRow) {
-        doc.setFont('helvetica', 'bold');
-        if (!isNaN(numVal) && numVal <= deltaLimit) {
-          doc.setTextColor(16, 116, 55);
-          doc.text(cellVal, subCenterX, currentY + 3.7, { align: 'center' });
-        } else {
-          doc.setTextColor(220, 38, 38);
-          doc.text(cellVal, subCenterX, currentY + 3.7, { align: 'center' });
-        }
-      } else {
-        doc.setFont('helvetica', 'normal');
-        doc.setTextColor(23, 25, 28);
-        doc.text(cellVal, subCenterX, currentY + 3.7, { align: 'center' });
-      }
+      doc.text(sh, subCenterX, currentY + 4.2, { align: 'center' });
     });
 
-    currentY += 5.4;
-  });
+    currentY += 6.2;
 
-  // Table 3 Vertical lines (All columns connect to the top border)
-  deltaCols.forEach(x => {
-    doc.line(x, deltaTableStartY, x, currentY);
-  });
-  sampleSubColX.slice(1, -1).forEach(x => {
-    doc.line(x, deltaTableStartY, x, currentY);
-  });
+    const formatLabSeries = (arr?: Array<number | string>, singleVal?: number): string[] => {
+      if (arr && arr.length > 0) {
+        return sampleHeaders.map((_, i) => {
+          const val = arr[i];
+          if (val === undefined || val === '' || isNaN(Number(val))) return '-';
+          return Number(val).toFixed(2);
+        });
+      }
+      const singleStr = singleVal !== undefined && !isNaN(Number(singleVal)) ? Number(singleVal).toFixed(2) : '-';
+      return [singleStr, '-', '-', '-', '-'];
+    };
 
-  // Consolidated Delta Compliance Bar
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 5.0, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY + 5.0, 196, currentY + 5.0);
-  doc.line(14, currentY, 14, currentY + 5.0);
-  doc.line(196, currentY, 196, currentY + 5.0);
+    const deltaRowsData = [
+      {
+        code: 'A',
+        param: 'L* (Lightness / Darkness)',
+        master: masterL,
+        tech: 'Spectrometer',
+        vals: formatLabSeries(fpa.deltaSamples?.L, fpa.L)
+      },
+      {
+        code: 'B',
+        param: 'a* (Red / Green Axis)',
+        master: masterA,
+        tech: 'Spectrometer',
+        vals: formatLabSeries(fpa.deltaSamples?.a, fpa.a)
+      },
+      {
+        code: 'C',
+        param: 'b* (Yellow / Blue Axis)',
+        master: masterB,
+        tech: 'Spectrometer',
+        vals: formatLabSeries(fpa.deltaSamples?.b, fpa.b)
+      },
+      {
+        code: 'D',
+        param: 'Delta-E (Color Variance)',
+        master: `<= ${deltaLimit.toFixed(2)}`,
+        tech: 'Spectrometer',
+        vals: formatLabSeries(fpa.deltaSamples?.deltaE, fpa.deltaE)
+      }
+    ];
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.4);
-  doc.setTextColor(23, 25, 28);
-  doc.text(`REFERENCE BENCHMARK: ${plaqueRef.toUpperCase()}`, 17, currentY + 3.5);
+    deltaRowsData.forEach((dr, drIdx) => {
+      const isDeltaRow = dr.code === 'D';
+      if (isDeltaRow) {
+        doc.setFillColor(250, 247, 237);
+      } else {
+        const isEven = drIdx % 2 === 0;
+        doc.setFillColor(isEven ? 255 : 250, isEven ? 255 : 250, isEven ? 255 : 251);
+      }
+      doc.rect(14, currentY, 182, 5.4, 'F');
+      doc.setDrawColor(...TABLE_BORDER_COLOR);
+      doc.setLineWidth(TABLE_LINE_WIDTH);
+      doc.line(14, currentY + 5.4, 196, currentY + 5.4);
 
-  const isOverallDeltaPass = deltaRowsData[3].vals.every(v => parseFloat(v) <= deltaLimit);
-  if (isOverallDeltaPass) {
-    doc.setTextColor(16, 116, 55);
-    doc.text(`[PASS] ALL 5 SAMPLES WITHIN TOLERANCE (Delta-E <= ${deltaLimit.toFixed(2)})`, 193, currentY + 3.5, { align: 'right' });
-  } else {
-    doc.setTextColor(220, 38, 38);
-    doc.text(`[FAIL] COLOR TOLERANCE BREACH (Delta-E > ${deltaLimit.toFixed(2)})`, 193, currentY + 3.5, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.setTextColor(23, 25, 28);
+      doc.text(dr.code, 18.5, currentY + 3.7, { align: 'center' });
+
+      doc.setFont('helvetica', isDeltaRow ? 'bold' : 'normal');
+      if (isDeltaRow) {
+        doc.setTextColor(138, 101, 33);
+      } else {
+        doc.setTextColor(23, 25, 28);
+      }
+      doc.text(dr.param, 25, currentY + 3.7);
+
+      doc.setFont('helvetica', 'bold');
+      doc.text(dr.master, 74, currentY + 3.7, { align: 'center' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(70, 75, 85);
+      doc.text(dr.tech, 109, currentY + 3.7, { align: 'center' });
+
+      sampleHeaders.forEach((_, sIdx) => {
+        const cellVal = dr.vals[sIdx] || '-';
+        const numVal = parseFloat(cellVal);
+        const subCenterX = sampleSubColX[sIdx] + (sampleSubColX[sIdx + 1] - sampleSubColX[sIdx]) / 2;
+
+        if (isDeltaRow) {
+          doc.setFont('helvetica', 'bold');
+          if (isNaN(numVal)) {
+            doc.setTextColor(119, 123, 134);
+          } else if (numVal <= deltaLimit) {
+            doc.setTextColor(16, 116, 55);
+          } else {
+            doc.setTextColor(220, 38, 38);
+          }
+          doc.text(cellVal, subCenterX, currentY + 3.7, { align: 'center' });
+        } else {
+          doc.setFont('helvetica', 'normal');
+          doc.setTextColor(23, 25, 28);
+          doc.text(cellVal, subCenterX, currentY + 3.7, { align: 'center' });
+        }
+      });
+
+      currentY += 5.4;
+    });
+
+    deltaCols.forEach(x => {
+      doc.line(x, deltaTableStartY, x, currentY);
+    });
+    sampleSubColX.slice(1, -1).forEach(x => {
+      doc.line(x, deltaTableStartY, x, currentY);
+    });
+
+    // Consolidated Delta Compliance Bar
+    doc.setFillColor(242, 242, 243);
+    doc.rect(14, currentY, 182, 5.0, 'F');
+    doc.setDrawColor(...TABLE_BORDER_COLOR);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.line(14, currentY + 5.0, 196, currentY + 5.0);
+    doc.line(14, currentY, 14, currentY + 5.0);
+    doc.line(196, currentY, 196, currentY + 5.0);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.4);
+    doc.setTextColor(23, 25, 28);
+    doc.text(`REFERENCE BENCHMARK: ${plaqueRef.toUpperCase()}`, 17, currentY + 3.5);
+
+    const numericDeltas = deltaRowsData[3].vals.map(v => parseFloat(v)).filter(n => !isNaN(n));
+    const isOverallDeltaPass = numericDeltas.length > 0 && numericDeltas.every(n => n <= deltaLimit);
+    if (isOverallDeltaPass) {
+      doc.setTextColor(16, 116, 55);
+      doc.text(`[PASS] RECORDED SAMPLES WITHIN TOLERANCE (Delta-E <= ${deltaLimit.toFixed(2)})`, 193, currentY + 3.5, { align: 'right' });
+    } else if (numericDeltas.length === 0) {
+      doc.setTextColor(119, 123, 134);
+      doc.text('[N/A] NO NUMERIC DELTA-E READINGS LOGGED', 193, currentY + 3.5, { align: 'right' });
+    } else {
+      doc.setTextColor(220, 38, 38);
+      doc.text(`[FAIL] COLOR TOLERANCE BREACH (Delta-E > ${deltaLimit.toFixed(2)})`, 193, currentY + 3.5, { align: 'right' });
+    }
+
+    currentY += 9.0;
   }
-
-  currentY += 9.0;
   }
 
   // =========================================================================
   // SECTION 4: REMARKS & JOINT AUTHORIZATION SIGN-OFF BLOCK (4 COLUMNS)
-  // Matching IQC & PIR Design System
   // =========================================================================
-  // Quality Remarks Box
+  const defaultFpaRemarks = isPhotoMode
+    ? fpa.overallResult === 'Approved'
+      ? 'Manual FPA physical sheet and photographic proof verified. Cleared for production.'
+      : `Manual FPA placed on ${fpa.overallResult || 'Hold'}. Corrective action required before mass run.`
+    : fpa.overallResult === 'Approved'
+    ? hasFpaDelta
+      ? 'Visual 5/5 OK, Cross-Cut 100% adhesion and Spectrometer Delta-E verified. Cleared for mass production run.'
+      : 'Visual 5/5 OK and Cross-Cut 100% adhesion verified (Spectrometer Delta-E N/A). Cleared for mass production run.'
+    : `FPA inspection marked ${fpa.overallResult || 'Hold'}. Lot held for corrective action and re-audit.`;
+
+  const qeRemarks = (fpa.remarks || defaultFpaRemarks).replace(/\s+/g, ' ').trim();
+  const qeLines: string[] = doc.splitTextToSize(qeRemarks, 174);
+  const fpaRemarkH = qeLines.length > 1 ? 14.5 : 12.0;
+
   doc.setDrawColor(220, 222, 228);
   doc.setFillColor(250, 250, 251);
-  doc.roundedRect(14, currentY, 182, 12, 2, 2, 'FD');
+  doc.roundedRect(14, currentY, 182, fpaRemarkH, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
@@ -2897,11 +3065,12 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.0);
   doc.setTextColor(23, 25, 28);
-  const qeRemarks = fpa.remarks || 'Visual 5/5 OK, Cross-Cut 100% adhesion verified, Spectrometer Delta-E compliant across all 5 samples vs Master Plaque. Cleared for mass production run.';
-  const qeLines = doc.splitTextToSize(qeRemarks, 172);
-  doc.text(qeLines[0] || '-', 18, currentY + 8.8);
+  doc.text(qeLines[0] || '-', 18, currentY + 8.6);
+  if (qeLines.length > 1) {
+    doc.text(qeLines[1], 18, currentY + 12.0);
+  }
 
-  currentY += 16.0;
+  currentY += fpaRemarkH + 4.0;
 
   // 4-Party Department Signatures
   doc.setDrawColor(220, 222, 228);
@@ -2925,9 +3094,9 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setTextColor(119, 123, 134);
   doc.text('ACCEPTANCE PAINTER:', sig1X, currentY + 4.8);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.4);
   doc.setTextColor(23, 25, 28);
-  doc.text(fpa.acceptancePainter || fpa.painter || 'Ramesh Kumar', sig1X, currentY + 11.0);
+  doc.text(fpa.acceptancePainter || fpa.painter || 'N/A', sig1X, currentY + 11.0);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.0);
   doc.setTextColor(100, 105, 115);
@@ -2939,9 +3108,9 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setTextColor(119, 123, 134);
   doc.text('PROD. INCHARGE:', sig2X, currentY + 4.8);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.4);
   doc.setTextColor(23, 25, 28);
-  doc.text(fpa.acceptanceProductionIncharge || 'Sunil Verma', sig2X, currentY + 11.0);
+  doc.text(fpa.acceptanceProductionIncharge || 'N/A', sig2X, currentY + 11.0);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.0);
   doc.setTextColor(100, 105, 115);
@@ -2953,13 +3122,17 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setTextColor(119, 123, 134);
   doc.text('PREPARED BY (QA):', sig3X, currentY + 4.8);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.4);
   doc.setTextColor(23, 25, 28);
-  doc.text(fpa.qcEngineer || 'Rajesh Nair', sig3X, currentY + 11.0);
+  doc.text(fpa.qcEngineer || 'N/A', sig3X, currentY + 11.0);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.0);
   doc.setTextColor(100, 105, 115);
-  doc.text('Spectrometer Inspected', sig3X, currentY + 16.0);
+  doc.text(
+    isPhotoMode ? 'Manual Proof Audited' : hasFpaDelta ? 'Visual & Spectro Audited' : 'Visual & Adhesion Audited',
+    sig3X,
+    currentY + 16.0
+  );
 
   // Column 4: Manager QA
   doc.setFont('helvetica', 'bold');
@@ -2967,18 +3140,29 @@ export const downloadStandardFPAPdf = async (fpa: FPARecord): Promise<void> => {
   doc.setTextColor(119, 123, 134);
   doc.text('APPROVED BY (QA HEAD):', sig4X, currentY + 4.8);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  if (fpa.managerQAApproval) {
+  doc.setFontSize(7.4);
+  if (fpa.overallResult === 'Hold' || fpa.overallResult === 'Rejected') {
+    doc.setTextColor(220, 38, 38);
+    doc.text(fpa.overallResult === 'Rejected' ? 'Rejected' : 'On Hold', sig4X, currentY + 11.0);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.0);
+    doc.setTextColor(100, 105, 115);
+    doc.text('Corrective Action Req.', sig4X, currentY + 16.0);
+  } else if (fpa.managerQAApproval) {
     doc.setTextColor(16, 116, 55);
-    doc.text('Satish Sharma (Approved)', sig4X, currentY + 11.0);
+    doc.text('QA Approved', sig4X, currentY + 11.0);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.0);
+    doc.setTextColor(100, 105, 115);
+    doc.text('Gate 1 FPA Released', sig4X, currentY + 16.0);
   } else {
     doc.setTextColor(180, 115, 25);
-    doc.text('Under Review', sig4X, currentY + 11.0);
+    doc.text('Pending Review', sig4X, currentY + 11.0);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.0);
+    doc.setTextColor(100, 105, 115);
+    doc.text('Awaiting QA Sign-Off', sig4X, currentY + 16.0);
   }
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.0);
-  doc.setTextColor(100, 105, 115);
-  doc.text('Golden Gate 2 Released', sig4X, currentY + 16.0);
 
   const fpaTotalPages = fpaProofPhotos.length > 0 ? 2 : 1;
   const fpaFooterTitle =
@@ -3076,25 +3260,27 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
   // 1. Top Standard PaintKing Header (Logo + Company Details)
   const startY = drawStandardPdfHeader(doc);
 
-  // 2. Document Title & Control Strip (Exact match to FPA, IQC, PIR standards)
+  const isIpqcPhotoMode = ipqc.submissionMode === 'PHOTO_UPLOAD';
+
+  // 2. Document Title & Control Strip
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(23, 25, 28);
   doc.text('IN-PROCESS INSPECTION REPORT (IPQC)', 14, startY + 5);
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(192, 151, 72);
+  doc.setFontSize(7.2);
+  doc.setTextColor(138, 101, 33);
   doc.text(
-    ipqc.submissionMode === 'PHOTO_UPLOAD'
-      ? 'DOC: PK-QA-IPQ-001 • MANUAL PHOTO MODE'
-      : 'DOC: PK-QA-IPQ-001 • QUALITY GATE 3',
+    isIpqcPhotoMode
+      ? 'DOC: PK-QA-IPQ-001 • GATE 2 (MANUAL PHOTO MODE)'
+      : 'DOC: PK-QA-IPQ-001 • QUALITY GATE 2',
     196,
     startY + 5,
     { align: 'right' }
   );
 
-  // 3. Section 1: Standard 3-Row Metadata Container (Matching FPA, IQC, PIR & GRN)
+  // 3. Section 1: Standard 3-Row Metadata Container (Matching FPA, IQC & GRN)
   const metaY = startY + 8;
   const metaBoxHeight = 44;
   doc.setDrawColor(220, 222, 228);
@@ -3162,46 +3348,122 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
   };
 
   // Row 1: REPORT NO. (JOB CARD REF) | INSPECTION DATE & TIME | PRODUCTION PLANT & BOOTH
-  const repText = `${ipqc.reportNo} (${ipqc.jobCardNo || '-'})`;
-  const exactTimeStr = ipqc.exactAuditTime || (ipqc.generatedTimestamp ? ipqc.generatedTimestamp.split(',')[1]?.trim() : '') || ipqc.checkTime || '11:00 AM';
+  const repText = `${ipqc.reportNo} (${ipqc.jobCardNo || 'N/A'})`;
+  const exactTimeStr =
+    ipqc.exactAuditTime ||
+    (ipqc.generatedTimestamp ? ipqc.generatedTimestamp.split(',')[1]?.trim() : '') ||
+    ipqc.checkTime ||
+    'N/A';
   const timeText = `${formatDateDDMMYYYY(ipqc.date)} • ${exactTimeStr}`;
-  const plantText = `${ipqc.plant || 'Main'} Unit (${ipqc.paintingBooth || ipqc.booth || 'Booth #1'})`;
+  const plantText = `${ipqc.plant || 'N/A'} Unit (Booth: ${ipqc.paintingBooth || ipqc.booth || 'N/A'})`;
   drawMetaField('REPORT NO. (JOB CARD REF)', repText, metaCol1X, metaY + 5.5, metaY + 11.0, 54);
   drawMetaField('INSPECTION DATE & TIME', timeText, metaCol2X, metaY + 5.5, metaY + 11.0, 54);
   drawMetaField('PRODUCTION PLANT & BOOTH', plantText, metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
   // Row 2: WORK ORDER NO. | CUSTOMER / PARTY NAME | COATING & SHADE
-  const shadeText = `${ipqc.color || '-'} (${ipqc.paintDescription || '2K PU'})`;
-  drawMetaField('WORK ORDER NO.', ipqc.workOrderNo || ipqc.woNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('CUSTOMER / PARTY NAME', ipqc.customer || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
+  const shadeText =
+    ipqc.paintDescription && ipqc.color
+      ? `${ipqc.paintDescription} (${ipqc.color})`
+      : ipqc.paintDescription || ipqc.color || 'N/A';
+  drawMetaField('WORK ORDER NO.', ipqc.workOrderNo || ipqc.woNo || 'N/A', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CUSTOMER / PARTY NAME', ipqc.customer || 'N/A', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('COATING & SHADE', shadeText, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
-  // Row 3: PART CODE & DESCRIPTION | CHEMICAL BATCH TRACEABILITY | PAINTER & FLOOR SUPERVISORS
-  const partText = `${ipqc.partCode || '-'} - ${ipqc.partDescription || 'Component'}`;
-  const pBatch = ipqc.paintBatchNumber || ipqc.paintBatch || 'BAT-PPG-2609-R4';
-  const tBatch = ipqc.thinnerBatchNumber || ipqc.thinnerBatch || 'THN-2609-02';
-  const chemicalText = `PNT: ${pBatch} • THN: ${tBatch}`;
-  const supervisorText = `${ipqc.painter || 'Painter'} | Sup A: ${ipqc.supervisorShiftA || 'Shift A'} | Sup B: ${ipqc.supervisorShiftB || 'Shift B'}`;
+  // Row 3: PART CODE & DESCRIPTION | CHEMICAL BATCH TRACEABILITY | PAINTER, SUPERVISOR & VISC.
+  const partText =
+    ipqc.partCode && ipqc.partDescription
+      ? `${ipqc.partCode} - ${ipqc.partDescription}`
+      : ipqc.partCode || ipqc.partDescription || 'N/A';
+  const pBatch = ipqc.paintBatchNumber || ipqc.paintBatch || 'N/A';
+  const tBatch = ipqc.thinnerBatchNumber || ipqc.thinnerBatch || 'N/A';
+  const chemicalText = `Paint: ${pBatch} | Thinner: ${tBatch}`;
+  const viscNum = ipqc.paintViscosity !== undefined && ipqc.paintViscosity !== '' ? Number(ipqc.paintViscosity) : ipqc.viscositySec;
+  const viscPart = viscNum && viscNum > 0 ? ` | Visc: ${viscNum}s` : '';
+  const supervisorText = `${ipqc.painter || 'N/A'} | Sup: ${ipqc.supervisorShiftA || 'N/A'}${
+    ipqc.supervisorShiftB ? ` / ${ipqc.supervisorShiftB}` : ''
+  }${viscPart}`;
   drawMetaField('PART CODE & DESCRIPTION', partText, metaCol1X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('CHEMICAL BATCH TRACEABILITY', chemicalText, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('OPERATOR & SUPERVISORS', supervisorText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
+  drawMetaField('PAINTER, SUPERVISOR & VISC.', supervisorText, metaCol3X, metaY + 31.5, metaY + 37.0, 48);
 
   const MARGIN_X = 14;
   const USABLE_W = 182;
   const RIGHT_X = MARGIN_X + USABLE_W; // 196mm
-  let currentY = metaY + metaBoxHeight + 6;
+  let currentY = metaY + metaBoxHeight + 8;
 
+  const hasSlotLab = Object.values(ipqc.timeSlots || {}).some(
+    s => Boolean(s && ((s.deltaE !== undefined && s.deltaE !== '') || (s.L !== undefined && s.L !== '')))
+  );
+  const includeColorimetry =
+    !isIpqcPhotoMode &&
+    (ipqc.requiresDeltaE === true ||
+      (ipqc.requiresDeltaE !== false && (ipqc.deltaE !== undefined || ipqc.L !== undefined || hasSlotLab)));
+  const isIpqcPass = (ipqc.result || 'Pass') === 'Pass';
+
+  if (isIpqcPhotoMode) {
+    currentY = drawPhotoModeAuditTable(
+      doc,
+      '1. MANUAL IPQC SHEET & PHOTOGRAPHIC PROOF AUDIT SUMMARY (GATE 2)',
+      'AUDIT PARAMETER',
+      'RECORDED TIME WINDOW, DECISION & PROOF',
+      [
+        {
+          label: 'Submission Mode',
+          value: 'Manual Physical IPQC Sheet + Piece Proof Photo (Inherited from FPA)',
+          tone: 'gold'
+        },
+        {
+          label: 'Logged Time Window',
+          value: `${ipqc.checkTime || 'N/A'} (${ipqc.shift || 'Shift'})`
+        },
+        {
+          label: 'Exact Audit Timestamp',
+          value: `${exactTimeStr} • ${formatDateDDMMYYYY(ipqc.date)}`
+        },
+        {
+          label: 'Paint Viscosity (Ford-4)',
+          value: viscNum && viscNum > 0 ? `${viscNum} sec` : 'N/A'
+        },
+        {
+          label: 'In-Process QC Decision',
+          value: isIpqcPass
+            ? 'PASS — Hourly Production Lot Cleared to Continue'
+            : `${(ipqc.result || 'HOLD').toUpperCase()} — Lot Held Pending Corrective Action`,
+          tone: isIpqcPass ? 'pass' : 'fail'
+        },
+        {
+          label: 'Spectrometer Delta-E',
+          value: 'Not Applicable in Manual Photo Mode (OQC Gate 3 Inherits N/A)'
+        },
+        {
+          label: 'Photographic Evidence',
+          value:
+            ipqcProofPhotos.length > 0
+              ? 'IPQC Sheet & Production Piece Proof Attached on Page 2 Annex'
+              : 'No downloadable proof photo attached to record',
+          tone: ipqcProofPhotos.length > 0 ? 'pass' : 'fail'
+        }
+      ],
+      currentY
+    );
+  } else {
   // -------------------------------------------------------------------------
   // 4. 10-PARAMETER X 8 TIME-SLOT OBSERVATION MATRIX (VERTICAL / PORTRAIT FIT)
   // -------------------------------------------------------------------------
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text('1. IN-PROCESS QUALITY CHECK MATRIX (8 SHIFT TIME SLOTS)', MARGIN_X, currentY);
+  currentY += 4.5;
+
   const tableStartY = currentY;
   const colSrW = 7;
   const colParamW = 28;
   const colSpecW = 21;
   const colTechW = 22;
   const metaLeftW = colSrW + colParamW + colSpecW + colTechW; // 78mm
-  const remainingW = USABLE_W - metaLeftW; // 186 - 78 = 108mm
-  const slotW = remainingW / 8; // 13.5mm per slot
+  const remainingW = USABLE_W - metaLeftW; // 104mm
+  const slotW = remainingW / 8; // 13mm per slot
 
   const timeSlotsHeader = [
     { key: 'slot_08_11', time: '8:00-11:00', shortTime: '8-11', shift: 'Shift A' },
@@ -3258,31 +3520,39 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
   currentY += 5.0;
 
   // Master LAB benchmark values for Specification column
-  const includeColorimetry =
-    ipqc.requiresDeltaE !== false &&
-    (ipqc.deltaE !== undefined || ipqc.L !== undefined);
-  const masterLVal = ipqc.masterL !== undefined ? Number(ipqc.masterL).toFixed(2) : '42.00';
-  const masterAVal = ipqc.masterA !== undefined ? Number(ipqc.masterA).toFixed(2) : '54.00';
-  const masterBVal = ipqc.masterB !== undefined ? Number(ipqc.masterB).toFixed(2) : '28.00';
+  const masterLVal = ipqc.masterL !== undefined && ipqc.masterL !== '' ? Number(ipqc.masterL).toFixed(2) : 'N/A';
+  const masterAVal = ipqc.masterA !== undefined && ipqc.masterA !== '' ? Number(ipqc.masterA).toFixed(2) : 'N/A';
+  const masterBVal = ipqc.masterB !== undefined && ipqc.masterB !== '' ? Number(ipqc.masterB).toFixed(2) : 'N/A';
+  const deltaToleranceLimit = 0.70;
 
   // Parameter Rows Definition (Exclude Spectrometer LAB/ΔE when skipped in FPA)
   const rawParameters = [
-    { name: 'Bubble', spec: 'Not Allowed', tech: 'Visual', field: 'bubble', defaultVal: 'OK' },
-    { name: 'Dust Spot', spec: 'Not Allowed', tech: 'Visual', field: 'dustSpot', defaultVal: 'OK' },
-    { name: 'Over Paint', spec: 'Not Allowed', tech: 'Visual', field: 'overPaint', defaultVal: 'OK' },
-    { name: 'Paint Missing', spec: 'Not Allowed', tech: 'Visual', field: 'paintMissing', defaultVal: 'OK' },
+    { name: 'Bubble', spec: 'Not Allowed', tech: 'Visual', field: 'bubble' },
+    { name: 'Dust Spot', spec: 'Not Allowed', tech: 'Visual', field: 'dustSpot' },
+    { name: 'Over Paint', spec: 'Not Allowed', tech: 'Visual', field: 'overPaint' },
+    { name: 'Paint Missing', spec: 'Not Allowed', tech: 'Visual', field: 'paintMissing' },
     ...(includeColorimetry
       ? [
-          { name: 'Master - L', spec: masterLVal, tech: 'Spectrometer', field: 'L', defaultVal: '42.15' },
-          { name: 'Master - A', spec: masterAVal, tech: 'Spectrometer', field: 'a', defaultVal: '54.30' },
-          { name: 'Master - B', spec: masterBVal, tech: 'Spectrometer', field: 'b', defaultVal: '28.10' },
-          { name: 'DeltaE (Delta Value)', spec: '<= 0.70', tech: 'Spectrometer', field: 'deltaE', defaultVal: '0.40' }
+          { name: 'Master - L', spec: masterLVal, tech: 'Spectrometer', field: 'L' },
+          { name: 'Master - A', spec: masterAVal, tech: 'Spectrometer', field: 'a' },
+          { name: 'Master - B', spec: masterBVal, tech: 'Spectrometer', field: 'b' },
+          { name: 'DeltaE (Variance)', spec: `<= ${deltaToleranceLimit.toFixed(2)}`, tech: 'Spectrometer', field: 'deltaE' }
         ]
       : []),
-    { name: 'Overall Finishing', spec: 'Perfect', tech: 'Visual', field: 'overallFinishing', defaultVal: 'OK' },
-    { name: 'Adhesion Test', spec: 'Perfect', tech: 'Physical', field: 'adhesionTest', defaultVal: '100% (Pass)' }
+    { name: 'Overall Finishing', spec: 'Perfect', tech: 'Visual', field: 'overallFinishing' },
+    { name: 'Adhesion Test', spec: '100% (5B)', tech: 'Physical', field: 'adhesionTest' }
   ];
   const parameters = rawParameters.map((p, idx) => ({ ...p, sr: String(idx + 1) }));
+
+  const hasAnySavedSlot = Boolean(
+    ipqc.timeSlots &&
+      Object.values(ipqc.timeSlots).some(s => s && Object.values(s).some(v => v !== '' && v !== undefined))
+  );
+  const loggedSlotIdx = ipqc.loggedSlotKey
+    ? timeSlotsHeader.findIndex(h => h.key === ipqc.loggedSlotKey)
+    : hasAnySavedSlot
+    ? -1
+    : 0;
 
   const rowHeight = 5.8;
 
@@ -3314,37 +3584,45 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
     // Fill observations across 8 time slots
     timeSlotsHeader.forEach((slot, sIdx) => {
       const sX = MARGIN_X + metaLeftW + sIdx * slotW;
-      const slotData = ipqc.timeSlots ? (ipqc.timeSlots as any)[slot.key] : null;
-      let cellVal = slotData ? slotData[param.field] : null;
+      const slotData = ipqc.timeSlots ? (ipqc.timeSlots as Record<string, Record<string, string | number | undefined>>)[slot.key] : undefined;
+      let cellVal: string | number | undefined = slotData ? slotData[param.field] : undefined;
 
-      if (!cellVal) {
-        // Fallback to active summary values for Shift A slot 1 or 2
-        if (sIdx === 0 || sIdx === 1) {
-          if (param.field === 'bubble') cellVal = ipqc.bubble || 'OK';
-          else if (param.field === 'dustSpot') cellVal = ipqc.dustSpot || 'OK';
-          else if (param.field === 'overPaint') cellVal = ipqc.overPaint || 'OK';
-          else if (param.field === 'paintMissing') cellVal = ipqc.paintMissing || 'OK';
-          else if (param.field === 'L') cellVal = ipqc.L !== undefined ? String(ipqc.L) : param.defaultVal;
-          else if (param.field === 'a') cellVal = ipqc.a !== undefined ? String(ipqc.a) : param.defaultVal;
-          else if (param.field === 'b') cellVal = ipqc.b !== undefined ? String(ipqc.b) : param.defaultVal;
-          else if (param.field === 'deltaE') cellVal = ipqc.deltaE !== undefined ? String(ipqc.deltaE) : param.defaultVal;
-          else if (param.field === 'overallFinishing') cellVal = ipqc.overallFinishing || 'OK';
-          else if (param.field === 'adhesionTest') cellVal = ipqc.adhesionTest || 'OK';
-        }
+      if ((cellVal === undefined || cellVal === '') && sIdx === loggedSlotIdx) {
+        if (param.field === 'bubble') cellVal = ipqc.bubble;
+        else if (param.field === 'dustSpot') cellVal = ipqc.dustSpot;
+        else if (param.field === 'overPaint') cellVal = ipqc.overPaint;
+        else if (param.field === 'paintMissing') cellVal = ipqc.paintMissing;
+        else if (param.field === 'L') cellVal = ipqc.L !== undefined ? String(ipqc.L) : undefined;
+        else if (param.field === 'a') cellVal = ipqc.a !== undefined ? String(ipqc.a) : undefined;
+        else if (param.field === 'b') cellVal = ipqc.b !== undefined ? String(ipqc.b) : undefined;
+        else if (param.field === 'deltaE') cellVal = ipqc.deltaE !== undefined ? String(ipqc.deltaE) : undefined;
+        else if (param.field === 'overallFinishing') cellVal = ipqc.overallFinishing;
+        else if (param.field === 'adhesionTest') cellVal = ipqc.adhesionTest;
       }
 
-      if (cellVal) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(5.8);
-        const strVal = String(cellVal).trim();
-        if (strVal.toLowerCase() === 'fail' || strVal.toLowerCase() === 'not ok') {
-          doc.setTextColor(220, 38, 38);
-        } else if (strVal.toLowerCase() === 'pass' || strVal.toLowerCase() === 'ok' || strVal.toLowerCase() === 'perfect') {
-          doc.setTextColor(16, 116, 55);
-        } else {
-          doc.setTextColor(23, 25, 28);
+      if (cellVal !== undefined && cellVal !== '') {
+        let strVal = String(cellVal).trim();
+        if (strVal === '100% (Pass)') strVal = 'Pass';
+        const lowerVal = strVal.toLowerCase();
+        let cellColor: [number, number, number] = [23, 25, 28];
+
+        if (lowerVal === 'fail' || lowerVal === 'not ok') {
+          cellColor = [220, 38, 38];
+        } else if (lowerVal === 'pass' || lowerVal === 'ok' || lowerVal === 'perfect') {
+          cellColor = [16, 116, 55];
+        } else if (param.field === 'deltaE') {
+          const dVal = parseFloat(strVal);
+          if (!isNaN(dVal)) {
+            cellColor = dVal <= deltaToleranceLimit ? [16, 116, 55] : [220, 38, 38];
+            strVal = dVal.toFixed(2);
+          }
         }
-        doc.text(strVal, sX + slotW / 2, currentY + 4.0, { align: 'center' });
+        drawTruncatedText(strVal, sX + slotW / 2, currentY + 4.0, slotW - 1.2, {
+          align: 'center',
+          bold: true,
+          size: 5.5,
+          color: cellColor
+        });
       }
     });
 
@@ -3368,24 +3646,35 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
 
   // 8 Time-slot columns
   for (let s = 1; s < 8; s++) {
-    if (s === 4) continue; // already drawn by shiftBX
+    if (s === 4) continue;
     const sLineX = MARGIN_X + metaLeftW + s * slotW;
     doc.line(sLineX, tableStartY + 5.0, sLineX, currentY);
   }
 
-  currentY += 5.0;
+  currentY += 6.0;
+  }
 
   // -------------------------------------------------------------------------
-  // 5. BOTTOM SECTION: QUALITY ENGINEER REMARKS & MULTI-SHIFT SIGN-OFF
-  // (Standard Design matching FPA, OQC & IQC - Rounded Containers with Clean Dividers)
+  // 5. BOTTOM SECTION: QUALITY ENGINEER REMARKS & SIGN-OFF
   // -------------------------------------------------------------------------
-  const commentBoxH = 12.0;
+  const defaultIpqcComment = isIpqcPhotoMode
+    ? isIpqcPass
+      ? 'Manual IPQC sheet and hourly piece proof photo verified. Line cleared to continue production.'
+      : `Manual IPQC placed on ${ipqc.result || 'Hold'}. Corrective action required before continuing.`
+    : isIpqcPass
+    ? includeColorimetry
+      ? 'Visual and Spectrometer checks pass inspected parameters. Atomization and 100% tape adhesion verified.'
+      : 'Visual finish, atomization and 100% tape adhesion checks verified (Spectrometer Delta-E N/A).'
+    : `IPQC inspection marked ${ipqc.result || 'Hold'}. Production lot held pending corrective action.`;
+
+  const rawComment = ipqc.commentOfQualityEngineer || ipqc.remarks || defaultIpqcComment;
+  const cleanComment = rawComment.replace(/&/g, 'and').replace(/\s+/g, ' ').trim();
+  const commentLines: string[] = doc.splitTextToSize(cleanComment, 174);
+  const commentBoxH = commentLines.length > 1 ? 14.5 : 12.0;
+
   doc.setDrawColor(220, 222, 228);
   doc.setFillColor(250, 250, 251);
   doc.roundedRect(14, currentY, USABLE_W, commentBoxH, 2, 2, 'FD');
-
-  const rawComment = ipqc.commentOfQualityEngineer || ipqc.remarks || 'Visual and Spectrometer checks pass all parameters. Surface finish clean, atomization and 100% tape adhesion verified. Authorized for mass run.';
-  const cleanComment = rawComment.replace(/&/g, 'and').replace(/\s+/g, ' ').trim();
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
@@ -3395,12 +3684,14 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.0);
   doc.setTextColor(23, 25, 28);
-  const commentLines = doc.splitTextToSize(cleanComment, 172);
-  doc.text(commentLines[0] || '-', 18, currentY + 8.8);
+  doc.text(commentLines[0] || '-', 18, currentY + 8.6);
+  if (commentLines.length > 1) {
+    doc.text(commentLines[1], 18, currentY + 12.0);
+  }
 
   currentY += commentBoxH + 4.0;
 
-  // Multi-Shift Joint Signatures Container (Rounded 2.5mm)
+  // Joint Signatures Container (Rounded 2.5mm)
   const signBoxH = 18.0;
   doc.setDrawColor(220, 222, 228);
   doc.setFillColor(255, 255, 255);
@@ -3417,33 +3708,37 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
   doc.line(14 + signColW, currentY, 14 + signColW, currentY + signBoxH);
   doc.line(14 + signColW * 2, currentY, 14 + signColW * 2, currentY + signBoxH);
 
-  // Column 1: Inspected By (Shift A)
+  // Column 1: Inspected By (QA)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(119, 123, 134);
-  doc.text('INSPECTED BY (SHIFT A):', sig1X, currentY + 5.0);
+  doc.text('INSPECTED BY (QA):', sig1X, currentY + 5.0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(ipqc.inspectedByShiftA || ipqc.inspector || 'Vikram Patel', sig1X, currentY + 10.5);
+  doc.text(ipqc.inspectedByShiftA || ipqc.inspector || 'N/A', sig1X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
-  doc.text('Shift A Line Quality Lead', sig1X, currentY + 14.5);
+  doc.text('In-Process QA Inspector', sig1X, currentY + 14.5);
 
-  // Column 2: Inspected By (Shift B)
+  // Column 2: Floor Supervisor
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(6.8);
   doc.setTextColor(119, 123, 134);
-  doc.text('INSPECTED BY (SHIFT B):', sig2X, currentY + 5.0);
+  doc.text('FLOOR SUPERVISOR:', sig2X, currentY + 5.0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(ipqc.inspectedByShiftB || 'Kailash Yadav', sig2X, currentY + 10.5);
+  doc.text(ipqc.supervisorShiftA || ipqc.inspectedByShiftB || 'N/A', sig2X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
-  doc.text('Shift B Line QA Auditor', sig2X, currentY + 14.5);
+  doc.text(
+    ipqc.supervisorShiftB ? `Shift Sup / ${ipqc.supervisorShiftB}` : 'Production Line Supervisor',
+    sig2X,
+    currentY + 14.5
+  );
 
   // Column 3: Verified By
   doc.setFont('helvetica', 'bold');
@@ -3452,12 +3747,12 @@ export const downloadStandardIPQCPdf = async (ipqc: IPQCRecord): Promise<void> =
   doc.text('VERIFIED & APPROVED BY:', sig3X, currentY + 5.0);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.setTextColor(23, 25, 28);
-  doc.text(ipqc.verifiedBy || 'Rajesh Nair', sig3X, currentY + 10.5);
+  doc.setTextColor(isIpqcPass ? 23 : 220, isIpqcPass ? 25 : 38, isIpqcPass ? 28 : 38);
+  doc.text(ipqc.verifiedBy || 'N/A', sig3X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
-  doc.text('Head QA & Compliance Clearance', sig3X, currentY + 14.5);
+  doc.text(isIpqcPass ? 'QA Compliance Clearance' : 'Disposition Hold Review', sig3X, currentY + 14.5);
 
   const ipqcTotalPages = ipqcProofPhotos.length > 0 ? 2 : 1;
   const ipqcFooterTitle =

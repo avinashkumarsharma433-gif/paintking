@@ -100,7 +100,18 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   jobCard,
   onSuccess
 }) => {
-  const { addIPQCRecord, activePlant, currentUser, materialRequisitions, paintMixing, fpaRecords } = usePortalStore();
+  const {
+    addIPQCRecord,
+    activePlant,
+    currentUser,
+    materialRequisitions,
+    paintMixing,
+    fpaRecords,
+    stockBatches,
+    materialInwardLogs,
+    painterAssignments,
+    assignmentMaterialLogs
+  } = usePortalStore();
 
   // Multi-step Wizard Navigation: Exactly 2 Parts
   // Part 1: Inspection Observation Matrix (Kya kya check ho rha hai)
@@ -129,38 +140,13 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   const [painter, setPainter] = useState<string>('');
 
   // Supervisors
-  const [supervisorShiftA, setSupervisorShiftA] = useState<string>(currentUser?.name || '');
+  const [supervisorShiftA, setSupervisorShiftA] = useState<string>('');
 
   // Active shift slot reference (auto-initialized for record metadata without UI locks)
   const [activeSlotKey, setActiveSlotKey] = useState<IPQCTimeSlotKey>(() => getDefaultActiveSlotKey());
 
-  // 8 Time-Slot Observations
-  const [timeSlots, setTimeSlots] = useState<Record<IPQCTimeSlotKey, IPQCSlotObservation>>({
-    slot_08_11: {
-      bubble: 'OK',
-      dustSpot: 'OK',
-      overPaint: 'OK',
-      paintMissing: 'OK',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: 'Perfect',
-      adhesionTest: '100% (Pass)'
-    },
-    slot_11_14: {
-      bubble: 'OK',
-      dustSpot: 'OK',
-      overPaint: 'OK',
-      paintMissing: 'OK',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: 'Perfect',
-      adhesionTest: '100% (Pass)'
-    },
-    slot_14_17: {
+  const createEmptyTimeSlots = (prefillSlotKey?: IPQCTimeSlotKey): Record<IPQCTimeSlotKey, IPQCSlotObservation> => {
+    const blank: IPQCSlotObservation = {
       bubble: '',
       dustSpot: '',
       overPaint: '',
@@ -171,74 +157,42 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       deltaE: '',
       overallFinishing: '',
       adhesionTest: ''
-    },
-    slot_17_20: {
-      bubble: '',
-      dustSpot: '',
-      overPaint: '',
-      paintMissing: '',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: '',
-      adhesionTest: ''
-    },
-    slot_20_23: {
-      bubble: '',
-      dustSpot: '',
-      overPaint: '',
-      paintMissing: '',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: '',
-      adhesionTest: ''
-    },
-    slot_23_02: {
-      bubble: '',
-      dustSpot: '',
-      overPaint: '',
-      paintMissing: '',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: '',
-      adhesionTest: ''
-    },
-    slot_02_05: {
-      bubble: '',
-      dustSpot: '',
-      overPaint: '',
-      paintMissing: '',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: '',
-      adhesionTest: ''
-    },
-    slot_05_08: {
-      bubble: '',
-      dustSpot: '',
-      overPaint: '',
-      paintMissing: '',
-      L: '',
-      a: '',
-      b: '',
-      deltaE: '',
-      overallFinishing: '',
-      adhesionTest: ''
+    };
+    const slots: Record<IPQCTimeSlotKey, IPQCSlotObservation> = {
+      slot_08_11: { ...blank },
+      slot_11_14: { ...blank },
+      slot_14_17: { ...blank },
+      slot_17_20: { ...blank },
+      slot_20_23: { ...blank },
+      slot_23_02: { ...blank },
+      slot_02_05: { ...blank },
+      slot_05_08: { ...blank }
+    };
+    if (prefillSlotKey) {
+      slots[prefillSlotKey] = {
+        bubble: 'OK',
+        dustSpot: 'OK',
+        overPaint: 'OK',
+        paintMissing: 'OK',
+        L: '',
+        a: '',
+        b: '',
+        deltaE: '',
+        overallFinishing: 'Perfect',
+        adhesionTest: '100% (Pass)'
+      };
     }
-  });
-  // Comments & Signatures
-  const [commentOfQualityEngineer, setCommentOfQualityEngineer] = useState<string>(
-    'Visual finish clean, atomization and 100% tape adhesion verified. Authorized for mass run.'
+    return slots;
+  };
+
+  // 8 Time-Slot Observations
+  const [timeSlots, setTimeSlots] = useState<Record<IPQCTimeSlotKey, IPQCSlotObservation>>(() =>
+    createEmptyTimeSlots(getDefaultActiveSlotKey())
   );
-  const [inspectedByShiftA, setInspectedByShiftA] = useState<string>(currentUser?.name || 'Amit Verma (QA Auditor)');
-  const [verifiedBy, setVerifiedBy] = useState<string>('Satish Sharma (Quality / Plant Head)');
+  // Comments & Signatures
+  const [commentOfQualityEngineer, setCommentOfQualityEngineer] = useState<string>('');
+  const [inspectedByShiftA, setInspectedByShiftA] = useState<string>(currentUser?.name || '');
+  const [verifiedBy, setVerifiedBy] = useState<string>('');
 
   // Result state after creation
   const [createdIpqc, setCreatedIpqc] = useState<IPQCRecord | null>(null);
@@ -293,49 +247,208 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   const deltaTolerance = activeFpa?.deltaToleranceLimit ?? 0.70;
 
   useEffect(() => {
-    // Auto-select the current live time slot on opening
-    setActiveSlotKey(getDefaultActiveSlotKey());
+    const defaultSlotKey = getDefaultActiveSlotKey();
+    setActiveSlotKey(defaultSlotKey);
+    setTimeSlots(createEmptyTimeSlots(defaultSlotKey));
 
     if (jobCard) {
       setWoNo(jobCard.woNo || jobCard.wNo || '');
       setPartCode(jobCard.partCode || '');
       setPartDescription(jobCard.partDescription || '');
       setCustomer(jobCard.customer || '');
-      setColor(jobCard.color || '');
-      setPaintDescription(jobCard.paintDescription || `${jobCard.color || '2K PU'} Basecoat`);
-      const paintMat = jobCard.issuedMaterials?.find(m => 
-        m.materialType === 'paint' || 
-        (m.category === 'COMPANY_CONSUMABLE' && /paint|basecoat|topcoat|pu/i.test(m.itemDescription)) ||
-        /paint|basecoat|topcoat/i.test(m.itemDescription)
-      ) || jobCard.issuedMaterials?.[1];
 
-      const thinnerMat = jobCard.issuedMaterials?.find(m => 
-        m.materialType === 'thinner' || 
-        /thinner|solvent|reducer/i.test(m.itemDescription)
-      ) || jobCard.issuedMaterials?.[2];
+      const isGenericColour = (v?: string) => !v || /multi-colour|painter-wise/i.test(v);
+      const isPaintHint = (mType?: string, text?: string) =>
+        mType === 'paint' ||
+        mType === 'primer' ||
+        mType === 'Base Paint' ||
+        mType === 'Topcoat' ||
+        /paint|basecoat|topcoat|pu|primer|clear|lacquer/i.test(text || '');
+      const isThinnerHint = (mType?: string, text?: string) =>
+        mType === 'thinner' ||
+        mType === 'Thinner' ||
+        mType === 'Cleaning Solvent' ||
+        /thinner|solvent|reducer/i.test(text || '');
 
-      const matchingRequisition = materialRequisitions.find(r => r.jobCardNo === jobCard.jobCardNo);
-      const matchingPmx = paintMixing.find(p => p.woNo === jobCard.woNo || p.color === jobCard.color);
+      const jcLower = jobCard.jobCardNo.toLowerCase();
+      const parentLower = jobCard.parentJobCardId?.toLowerCase();
+      const jcWoLower = (jobCard.woNo || jobCard.wNo || '').trim().toLowerCase();
+      const jcItemCode = (jobCard.partCode || '').trim().toLowerCase();
+      const plantKey = jobCard.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant);
 
-      const resolvedPaintBatch = 
-        jobCard.paintBatch || 
-        matchingRequisition?.issuedBatchLines?.find(b => !/thinner|solvent|reducer/i.test(b.supplierBatchNo || ''))?.supplierBatchNo ||
+      const matchingRequisitions = materialRequisitions.filter(r => {
+        const rJc = (r.jobCardNo || '').toLowerCase();
+        const rWo = (r.woNo || '').trim().toLowerCase();
+        return rJc === jcLower || (Boolean(parentLower) && rJc === parentLower) || (Boolean(jcWoLower) && rWo === jcWoLower);
+      });
+      const linkedAssignments = painterAssignments.filter(a => {
+        const aJc = (a.masterJobCardNo || a.masterJobCardId || '').toLowerCase();
+        return aJc === jcLower || (Boolean(parentLower) && aJc === parentLower);
+      });
+      const linkedLogs = [
+        ...assignmentMaterialLogs.filter(l => {
+          const lJc = (l.masterJobCardNo || l.masterJobCardId || '').toLowerCase();
+          return lJc === jcLower || (Boolean(parentLower) && lJc === parentLower);
+        }),
+        ...linkedAssignments.flatMap(a => a.materialLogs || [])
+      ];
+      const matchingPmx = paintMixing.find(p => p.woNo === jobCard.woNo || (!isGenericColour(jobCard.color) && p.color === jobCard.color));
+
+      let reqPaintBatch = '';
+      let reqThinnerBatch = '';
+      let reqPaintDesc = '';
+      const linkedGrns = new Set<string>();
+      const linkedChemItemCodes = new Set<string>();
+      const collectedShades = new Set<string>();
+
+      const addShade = (raw?: string) => {
+        const t = (raw || '').trim();
+        if (!t || /multi-colour|painter-wise|standard|none|^n\/a$/i.test(t)) return;
+        t.split(',').forEach(part => {
+          const clean = part.trim();
+          if (clean) collectedShades.add(clean);
+        });
+      };
+
+      addShade(jobCard.color);
+      addShade(activeFpa?.color);
+      linkedAssignments.forEach(a => {
+        addShade(a.colorShade);
+        (a.plannedMaterials || []).forEach(pm => {
+          addShade(pm.colour);
+          if (!reqPaintDesc && isPaintHint(pm.materialType, pm.materialName) && pm.materialName) {
+            reqPaintDesc = pm.materialName.trim();
+          }
+        });
+      });
+
+      matchingRequisitions.forEach(req => {
+        addShade(req.colorName);
+        if (req.sourceGrnNo) {
+          req.sourceGrnNo.split(',').forEach(g => {
+            if (g.trim()) linkedGrns.add(g.trim().toLowerCase());
+          });
+        }
+        (req.requisitionLines || []).forEach(rl => {
+          if (rl.category === 'PARTY_MATERIAL' || rl.materialType === 'substrate') return;
+          if (rl.itemCode) linkedChemItemCodes.add(rl.itemCode.trim().toLowerCase());
+          addShade(rl.colour);
+          if (!reqPaintDesc && isPaintHint(rl.materialType, rl.itemName) && rl.itemName) {
+            reqPaintDesc = rl.itemName.trim();
+          }
+          const bVal = (rl.issuedLines || [])
+            .map(il => {
+              if (il.grnNo) linkedGrns.add(il.grnNo.trim().toLowerCase());
+              return il.supplierBatchNo || (il.batchId ? stockBatches.find(sb => sb.batchId === il.batchId)?.supplierBatchNo || '' : '');
+            })
+            .find(Boolean) || '';
+          if (!bVal) return;
+          if (!reqPaintBatch && isPaintHint(rl.materialType, rl.itemName)) reqPaintBatch = bVal;
+          else if (!reqThinnerBatch && isThinnerHint(rl.materialType, rl.itemName)) reqThinnerBatch = bVal;
+        });
+        [...(req.batchLines || []), ...(req.issuedBatchLines || [])].forEach(bl => {
+          if (bl.grnNo) linkedGrns.add(bl.grnNo.trim().toLowerCase());
+          const sb = bl.batchId ? stockBatches.find(s => s.batchId === bl.batchId) : undefined;
+          if (sb?.colour) addShade(sb.colour);
+          if (!reqPaintDesc && sb && isPaintHint(sb.materialType, sb.itemName) && sb.itemName) reqPaintDesc = sb.itemName.trim();
+          const bVal = bl.supplierBatchNo || sb?.supplierBatchNo || '';
+          if (!bVal || sb?.materialType === 'substrate') return;
+          if (!reqPaintBatch && (sb ? isPaintHint(sb.materialType, sb.itemName) : !/thinner|solvent|reducer|hardener|catalyst/i.test(bVal))) {
+            reqPaintBatch = bVal;
+          } else if (!reqThinnerBatch && (sb ? isThinnerHint(sb.materialType, sb.itemName) : /thinner|solvent|reducer/i.test(bVal))) {
+            reqThinnerBatch = bVal;
+          }
+        });
+      });
+
+      const paintMat = jobCard.issuedMaterials?.find(m => isPaintHint(m.materialType, m.itemDescription));
+      const thinnerMat = jobCard.issuedMaterials?.find(m => isThinnerHint(m.materialType, m.itemDescription));
+      const logPaint = linkedLogs.find(l => isPaintHint(l.materialType, l.materialName));
+      const logThinner = linkedLogs.find(l => Boolean(l.batchNumber) && isThinnerHint(l.materialType, l.materialName));
+
+      const linkedStockPaint = stockBatches.find(
+        sb =>
+          (!sb.plant || sb.plant === plantKey) &&
+          isPaintHint(sb.materialType, sb.itemName) &&
+          ((sb.grnNo && linkedGrns.has(sb.grnNo.toLowerCase())) ||
+            (sb.itemCode && (linkedChemItemCodes.has(sb.itemCode.toLowerCase()) || sb.itemCode.toLowerCase() === jcItemCode)) ||
+            (sb.partCode && sb.partCode.toLowerCase() === jcItemCode))
+      );
+      const linkedStockThinner = stockBatches.find(
+        sb =>
+          (!sb.plant || sb.plant === plantKey) &&
+          Boolean(sb.supplierBatchNo) &&
+          isThinnerHint(sb.materialType, sb.itemName) &&
+          ((sb.grnNo && linkedGrns.has(sb.grnNo.toLowerCase())) ||
+            (sb.itemCode && (linkedChemItemCodes.has(sb.itemCode.toLowerCase()) || sb.itemCode.toLowerCase() === jcItemCode)) ||
+            (sb.partCode && sb.partCode.toLowerCase() === jcItemCode))
+      );
+      const linkedInwardItems = materialInwardLogs
+        .filter(inw => {
+          if (inw.plant && inw.plant !== plantKey) return false;
+          const grnMatch = inw.grnNo && linkedGrns.has(inw.grnNo.toLowerCase());
+          const poMatch = Boolean(jcWoLower) && Boolean(inw.poNumber) && inw.poNumber.trim().toLowerCase() === jcWoLower;
+          const itemMatch = (inw.items || []).some(
+            it => Boolean(it.itemCode) && (linkedChemItemCodes.has(it.itemCode!.trim().toLowerCase()) || (Boolean(jcItemCode) && it.itemCode!.trim().toLowerCase() === jcItemCode))
+          );
+          return grnMatch || poMatch || itemMatch;
+        })
+        .flatMap(inw => inw.items || []);
+      const inwardPaint = linkedInwardItems.find(it => isPaintHint(it.materialType, it.materialName));
+      const inwardThinner = linkedInwardItems.find(it => Boolean(it.batchNo) && isThinnerHint(it.materialType, it.materialName));
+
+      if (matchingPmx?.color) addShade(matchingPmx.color);
+
+      const resolvedColor =
+        collectedShades.size > 0
+          ? Array.from(collectedShades).join(', ')
+          : !isGenericColour(jobCard.color)
+          ? jobCard.color || ''
+          : '';
+      const resolvedPaintDesc =
+        (!isGenericColour(activeFpa?.paintDescription) ? activeFpa?.paintDescription : '') ||
+        (!isGenericColour(jobCard.paintDescription) ? jobCard.paintDescription : '') ||
+        paintMat?.itemDescription ||
+        reqPaintDesc ||
+        logPaint?.materialName ||
+        linkedStockPaint?.itemName ||
+        inwardPaint?.materialName ||
+        matchingPmx?.paintCode ||
+        '';
+      const resolvedPaintBatch =
+        jobCard.paintBatch ||
+        activeFpa?.paintBatch ||
+        paintMat?.batchNo ||
+        paintMat?.batchLines?.[0]?.supplierBatchNo ||
+        reqPaintBatch ||
+        logPaint?.batchNumber ||
         matchingPmx?.batchNo ||
-        paintMat?.batchNo || 
-        paintMat?.batchLines?.[0]?.supplierBatchNo || 
-        'BAT-PPG-2609-R4';
+        matchingPmx?.paintBatch ||
+        linkedStockPaint?.supplierBatchNo ||
+        inwardPaint?.batchNo ||
+        '';
+      const resolvedThinnerBatch =
+        jobCard.thinnerBatch ||
+        activeFpa?.thinnerBatch ||
+        thinnerMat?.batchNo ||
+        thinnerMat?.batchLines?.[0]?.supplierBatchNo ||
+        reqThinnerBatch ||
+        logThinner?.batchNumber ||
+        matchingPmx?.thinnerBatch ||
+        linkedStockThinner?.supplierBatchNo ||
+        inwardThinner?.batchNo ||
+        '';
 
-      const resolvedThinnerBatch = 
-        jobCard.thinnerBatch || 
-        matchingRequisition?.issuedBatchLines?.find(b => /thinner|solvent|reducer/i.test(b.supplierBatchNo || ''))?.supplierBatchNo ||
-        thinnerMat?.batchNo || 
-        thinnerMat?.batchLines?.[0]?.supplierBatchNo || 
-        'THN-2609-02';
-
+      setColor(resolvedColor);
+      setPaintDescription(resolvedPaintDesc);
       setPaintBatchNumber(resolvedPaintBatch);
       setThinnerBatchNumber(resolvedThinnerBatch);
-      setPainter(jobCard.assignedPainterName || jobCard.painterName || 'Ramesh Kumar (P1)');
-      setPaintingBooth(jobCard.boothNo || 'Booth #1');
+      setPainter(jobCard.assignedPainterName || jobCard.painterName || activeFpa?.painter || '');
+      setPaintingBooth(jobCard.boothNo || activeFpa?.booth || '');
+      setSupervisorShiftA(activeFpa?.acceptanceProductionIncharge || '');
+      setInspectedByShiftA(currentUser?.name || '');
+      setVerifiedBy('');
+      setCommentOfQualityEngineer('');
       setIpqcPhotoUrl('');
       setManualIpqcResult('Pass');
       setManualSlotLabel('');
@@ -491,16 +604,54 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       return;
     }
 
-    const currentActiveSlot = timeSlots[activeSlotKey];
+    const rawActiveSlot = timeSlots[activeSlotKey] || {
+      bubble: 'OK',
+      dustSpot: 'OK',
+      overPaint: 'OK',
+      paintMissing: 'OK',
+      L: '',
+      a: '',
+      b: '',
+      deltaE: '',
+      overallFinishing: 'Perfect',
+      adhesionTest: '100% (Pass)'
+    };
+    const currentActiveSlot: IPQCSlotObservation = {
+      ...rawActiveSlot,
+      bubble: rawActiveSlot.bubble || 'OK',
+      dustSpot: rawActiveSlot.dustSpot || 'OK',
+      overPaint: rawActiveSlot.overPaint || 'OK',
+      paintMissing: rawActiveSlot.paintMissing || 'OK',
+      overallFinishing: rawActiveSlot.overallFinishing || 'Perfect',
+      adhesionTest: rawActiveSlot.adhesionTest || '100% (Pass)'
+    };
+    const normalizedTimeSlots: Record<IPQCTimeSlotKey, IPQCSlotObservation> = {
+      ...timeSlots,
+      [activeSlotKey]: currentActiveSlot
+    };
 
-    const visualAndAdhesionOk = ['bubble', 'dustSpot', 'overPaint', 'paintMissing', 'overallFinishing'].every(
-      k => (currentActiveSlot as Record<string, string>)?.[k] === 'OK' || (currentActiveSlot as Record<string, string>)?.[k] === 'Pass'
-    );
+    const isCheckOk = (val?: string) =>
+      val === 'OK' ||
+      val === 'Pass' ||
+      val === 'Perfect' ||
+      (typeof val === 'string' && val.includes('Pass'));
+
+    const visualAndAdhesionOk = [
+      'bubble',
+      'dustSpot',
+      'overPaint',
+      'paintMissing',
+      'overallFinishing',
+      'adhesionTest'
+    ].every(k => isCheckOk((currentActiveSlot as Record<string, string>)[k]));
+
     const deltaOk =
       !requiresDeltaE ||
       currentActiveSlot?.deltaE === undefined ||
       currentActiveSlot?.deltaE === '' ||
       Number(currentActiveSlot.deltaE) <= deltaTolerance;
+
+    const slotMeta = TIME_SLOTS.find(s => s.key === activeSlotKey);
 
     const newRecord: IPQCRecord = {
       reportNo,
@@ -529,7 +680,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       painter,
       supervisorShiftA,
       supervisorShiftB: '',
-      timeSlots,
+      timeSlots: normalizedTimeSlots,
       loggedSlotKey: activeSlotKey,
       submissionMode: 'SOFTWARE_FORM',
       commentOfQualityEngineer,
@@ -544,19 +695,19 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       masterB: requiresDeltaE ? masterBTarget : undefined,
       masterPlaqueRef: requiresDeltaE ? masterPlaqueRef : undefined,
       // Backward compatibility summary values
-      shift: 'Day 12H',
-      checkTime: exactAuditTime,
+      shift: slotMeta?.shift === 'Shift B' ? 'Night' : 'Day 12H',
+      checkTime: slotMeta?.label || exactAuditTime,
       exactAuditTime,
-      bubble: (currentActiveSlot?.bubble === 'OK' || currentActiveSlot?.bubble === 'Pass') ? 'Pass' : 'Fail',
-      dustSpot: (currentActiveSlot?.dustSpot === 'OK' || currentActiveSlot?.dustSpot === 'Pass') ? 'Pass' : 'Fail',
-      overPaint: (currentActiveSlot?.overPaint === 'OK' || currentActiveSlot?.overPaint === 'Pass') ? 'Pass' : 'Fail',
-      paintMissing: (currentActiveSlot?.paintMissing === 'OK' || currentActiveSlot?.paintMissing === 'Pass') ? 'Pass' : 'Fail',
+      bubble: isCheckOk(currentActiveSlot.bubble) ? 'Pass' : 'Fail',
+      dustSpot: isCheckOk(currentActiveSlot.dustSpot) ? 'Pass' : 'Fail',
+      overPaint: isCheckOk(currentActiveSlot.overPaint) ? 'Pass' : 'Fail',
+      paintMissing: isCheckOk(currentActiveSlot.paintMissing) ? 'Pass' : 'Fail',
       L: requiresDeltaE && currentActiveSlot?.L !== undefined && currentActiveSlot?.L !== '' ? Number(currentActiveSlot.L) : undefined,
       a: requiresDeltaE && currentActiveSlot?.a !== undefined && currentActiveSlot?.a !== '' ? Number(currentActiveSlot.a) : undefined,
       b: requiresDeltaE && currentActiveSlot?.b !== undefined && currentActiveSlot?.b !== '' ? Number(currentActiveSlot.b) : undefined,
       deltaE: requiresDeltaE && currentActiveSlot?.deltaE !== undefined && currentActiveSlot?.deltaE !== '' ? Number(currentActiveSlot.deltaE) : undefined,
-      overallFinishing: visualAndAdhesionOk ? 'Pass' : 'Fail',
-      adhesionTest: 'Pass',
+      overallFinishing: isCheckOk(currentActiveSlot.overallFinishing) ? 'Pass' : 'Fail',
+      adhesionTest: isCheckOk(currentActiveSlot.adhesionTest) ? 'Pass' : 'Fail',
       result: deltaOk && visualAndAdhesionOk ? 'Pass' : 'Fail',
       inspector: inspectedByShiftA,
       generatedTimestamp,
