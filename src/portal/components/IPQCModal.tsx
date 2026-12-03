@@ -16,6 +16,7 @@ import {
   Lock
 } from 'lucide-react';
 import { downloadStandardIPQCPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
 
@@ -127,6 +128,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
 
   const [partDescription, setPartDescription] = useState<string>('');
   const [partCode, setPartCode] = useState<string>('');
+  const [family, setFamily] = useState<string>('');
   const [customer, setCustomer] = useState<string>('');
   const [woNo, setWoNo] = useState<string>('');
   const [color, setColor] = useState<string>('');
@@ -255,6 +257,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       setWoNo(jobCard.woNo || jobCard.wNo || '');
       setPartCode(jobCard.partCode || '');
       setPartDescription(jobCard.partDescription || '');
+      setFamily(jobCard.family || '');
       setCustomer(jobCard.customer || '');
 
       const liveTrace = resolveJobCardTraceability(jobCard, {
@@ -390,6 +393,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
         revDate,
         partDescription,
         partCode,
+        family,
         customer,
         workOrderNo: woNo,
         woNo,
@@ -501,6 +505,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       revDate,
       partDescription,
       partCode,
+      family,
       customer,
       workOrderNo: woNo,
       woNo,
@@ -745,6 +750,23 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
 
               {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? (
                 <div className="space-y-3.5 animate-in fade-in duration-150">
+                  <QCBusinessDetailsCard
+                    {...buildProductionQcBusinessProps({
+                      date,
+                      woNo,
+                      painter,
+                      booth: paintingBooth,
+                      customer,
+                      partCode,
+                      partDescription,
+                      family,
+                      paintDescription,
+                      color,
+                      paintBatch: paintBatchNumber,
+                      thinnerBatch: thinnerBatchNumber
+                    })}
+                  />
+
                   {/* Auto Mode Link Banner */}
                   <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex items-start gap-2.5">
                     <Camera className="w-4 h-4 text-[#8a6521] shrink-0 mt-0.5" />
@@ -893,6 +915,23 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                 <>
               {currentStep === 1 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
+                  <QCBusinessDetailsCard
+                    {...buildProductionQcBusinessProps({
+                      date,
+                      woNo,
+                      painter,
+                      booth: paintingBooth,
+                      customer,
+                      partCode,
+                      partDescription,
+                      family,
+                      paintDescription,
+                      color,
+                      paintBatch: paintBatchNumber,
+                      thinnerBatch: thinnerBatchNumber
+                    })}
+                  />
+
                   {/* Section A: Unified Visual & Adhesion Checklist Card */}
                   <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
                     <div className="px-4 py-2.5 bg-[#fafafb] border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">

@@ -11,7 +11,8 @@ import {
   ArrowLeft,
   ArrowRight
 } from 'lucide-react';
-import { downloadStandardOqcPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { downloadStandardOqcPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 
 interface OQCModalProps {
   isOpen: boolean;
@@ -52,7 +53,19 @@ export const OQCModal: React.FC<OQCModalProps> = ({
   jobCard,
   onSuccess
 }) => {
-  const { addOQCRelease, activePlant, currentUser, fpaRecords, ipqcRecords } = usePortalStore();
+  const {
+    addOQCRelease,
+    activePlant,
+    currentUser,
+    fpaRecords,
+    ipqcRecords,
+    painterAssignments,
+    materialRequisitions,
+    assignmentMaterialLogs,
+    stockBatches,
+    materialInwardLogs,
+    paintMixing
+  } = usePortalStore();
 
   // Multi-step: Step 1 (Visual Checks & Delta-E) | Step 2 (Sampling Counts & Dual Sign-off)
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
@@ -66,6 +79,11 @@ export const OQCModal: React.FC<OQCModalProps> = ({
   const [partDescription, setPartDescription] = useState<string>('');
   const [model, setModel] = useState<string>('');
   const [color, setColor] = useState<string>('');
+  const [paintDescription, setPaintDescription] = useState<string>('');
+  const [paintBatch, setPaintBatch] = useState<string>('');
+  const [thinnerBatch, setThinnerBatch] = useState<string>('');
+  const [painter, setPainter] = useState<string>('');
+  const [booth, setBooth] = useState<string>('');
   const [offeredQty, setOfferedQty] = useState<number>(0);
   const [sampledQty, setSampledQty] = useState<number>(0);
   const [rejectedQty, setRejectedQty] = useState<number>(0);
@@ -164,6 +182,24 @@ export const OQCModal: React.FC<OQCModalProps> = ({
     const matchIpqc = ipqcRecords.find(
       ip => (jcNo && ip.jobCardNo === jcNo) || (jobCard?.woNo && ip.woNo === jobCard.woNo)
     );
+
+    const liveTrace = resolveJobCardTraceability(jobCard || undefined, {
+      painterAssignments,
+      materialRequisitions,
+      assignmentMaterialLogs,
+      stockBatches,
+      materialInwardLogs,
+      paintMixing,
+      activePlant
+    });
+
+    setModel(jobCard?.family || jobCard?.model || matchFpa?.family || matchIpqc?.family || '');
+    setColor(liveTrace.color || matchIpqc?.color || matchFpa?.color || (jobCard?.color && !/multi-colour|painter-wise/i.test(jobCard.color) ? jobCard.color : ''));
+    setPaintDescription(liveTrace.paintDescription || matchIpqc?.paintDescription || matchFpa?.paintDescription || '');
+    setPaintBatch(liveTrace.paintBatch || matchIpqc?.paintBatchNumber || matchIpqc?.paintBatch || matchFpa?.paintBatch || '');
+    setThinnerBatch(liveTrace.thinnerBatch || matchIpqc?.thinnerBatchNumber || matchIpqc?.thinnerBatch || matchFpa?.thinnerBatch || '');
+    setPainter(liveTrace.painter || matchIpqc?.painter || matchFpa?.painter || '');
+    setBooth(liveTrace.booth || matchIpqc?.paintingBooth || matchIpqc?.booth || matchFpa?.booth || '');
 
     const mL = matchIpqc?.masterL ?? matchFpa?.masterLab?.masterL ?? matchFpa?.masterL ?? '';
     const mA = matchIpqc?.masterA ?? matchFpa?.masterLab?.masterA ?? matchFpa?.masterA ?? '';
@@ -473,6 +509,23 @@ export const OQCModal: React.FC<OQCModalProps> = ({
               {/* STEP 1: VISUAL INSPECTION CHECKPOINTS & SPECTROMETER */}
               {currentStep === 1 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
+                  <QCBusinessDetailsCard
+                    {...buildProductionQcBusinessProps({
+                      date,
+                      woNo,
+                      painter,
+                      booth,
+                      customer,
+                      partCode,
+                      partDescription,
+                      family: model,
+                      paintDescription,
+                      color,
+                      paintBatch,
+                      thinnerBatch
+                    })}
+                  />
+
                   {/* Card 1: Unified 11-Point Visual Checklist with S1–S5 Sample Switcher */}
                   <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
                     <div className="px-4 py-3 bg-[#fafafb] border-b border-[#ececec] space-y-2.5">

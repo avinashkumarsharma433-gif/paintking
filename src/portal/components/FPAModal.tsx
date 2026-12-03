@@ -14,7 +14,8 @@ import {
   AlertCircle,
   Camera
 } from 'lucide-react';
-import { downloadStandardFPAPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { downloadStandardFPAPdf, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
 
@@ -479,58 +480,22 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   const renderTraceabilityDetailsCard = (includeLineInputs = true) => (
     <div className="space-y-2.5">
-      {/* Zone 1: Prefilled Champagne Hero Strip (Date, Work Order, Painter, Booth) */}
-      <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-2.5">
-        {[
-          { label: 'Date', value: date ? formatDateDDMMYYYY(date) : 'N/A', mono: true, tone: 'gold' as const },
-          { label: 'Work Order No', value: woNo || 'N/A', mono: true, tone: 'default' as const },
-          { label: 'Painter Name', value: painter || 'N/A', mono: false, tone: 'default' as const },
-          { label: 'Painting Booth', value: booth || 'N/A', mono: false, tone: 'gold' as const }
-        ].map((slot, idx) => (
-          <div
-            key={slot.label}
-            className={`min-w-0 space-y-0.5 ${idx > 0 ? 'sm:border-l sm:border-[#f4e5be] sm:pl-4' : ''}`}
-          >
-            <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
-              {slot.label}
-            </span>
-            <div
-              className={`text-xs sm:text-sm font-semibold break-words ${slot.mono ? 'font-mono font-bold' : ''} ${
-                slot.tone === 'gold' ? 'text-[#8a6521]' : 'text-[#17191c]'
-              }`}
-            >
-              {slot.value}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Zone 2: Prefilled Job, Coating & Inward Chemical Batch Grid */}
-      <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3.5 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-3">
-        {[
-          { label: 'Customer', value: customer || 'N/A' },
-          { label: 'Part Code', value: partCode || 'N/A', mono: true },
-          { label: 'Part Description', value: partDescription || 'N/A' },
-          { label: 'Family', value: family || 'N/A' },
-          { label: 'Paint Description', value: paintDescription || 'N/A' },
-          { label: 'Colour / Finish', value: color || 'N/A', gold: Boolean(color) },
-          { label: 'Paint Batch No', value: paintBatch || 'N/A', mono: true, gold: Boolean(paintBatch) },
-          { label: 'Thinner Batch No', value: thinnerBatch || 'N/A', mono: true, gold: Boolean(thinnerBatch) }
-        ].map(field => (
-          <div key={field.label} className="space-y-0.5 min-w-0">
-            <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
-              {field.label}
-            </span>
-            <div
-              className={`text-xs font-semibold break-words ${field.mono ? 'font-mono font-bold' : ''} ${
-                field.value === 'N/A' ? 'text-[#777b86]' : field.gold ? 'text-[#8a6521]' : 'text-[#17191c]'
-              }`}
-            >
-              {field.value}
-            </div>
-          </div>
-        ))}
-      </div>
+      <QCBusinessDetailsCard
+        {...buildProductionQcBusinessProps({
+          date,
+          woNo,
+          painter,
+          booth,
+          customer,
+          partCode,
+          partDescription,
+          family,
+          paintDescription,
+          color,
+          paintBatch,
+          thinnerBatch
+        })}
+      />
 
       {includeLineInputs && (
         <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

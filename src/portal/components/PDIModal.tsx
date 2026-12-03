@@ -10,7 +10,8 @@ import {
   ArrowLeft,
   ArrowRight
 } from 'lucide-react';
-import { downloadStandardPdiPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { downloadStandardPdiPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 
 interface PDIModalProps {
   isOpen: boolean;
@@ -25,7 +26,21 @@ export const PDIModal: React.FC<PDIModalProps> = ({
   release,
   onSuccess
 }) => {
-  const { submitPdiClearance, currentUser, fpaRecords, ipqcRecords, billingInvoices } = usePortalStore();
+  const {
+    submitPdiClearance,
+    currentUser,
+    fpaRecords,
+    ipqcRecords,
+    billingInvoices,
+    jobCards,
+    painterAssignments,
+    materialRequisitions,
+    assignmentMaterialLogs,
+    stockBatches,
+    materialInwardLogs,
+    paintMixing,
+    activePlant
+  } = usePortalStore();
 
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
 
@@ -37,8 +52,12 @@ export const PDIModal: React.FC<PDIModalProps> = ({
   const [partCode, setPartCode] = useState<string>('');
   const [partDescription, setPartDescription] = useState<string>('');
   const [family, setFamily] = useState<string>('');
+  const [color, setColor] = useState<string>('');
   const [paintBatchNumber, setPaintBatchNumber] = useState<string>('');
+  const [thinnerBatchNumber, setThinnerBatchNumber] = useState<string>('');
   const [paintDescription, setPaintDescription] = useState<string>('');
+  const [painter, setPainter] = useState<string>('');
+  const [booth, setBooth] = useState<string>('');
   const [paintViscosity, setPaintViscosity] = useState<string>('');
   const [lotSize, setLotSize] = useState<number>(0);
   const [boxQty, setBoxQty] = useState<number>(0);
@@ -179,16 +198,55 @@ export const PDIModal: React.FC<PDIModalProps> = ({
         ''
       );
 
-      if (matchIpqc) {
-        if (matchIpqc.paintBatchNumber || matchIpqc.paintBatch) setPaintBatchNumber(matchIpqc.paintBatchNumber || matchIpqc.paintBatch || '');
-        if (matchIpqc.paintDescription) setPaintDescription(matchIpqc.paintDescription);
-        if (matchIpqc.paintViscosity || matchIpqc.viscositySec) setPaintViscosity(`${matchIpqc.paintViscosity || matchIpqc.viscositySec}s (Ford-4)`);
-        if (matchIpqc.family) setFamily(matchIpqc.family);
-      } else if (matchFpa) {
-        if (matchFpa.paintBatch) setPaintBatchNumber(matchFpa.paintBatch);
-        if (matchFpa.paintDescription) setPaintDescription(matchFpa.paintDescription);
-        if (matchFpa.viscositySec) setPaintViscosity(`${matchFpa.viscositySec}s (Ford-4)`);
-        if (matchFpa.family) setFamily(matchFpa.family);
+      const matchJc = jobCards.find(
+        j => (release.jobCardNo && j.jobCardNo === release.jobCardNo) || (release.woNo && j.woNo === release.woNo)
+      );
+      const liveTrace = resolveJobCardTraceability(matchJc, {
+        painterAssignments,
+        materialRequisitions,
+        assignmentMaterialLogs,
+        stockBatches,
+        materialInwardLogs,
+        paintMixing,
+        activePlant
+      });
+
+      setFamily(release.family || release.model || matchJc?.family || matchIpqc?.family || matchFpa?.family || '');
+      setColor(
+        liveTrace.color ||
+          (release.color && !/multi-colour|painter-wise/i.test(release.color) ? release.color : '') ||
+          matchIpqc?.color ||
+          matchFpa?.color ||
+          ''
+      );
+      setPaintBatchNumber(
+        liveTrace.paintBatch ||
+          matchIpqc?.paintBatchNumber ||
+          matchIpqc?.paintBatch ||
+          matchFpa?.paintBatch ||
+          ''
+      );
+      setThinnerBatchNumber(
+        liveTrace.thinnerBatch ||
+          matchIpqc?.thinnerBatchNumber ||
+          matchIpqc?.thinnerBatch ||
+          matchFpa?.thinnerBatch ||
+          ''
+      );
+      setPaintDescription(
+        liveTrace.paintDescription ||
+          matchIpqc?.paintDescription ||
+          matchFpa?.paintDescription ||
+          ''
+      );
+      setPainter(liveTrace.painter || matchIpqc?.painter || matchFpa?.painter || '');
+      setBooth(liveTrace.booth || matchIpqc?.paintingBooth || matchIpqc?.booth || matchFpa?.booth || '');
+      if (matchIpqc?.paintViscosity || matchIpqc?.viscositySec) {
+        setPaintViscosity(`${matchIpqc.paintViscosity || matchIpqc.viscositySec}s (Ford-4)`);
+      } else if (matchFpa?.viscositySec) {
+        setPaintViscosity(`${matchFpa.viscositySec}s (Ford-4)`);
+      } else {
+        setPaintViscosity('');
       }
     }
   }, [release, fpaRecords, ipqcRecords, billingInvoices, isOpen]);
@@ -500,6 +558,23 @@ export const PDIModal: React.FC<PDIModalProps> = ({
               {/* STEP 1: AESTHETIC & PACKAGING, TAPE ADHESION & OPTIONAL DELTA */}
               {currentStep === 1 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
+                  <QCBusinessDetailsCard
+                    {...buildProductionQcBusinessProps({
+                      date,
+                      woNo,
+                      painter,
+                      booth,
+                      customer,
+                      partCode,
+                      partDescription,
+                      family,
+                      paintDescription,
+                      color,
+                      paintBatch: paintBatchNumber,
+                      thinnerBatch: thinnerBatchNumber
+                    })}
+                  />
+
                   {/* Card 1: Aesthetic & Packaging Checklist */}
                   <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
                     <div className="px-4 py-2.5 bg-[#fafafb] border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">

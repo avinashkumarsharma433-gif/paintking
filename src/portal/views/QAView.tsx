@@ -42,7 +42,8 @@ import {
 } from '../types/portalTypes';
 import { CustomSelect } from '../components/CustomSelect';
 import { PKDropdown } from '../components/PKDropdown';
-import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from '../components/QCBusinessDetailsCard';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
 import { IPQCModal, getDefaultActiveSlotKey, TIME_SLOTS } from '../components/IPQCModal';
 import { FPAModal } from '../components/FPAModal';
@@ -3629,8 +3630,60 @@ export const QAView: React.FC = () => {
 
                         {/* Dedicated Internal Scroll Body */}
                         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
-                          {oqcBatchStep === 1 && (
+                          {oqcBatchStep === 1 && (() => {
+                            const groupJc = jobCards.find(j => j.jobCardNo === group.jobCardNo);
+                            const groupTrace = resolveJobCardTraceability(groupJc, {
+                              painterAssignments,
+                              materialRequisitions,
+                              assignmentMaterialLogs,
+                              stockBatches,
+                              materialInwardLogs,
+                              paintMixing,
+                              activePlant
+                            });
+                            const rowPainters = Array.from(new Set(group.rows.map(r => r.painter).filter(Boolean))).join(', ');
+                            const rowParts = Array.from(new Set(group.rows.map(r => r.partCode).filter(Boolean))).join(', ');
+                            const rowPartDescs = Array.from(new Set(group.rows.map(r => r.partDescription).filter(Boolean))).join(', ');
+                            const rowColors = Array.from(
+                              new Set(
+                                group.rows
+                                  .map(r => r.color)
+                                  .filter(c => c && !/multi-colour|painter-wise/i.test(c))
+                              )
+                            ).join(', ');
+                            const rowBatches = Array.from(new Set(group.rows.map(r => r.paintBatch).filter(Boolean))).join(', ');
+
+                            return (
                             <div className="space-y-4 animate-in fade-in duration-150">
+                              <QCBusinessDetailsCard
+                                {...buildProductionQcBusinessProps({
+                                  date: new Date().toISOString().split('T')[0],
+                                  woNo: group.woNo || groupJc?.woNo,
+                                  painter: rowPainters || groupTrace.painter || fpaMatch?.painter || ipqcMatch?.painter,
+                                  booth: groupTrace.booth || groupJc?.boothNo || fpaMatch?.booth || ipqcMatch?.paintingBooth,
+                                  customer: group.customer,
+                                  partCode: rowParts || groupJc?.partCode,
+                                  partDescription: rowPartDescs || groupJc?.partDescription,
+                                  family: groupJc?.family || fpaMatch?.family || ipqcMatch?.family,
+                                  paintDescription:
+                                    groupTrace.paintDescription ||
+                                    ipqcMatch?.paintDescription ||
+                                    fpaMatch?.paintDescription,
+                                  color: rowColors || groupTrace.color || ipqcMatch?.color || fpaMatch?.color,
+                                  paintBatch:
+                                    rowBatches ||
+                                    groupTrace.paintBatch ||
+                                    ipqcMatch?.paintBatchNumber ||
+                                    ipqcMatch?.paintBatch ||
+                                    fpaMatch?.paintBatch,
+                                  thinnerBatch:
+                                    groupTrace.thinnerBatch ||
+                                    ipqcMatch?.thinnerBatchNumber ||
+                                    ipqcMatch?.thinnerBatch ||
+                                    fpaMatch?.thinnerBatch
+                                })}
+                              />
+
                               {/* Unified 11-Point Visual Checklist */}
                               <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
                                 <div className="px-4 py-2.5 bg-[#fafafb] border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">
@@ -3886,7 +3939,8 @@ export const QAView: React.FC = () => {
                                 </div>
                               )}
                             </div>
-                          )}
+                            );
+                          })()}
 
                           {oqcBatchStep === 2 && (
                             <div className="space-y-3.5 animate-in fade-in duration-150">
@@ -4766,6 +4820,27 @@ export const QAView: React.FC = () => {
                 />
               </div>
 
+              {(() => {
+                const selectedUniJob = universalJobs.find(j => j.jobId === uniIqcForm.jobId);
+                if (!selectedUniJob) return null;
+                return (
+                  <QCBusinessDetailsCard
+                    heroFields={[
+                      { label: 'Universal Job ID', value: selectedUniJob.jobId, mono: true, tone: 'gold' },
+                      { label: 'Party / Customer', value: selectedUniJob.partyName },
+                      { label: 'Category', value: selectedUniJob.materialCategory, tone: 'gold' },
+                      { label: 'Current Stage', value: selectedUniJob.stage }
+                    ]}
+                    detailFields={[
+                      { label: 'Material / Part', value: selectedUniJob.materialDescription },
+                      { label: 'Total Order Qty', value: `${selectedUniJob.totalQuantity} Pcs`, mono: true, gold: true },
+                      { label: 'Plant Unit', value: activePlant === 'ALL' ? 'All Plants' : activePlant },
+                      { label: 'Quality Gate', value: 'Pre-Spray IQC', mono: true }
+                    ]}
+                  />
+                );
+              })()}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[#777b86] font-medium mb-1">Substrate Approved Pcs (Allowed for Spray)</label>
@@ -4850,6 +4925,27 @@ export const QAView: React.FC = () => {
                   placeholder="Select Universal Job ID"
                 />
               </div>
+
+              {(() => {
+                const selectedUniJob = universalJobs.find(j => j.jobId === uniQaForm.jobId);
+                if (!selectedUniJob) return null;
+                return (
+                  <QCBusinessDetailsCard
+                    heroFields={[
+                      { label: 'Universal Job ID', value: selectedUniJob.jobId, mono: true, tone: 'gold' },
+                      { label: 'Party / Customer', value: selectedUniJob.partyName },
+                      { label: 'Category', value: selectedUniJob.materialCategory, tone: 'gold' },
+                      { label: 'Current Stage', value: selectedUniJob.stage }
+                    ]}
+                    detailFields={[
+                      { label: 'Material / Part', value: selectedUniJob.materialDescription },
+                      { label: 'Total Order Qty', value: `${selectedUniJob.totalQuantity} Pcs`, mono: true, gold: true },
+                      { label: 'Pre-Spray Approved', value: selectedUniJob.preSprayIQC?.approvedPcs ? `${selectedUniJob.preSprayIQC.approvedPcs} Pcs` : 'N/A', mono: true },
+                      { label: 'Quality Gate', value: 'Final QA Release', mono: true }
+                    ]}
+                  />
+                );
+              })()}
 
               {/* Colorimetry & Adhesion parameters */}
               <div className="p-3.5 bg-[#faf3e0]/40 border border-[#f4e5be] rounded-[16px] space-y-3">
@@ -5006,11 +5102,7 @@ export const QAView: React.FC = () => {
 
             {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
             <form onSubmit={handleMasterIqcSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <div className={`flex-1 min-h-0 px-4 sm:px-6 py-3.5 sm:py-4 text-xs ${
-                iqcModalStep === 1
-                  ? 'flex flex-col gap-3 overflow-hidden'
-                  : 'overflow-y-auto overscroll-contain no-scrollbar space-y-4'
-              }`}>
+              <div className="flex-1 min-h-0 px-4 sm:px-6 py-3.5 sm:py-4 text-xs overflow-y-auto overscroll-contain space-y-4">
                 {iqcFormError && (
                   <div className="shrink-0 p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2.5 animate-in fade-in duration-150">
                     <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
@@ -5022,36 +5114,25 @@ export const QAView: React.FC = () => {
                 {/* STEP 1: CONTEXT, INSPECTION DATE & DYNAMIC QUALITY ASPECTS     */}
                 {/* ============================================================== */}
                 {iqcModalStep === 1 && (
-                  <div className="flex-1 flex flex-col min-h-0 gap-3 overflow-hidden animate-in fade-in duration-150">
-                    {/* Context Strip (Auto-captured Inspection Date shown under the hood) */}
-                    <div className="shrink-0 p-3 sm:p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center">
-                      <div className="min-w-0">
-                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Material</span>
-                        <strong className="text-[#17191c] truncate block">{masterIqcForm.partDescription}</strong>
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Challan Date</span>
-                        <span className="font-mono font-semibold text-[#17191c] block">
-                          {formatDateDDMMYYYY(masterIqcForm.invoiceChallanDate)}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Challan Total</span>
-                        <span className="font-mono font-bold text-[#8a6521] block">
-                          {masterIqcForm.invQuantity.toLocaleString('en-IN')} {masterIqcForm.uom}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-[10.5px] font-semibold text-[#777b86] block">Ownership</span>
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border mt-0.5 ${
-                          masterIqcForm.materialCategory === 'Internal Company'
-                            ? 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]'
-                            : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        }`}>
-                          {masterIqcForm.materialCategory === 'Internal Company' ? 'Company' : 'Party Material'}
-                        </span>
-                      </div>
-                    </div>
+                  <div className="space-y-4 animate-in fade-in duration-150">
+                    <QCBusinessDetailsCard
+                      heroFields={[
+                        { label: 'Inspection Date', value: masterIqcForm.inspectionDate ? formatDateDDMMYYYY(masterIqcForm.inspectionDate) : 'N/A', mono: true, tone: 'gold' },
+                        { label: 'Challan / Invoice No', value: masterIqcForm.invoiceChallanNo, mono: true },
+                        { label: 'Party / Vendor Name', value: masterIqcForm.vendorCustomer },
+                        { label: 'Vehicle / Plant', value: selectedInwardForIqc?.vehicleNo || (activePlant === 'ALL' ? selectedInwardForIqc?.plant : activePlant), mono: true, tone: 'gold' }
+                      ]}
+                      detailFields={[
+                        { label: 'Material Name', value: masterIqcForm.partDescription },
+                        { label: 'Item / Part Code', value: masterIqcForm.partComponent, mono: true },
+                        { label: 'Vendor Batch / Lot', value: masterIqcForm.batchNo, mono: true, gold: Boolean(masterIqcForm.batchNo) },
+                        { label: 'Ownership', value: masterIqcForm.materialCategory, gold: masterIqcForm.materialCategory === 'Party Material' },
+                        { label: 'Challan Date', value: masterIqcForm.invoiceChallanDate ? formatDateDDMMYYYY(masterIqcForm.invoiceChallanDate) : 'N/A', mono: true },
+                        { label: 'Challan Quantity', value: `${masterIqcForm.invQuantity.toLocaleString('en-IN')} ${masterIqcForm.uom}`, mono: true, gold: true },
+                        { label: 'Transporter', value: selectedInwardForIqc?.transporter },
+                        { label: 'PO / E-Way Ref', value: selectedInwardForIqc?.poNumber || selectedInwardForIqc?.ewayBillNo, mono: true }
+                      ]}
+                    />
 
                     {/* Unified Editorial Checklist Card (Toolbar + Quick Presets + Checklist Rows) */}
                     {(() => {
@@ -5059,7 +5140,7 @@ export const QAView: React.FC = () => {
                       const passCount = masterIqcForm.aspects.length - failCount;
                       const allPassed = failCount === 0 && masterIqcForm.aspects.length > 0;
                       return (
-                        <div className="flex-1 min-h-0 flex flex-col rounded-[18px] border border-[#ececec] bg-white overflow-hidden">
+                        <div className="flex flex-col rounded-[18px] border border-[#ececec] bg-white overflow-hidden">
                           {/* 1. Integrated Top Action Bar */}
                           <div className="shrink-0 px-3.5 py-2.5 bg-white border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
@@ -5147,7 +5228,7 @@ export const QAView: React.FC = () => {
                           </div>
 
                           {/* 4. Dedicated Scrollable Checklist Rows */}
-                          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#f2f2f3]">
+                          <div className="max-h-[420px] sm:max-h-[340px] overflow-y-auto overscroll-auto divide-y divide-[#f2f2f3]">
 
                       {masterIqcForm.aspects.map((asp) => {
                         const isPass = asp.result.startsWith('Pass');

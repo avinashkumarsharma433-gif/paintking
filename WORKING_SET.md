@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-03: Canonical 2-Zone Business Details Card Across All QC Creation Forms (`QCBusinessDetailsCard.tsx`, `FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/components/QCBusinessDetailsCard.tsx` (`QCBusinessDetailsCard`, `buildProductionQcBusinessProps`): Extracted shared PaintKing 2-Zone editorial Business Details card (`Zone 1` Champagne Hero Strip + `Zone 2` `#fafafb` Metadata Grid with `'N/A'` fallbacks).
+    - `src/portal/components/FPAModal.tsx`: Replaced inline 2-Zone JSX in `renderTraceabilityDetailsCard` with `<QCBusinessDetailsCard {...buildProductionQcBusinessProps(...)} />`.
+    - `src/portal/components/IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`: Added `<QCBusinessDetailsCard />` at the top of Step 1 (and Photo Mode in IPQC) with live traceability via `resolveJobCardTraceability` and upstream FPA/IPQC enrichment.
+    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `activeOqcGroupJcNo`, `showUniversalIqcModal`, `showUniversalQaModal`, search `QCBusinessDetailsCard`): Upgraded Master IQC strip, Batch OQC Step 1, and Universal IQC/QA modals to `<QCBusinessDetailsCard />` and enabled smooth scroll in Master IQC Step 1.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Shared Live FPA/IPQC Traceability Resolver & Legacy Placeholder Sanitization (`pdfStandardHeader.ts`, `FPAModal.tsx`, `IPQCModal.tsx`, `QAView.tsx`, `JobCardModal.tsx`, `PainterWorkspaceView.tsx`)
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts` (`resolveJobCardTraceability`, `downloadStandardFPAPdf`, `downloadStandardIPQCPdf`, search `resolveJobCardTraceability`): Extracted single shared chemical/shade/batch/painter/booth resolver covering `storeDemandMrnNo`/`storeMinNo`, `plannedMaterials[].stockBatchId`, `requisitionLines`, `assignmentMaterialLogs`, `stockBatches`, `materialInwardLogs`, and `paintMixing`; sanitized legacy placeholders (`Multi-Colour / Painter-Wise...`, `<partDescription> Family`, unentered `15s` viscosity in `PHOTO_UPLOAD` mode) and added live context enrichment when downloading PDFs for existing records.
@@ -52,8 +60,3 @@
     - `src/portal/components/FPAModal.tsx` (`matchingRequisitions`, `linkedAssignmentLogs`, `renderTraceabilityDetailsCard`, search `Paint Batch No`): Removed fake `'Inward Linked'` and hardcoded painter/booth fallback strings, replacing all unavailable fields with `'N/A'`; fixed real batch linking by reading Store MIN `requisitionLines[].issuedLines`, `batchLines` joined with `stockBatches` by `batchId`, `assignmentMaterialLogs` + `painterAssignments[].materialLogs`, `paintMixing`, and GRN/itemCode/WO-linked `materialInwardLogs`.
     - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardFPAPdf`, search `PAINT & THINNER BATCH NO.`): Replaced `'-'` fallbacks with `'N/A'` cleanly to match UI.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Auto-Prefill FPA Date/Paint/Thinner Batches & Remove Startup/Approval Inputs (`FPAModal.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (`useEffect` batch resolver, `renderTraceabilityDetailsCard`, search `Line Parameter Verification`): Made `Date`, `Paint Batch No`, and `Thinner Batch No` read-only prefilled fields resolved cleanly across `jobCard`, `matchingRequisition.issuedBatchLines`, `matchingPaintMixing`, `stockBatches`, and `materialInwardLogs` (matching plant + itemCode/type); removed `Startup Time` and `Approval Time` inputs and unused `PaintkingDatePicker` import.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
