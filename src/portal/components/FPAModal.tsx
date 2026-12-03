@@ -15,10 +15,9 @@ import {
   Camera,
   Upload,
   Trash2,
-  Loader2,
-  Pencil
+  Loader2
 } from 'lucide-react';
-import { downloadStandardFPAPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { downloadStandardFPAPdf } from '../utils/pdfStandardHeader';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { PaintkingDatePicker } from './PaintkingDatePicker';
 
@@ -121,7 +120,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
   );
   const [viscositySec, setViscositySec] = useState<number>(15);
-  const [showEditDetails, setShowEditDetails] = useState<boolean>(false);
 
   // 1. Visual Checks Matrix (A. Bubble, B. Dust Spot, C. Over Paint, D. Paint Missing, E. Colour, F. Overall Finishing across S1..S5)
   const [visualChecks, setVisualChecks] = useState<FPAVisualCheckRow>({
@@ -243,7 +241,6 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       }
       setStartupTime(jobCard.issueTime || jobCard.startTime || '08:30 AM');
       setApprovalTime(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
-      setShowEditDetails(false);
       setDeltaToleranceLimit(0.70);
       setIncludeDeltaE(false);
       setSubmissionMode('SOFTWARE_FORM');
@@ -524,219 +521,130 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   };
 
   const renderTraceabilityDetailsCard = () => (
-    <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
-      {showEditDetails ? (
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#ececec]">
-            <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono">
-              Edit FPA Header Details
+    <div className="space-y-2.5">
+      {/* Zone 1: Champagne Hero Strip (Exact PK-OS RecordDetailsModal Pattern) */}
+      <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-2.5">
+        {[
+          { label: 'Report No', value: `PK-FPA-${new Date().getFullYear()}-AUTO`, mono: true, tone: 'gold' as const },
+          { label: 'Work Order No', value: woNo || '-', mono: true, tone: 'default' as const },
+          { label: 'Painter Name', value: painter || '-', mono: false, tone: 'default' as const },
+          { label: 'Painting Booth', value: booth || '-', mono: false, tone: 'gold' as const }
+        ].map((slot, idx) => (
+          <div
+            key={slot.label}
+            className={`min-w-0 space-y-0.5 ${idx > 0 ? 'sm:border-l sm:border-[#f4e5be] sm:pl-4' : ''}`}
+          >
+            <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
+              {slot.label}
             </span>
-            <button
-              type="button"
-              onClick={() => setShowEditDetails(false)}
-              className="px-2.5 py-1 rounded-full text-[10.5px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] cursor-pointer transition inline-flex items-center gap-1 active:scale-95"
+            <div
+              className={`text-xs sm:text-sm font-semibold break-words ${slot.mono ? 'font-mono font-bold' : ''} ${
+                slot.tone === 'gold' ? 'text-[#8a6521]' : 'text-[#17191c]'
+              }`}
             >
-              <Check className="w-3 h-3" />
-              <span>Done</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Date</label>
-              <PaintkingDatePicker value={date} onChange={setDate} placeholder="DD-MM-YYYY" />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Work Order Number</label>
-              <input
-                type="text"
-                value={woNo}
-                onChange={e => setWoNo(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Customer</label>
-              <input
-                type="text"
-                value={customer}
-                onChange={e => setCustomer(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Part Code</label>
-              <input
-                type="text"
-                value={partCode}
-                onChange={e => setPartCode(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Part Description</label>
-              <input
-                type="text"
-                value={partDescription}
-                onChange={e => setPartDescription(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Family</label>
-              <input
-                type="text"
-                value={family}
-                onChange={e => setFamily(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Paint Description</label>
-              <input
-                type="text"
-                value={paintDescription}
-                onChange={e => setPaintDescription(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Paint Batch Number</label>
-              <input
-                type="text"
-                value={paintBatch}
-                onChange={e => setPaintBatch(e.target.value)}
-                placeholder="e.g. BAT-PPG-2609"
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Thinner Batch Number</label>
-              <input
-                type="text"
-                value={thinnerBatch}
-                onChange={e => setThinnerBatch(e.target.value)}
-                placeholder="e.g. THN-2609-02"
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Painter Name</label>
-              <input
-                type="text"
-                value={painter}
-                onChange={e => {
-                  setPainter(e.target.value);
-                  setAcceptancePainter(e.target.value);
-                }}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[#777b86] mb-1">Painting Booth</label>
-              <input
-                type="text"
-                value={booth}
-                onChange={e => setBooth(e.target.value)}
-                className="w-full h-8.5 px-2.5 rounded-[10px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-              />
+              {slot.value}
             </div>
           </div>
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-start">
-            <div className="min-w-0">
-              <span className="text-[10.5px] font-semibold text-[#777b86] block">Part &amp; Code</span>
-              <strong className="text-[#17191c] truncate block" title={`${partCode} - ${partDescription}`}>
-                {partCode || partDescription || '-'}
-              </strong>
-            </div>
-            <div className="min-w-0">
-              <span className="text-[10.5px] font-semibold text-[#777b86] block">Colour / Finish</span>
-              <strong className="text-[#8a6521] truncate block">{color || '-'}</strong>
-            </div>
-            <div className="min-w-0">
-              <span className="text-[10.5px] font-semibold text-[#777b86] block">Painter &amp; Booth</span>
-              <span className="font-semibold text-[#17191c] truncate block">{painter} • {booth}</span>
-            </div>
-            <div className="min-w-0">
-              <span className="text-[10.5px] font-semibold text-[#777b86] block">Paint Spec</span>
-              <span className="text-[#17191c] truncate block" title={paintDescription}>{paintDescription}</span>
-            </div>
-          </div>
+        ))}
+      </div>
 
-          <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              <span className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10.5px] font-mono text-[#777b86]">
-                Date: <strong className="text-[#17191c]">{date ? formatDateDDMMYYYY(date) : '-'}</strong>
-              </span>
-              {family && (
-                <span className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10.5px] text-[#777b86] truncate max-w-[180px]" title={family}>
-                  Family: <strong className="text-[#17191c]">{family}</strong>
-                </span>
-              )}
-              {paintBatch && (
-                <span className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10.5px] font-mono text-[#777b86]">
-                  Paint: <strong className="text-[#8a6521]">{paintBatch}</strong>
-                </span>
-              )}
-              {thinnerBatch && (
-                <span className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10.5px] font-mono text-[#777b86]">
-                  Thinner: <strong className="text-[#8a6521]">{thinnerBatch}</strong>
-                </span>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowEditDetails(true)}
-              className="px-2.5 py-0.5 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[10.5px] font-semibold cursor-pointer transition inline-flex items-center gap-1 shrink-0 active:scale-95"
+      {/* Zone 2: Prefilled Job & Coating Specification Metadata Grid */}
+      <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3.5 grid grid-cols-2 sm:grid-cols-3 gap-x-5 gap-y-3">
+        {[
+          { label: 'Customer', value: customer || '-' },
+          { label: 'Part Code', value: partCode || '-', mono: true },
+          { label: 'Part Description', value: partDescription || '-' },
+          { label: 'Family', value: family || '-' },
+          { label: 'Paint Description', value: paintDescription || '-' },
+          { label: 'Colour / Finish', value: color || '-', gold: true }
+        ].map(field => (
+          <div key={field.label} className="space-y-0.5 min-w-0">
+            <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+              {field.label}
+            </span>
+            <div
+              className={`text-xs font-semibold break-words ${field.mono ? 'font-mono font-bold' : ''} ${
+                field.gold ? 'text-[#8a6521]' : 'text-[#17191c]'
+              }`}
             >
-              <Pencil className="w-2.5 h-2.5 text-[#c09748]" />
-              <span>Edit</span>
-            </button>
+              {field.value}
+            </div>
           </div>
-        </>
-      )}
+        ))}
+      </div>
 
-      {/* Compact Editable Line Inputs */}
-      <div className="pt-2 border-t border-[#ececec] grid grid-cols-3 gap-2.5">
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">
-            Viscosity (Ford 4s) <span className="text-[#c09748]">*</span>
-          </label>
-          <input
-            type="number"
-            value={viscositySec}
-            onChange={e => setViscositySec(Number(e.target.value))}
-            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] font-mono text-xs font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">
-            Startup Time <span className="text-[#c09748]">*</span>
-          </label>
-          <input
-            type="text"
-            value={startupTime}
-            onChange={e => setStartupTime(e.target.value)}
-            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-            required
-          />
-        </div>
-        <div>
-          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">
-            Approval Time <span className="text-[#c09748]">*</span>
-          </label>
-          <input
-            type="text"
-            value={approvalTime}
-            onChange={e => setApprovalTime(e.target.value)}
-            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] font-mono text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-            required
-          />
+      {/* Zone 3: Typeable / Operational FPA Line & Batch Fields */}
+      <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:p-4 space-y-3">
+        <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+          Line &amp; Batch Verification Inputs
+        </span>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Date <span className="text-[#c09748]">*</span>
+            </label>
+            <PaintkingDatePicker value={date} onChange={setDate} placeholder="DD-MM-YYYY" />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Paint Batch Number
+            </label>
+            <input
+              type="text"
+              value={paintBatch}
+              onChange={e => setPaintBatch(e.target.value)}
+              placeholder="Enter paint batch..."
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Thinner Batch Number
+            </label>
+            <input
+              type="text"
+              value={thinnerBatch}
+              onChange={e => setThinnerBatch(e.target.value)}
+              placeholder="Enter thinner batch..."
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Paint Viscosity (s) <span className="text-[#c09748]">*</span>
+            </label>
+            <input
+              type="number"
+              value={viscositySec}
+              onChange={e => setViscositySec(Number(e.target.value))}
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Startup Time <span className="text-[#c09748]">*</span>
+            </label>
+            <input
+              type="text"
+              value={startupTime}
+              onChange={e => setStartupTime(e.target.value)}
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] focus:outline-none transition"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+              Approval Time <span className="text-[#c09748]">*</span>
+            </label>
+            <input
+              type="text"
+              value={approvalTime}
+              onChange={e => setApprovalTime(e.target.value)}
+              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-semibold text-[#17191c] focus:outline-none transition"
+              required
+            />
+          </div>
         </div>
       </div>
     </div>

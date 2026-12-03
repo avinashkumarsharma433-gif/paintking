@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Canonical PK-OS 2-Zone Detail & Input Template (`FPAModal.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Line & Batch Verification Inputs`): Replaced pill-chip header box with PaintKing's canonical `RecordDetailsModal` 2-Zone editorial layout (Zone 1 `#faf7ed` Champagne hero strip for `Report No`, `Work Order No`, `Painter Name`, `Painting Booth`; Zone 2 `#fafafb` 3-col metadata grid with `break-words` for `Customer`, `Part Code`, `Part Description`, `Family`, `Paint Description`, `Colour / Finish`; Zone 3 clean white 3x2 card for editable inputs `Date`, `Paint Batch Number`, `Thinner Batch Number`, `Paint Viscosity (s)`, `Startup Time`, `Approval Time`); removed `showEditDetails`, `Pencil`, and `formatDateDDMMYYYY`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Clean Decluttered FPA Traceability Card (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Edit FPA Header Details`): Removed duplicate card subheader banner and `•`-concatenated truncation fields; restored clean 4-column summary (`Part & Code`, `Colour / Finish`, `Painter & Booth`, `Paint Spec`) + conditional metadata chips (`Date`, `Family`, `Paint`, `Thinner`) + compact `Edit` pill toggle + 3-col `Viscosity / Startup Time / Approval Time` row.
@@ -52,8 +57,3 @@
   - Files touched:
     - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `activeOqcGroupJcNo`), `src/portal/components/FPAModal.tsx`, `src/portal/components/IPQCModal.tsx`, `src/portal/components/OQCModal.tsx`: Locked every QC modal to identical `h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh]` height across all steps; isolated Step 1 visual/quality checklists into pinned-header dedicated scroll containers sized to show up to 7 rows on mobile (`max-h-[580px] sm:max-h-[360px]` on FPA, `max-h-[400px] sm:max-h-[320px]` on IPQC & OQC, `max-h-[370px] sm:max-h-[300px]` on Batch OQC), while outer scrolling reaches secondary sections cleanly.
   - Status: Verified with `npx tsc --noEmit` and `npm run lint`.
-
-- 2026-12-03: OQC `Ready Lots` Dashboard & 2-Step Batch Inspection Modal Redesign (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`activeOqcGroupJcNo`, `oqcBatchStep`, `submitBatchOqcItems`, `oqcViewTab === 'PENDING'`, search `1-Model OQC`): Replaced inline multi-card OQC `Ready Lots` queue with a clean 4-column Desktop `table-fixed` queue + Mobile/Tablet cards (`<1024px`) and a dedicated 2-step PK-OS Batch OQC Inspection modal supporting both 1-click dedicated per-model reports (`1-Model OQC` per card) and combined multi-model selection (`Create OQC Report (N Selected)`), keeping remaining models open in queue.
-  - Status: Verified with `npx tsc --noEmit`, `npm run lint`, and `npm run build`.
