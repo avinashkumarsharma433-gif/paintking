@@ -767,8 +767,8 @@ export const StoresView: React.FC = () => {
   );
 
   const filteredGrnList = useMemo(
-    () => plantGrnList.filter(g => matchesGrnFilters(g, filtersByTab.GRN_REGISTER, searchQuery)),
-    [plantGrnList, filtersByTab.GRN_REGISTER, searchQuery]
+    () => plantGrnList.filter(g => matchesGrnFilters(g, filtersByTab.PENDING, searchQuery)),
+    [plantGrnList, filtersByTab.PENDING, searchQuery]
   );
 
   const filteredRequisitions = useMemo(
