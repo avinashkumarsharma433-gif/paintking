@@ -20,8 +20,6 @@ import { isChemicalConsumable } from '../utils/stockEngine';
 import {
   AlertTriangle,
   ArrowRight,
-  Building2,
-  Calendar,
   CheckCircle2,
   Clock,
   Eye,
@@ -363,60 +361,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     : 'N/A';
 
   return (
-    <div className="space-y-6">
-      {/* 1. Editorial Operations Header */}
-      <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
+    <div className="space-y-4">
+      {/* 1. Unified Compact PK-OS Cockpit Header */}
+      <div className="bg-white rounded-[20px] px-4 py-3.5 sm:px-5 sm:py-4 border border-[#ececec] shadow-2xs">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 rounded-full bg-[#faf3e0] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold border border-[#f4e5be]">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold border border-[#f4e5be]">
                 PK-OPS-DSH-001 • {activePlant === 'ALL' ? 'ALL PLANTS' : `${activePlant.toUpperCase()} UNIT`}
               </span>
               <span
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                   isPlantDayClosed
                     ? 'bg-rose-50 text-rose-800 border-rose-200'
-                    : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-[#fafafb] text-[#17191c] border-[#ececec]'
                 }`}
               >
                 {isPlantDayClosed ? (
-                  <>
-                    <Moon className="w-3 h-3 text-rose-600" />
-                    <span>EOD Closed</span>
-                  </>
+                  <Moon className="w-3 h-3 text-rose-600" />
                 ) : (
-                  <>
-                    <Sun className="w-3 h-3 text-emerald-600" />
-                    <span>Day Shift Active (08:30 – 18:30)</span>
-                  </>
+                  <Sun className="w-3 h-3 text-[#c09748]" />
                 )}
+                <span>{isPlantDayClosed ? 'EOD Closed' : 'Day Shift Active'}</span>
               </span>
-              <span className="text-[11px] font-mono text-[#777b86]">
-                {currentUser.name} ({currentUser.roleTitle})
+              <span className="text-[11px] font-mono text-[#777b86] truncate">
+                {currentUser.name}
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl font-serif font-normal tracking-tight text-[#17191c]">
+            <h1 className="text-xl sm:text-2xl font-serif font-normal tracking-tight text-[#17191c]">
               {activePlant === 'ALL' ? 'Enterprise' : activePlant} Operations Cockpit
             </h1>
             <p className="text-xs text-[#777b86]">
-              Plant Head Priority Command — schedule IQC-cleared Party Material GRNs directly into Production Master Job Cards.
+              Schedule IQC-cleared Party Material GRNs directly into Production Master Job Cards.
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 bg-[#fafafb] border border-[#ececec] rounded-[18px] p-3 text-center shrink-0">
-            <div className="px-2.5">
-              <div className="text-[9.5px] font-mono uppercase tracking-wider text-[#777b86]">Store Lots</div>
-              <div className="text-lg font-serif text-[#17191c] mt-0.5">{storeStockItems.length}</div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center divide-x divide-[#ececec] rounded-full bg-[#fafafb] border border-[#ececec] px-3 py-1.5 text-[11px]">
+              <span className="pr-2.5 text-[#777b86]">
+                Lots <strong className="font-mono text-[#17191c] ml-1">{storeStockItems.length}</strong>
+              </span>
+              <span className="px-2.5 text-[#777b86]">
+                Master JCs <strong className="font-mono text-[#8a6521] ml-1">{masterJobCards.length}</strong>
+              </span>
+              <span className="pl-2.5 text-[#777b86]">
+                Painters <strong className="font-mono text-[#17191c] ml-1">{plantActivePaintersCount}</strong>
+              </span>
             </div>
-            <div className="px-2.5 border-x border-[#ececec]">
-              <div className="text-[9.5px] font-mono uppercase tracking-wider text-[#8a6521]">Master Cards</div>
-              <div className="text-lg font-serif text-[#8a6521] mt-0.5">{masterJobCards.length}</div>
-            </div>
-            <div className="px-2.5">
-              <div className="text-[9.5px] font-mono uppercase tracking-wider text-[#777b86]">Painters Active</div>
-              <div className="text-lg font-serif text-emerald-700 mt-0.5">{plantActivePaintersCount}</div>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('jobcards')}
+              className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95 whitespace-nowrap"
+            >
+              <span>Production Queue</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#8a6521]" />
+            </button>
           </div>
         </div>
       </div>
@@ -439,157 +440,104 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         </div>
       )}
 
-      {/* 2. Store Material Stock & Production Priority Allocator */}
-      <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#ececec]">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="w-2 h-2 rounded-full bg-[#c09748]" />
-              <span className="text-[10.5px] font-mono font-bold uppercase tracking-widest text-[#8a6521] bg-[#faf3e0] px-2.5 py-0.5 rounded-full border border-[#f4e5be]">
-                Plant Head Scheduler • {currentUser.name}
+      {/* 2. Canvas Priority Pill Tabs (Calm PK-OS Switcher) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        {(
+          [
+            { key: 'ALL', label: 'All Party Lots', count: storeStockItems.length, icon: Layers },
+            { key: 'P1_URGENT', label: 'P1 Urgent', count: p1Count, icon: AlertTriangle },
+            { key: 'P2_HIGH', label: 'P2 High', count: p2Count, icon: Zap },
+            { key: 'P3_NORMAL', label: 'P3 Standard', count: p3Count, icon: Flag },
+            { key: 'UNASSIGNED', label: 'Unassigned', count: unassignedCount, icon: Clock }
+          ] as const
+        ).map(tab => {
+          const Icon = tab.icon;
+          const isActive = listFilters.status === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handleSelectPriorityPill(tab.key)}
+              className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition inline-flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+                isActive
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                  : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+              }`}
+            >
+              <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+              <span>{tab.label}</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  isActive ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                }`}
+              >
+                {tab.count}
               </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 3. Unified Store Material Priority Container */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+        {/* Toolbar: Serif Count + Search + Filters */}
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+              {filteredStoreStockItems.length} Store Priority Lots
+            </span>
+            {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
               <span className="text-[11px] font-mono text-[#777b86]">
-                IQC-Cleared Party Stock → Auto Master Job Card
+                of {storeStockItems.length}
               </span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-serif font-normal text-[#17191c] tracking-tight">
-              Store Material Stock &amp; Production Priority Allocator
-            </h2>
-            <p className="text-xs text-[#777b86]">
-              All IQC-cleared Party Material GRNs ready in Store. Assigning priority automatically launches a Master Job Card to the Production queue.
-            </p>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigateTab('jobcards')}
-            className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95 whitespace-nowrap self-start md:self-auto shrink-0"
-          >
-            <span>View Production Queue</span>
-            <ArrowRight className="w-3.5 h-3.5 text-[#8a6521]" />
-          </button>
-        </div>
-
-        {/* Interactive Priority KPI Filter Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-          <button
-            type="button"
-            onClick={() => handleSelectPriorityPill('ALL')}
-            className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              listFilters.status === 'ALL'
-                ? 'bg-[#faf7ed] border-[#c09748] ring-1 ring-[#c09748]/30 shadow-2xs'
-                : 'bg-[#fafafb] border-[#ececec] hover:border-[#c09748]'
-            }`}
-          >
-            <span className="text-[10px] font-bold text-[#8a6521] uppercase font-mono tracking-wider">All Party Lots</span>
-            <div className="text-xl font-serif font-normal text-[#17191c] mt-1">{storeStockItems.length} Lots</div>
-            <span className="text-[10.5px] text-[#777b86]">GRN &amp; IQC Cleared</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectPriorityPill('P1_URGENT')}
-            className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              listFilters.status === 'P1_URGENT'
-                ? 'bg-rose-50 border-rose-300 ring-1 ring-rose-300/40 shadow-2xs'
-                : 'bg-white border-[#ececec] hover:border-rose-300'
-            }`}
-          >
-            <div className="flex items-center justify-between w-full">
-              <span className="text-[10px] font-bold text-rose-800 uppercase font-mono flex items-center gap-1.5">
-                <AlertTriangle className="w-3 h-3 text-rose-600" />
-                <span>P1 Urgent</span>
-              </span>
-              <span className="text-[9.5px] font-mono font-bold bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded-full">Risk</span>
-            </div>
-            <div className="text-xl font-serif font-normal text-rose-700 mt-1">{p1Count} Batches</div>
-            <span className="text-[10.5px] text-rose-700">Immediate Shift Run</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectPriorityPill('P2_HIGH')}
-            className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              listFilters.status === 'P2_HIGH'
-                ? 'bg-amber-50 border-amber-300 ring-1 ring-amber-300/40 shadow-2xs'
-                : 'bg-white border-[#ececec] hover:border-amber-300'
-            }`}
-          >
-            <span className="text-[10px] font-bold text-amber-800 uppercase font-mono flex items-center gap-1.5">
-              <Zap className="w-3 h-3 text-amber-600" />
-              <span>P2 High</span>
-            </span>
-            <div className="text-xl font-serif font-normal text-amber-800 mt-1">{p2Count} Batches</div>
-            <span className="text-[10.5px] text-amber-700">Next In-Line Queue</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectPriorityPill('P3_NORMAL')}
-            className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              listFilters.status === 'P3_NORMAL'
-                ? 'bg-blue-50 border-blue-300 ring-1 ring-blue-300/40 shadow-2xs'
-                : 'bg-white border-[#ececec] hover:border-blue-300'
-            }`}
-          >
-            <span className="text-[10px] font-bold text-blue-800 uppercase font-mono flex items-center gap-1.5">
-              <Layers className="w-3 h-3 text-blue-600" />
-              <span>P3 Standard</span>
-            </span>
-            <div className="text-xl font-serif font-normal text-blue-800 mt-1">{p3Count} Batches</div>
-            <span className="text-[10.5px] text-blue-700">Standard FIFO Flow</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectPriorityPill('UNASSIGNED')}
-            className={`p-3.5 rounded-[18px] border text-left cursor-pointer transition flex flex-col justify-between ${
-              listFilters.status === 'UNASSIGNED'
-                ? 'bg-[#f2f2f3] border-[#a3a6af] ring-1 ring-[#a3a6af]/40 shadow-2xs'
-                : 'bg-white border-[#ececec] hover:border-[#c09748]'
-            }`}
-          >
-            <span className="text-[10px] font-bold text-[#777b86] uppercase font-mono flex items-center gap-1.5">
-              <Clock className="w-3 h-3 text-[#777b86]" />
-              <span>Unassigned</span>
-            </span>
-            <div className="text-xl font-serif font-normal text-[#17191c] mt-1">{unassignedCount} Lots</div>
-            <span className="text-[10.5px] text-[#777b86]">Awaiting Priority</span>
-          </button>
-        </div>
-
-        {/* Unified Search, Filter Trigger & Count Bar */}
-        <div className="space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 flex-1 max-w-lg">
-              <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={prioritySearch}
-                  onChange={e => setPrioritySearch(e.target.value)}
-                  placeholder="Search party, part code, GRN, challan, or JC number..."
-                  className="w-full h-9 pl-9 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus:border-[#c09748] focus:bg-white transition"
-                />
-                {prioritySearch && (
-                  <button
-                    type="button"
-                    onClick={() => setPrioritySearch('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#777b86] hover:text-[#17191c] cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+          <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
+            <div className="relative flex-1 min-w-0 md:max-w-[280px]">
+              <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
+                <Search className="w-3.5 h-3.5 text-[#777b86]" />
               </div>
-
-              <FilterToggleButton
-                isOpen={isFilterModalOpen}
-                onToggle={() => setIsFilterModalOpen(true)}
-                activeCount={activeFilterCount}
+              <input
+                type="text"
+                value={prioritySearch}
+                onChange={e => setPrioritySearch(e.target.value)}
+                placeholder="Search party, GRN, part code, JC..."
+                style={{ paddingLeft: '28px' }}
+                className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
               />
+              {prioritySearch && (
+                <button
+                  type="button"
+                  onClick={() => setPrioritySearch('')}
+                  className="absolute inset-y-0 right-0 pr-2.5 sm:pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#777b86]">
+            <FilterToggleButton
+              isOpen={isFilterModalOpen}
+              onToggle={() => setIsFilterModalOpen(true)}
+              activeCount={activeFilterCount}
+            />
+          </div>
+        </div>
+
+        <ActiveFilterChips
+          filters={listFilters}
+          onChange={setListFilters}
+          onOpenFilter={() => setIsFilterModalOpen(true)}
+          statusOptions={PRIORITY_FILTER_OPTIONS}
+        />
+
+        <div className="p-3 sm:p-4">
+          {filteredStoreStockItems.length === 0 ? (
+            <div className="p-8 text-center space-y-2">
+              <p className="text-xs text-[#777b86]">
+                No IQC-cleared Party Material lots match the current filter.
+              </p>
               {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
                 <button
                   type="button"
@@ -597,272 +545,173 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                     setListFilters(DEFAULT_LIST_FILTERS);
                     setPrioritySearch('');
                   }}
-                  className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold transition cursor-pointer inline-flex items-center gap-1"
+                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
                 >
-                  <X className="w-3 h-3" />
-                  <span>Reset</span>
+                  Clear Search &amp; Filters
                 </button>
               )}
-              <span>
-                Showing <strong className="text-[#17191c]">{filteredStoreStockItems.length}</strong> of{' '}
-                <strong className="text-[#17191c]">{storeStockItems.length}</strong> Store lots
-              </span>
             </div>
-          </div>
+          ) : (
+            <>
+              {/* Desktop 5-Column Zero-Wrap Table */}
+              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
+                <table className="w-full table-fixed text-left text-xs">
+                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                    <tr>
+                      <th className="py-2.5 px-3 w-[24%]">GRN &amp; PRIORITY</th>
+                      <th className="py-2.5 px-2.5 w-[12%]">REC. DATE</th>
+                      <th className="py-2.5 px-3 w-[26%]">CUSTOMER / PARTY</th>
+                      <th className="py-2.5 px-2.5 w-[13%] text-right">BALANCE QTY</th>
+                      <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                    {filteredStoreStockItems.map(item => {
+                      const prio = item.priorityRecord;
+                      const isP1 = prio?.priorityLevel === 'P1_URGENT';
+                      const isP2 = prio?.priorityLevel === 'P2_HIGH';
+                      const isHold = prio?.priorityLevel === 'HOLD';
+                      const prioTag = !prio ? 'New' : isP1 ? 'P1' : isP2 ? 'P2' : isHold ? 'Hold' : 'P3';
+                      const prioTagClass = !prio
+                        ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                        : isP1
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : isP2
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : isHold
+                              ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]';
 
-          {activeFilterCount > 0 && (
-            <div className="rounded-[16px] overflow-hidden border border-[#ececec]">
-              <ActiveFilterChips
-                filters={listFilters}
-                onChange={setListFilters}
-                onOpenFilter={() => setIsFilterModalOpen(true)}
-                statusOptions={PRIORITY_FILTER_OPTIONS}
-              />
-            </div>
-          )}
-        </div>
+                      return (
+                        <tr key={item.grnNo} className="hover:bg-[#fafafb] transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{item.grnNo}</span>
+                              <span className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-bold border shrink-0 ${prioTagClass}`}>
+                                {prioTag}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
+                            {formatDateDDMMYYYY(item.receivedDate) || 'N/A'}
+                          </td>
+                          <td
+                            className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate"
+                            title={`${item.customer} — ${item.partCode} (${item.partDesc || 'N/A'})${
+                              item.linkedJobCardNo ? ` • ${item.linkedJobCardNo}` : ''
+                            }`}
+                          >
+                            {item.customer}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
+                            {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
+                          </td>
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setInspectingLot(item)}
+                                title="View Store Lot & Priority Details"
+                                className="px-2.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span className="hidden xl:inline">Details</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenPriorityModal(item)}
+                                className={`px-2.5 lg:px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 border ${
+                                  prio
+                                    ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                                    : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                                }`}
+                              >
+                                <Flag className="w-3 h-3 text-[#c09748]" />
+                                <span>{prio ? 'Edit Priority' : 'Set Priority'}</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-        {/* Desktop 5-Column Priority Queue Table (PK-OS Standard) */}
-        <div className="hidden lg:block overflow-x-auto border border-[#ececec] rounded-[20px]">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-[#fafafb] text-[#777b86] font-bold uppercase text-[10.5px] tracking-wider border-b border-[#ececec]">
-                <th className="py-2.5 px-4">Party &amp; Material</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">GRN &amp; Challan</th>
-                <th className="py-2.5 px-3 text-right whitespace-nowrap">Store Stock</th>
-                <th className="py-2.5 px-3 whitespace-nowrap">Priority &amp; Master Card</th>
-                <th className="py-2.5 px-4 text-right whitespace-nowrap">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-              {filteredStoreStockItems.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="p-10 text-center text-[#777b86]">
-                    No IQC-cleared Party Material lots match the current filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredStoreStockItems.map(item => {
+              {/* Mobile & Tablet Cards (<1024px) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
+                {filteredStoreStockItems.map(item => {
                   const prio = item.priorityRecord;
                   const isP1 = prio?.priorityLevel === 'P1_URGENT';
                   const isP2 = prio?.priorityLevel === 'P2_HIGH';
-                  const isP3 = prio?.priorityLevel === 'P3_NORMAL';
-                  const isLaunched = Boolean(item.linkedJobCardNo);
+                  const isHold = prio?.priorityLevel === 'HOLD';
+                  const prioTag = !prio ? 'Unassigned' : PRIORITY_LABEL_MAP[prio.priorityLevel];
+                  const prioTagClass = !prio
+                    ? 'bg-white text-[#777b86] border-[#ececec]'
+                    : isP1
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : isP2
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : isHold
+                          ? 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                          : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]';
 
                   return (
-                    <tr key={item.grnNo} className={`hover:bg-[#fafafb] transition ${isP1 ? 'bg-rose-50/15' : ''}`}>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-[13px] text-[#17191c] flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                          <span>{item.customer}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-[#777b86]">
-                          <span className="font-mono font-bold text-[#8a6521]">{item.partCode}</span>
-                          <span>•</span>
-                          <span className="truncate max-w-[230px]" title={item.partDesc}>
-                            {item.partDesc || 'N/A'}
+                    <div
+                      key={item.grnNo}
+                      className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">{item.grnNo}</span>
+                          <span className={`px-2 py-0.2 rounded-full text-[9.5px] font-mono font-bold border shrink-0 ${prioTagClass}`}>
+                            {prioTag}
                           </span>
-                          {item.partCount > 1 && (
-                            <span className="px-1.5 py-0.2 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
-                              +{item.partCount - 1} more
-                            </span>
-                          )}
-                          <span>•</span>
-                          <span className="font-mono">Rec: {formatDateDDMMYYYY(item.receivedDate) || 'N/A'}</span>
                         </div>
-                      </td>
+                        <span className="font-mono text-[10.5px] text-[#777b86] shrink-0">
+                          {formatDateDDMMYYYY(item.receivedDate) || 'N/A'}
+                        </span>
+                      </div>
 
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <div className="font-mono font-bold text-[#17191c] text-xs">{item.grnNo}</div>
-                        <div className="text-[11px] text-[#777b86] font-mono mt-0.5">
-                          Challan: {item.challanNo || 'N/A'}
-                        </div>
-                      </td>
-
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <span
-                          className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full inline-block border ${
-                            item.balanceAvailable > 0
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
-                          }`}
-                        >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#17191c] truncate">{item.customer}</span>
+                        <span className="font-mono font-bold text-[#17191c] shrink-0">
                           {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
                         </span>
-                        <div className="text-[10.5px] text-[#777b86] font-mono mt-0.5">
-                          Inward: {item.totalInward.toLocaleString('en-IN')} {item.uom}
-                        </div>
-                      </td>
+                      </div>
 
-                      <td className="py-3 px-3">
-                        {prio ? (
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
-                                  isP1
-                                    ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                    : isP2
-                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                      : isP3
-                                        ? 'bg-blue-50 text-blue-800 border-blue-200'
-                                        : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
-                                }`}
-                              >
-                                {isP1 ? (
-                                  <AlertTriangle className="w-3 h-3" />
-                                ) : isP2 ? (
-                                  <Zap className="w-3 h-3" />
-                                ) : (
-                                  <Layers className="w-3 h-3" />
-                                )}
-                                <span>{PRIORITY_LABEL_MAP[prio.priorityLevel]}</span>
-                              </span>
-                              {isLaunched && (
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10.5px] font-mono font-bold">
-                                  {item.linkedJobCardNo}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-[#777b86] flex items-center gap-1.5" title={prio.plantHeadRemarks}>
-                              <Calendar className="w-3 h-3 text-[#c09748] shrink-0" />
-                              <span className="font-mono text-[#17191c] font-semibold shrink-0">
-                                {formatDateDDMMYYYY(prio.targetDate) || 'N/A'}
-                              </span>
-                              {prio.plantHeadRemarks && (
-                                <span className="truncate max-w-[190px] text-[#777b86]">• {prio.plantHeadRemarks}</span>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono text-[#777b86] bg-[#fafafb] border border-dashed border-[#dcdfe4]">
-                            <Clock className="w-3 h-3" />
-                            <span>Unscheduled</span>
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ececec]">
+                        <span className="text-[11px] font-mono text-[#8a6521] truncate">
+                          {item.partCode}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() => setInspectingLot(item)}
-                            title="Inspect Store Lot Details"
-                            className="px-2.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                            className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 active:scale-95 transition"
                           >
-                            <Eye className="w-3.5 h-3.5 text-[#777b86]" />
-                            <span>Inspect</span>
+                            <Eye className="w-3 h-3 text-[#c09748]" />
+                            <span>Details</span>
                           </button>
-
                           <button
                             type="button"
                             onClick={() => handleOpenPriorityModal(item)}
-                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-2xs cursor-pointer transition inline-flex items-center gap-1.5 active:scale-95 border ${
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 border active:scale-95 transition ${
                               prio
                                 ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
                                 : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
                             }`}
                           >
-                            <Flag className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>{prio ? 'Edit Priority' : 'Set Priority'}</span>
+                            <Flag className="w-3 h-3 text-[#c09748]" />
+                            <span>{prio ? 'Edit' : 'Set'}</span>
                           </button>
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile & Tablet Cards (<1024px) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-          {filteredStoreStockItems.length === 0 ? (
-            <div className="md:col-span-2 p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[18px] border border-[#ececec]">
-              No IQC-cleared Party Material lots match the current filter.
-            </div>
-          ) : (
-            filteredStoreStockItems.map(item => {
-              const prio = item.priorityRecord;
-              const isP1 = prio?.priorityLevel === 'P1_URGENT';
-              const isP2 = prio?.priorityLevel === 'P2_HIGH';
-              return (
-                <div
-                  key={item.grnNo}
-                  className={`p-3.5 rounded-[18px] border bg-[#fafafb] space-y-2.5 shadow-2xs ${
-                    isP1 ? 'border-rose-200' : 'border-[#ececec]'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#ececec]">
-                    <div className="min-w-0">
-                      <div className="font-bold text-xs text-[#17191c] truncate">{item.customer}</div>
-                      <div className="font-mono text-[10.5px] text-[#8a6521]">
-                        {item.partCode} • {item.grnNo}
                       </div>
                     </div>
-                    {prio ? (
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold font-mono border shrink-0 ${
-                          isP1
-                            ? 'bg-rose-50 text-rose-800 border-rose-200'
-                            : isP2
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-blue-50 text-blue-800 border-blue-200'
-                        }`}
-                      >
-                        {PRIORITY_LABEL_MAP[prio.priorityLevel]}
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-mono text-[#777b86] bg-white border border-[#ececec] shrink-0">
-                        Unassigned
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#777b86]">
-                    <span className="truncate">{item.partDesc || 'N/A'}</span>
-                    <span className="font-mono font-bold text-[#17191c] shrink-0">
-                      {item.balanceAvailable.toLocaleString('en-IN')} / {item.totalInward.toLocaleString('en-IN')} {item.uom}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <div className="text-[11px] font-mono text-[#777b86] truncate">
-                      {item.linkedJobCardNo ? (
-                        <span className="font-bold text-emerald-700">
-                          {item.linkedJobCardNo} • {formatDateDDMMYYYY(prio?.targetDate) || 'N/A'}
-                        </span>
-                      ) : (
-                        <span>Challan: {item.challanNo || 'N/A'}</span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setInspectingLot(item)}
-                        className="px-2.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 active:scale-95 transition"
-                      >
-                        <Eye className="w-3 h-3 text-[#777b86]" />
-                        <span>Inspect</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenPriorityModal(item)}
-                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 border active:scale-95 transition ${
-                          prio
-                            ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                            : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                        }`}
-                      >
-                        <Flag className="w-3 h-3 text-[#c09748]" />
-                        <span>{prio ? 'Edit' : 'Set'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </div>
