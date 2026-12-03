@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-03: Minimalist Upload Manual Photo View in FPA Modal (`FPAModal.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard(false)`, `PHOTO_UPLOAD` view): Removed info banner, `Line Parameter Verification` (`Viscosity`/`Gloss`), and `Inspector Sign-Off & Remarks` clutter from `Upload Manual Photo` mode, keeping strictly (1) prefilled Business Details, (2) 2 proof photo upload fields, and (3) the 2 bottom QC Decision buttons (`Approved` / `Hold`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-03: Fix Inner Checklist Scroll Trapping Across QC Modals (`FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx`: Removed unnecessary `max-h-[580px] sm:max-h-[360px] overflow-y-auto overscroll-contain` wrapper on 6-row `Visual Audit (S1–S5)` so wheel/touch gestures inside the list scroll the parent modal body smoothly.
@@ -48,9 +53,4 @@
 - 2026-12-03: Clean Decluttered FPA Traceability Card (`FPAModal.tsx`)
   - Files touched:
     - `src/portal/components/FPAModal.tsx` (`renderTraceabilityDetailsCard`, search `Edit FPA Header Details`): Removed duplicate card subheader banner and `•`-concatenated truncation fields; restored clean 4-column summary (`Part & Code`, `Colour / Finish`, `Painter & Booth`, `Paint Spec`) + conditional metadata chips (`Date`, `Family`, `Paint`, `Thinner`) + compact `Edit` pill toggle + 3-col `Viscosity / Startup Time / Approval Time` row.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Streamlined FPA Header Pill Bar (`FPAModal.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx` (header stepper bar, search `Upload Manual Photo`): Removed top duplicate 2-button mode bar (`Create FPA in Software` / `Upload Manual Sheet + Photo`), kept connected `1 — 2` software steps, and placed standalone unlinked `Upload Manual Photo` pill directly after step 2 on the same row.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).

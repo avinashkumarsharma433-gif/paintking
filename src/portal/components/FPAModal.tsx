@@ -797,7 +797,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     }
   };
 
-  const renderTraceabilityDetailsCard = () => (
+  const renderTraceabilityDetailsCard = (includeLineInputs = true) => (
     <div className="space-y-2.5">
       {/* Zone 1: Prefilled Champagne Hero Strip (Date, Work Order, Painter, Booth) */}
       <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-2.5">
@@ -852,45 +852,46 @@ export const FPAModal: React.FC<FPAModalProps> = ({
         ))}
       </div>
 
-      {/* Zone 3: Typeable QA Measurement Inputs */}
-      <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
-            Line Parameter Verification
-          </span>
-          <span className="text-[11px] text-[#777b86]">
-            Ford Cup No. 4 Viscosity (Std: 14–16 sec) &amp; optional 60° Gloss reading
-          </span>
-        </div>
-        <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:min-w-[290px] shrink-0">
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Paint Viscosity (s) <span className="text-[#c09748]">*</span>
-            </label>
-            <input
-              type="number"
-              value={viscositySec}
-              onChange={e => setViscositySec(Number(e.target.value))}
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
-              required
-            />
+      {includeLineInputs && (
+        <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
+              Line Parameter Verification
+            </span>
+            <span className="text-[11px] text-[#777b86]">
+              Ford Cup No. 4 Viscosity (Std: 14–16 sec) &amp; optional 60° Gloss reading
+            </span>
           </div>
-          <div>
-            <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
-              Gloss (60° GU) <span className="font-normal text-[#979799] normal-case">(Opt.)</span>
-            </label>
-            <input
-              type="number"
-              step="0.1"
-              min={0}
-              value={glossGU}
-              onChange={e => setGlossGU(e.target.value)}
-              placeholder="e.g. 90"
-              className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
-            />
+          <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:min-w-[290px] shrink-0">
+            <div>
+              <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+                Paint Viscosity (s) <span className="text-[#c09748]">*</span>
+              </label>
+              <input
+                type="number"
+                value={viscositySec}
+                onChange={e => setViscositySec(Number(e.target.value))}
+                className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] focus:outline-none transition"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-[#777b86] uppercase tracking-wider mb-1">
+                Gloss (60° GU) <span className="font-normal text-[#979799] normal-case">(Opt.)</span>
+              </label>
+              <input
+                type="number"
+                step="0.1"
+                min={0}
+                value={glossGU}
+                onChange={e => setGlossGU(e.target.value)}
+                placeholder="e.g. 90"
+                className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] focus:bg-white border border-[#ececec] focus:border-[#c09748] font-mono text-xs font-bold text-[#17191c] placeholder:text-[#979799] focus:outline-none transition"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -1224,104 +1225,57 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
                 {submissionMode === 'PHOTO_UPLOAD' ? (
                   <div className="space-y-3.5 animate-in fade-in duration-150">
-                    {/* Complete Prefilled & Editable FPA Traceability Card */}
-                    {renderTraceabilityDetailsCard()}
+                    {/* 1. Business Details */}
+                    {renderTraceabilityDetailsCard(false)}
 
-                    {/* Manual FPA Info Banner */}
-                    <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex items-start gap-2.5">
-                      <Camera className="w-4 h-4 text-[#8a6521] shrink-0 mt-0.5" />
-                      <div className="text-[11px] text-[#8a6521] leading-relaxed">
-                        <strong>Manual FPA Photo Mode:</strong> Manually filled FPA report sheet aur sample/production piece ki photo upload karein. Agar yeh FPA <strong>Photo Upload Mode</strong> se approve hoti hai toh linked <strong>Gate 2 IPQC</strong> bhi automatic Photo Upload Mode mein open hoga.
-                      </div>
+                    {/* 2. Two Photo Proof Upload Fields */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <ProofPhotoUploadSlot
+                        label="Manual FPA Sheet + Piece Photo"
+                        required
+                        photoUrl={manualReportPhotoUrl}
+                        isUploading={uploadingPhotoSlot === 'manual'}
+                        previewAlt="Manual FPA Sheet Proof"
+                        previewHeightClass="h-36"
+                        dashedAccent="gold"
+                        hintText="Gallery se select karein ya Camera se click karein"
+                        onFileSelected={file => handlePhotoUpload('manual', file)}
+                        onRemove={() => setManualReportPhotoUrl('')}
+                      />
+
+                      <ProofPhotoUploadSlot
+                        label="Separate Piece Close-up"
+                        optionalTag="(Optional)"
+                        photoUrl={productionPiecePhotoUrl}
+                        isUploading={uploadingPhotoSlot === 'piece'}
+                        previewAlt="Production Piece Close-up"
+                        previewHeightClass="h-36"
+                        dashedAccent="neutral"
+                        hintText="Agar piece ki alag close-up photo chahiye"
+                        onFileSelected={file => handlePhotoUpload('piece', file)}
+                        onRemove={() => setProductionPiecePhotoUrl('')}
+                      />
                     </div>
 
-                    {/* Decision Selector */}
-                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2">
-                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
-                        1. QA Inspection Decision
-                      </span>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(['Approved', 'Hold'] as const).map(opt => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => setManualDecision(opt)}
-                            className={`py-2 px-3 rounded-[14px] text-xs font-semibold border cursor-pointer transition flex items-center justify-center gap-1.5 ${
-                              manualDecision === opt
-                                ? opt === 'Approved'
-                                  ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748] shadow-2xs'
-                                  : 'bg-rose-50 text-rose-800 border-rose-300 shadow-2xs'
-                                : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
-                            }`}
-                          >
-                            {opt === 'Approved' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                            <span>{opt === 'Approved' ? 'Approved (Unlock Production)' : 'Hold (Correction Needed)'}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Photo Proof Uploads */}
-                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-3">
-                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
-                        2. Manual Sheet &amp; Piece Photo Proofs
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <ProofPhotoUploadSlot
-                          label="Manual FPA Sheet + Piece Photo"
-                          required
-                          photoUrl={manualReportPhotoUrl}
-                          isUploading={uploadingPhotoSlot === 'manual'}
-                          previewAlt="Manual FPA Sheet Proof"
-                          previewHeightClass="h-36"
-                          dashedAccent="gold"
-                          hintText="Gallery se select karein ya Camera se click karein"
-                          onFileSelected={file => handlePhotoUpload('manual', file)}
-                          onRemove={() => setManualReportPhotoUrl('')}
-                        />
-
-                        <ProofPhotoUploadSlot
-                          label="Separate Piece Close-up"
-                          optionalTag="(Optional)"
-                          photoUrl={productionPiecePhotoUrl}
-                          isUploading={uploadingPhotoSlot === 'piece'}
-                          previewAlt="Production Piece Close-up"
-                          previewHeightClass="h-36"
-                          dashedAccent="neutral"
-                          hintText="Agar piece ki alag close-up photo chahiye"
-                          onFileSelected={file => handlePhotoUpload('piece', file)}
-                          onRemove={() => setProductionPiecePhotoUrl('')}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Inspector & Remarks */}
-                    <div className="rounded-[18px] bg-white border border-[#ececec] p-3.5 space-y-2.5">
-                      <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider font-mono block">
-                        3. Inspector Sign-Off &amp; Remarks
-                      </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">QA Inspector Name</label>
-                          <input
-                            type="text"
-                            value={qcEngineer}
-                            onChange={e => setQcEngineer(e.target.value)}
-                            className="w-full h-9 px-3 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                            required
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10.5px] font-semibold text-[#777b86] mb-1">Remarks</label>
-                          <input
-                            type="text"
-                            value={remarks}
-                            onChange={e => setRemarks(e.target.value)}
-                            placeholder="Optional verification notes or hold reason..."
-                            className="w-full h-9 px-3 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-xs text-[#17191c] placeholder:text-[#979799] focus:bg-white focus:border-[#c09748] focus:outline-none"
-                          />
-                        </div>
-                      </div>
+                    {/* 3. Bottom 2 QC Decision Selector Buttons */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {(['Approved', 'Hold'] as const).map(opt => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setManualDecision(opt)}
+                          className={`py-2.5 px-3 rounded-[14px] text-xs font-semibold border cursor-pointer transition flex items-center justify-center gap-1.5 ${
+                            manualDecision === opt
+                              ? opt === 'Approved'
+                                ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748] shadow-2xs'
+                                : 'bg-rose-50 text-rose-800 border-rose-300 shadow-2xs'
+                              : 'bg-white text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                          }`}
+                        >
+                          {opt === 'Approved' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                          <span>{opt === 'Approved' ? 'Approved (Unlock Production)' : 'Hold (Correction Needed)'}</span>
+                        </button>
+                      ))}
                     </div>
                   </div>
                 ) : (
