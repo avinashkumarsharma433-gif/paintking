@@ -1,8 +1,8 @@
 # WORKING SET
 
-- 2026-12-03: Move Billing & PO Rec Into Left Sidebar "Development" Drawer (`PortalSidebar.tsx`)
+- 2026-12-03: Move Painter Floor Desk to Development Card & Label All Dev Items as Draft (`PortalSidebar.tsx`)
   - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Tax Invoices (Section 31)`): Moved **Billing & PO Rec (`PK-ACC-INV-001 • In Dev`)** from main navigation into the collapsible **Development (`WIP • 2`)** drawer alongside **Equipment Calibration**, with expandable sub-tab shortcuts when active.
+    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Painter Floor Desk`): Moved **Painter Floor Desk (`PK-PRD-FLR-001`)** into the collapsible **Development (`Draft • 3`)** card alongside **Billing & PO Rec** and **Equipment Calibration**; removed unused `pendingVerificationJobsCount` destructure and replaced all `'Active'` badges/sub-labels inside Development with `'Draft'`.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
 
 - 2026-12-03: Remove Equipment Calibration From Sidebar & QA Tabs (`PortalSidebar.tsx`, `PortalApp.tsx`, `QAView.tsx`, `portalAuth.ts`)

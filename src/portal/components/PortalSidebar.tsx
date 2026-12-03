@@ -67,9 +67,8 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
   onCloseMobile 
 }) => {
   const { 
-    currentUser, 
-    openOverrunCount, 
-    pendingVerificationJobsCount,
+    currentUser,
+    openOverrunCount,
     balanceReturnSlips,
     activePlant,
     setActivePlant,
@@ -139,20 +138,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Master Job Cards & Priority Queue', subTab: 'PRIORITY_QUEUE' },
         { label: 'Store Demands & Arriving (MRN)', subTab: 'REQUISITIONS' },
         { label: 'Painting Lines & Spray Booth Fleet', subTab: 'BOOTH_FLEET' }
-      ]
-    },
-    {
-      id: 'painter_desk',
-      label: 'Painter Floor Desk',
-      subtitle: 'Booth Touch Kiosk & Handshake',
-      docCode: 'PK-PRD-FLR-001',
-      icon: Paintbrush,
-      badge: pendingVerificationJobsCount > 0 ? `${pendingVerificationJobsCount} Verification` : 'Max 2 Jobs Limit',
-      badgeColor: pendingVerificationJobsCount > 0 ? 'bg-amber-100 border border-amber-300 text-amber-800' : 'bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]',
-      roles: ['DIRECTOR', 'PLANT_HEAD', 'PRODUCTION', 'OPERATOR', 'DEPT_INCHARGE'],
-      subItems: [
-        { label: 'Pending Work (Active Queue)', subTab: 'PENDING' },
-        { label: 'Completed Work (History)', subTab: 'COMPLETED' }
       ]
     },
     {
@@ -256,24 +241,37 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
 
   const visibleItems = navItems.filter(item => canAccessPortalTab(currentUser, item.id));
 
-  // Staging / Work-In-Progress Modules grouped under Left Sidebar "Development" card
+  // Staging / Work-In-Progress Modules grouped under Left Sidebar "Development" card (always marked Draft)
   const devItems: Array<{
     id: PortalTab;
     label: string;
     subtitle: string;
     docCode: string;
     icon: any;
-    badge?: string;
+    badge: string;
     defaultSubTab?: string;
     subItems?: SubMenuItem[];
   }> = [
+    {
+      id: 'painter_desk',
+      label: 'Painter Floor Desk',
+      subtitle: 'Booth Touch Kiosk & Handshake',
+      docCode: 'PK-PRD-FLR-001',
+      icon: Paintbrush,
+      badge: 'Draft',
+      defaultSubTab: 'PENDING',
+      subItems: [
+        { label: 'Pending Work (Draft Queue)', subTab: 'PENDING' },
+        { label: 'Completed Work (History)', subTab: 'COMPLETED' }
+      ]
+    },
     {
       id: 'billing',
       label: 'Billing & PO Rec',
       subtitle: 'Tally Used Currently',
       docCode: 'PK-ACC-INV-001',
       icon: ReceiptText,
-      badge: 'In Dev',
+      badge: 'Draft',
       defaultSubTab: 'TAX_INVOICE',
       subItems: [
         { label: 'Tax Invoices (Section 31)', subTab: 'TAX_INVOICE' },
@@ -548,7 +546,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
                       Development
                     </span>
                     <span className="px-2 py-0.2 rounded-full text-[9px] font-bold shrink-0 tracking-tight bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]">
-                      WIP • {visibleDevItems.length}
+                      Draft • {visibleDevItems.length}
                     </span>
                   </div>
                   <div className="text-[10px] text-[#777b86] font-mono leading-tight mt-0.5 truncate">
@@ -624,7 +622,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
                                     : 'bg-[#f2f2f3] text-[#777b86]'
                                 }`}
                               >
-                                {isDevItemActive ? 'Active' : dev.badge}
+                                {dev.badge}
                               </span>
                             )}
                           </button>
@@ -646,7 +644,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
                                   >
                                     <span className="truncate">{sub.label}</span>
                                     {isSubActive && (
-                                      <span className="text-[9px] font-mono text-[#c09748] font-bold shrink-0">Active</span>
+                                      <span className="text-[9px] font-mono text-[#c09748] font-bold shrink-0">Draft</span>
                                     )}
                                   </button>
                                 );
