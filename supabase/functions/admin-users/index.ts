@@ -17,6 +17,54 @@ interface AdminRequestPayload {
   plant?: string;
   allowedModules?: string[];
   isActive?: boolean;
+  avatarUrl?: string | null;
+}
+
+async function resolveAvatarForPersistence(
+  adminClient: ReturnType<typeof createClient>,
+  userId: string,
+  rawAvatar?: string | null
+): Promise<string | null | undefined> {
+  if (rawAvatar === undefined) return undefined;
+  if (rawAvatar === null || rawAvatar.trim() === '') return null;
+
+  const trimmed = rawAvatar.trim();
+  const dataMatch = trimmed.match(/^data:(image\/(?:webp|jpeg|jpg|png));base64,(.+)$/i);
+  if (!dataMatch) {
+    return trimmed;
+  }
+
+  const mimeType = dataMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataMatch[1].toLowerCase();
+  const base64Data = dataMatch[2];
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp';
+
+  try {
+    const bucketName = 'staff-avatars';
+    const { data: existingBucket } = await adminClient.storage.getBucket(bucketName);
+    if (!existingBucket) {
+      await adminClient.storage.createBucket(bucketName, { public: true });
+    }
+
+    const binary = atob(base64Data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const objectPath = `${userId}/avatar-${Date.now()}.${ext}`;
+    const { error: uploadErr } = await adminClient.storage
+      .from(bucketName)
+      .upload(objectPath, bytes, { contentType: mimeType, upsert: true });
+
+    if (!uploadErr) {
+      const { data: pub } = adminClient.storage.from(bucketName).getPublicUrl(objectPath);
+      if (pub?.publicUrl) return pub.publicUrl;
+    }
+  } catch {
+    // Fallback below keeps compact compressed avatar working even if storage is unavailable
+  }
+
+  return trimmed;
 }
 
 Deno.serve(async (req: Request) => {
@@ -125,26 +173,40 @@ Deno.serve(async (req: Request) => {
         });
       }
 
+      const resolvedAvatar = await resolveAvatarForPersistence(
+        adminClient,
+        createdAuth.user.id,
+        body.avatarUrl
+      );
+
+      const profileRow: Record<string, unknown> = {
+        id: createdAuth.user.id,
+        email,
+        full_name: fullName,
+        role,
+        role_title: roleTitle,
+        plant,
+        allowed_modules: allowedModules,
+        is_active: isActive,
+        created_by: callerProfile.email || callerProfile.full_name,
+        updated_at: new Date().toISOString(),
+      };
+      if (resolvedAvatar !== undefined) {
+        profileRow.avatar_url = resolvedAvatar;
+      }
+
       const { data: insertedProfile, error: insertErr } = await adminClient
         .from('pk_portal_users')
-        .upsert({
-          id: createdAuth.user.id,
-          email,
-          full_name: fullName,
-          role,
-          role_title: roleTitle,
-          plant,
-          allowed_modules: allowedModules,
-          is_active: isActive,
-          created_by: callerProfile.email || callerProfile.full_name,
-          updated_at: new Date().toISOString(),
-        })
+        .upsert(profileRow)
         .select()
         .single();
 
       if (insertErr) {
         await adminClient.auth.admin.deleteUser(createdAuth.user.id);
-        return new Response(JSON.stringify({ error: insertErr.message }), {
+        const msg = insertErr.message.includes('avatar_url')
+          ? 'Missing avatar_url column on pk_portal_users. Run: ALTER TABLE public.pk_portal_users ADD COLUMN IF NOT EXISTS avatar_url TEXT;'
+          : insertErr.message;
+        return new Response(JSON.stringify({ error: msg }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
@@ -199,6 +261,9 @@ Deno.serve(async (req: Request) => {
       if (body.plant !== undefined) updates.plant = body.plant.trim();
       if (body.allowedModules !== undefined) updates.allowed_modules = body.allowedModules;
       if (body.isActive !== undefined) updates.is_active = body.isActive;
+      if (body.avatarUrl !== undefined) {
+        updates.avatar_url = await resolveAvatarForPersistence(adminClient, targetId, body.avatarUrl);
+      }
 
       const { data: updatedProfile, error: updErr } = await adminClient
         .from('pk_portal_users')
@@ -208,7 +273,10 @@ Deno.serve(async (req: Request) => {
         .single();
 
       if (updErr) {
-        return new Response(JSON.stringify({ error: updErr.message }), {
+        const msg = updErr.message.includes('avatar_url')
+          ? 'Missing avatar_url column on pk_portal_users. Run: ALTER TABLE public.pk_portal_users ADD COLUMN IF NOT EXISTS avatar_url TEXT;'
+          : updErr.message;
+        return new Response(JSON.stringify({ error: msg }), {
           status: 400,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });

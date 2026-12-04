@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -75,6 +76,51 @@ const getPlantDisplayLabel = (plant: PlantLocation | 'ALL'): string => {
   return CONCRETE_PLANTS.find(p => p.value === plant)?.label ?? `${plant} Unit`;
 };
 
+const getNameInitials = (name: string): string => {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'PK';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+};
+
+const compressStaffAvatar = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please select a valid PNG, JPG, or WebP image file.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid or corrupted image file.'));
+      img.onload = () => {
+        const size = 200;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas compression unavailable in this browser.'));
+          return;
+        }
+        const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - minSide) / 2));
+        const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - minSide) / 2));
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        const webpUrl = canvas.toDataURL('image/webp', 0.82);
+        if (webpUrl.startsWith('data:image/webp')) {
+          resolve(webpUrl);
+          return;
+        }
+        resolve(canvas.toDataURL('image/jpeg', 0.85));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+
 const generateSecurePassword = (): string => {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const lower = 'abcdefghijkmnopqrstuvwxyz';
@@ -147,6 +193,9 @@ export const UserManagementView: React.FC = () => {
     cleanModuleIds(ROLE_PRESETS.STORES.defaultModules)
   );
   const [isActiveInput, setIsActiveInput] = useState(true);
+  const [avatarInput, setAvatarInput] = useState<string | null | undefined>(undefined);
+  const [avatarDirty, setAvatarDirty] = useState(false);
+  const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
   const loadUsers = async () => {
     setIsLoading(true);
@@ -199,6 +248,8 @@ export const UserManagementView: React.FC = () => {
       cleanPermissionsForState(ROLE_PRESETS.STORES.defaultModules, 'STORES')
     );
     setIsActiveInput(true);
+    setAvatarInput(undefined);
+    setAvatarDirty(false);
     setShowUserModal(true);
   };
 
@@ -220,7 +271,23 @@ export const UserManagementView: React.FC = () => {
       cleanPermissionsForState(account.allowedModules, account.role)
     );
     setIsActiveInput(account.isActive);
+    setAvatarInput(account.avatarUrl || undefined);
+    setAvatarDirty(false);
     setShowUserModal(true);
+  };
+
+  const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const compressed = await compressStaffAvatar(file);
+      setAvatarInput(compressed);
+      setAvatarDirty(true);
+      setModalError(null);
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to process image.');
+    }
   };
 
   const handleRoleChange = (newRole: UserRole) => {
@@ -330,6 +397,7 @@ export const UserManagementView: React.FC = () => {
               allowedModules: finalModules,
               isActive: isActiveInput,
               password: passwordInput.trim() || undefined,
+              ...(avatarDirty ? { avatarUrl: avatarInput ?? null } : {}),
             }
           : {
               action: 'create_user',
@@ -341,6 +409,7 @@ export const UserManagementView: React.FC = () => {
               plant: effectivePlant,
               allowedModules: finalModules,
               isActive: isActiveInput,
+              ...(avatarInput ? { avatarUrl: avatarInput } : {}),
             }
       );
 
@@ -801,30 +870,45 @@ export const UserManagementView: React.FC = () => {
                       <tr key={account.id} className="hover:bg-[#fafafb]/75 transition">
                         {/* Col 1: Staff & Login ID */}
                         <td className="py-3.5 px-5 align-middle">
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-[#17191c] text-[13px]">
-                              {account.fullName}
-                            </span>
-                            {isSelf && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
-                                You
-                              </span>
+                          <div className="flex items-center gap-3">
+                            {account.avatarUrl ? (
+                              <img
+                                src={account.avatarUrl}
+                                alt={account.fullName}
+                                className="w-9 h-9 rounded-full object-cover border border-[#f4e5be] shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] font-serif text-xs font-semibold flex items-center justify-center shrink-0">
+                                {getNameInitials(account.fullName)}
+                              </div>
                             )}
-                          </div>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span className="text-[11px] text-[#777b86] font-mono">{account.email}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopyEmail(account)}
-                              title="Copy login email"
-                              className="p-0.5 rounded text-[#979799] hover:text-[#8a6521] transition cursor-pointer"
-                            >
-                              {copiedUserId === account.id ? (
-                                <Check className="w-3 h-3 text-[#8a6521]" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-[#17191c] text-[13px] truncate">
+                                  {account.fullName}
+                                </span>
+                                {isSelf && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-0.5">
+                                <span className="text-[11px] text-[#777b86] font-mono truncate">{account.email}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyEmail(account)}
+                                  title="Copy login email"
+                                  className="p-0.5 rounded text-[#979799] hover:text-[#8a6521] transition cursor-pointer"
+                                >
+                                  {copiedUserId === account.id ? (
+                                    <Check className="w-3 h-3 text-[#8a6521]" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         </td>
 
@@ -948,20 +1032,33 @@ export const UserManagementView: React.FC = () => {
                   >
                     {/* Row 1: Identity & Status */}
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-semibold text-sm text-[#17191c] truncate">
-                            {account.fullName}
-                          </span>
-                          {isSelf && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
-                              You
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {account.avatarUrl ? (
+                          <img
+                            src={account.avatarUrl}
+                            alt={account.fullName}
+                            className="w-9 h-9 rounded-full object-cover border border-[#f4e5be] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] font-serif text-xs font-semibold flex items-center justify-center shrink-0">
+                            {getNameInitials(account.fullName)}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-semibold text-sm text-[#17191c] truncate">
+                              {account.fullName}
                             </span>
-                          )}
+                            {isSelf && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
+                                You
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-mono text-[#777b86] truncate mt-0.5">
+                            {account.email}
+                          </p>
                         </div>
-                        <p className="text-[11px] font-mono text-[#777b86] truncate mt-0.5">
-                          {account.email}
-                        </p>
                       </div>
 
                       <span
@@ -1197,6 +1294,61 @@ export const UserManagementView: React.FC = () => {
                 <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#777b86]">
                   1. Login Identity & Password
                 </p>
+
+                {/* Optional Staff Avatar Uploader (Create & Edit Existing Accounts) */}
+                <div className="flex flex-wrap items-center gap-3.5 p-3 rounded-[14px] bg-white border border-[#ececec]">
+                  {avatarInput ? (
+                    <img
+                      src={avatarInput}
+                      alt={fullName || 'Staff Avatar'}
+                      className="w-13 h-13 rounded-full object-cover border-2 border-[#f4e5be] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-13 h-13 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] font-serif text-base font-semibold flex items-center justify-center shrink-0">
+                      {getNameInitials(fullName || editingUser?.fullName || 'PK')}
+                    </div>
+                  )}
+
+                  <div className="flex-1 min-w-[180px]">
+                    <div className="text-xs font-semibold text-[#17191c]">
+                      Profile Photo <span className="text-[10px] font-normal text-[#777b86]">(Optional)</span>
+                    </div>
+                    <p className="text-[11px] text-[#777b86] mt-0.5">
+                      Used on sidebar badge, user directory &amp; future team chat (auto-cropped square).
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={avatarFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleAvatarFileSelect}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => avatarFileRef.current?.click()}
+                      className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{avatarInput ? 'Change Photo' : 'Attach Photo'}</span>
+                    </button>
+
+                    {avatarInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAvatarInput(null);
+                          setAvatarDirty(true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-rose-50 text-[#777b86] hover:text-rose-700 border border-[#dcdfe4] hover:border-rose-200 text-[11px] font-semibold transition cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
 
                 <div className="grid sm:grid-cols-2 gap-3.5">
                   <div>

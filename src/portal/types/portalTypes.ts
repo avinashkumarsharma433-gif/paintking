@@ -260,6 +260,7 @@ export interface PortalUserAccount {
   plant: PlantLocation | 'ALL';
   allowedModules: string[];
   isActive: boolean;
+  avatarUrl?: string;
   createdBy?: string | null;
   createdAt?: string;
   updatedAt?: string;

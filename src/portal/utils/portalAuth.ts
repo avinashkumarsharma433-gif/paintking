@@ -355,6 +355,7 @@ export function mapDbRowToPortalAccount(row: Record<string, unknown>): PortalUse
     plant,
     allowedModules: modules,
     isActive: row.is_active !== false,
+    avatarUrl: row.avatar_url ? String(row.avatar_url) : undefined,
     createdBy: row.created_by ? String(row.created_by) : null,
     createdAt: row.created_at ? String(row.created_at) : undefined,
     updatedAt: row.updated_at ? String(row.updated_at) : undefined,
@@ -374,7 +375,9 @@ export function mapAccountToUserProfile(account: PortalUserAccount): UserProfile
     assignedPlant: account.plant,
     allowedModules: account.allowedModules,
     isActive: account.isActive,
-    avatar: `https://ui-avatars.com/api/?name=${initials}&background=faf3e0&color=8a6521&bold=true`,
+    avatar:
+      account.avatarUrl ||
+      `https://ui-avatars.com/api/?name=${initials}&background=faf3e0&color=8a6521&bold=true`,
   };
 }
 

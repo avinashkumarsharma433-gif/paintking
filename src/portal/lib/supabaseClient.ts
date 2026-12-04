@@ -152,6 +152,7 @@ export interface AdminUserMutationPayload {
   plant?: string;
   allowedModules?: string[];
   isActive?: boolean;
+  avatarUrl?: string | null;
 }
 
 export async function invokeAdminUsersFunction(payload: AdminUserMutationPayload): Promise<{

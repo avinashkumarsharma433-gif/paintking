@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-04: Add Optional Staff Profile Avatar Upload for Create & Edit Staff Accounts (`UserManagementView.tsx`, `portalTypes.ts`, `portalAuth.ts`, `supabaseClient.ts`, `admin-users/index.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts`, `src/portal/utils/portalAuth.ts` (`PortalUserAccount.avatarUrl`, `mapDbRowToPortalAccount`, `mapAccountToUserProfile`, search `avatarUrl`): Added optional `avatarUrl` on staff accounts and prioritized uploaded avatar photo over initials fallback.
+    - `src/portal/lib/supabaseClient.ts`, `supabase/functions/admin-users/index.ts`, `supabase_schema.sql` (`resolveAvatarForPersistence`, `avatar_url`, search `staff-avatars`): Added `avatarUrl?: string | null` payload support, auto-provisioned `staff-avatars` public Storage bucket upload with compressed fallback in `admin-users`, and added `avatar_url TEXT` to `pk_portal_users`.
+    - `src/portal/views/UserManagementView.tsx` (`compressStaffAvatar`, `handleAvatarFileSelect`, `avatarInput`, search `Optional Staff Avatar Uploader`): Added center-cropped 200x200 WebP/JPEG client compression, optional `Attach Photo` / `Change Photo` / `Remove` uploader inside Create & Edit modals, and directory/mobile avatar thumbnails.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.38s`).
+
 - 2026-12-04: Hide Development Sidebar Section From All Non-Super-Admin Roles (`PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx` (`visibleDevItems`, search `currentUser.role === 'SUPER_ADMIN'`): Restricted `Development` draft modules drawer strictly to `SUPER_ADMIN`; non-Super-Admin roles see only promoted main `navItems` enabled in their permissions.
@@ -50,9 +57,4 @@
 - 2026-12-04: Maximize Master IQC Scroll Space (Sticky Close Button Only, Non-Sticky Header & Scroll-End Footer) (`QAView.tsx`)
   - Files touched:
     - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `iqcScrollBodyRef`, search `Sticky Floating Close Button Only`): Pinned only the `[X]` close button top-right (`absolute`), moved both the title/stepper header and the bottom `Cancel`/`Next: Sampling`/`Back`/`Submit IQC Report` action bar inside the scrollable `<form>` container so they scroll naturally for maximum workspace, and reset scroll to top on step change or validation error.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Clean Up IQC Modal Header, Ownership-Aware Labels & Move IQC Report No Before Inward Ref (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `selectedIqcReportForView`, `selectedPendingInwardForView`, search `materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name'`): Removed redundant top subtitle under `Incoming Quality Control (IQC)`, placed `IQC Report No` before `Inward Ref`, removed unused `PO / E-Way Ref`, fixed `Total Boxes` double suffix, and dynamically labeled `Party Name` / `Party Batch / Lot` vs `Vendor Name` / `Vendor Batch / Lot` based on `materialCategory` ownership across IQC Inspect, Pending Details, and Report Details modals.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
