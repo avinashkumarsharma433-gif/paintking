@@ -40,7 +40,7 @@ import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardMINPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
 import { BatchLedger, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { IssueWizardModal } from '../components/IssueWizardModal';
-import { matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
 import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
 import {
@@ -74,7 +74,8 @@ export const StoresView: React.FC = () => {
     packingSlips,
     qualityReleases,
     billingInvoices,
-    dispatchFgStockFromPacking
+    dispatchFgStockFromPacking,
+    openSuperAdminDeleteConfirm
   } = usePortalStore();
   const [showGRNModal, setShowGRNModal] = useState<boolean>(false);
   const [selectedPendingJobForGrn, setSelectedPendingJobForGrn] = useState<any | null>(null);
@@ -87,17 +88,28 @@ export const StoresView: React.FC = () => {
   // 3. ISSUES (Stock & Issues): Linked Floor Demands (MRN) + Issue Slips (MIN)
   // 4. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
   type StoresTabKey = 'PENDING' | 'TRACKER' | 'ISSUES' | 'FG_DISPATCH';
+  const allowedStoreTabs = useMemo(
+    () => getAllowedSubKeys(currentUser, 'stores') as StoresTabKey[],
+    [currentUser]
+  );
+  const firstAllowedStoreTab: StoresTabKey = allowedStoreTabs[0] || 'PENDING';
+
   const [activeTab, setActiveTab] = useState<StoresTabKey>(() => {
-    if (activeSubTab === 'TRACKER' || activeSubTab === 'STOCK_EXHAUSTED') {
+    const initialAllowed = getAllowedSubKeys(currentUser, 'stores') as StoresTabKey[];
+    const fallback = initialAllowed[0] || 'PENDING';
+    if ((activeSubTab === 'TRACKER' || activeSubTab === 'STOCK_EXHAUSTED') && initialAllowed.includes('TRACKER')) {
       return 'TRACKER';
     }
-    if (activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS') {
+    if ((activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS') && initialAllowed.includes('ISSUES')) {
       return 'ISSUES';
     }
-    if (activeSubTab === 'FG_DISPATCH') {
+    if (activeSubTab === 'FG_DISPATCH' && initialAllowed.includes('FG_DISPATCH')) {
       return 'FG_DISPATCH';
     }
-    return 'PENDING';
+    if ((activeSubTab === 'PENDING' || activeSubTab === 'GRN_REGISTER') && initialAllowed.includes('PENDING')) {
+      return 'PENDING';
+    }
+    return fallback;
   });
   const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>(() =>
     activeSubTab === 'GRN_REGISTER' ? 'COMPLETED' : 'PENDING'
@@ -133,30 +145,32 @@ export const StoresView: React.FC = () => {
   const [selectedMrnForWizard, setSelectedMrnForWizard] = useState<MaterialRequisitionNote | null>(null);
   const [selectedMrnForView, setSelectedMrnForView] = useState<MaterialRequisitionNote | null>(null);
 
-  // Synchronize when sidebar sub-item is clicked
+  // Synchronize when sidebar sub-item is clicked & clamp to permitted sub-tabs
   useEffect(() => {
-    if (activeSubTab === 'GRN_REGISTER') {
+    if (activeSubTab === 'GRN_REGISTER' && allowedStoreTabs.includes('PENDING')) {
       setActiveTab('PENDING');
       setGrnViewMode('COMPLETED');
-    } else if (activeSubTab === 'PENDING') {
+    } else if (activeSubTab === 'PENDING' && allowedStoreTabs.includes('PENDING')) {
       setActiveTab('PENDING');
       setGrnViewMode('PENDING');
-    } else if (activeSubTab === 'STOCK_EXHAUSTED') {
+    } else if (activeSubTab === 'STOCK_EXHAUSTED' && allowedStoreTabs.includes('TRACKER')) {
       setActiveTab('TRACKER');
       setLedgerViewMode('EXHAUSTED');
-    } else if (activeSubTab === 'TRACKER') {
+    } else if (activeSubTab === 'TRACKER' && allowedStoreTabs.includes('TRACKER')) {
       setActiveTab('TRACKER');
       setLedgerViewMode('IN_STOCK');
-    } else if (activeSubTab === 'REQUISITIONS') {
+    } else if (activeSubTab === 'REQUISITIONS' && allowedStoreTabs.includes('ISSUES')) {
       setActiveTab('ISSUES');
       setIssuesViewMode('DEMANDS');
-    } else if (activeSubTab === 'ISSUED_SLIPS') {
+    } else if (activeSubTab === 'ISSUED_SLIPS' && allowedStoreTabs.includes('ISSUES')) {
       setActiveTab('ISSUES');
       setIssuesViewMode('ISSUE_SLIPS');
-    } else if (activeSubTab === 'FG_DISPATCH') {
+    } else if (activeSubTab === 'FG_DISPATCH' && allowedStoreTabs.includes('FG_DISPATCH')) {
       setActiveTab('FG_DISPATCH');
+    } else if (allowedStoreTabs.length > 0 && !allowedStoreTabs.includes(activeTab)) {
+      setActiveTab(firstAllowedStoreTab);
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, allowedStoreTabs, firstAllowedStoreTab, activeTab]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<StoresTabKey, ListFilterState>>({
@@ -166,6 +180,7 @@ export const StoresView: React.FC = () => {
     FG_DISPATCH: { ...DEFAULT_LIST_FILTERS }
   });
   const handleSelectStoreTab = (tab: StoresTabKey) => {
+    if (!allowedStoreTabs.includes(tab)) return;
     setActiveTab(tab);
     if (tab === 'PENDING') {
       setActiveSubTab(grnViewMode === 'COMPLETED' ? 'GRN_REGISTER' : 'PENDING');
@@ -888,12 +903,12 @@ export const StoresView: React.FC = () => {
         partyOptions: collectParties(
           currentStockPool.filter(g => g.category === 'PARTY_MATERIAL').map(g => g.title)
         ),
-        partyLabel: 'Party / Customer',
+        partyLabel: 'Customer / Vendor',
         dateLabel: 'Inward Date Range',
-        categoryLabel: 'Material Category',
+        categoryLabel: 'Ownership',
         categoryOptions: [
-          { value: 'PARTY_MATERIAL', label: 'Party Material (Substrates)' },
-          { value: 'COMPANY_CONSUMABLE', label: 'Company Consumables' }
+          { value: 'PARTY_MATERIAL', label: 'Customer' },
+          { value: 'COMPANY_CONSUMABLE', label: 'Vendor' }
         ],
         statusLabel: 'Stock Status',
         statusOptions:
@@ -912,7 +927,7 @@ export const StoresView: React.FC = () => {
         return {
           title: 'Filter Material Issue Slips',
           partyOptions: collectParties(allIssuedSlips.map(s => s.customer)),
-          partyLabel: 'Customer / Party',
+          partyLabel: 'Customer',
           dateLabel: 'Issue Date Range',
           categoryLabel: 'Type',
           categoryOptions: [],
@@ -926,7 +941,7 @@ export const StoresView: React.FC = () => {
       return {
         title: 'Filter Floor Demands (MRN)',
         partyOptions: collectParties(pendingFloorDemands.map(r => r.customer)),
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Requisition Date Range',
         categoryLabel: 'Type',
         categoryOptions: [],
@@ -942,7 +957,7 @@ export const StoresView: React.FC = () => {
         return {
           title: 'Filter GRN Register',
           partyOptions: collectParties(plantGrnList.map(g => g.supplierCustomer)),
-          partyLabel: 'Party / Supplier',
+          partyLabel: 'Customer / Vendor',
           dateLabel: 'GRN Date Range',
           categoryLabel: 'Type',
           categoryOptions: [],
@@ -956,7 +971,7 @@ export const StoresView: React.FC = () => {
       return {
         title: 'Filter Pending GRN Lots',
         partyOptions: collectParties(pendingJobs.map(j => j.vendorCustomer)),
-        partyLabel: 'Party / Supplier',
+        partyLabel: 'Customer / Vendor',
         dateLabel: 'Received Date Range',
         categoryLabel: 'Type',
         categoryOptions: [],
@@ -970,7 +985,7 @@ export const StoresView: React.FC = () => {
     return {
       title: 'Filter FG Store Lots',
       partyOptions: collectParties(plantFgSlips.map(s => s.customer)),
-      partyLabel: 'Customer / Party',
+      partyLabel: 'Customer',
       dateLabel: 'Packing Date Range',
       categoryLabel: 'Type',
       categoryOptions: [],
@@ -1048,8 +1063,9 @@ export const StoresView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tabs Strip (4 Clean Unified Lifecycle Modules) */}
+      {/* Canvas Tabs Strip (4 Clean Unified Lifecycle Modules — Filtered by Sub-Access) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+        {allowedStoreTabs.includes('PENDING') && (
         <button
           type="button"
           onClick={() => handleSelectStoreTab('PENDING')}
@@ -1069,7 +1085,9 @@ export const StoresView: React.FC = () => {
             {pendingJobs.length}
           </span>
         </button>
+        )}
 
+        {allowedStoreTabs.includes('TRACKER') && (
         <button
           type="button"
           onClick={() => handleSelectStoreTab('TRACKER')}
@@ -1087,7 +1105,9 @@ export const StoresView: React.FC = () => {
             {activeStockGroups.length}
           </span>
         </button>
+        )}
 
+        {allowedStoreTabs.includes('ISSUES') && (
         <button
           type="button"
           onClick={() => handleSelectStoreTab('ISSUES')}
@@ -1105,7 +1125,9 @@ export const StoresView: React.FC = () => {
             {pendingFloorDemands.length}
           </span>
         </button>
+        )}
 
+        {allowedStoreTabs.includes('FG_DISPATCH') && (
         <button
           type="button"
           onClick={() => handleSelectStoreTab('FG_DISPATCH')}
@@ -1123,6 +1145,7 @@ export const StoresView: React.FC = () => {
             {fgReadyCount}
           </span>
         </button>
+        )}
       </div>
 
       {/* Unified Stores Card: Linked Sub-View Switcher / Title + Search + Filters */}
@@ -1415,7 +1438,7 @@ export const StoresView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[19%]">MRN NO</th>
                       <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[27%]">PARTY NAME</th>
+                      <th className="py-2.5 px-3 w-[27%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
                     </tr>
@@ -1614,7 +1637,7 @@ export const StoresView: React.FC = () => {
                 <tr>
                   <th className="py-2.5 px-3 w-[20%]">MIN SLIP NO</th>
                   <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                  <th className="py-2.5 px-3 w-[30%]">PARTY NAME</th>
+                  <th className="py-2.5 px-3 w-[30%]">CUSTOMER</th>
                   <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
                   <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                 </tr>
@@ -1660,18 +1683,38 @@ export const StoresView: React.FC = () => {
                         {Number(slip.qty || 0).toLocaleString('en-IN')} {slip.uom}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markStoreRecordSeen(`MIN:${slip.slipNo}`);
-                            setSelectedIssueSlipForPrint(slip);
-                          }}
-                          className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                          title="View MIN Slip & Download PDF"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>View Details</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markStoreRecordSeen(`MIN:${slip.slipNo}`);
+                              setSelectedIssueSlipForPrint(slip);
+                            }}
+                            className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                            title="View MIN Slip & Download PDF"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                          {currentUser.role === 'SUPER_ADMIN' && slip.rawMrn?.mrnNo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'MRN',
+                                  key: slip.rawMrn!.mrnNo,
+                                  entityLabel: 'MIN / Requisition Slip',
+                                  title: `Delete MIN ${slip.slipNo}`,
+                                  cascadeItems: ['MRN & Material Issue Slip', 'Restores Issued Stock Batch Qty']
+                                })
+                              }
+                              className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                              title="Super Admin Cascade Delete MIN Slip"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1747,6 +1790,24 @@ export const StoresView: React.FC = () => {
                       <Download className="w-3.5 h-3.5" />
                       <span>PDF</span>
                     </button>
+                    {currentUser.role === 'SUPER_ADMIN' && slip.rawMrn?.mrnNo && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openSuperAdminDeleteConfirm({
+                            entityType: 'MRN',
+                            key: slip.rawMrn!.mrnNo,
+                            entityLabel: 'MIN / Requisition Slip',
+                            title: `Delete MIN ${slip.slipNo}`,
+                            cascadeItems: ['MRN & Material Issue Slip', 'Restores Issued Stock Batch Qty']
+                          })
+                        }
+                        className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                        title="Super Admin Cascade Delete MIN Slip"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -1798,7 +1859,7 @@ export const StoresView: React.FC = () => {
                       <tr>
                         <th className="py-2.5 px-3 w-[20%]">IQC REF</th>
                         <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                        <th className="py-2.5 px-3 w-[30%]">PARTY NAME</th>
+                        <th className="py-2.5 px-3 w-[30%]">CUSTOMER / VENDOR</th>
                         <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
                         <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                       </tr>
@@ -1849,6 +1910,24 @@ export const StoresView: React.FC = () => {
                                 >
                                   <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
                                   <span>Create GRN</span>
+                                </button>
+                              )}
+                              {currentUser.role === 'SUPER_ADMIN' && job.reportNo && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'IQC',
+                                      key: job.reportNo,
+                                      entityLabel: 'Pending IQC Lot',
+                                      title: `Delete IQC Report ${job.reportNo}`,
+                                      cascadeItems: ['IQC Report', 'Downstream GRN, Stock Batches, Job Cards & QA', 'Resets Gate Inward to Pending IQC']
+                                    })
+                                  }
+                                  className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                  title="Super Admin Cascade Delete IQC Lot"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </div>
@@ -1926,6 +2005,24 @@ export const StoresView: React.FC = () => {
                             <span>PDF</span>
                           </button>
                         )}
+                        {currentUser.role === 'SUPER_ADMIN' && job.reportNo && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSuperAdminDeleteConfirm({
+                                entityType: 'IQC',
+                                key: job.reportNo,
+                                entityLabel: 'Pending IQC Lot',
+                                title: `Delete IQC Report ${job.reportNo}`,
+                                cascadeItems: ['IQC Report', 'Downstream GRN, Stock Batches, Job Cards & QA', 'Resets Gate Inward to Pending IQC']
+                              })
+                            }
+                            className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                            title="Super Admin Cascade Delete IQC Lot"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1965,7 +2062,7 @@ export const StoresView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[20%]">GRN NO</th>
                       <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
+                      <th className="py-2.5 px-3 w-[29%]">CUSTOMER / VENDOR</th>
                       <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                     </tr>
@@ -2013,17 +2110,32 @@ export const StoresView: React.FC = () => {
                                 <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                 <span>View Details</span>
                               </button>
-                              {canDeleteUnlinked && (
+                              {(canDeleteUnlinked || currentUser.role === 'SUPER_ADMIN') && (
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    if (currentUser.role === 'SUPER_ADMIN') {
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'GRN',
+                                        key: grn.grnNo,
+                                        entityLabel: 'Official GRN',
+                                        title: `Delete GRN ${grn.grnNo}`,
+                                        cascadeItems: [
+                                          'Stock Batches',
+                                          'Plant Head Priorities & Job Cards',
+                                          'MRNs, QA Gates, Packing, Billing & Outwards',
+                                          'Resets Gate Inward to Pending GRN'
+                                        ]
+                                      });
+                                      return;
+                                    }
                                     if (window.confirm(`Delete unlinked duplicate GRN ${grn.grnNo} (${grn.supplierCustomer})?`)) {
                                       const res = deleteGRN(grn.grnNo);
                                       if (!res.success && res.error) alert(res.error);
                                     }
                                   }}
                                   className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition"
-                                  title="Delete unlinked duplicate GRN"
+                                  title={currentUser.role === 'SUPER_ADMIN' ? 'Super Admin Cascade Delete GRN' : 'Delete unlinked duplicate GRN'}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -2094,17 +2206,32 @@ export const StoresView: React.FC = () => {
                           <Download className="w-3.5 h-3.5" />
                           <span>PDF</span>
                         </button>
-                        {canDeleteUnlinked && (
+                        {(canDeleteUnlinked || currentUser.role === 'SUPER_ADMIN') && (
                           <button
                             type="button"
                             onClick={() => {
+                              if (currentUser.role === 'SUPER_ADMIN') {
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'GRN',
+                                  key: grn.grnNo,
+                                  entityLabel: 'Official GRN',
+                                  title: `Delete GRN ${grn.grnNo}`,
+                                  cascadeItems: [
+                                    'Stock Batches',
+                                    'Plant Head Priorities & Job Cards',
+                                    'MRNs, QA Gates, Packing, Billing & Outwards',
+                                    'Resets Gate Inward to Pending GRN'
+                                  ]
+                                });
+                                return;
+                              }
                               if (window.confirm(`Delete unlinked duplicate GRN ${grn.grnNo} (${grn.supplierCustomer})?`)) {
                                 const res = deleteGRN(grn.grnNo);
                                 if (!res.success && res.error) alert(res.error);
                               }
                             }}
                             className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition"
-                            title="Delete unlinked duplicate GRN"
+                            title={currentUser.role === 'SUPER_ADMIN' ? 'Super Admin Cascade Delete GRN' : 'Delete unlinked duplicate GRN'}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -2199,7 +2326,7 @@ export const StoresView: React.FC = () => {
                         </th>
                         <th className="py-2.5 px-3 w-[17%]">SLIP NO</th>
                         <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                        <th className="py-2.5 px-3 w-[26%]">PARTY NAME</th>
+                        <th className="py-2.5 px-3 w-[26%]">CUSTOMER</th>
                         <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
                         <th className="py-2.5 px-3 w-[26%] text-right">ACTION</th>
                       </tr>
@@ -2276,6 +2403,24 @@ export const StoresView: React.FC = () => {
                                   <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                   <span>View Details</span>
                                 </button>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'PACKING_SLIP',
+                                        key: slip.slipNo,
+                                        entityLabel: 'FG Packing Slip',
+                                        title: `Delete FG Slip ${slip.slipNo}`,
+                                        cascadeItems: ['Packing Slip', 'Linked Billing Invoice & Outwards']
+                                      })
+                                    }
+                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                    title="Super Admin Cascade Delete FG Slip"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -2363,6 +2508,24 @@ export const StoresView: React.FC = () => {
                               <span>Billing Info</span>
                             </button>
                           ) : null}
+                          {currentUser.role === 'SUPER_ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'PACKING_SLIP',
+                                  key: slip.slipNo,
+                                  entityLabel: 'FG Packing Slip',
+                                  title: `Delete FG Slip ${slip.slipNo}`,
+                                  cascadeItems: ['Packing Slip', 'Linked Billing Invoice & Outwards']
+                                })
+                              }
+                              className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                              title="Super Admin Cascade Delete FG Slip"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -2922,7 +3085,7 @@ export const StoresView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-1 sm:grid-cols-2"
             metadataFields={[
-              { label: 'Customer / Party', value: selectedIssueSlipForPrint.customer },
+              { label: 'Customer', value: selectedIssueSlipForPrint.customer },
               { label: 'Source GRNs', value: sourceGrnsLabel, mono: true }
             ]}
             tableTitle={`Issued Items Breakdown (${rows.length})`}
@@ -2946,7 +3109,25 @@ export const StoresView: React.FC = () => {
                 label: 'Close',
                 variant: 'primary',
                 onClick: () => setSelectedIssueSlipForPrint(null)
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN' && selectedIssueSlipForPrint.rawMrn?.mrnNo
+                ? [
+                    {
+                      label: 'Delete MIN / MRN',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'MRN',
+                          key: selectedIssueSlipForPrint.rawMrn.mrnNo,
+                          entityLabel: 'Material Requisition / Issue Slip',
+                          title: `Delete MIN / MRN ${selectedIssueSlipForPrint.rawMrn.mrnNo}`,
+                          cascadeItems: ['Material Issue Slip & Refunds Issued Chemical Stock'],
+                          onAfterDelete: () => setSelectedIssueSlipForPrint(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           />
         );
@@ -3026,7 +3207,10 @@ export const StoresView: React.FC = () => {
               { label: 'Received Date', value: formatDateDDMMYYYY(selectedPendingJobForView.receivedDate), mono: true }
             ]}
             metadataFields={[
-              { label: 'Supplier / Party', value: selectedPendingJobForView.vendorCustomer },
+              {
+                label: selectedPendingJobForView.iqcRecord?.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Customer Name',
+                value: selectedPendingJobForView.vendorCustomer
+              },
               { label: 'Vehicle No.', value: selectedPendingJobForView.vehicleNo || '-', mono: true },
               { label: '20% AQL Sample', value: `${selectedPendingJobForView.aqlSampleChecked || 50} Sampled • ${selectedPendingJobForView.aqlRejectQty || 0} Defect`, mono: true },
               {
@@ -3064,6 +3248,24 @@ export const StoresView: React.FC = () => {
                       icon: <Download className="w-3.5 h-3.5" />,
                       variant: 'primary' as const,
                       onClick: () => downloadStandardIQCPdf(selectedPendingJobForView.iqcRecord)
+                    }
+                  ]
+                : []),
+              ...(currentUser.role === 'SUPER_ADMIN' && selectedPendingJobForView.reportNo
+                ? [
+                    {
+                      label: 'Delete IQC Lot',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'IQC',
+                          key: selectedPendingJobForView.reportNo,
+                          entityLabel: 'IQC Cleared Lot',
+                          title: `Delete IQC Report ${selectedPendingJobForView.reportNo}`,
+                          cascadeItems: ['IQC Report', 'Resets Gate Inward to Pending IQC'],
+                          onAfterDelete: () => setSelectedPendingJobForView(null)
+                        })
                     }
                   ]
                 : [])
@@ -3198,7 +3400,7 @@ export const StoresView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: req.customer },
+              { label: 'Customer', value: req.customer },
               { label: 'Priority', value: shortPriority, tone: priorityTone },
               { label: 'Plant Unit', value: req.plant }
             ]}
@@ -3339,7 +3541,7 @@ export const StoresView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: slip.customer },
+              { label: 'Customer', value: slip.customer },
               { label: 'Total Boxes', value: slip.totalBoxes ? `${slip.totalBoxes} Boxes` : '-' },
               { label: 'Tally / Invoice', value: linkedInv ? linkedInv.invoiceNo : dispQty > 0 ? 'Billing Ready' : 'Not Billed', mono: Boolean(linkedInv) }
             ]}
@@ -3403,6 +3605,24 @@ export const StoresView: React.FC = () => {
                       icon: <Printer className="w-3.5 h-3.5" />,
                       variant: 'primary' as const,
                       onClick: () => downloadStandardPdiPdf(linkedRel)
+                    }
+                  ]
+                : []),
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete FG Slip',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'PACKING_SLIP',
+                          key: slip.slipNo,
+                          entityLabel: 'FG Packing Slip',
+                          title: `Delete FG Slip ${slip.slipNo}`,
+                          cascadeItems: ['Packing Slip', 'Linked Billing Invoice & Outwards'],
+                          onAfterDelete: () => setSelectedFgSlipForView(null)
+                        })
                     }
                   ]
                 : [])
@@ -3535,7 +3755,10 @@ export const StoresView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Supplier / Party', value: grn.supplierCustomer || '-' },
+              {
+                label: linkedIqc?.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Customer Name',
+                value: grn.supplierCustomer || '-'
+              },
               { label: 'Vehicle / Transport', value: vehicleInfo, mono: true },
               { label: 'IQC Inspection Ref', value: grn.sourceIqcReportNo || `OK: ${totalOk.toLocaleString('en-IN')} ${primaryUnit}`, mono: true }
             ]}
@@ -3564,6 +3787,29 @@ export const StoresView: React.FC = () => {
                       icon: <FileText className="w-3.5 h-3.5" />,
                       variant: 'primary' as const,
                       onClick: () => downloadStandardIQCPdf(linkedIqc)
+                    }
+                  ]
+                : []),
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete GRN',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'GRN',
+                          key: grn.grnNo,
+                          entityLabel: 'Official GRN',
+                          title: `Delete GRN ${grn.grnNo}`,
+                          cascadeItems: [
+                            'Stock Batches',
+                            'Plant Head Priorities & Job Cards',
+                            'MRNs, QA Gates, Packing, Billing & Outwards',
+                            'Resets Gate Inward to Pending GRN'
+                          ],
+                          onAfterDelete: () => setSelectedGrnForView(null)
+                        })
                     }
                   ]
                 : [])

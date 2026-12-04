@@ -37,16 +37,16 @@ export const UniversalJobModal: React.FC<UniversalJobModalProps> = ({ isOpen, on
   const categoryOptions: SelectOption[] = [
     {
       value: 'Party Material',
-      label: '1. Party Material (Customer Job Work)',
+      label: '1. Customer (Customer Job Work)',
       sublabel: 'Substrates brought for Spray, Hydrographic 3D Dipping or Digital Printing',
-      badge: 'Job Work',
+      badge: 'Customer',
       badgeColor: 'bg-[#faf3e0] text-[#8a6521]'
     },
     {
       value: 'Internal Company',
-      label: '2. Internal Company (Consumables & Purchase)',
-      sublabel: 'Factory paints, chemicals, thinners, lacquers, and spare parts purchase',
-      badge: 'Internal',
+      label: '2. Vendor (Purchase & Consumables)',
+      sublabel: 'Paints, chemicals, thinners, lacquers, and vendor purchase stock',
+      badge: 'Vendor',
       badgeColor: 'bg-blue-100 text-blue-800'
     }
   ];
@@ -161,7 +161,7 @@ export const UniversalJobModal: React.FC<UniversalJobModalProps> = ({ isOpen, on
 
               <div>
                 <label className="block text-[11px] font-semibold text-[#777b86] uppercase tracking-wider mb-1.5">
-                  Customer / Party Name *
+                  {category === 'Internal Company' ? 'Vendor Name *' : 'Customer Name *'}
                 </label>
                 <input
                   type="text"

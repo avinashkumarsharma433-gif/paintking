@@ -857,7 +857,7 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
                       </span>
                     </div>
                     <p className="text-[11.5px] text-emerald-800">
-                      System verified that all company materials issued for this Job Card were fully consumed during floor processing. Zero leftover chemical stock remains to be returned to store.
+                      System verified that all vendor materials issued for this Job Card were fully consumed during floor processing. Zero leftover chemical stock remains to be returned to store.
                     </p>
                     {metrics && metrics.materialsAnalysis.length > 0 && (
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-emerald-200/80">

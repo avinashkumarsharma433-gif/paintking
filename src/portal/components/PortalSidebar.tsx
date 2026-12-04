@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { canAccessPortalTab, canAccessQaGate, QaGateKey } from '../utils/portalAuth';
+import { canAccessModuleSubTab, canAccessPortalTab, MODULE_SUB_OPTIONS } from '../utils/portalAuth';
 import { PlantLocation } from '../types/portalTypes';
 import { supabase } from '../lib/supabaseClient';
 import {
@@ -677,7 +677,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Inward (RGP / NRGP)', subTab: 'INWARD' },
         { label: 'Outward (OGP)', subTab: 'OUTWARD' },
         { label: 'Vehicle Log', subTab: 'GATE_PASS' },
-        { label: 'Vendors & Parties', subTab: 'MASTER_DIRECTORY' }
+        { label: 'Vendors & Customers', subTab: 'MASTER_DIRECTORY' }
       ]
     },
     {
@@ -755,8 +755,8 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
 
   const filterSubItemsByRole = (items: SubMenuItem[], parentTabId?: PortalTab) =>
     items.filter(sub => {
-      if (parentTabId === 'qa') {
-        return canAccessQaGate(currentUser, sub.subTab as QaGateKey);
+      if (parentTabId && parentTabId in MODULE_SUB_OPTIONS) {
+        return canAccessModuleSubTab(currentUser, parentTabId, sub.subTab);
       }
       return (
         !sub.allowedRoles ||

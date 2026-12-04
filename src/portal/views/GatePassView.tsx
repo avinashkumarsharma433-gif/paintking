@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import { downloadStandardGateInwardPdf, downloadStandardGateOutwardPdf, formatUnitBreakdown, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
 import {
@@ -46,6 +47,8 @@ import { ScrollRemainingToast } from '../components/ScrollRemainingToast';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
 import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
 import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
+import { PKDropdown } from '../components/PKDropdown';
+import { InwardCorrectionHistoryPanel } from '../components/InwardCorrectionHistoryPanel';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -168,32 +171,52 @@ export const GatePassView: React.FC = () => {
     billingInvoices,
     packingSlips,
     qualityReleases,
+    correctMaterialInward,
     recordInvoicePayment,
     markInvoiceDispatched,
     activePlant,
     canSwitchPlant,
     currentUser,
     activeSubTab,
-    setActiveSubTab
+    setActiveSubTab,
+    openSuperAdminDeleteConfirm
   } = usePortalStore();
 
-  const [activeTab, setActiveTab] = useState<'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY'>(() => {
-    if (activeSubTab === 'OUTWARD' || activeSubTab === 'GATE_PASS' || activeSubTab === 'MASTER_DIRECTORY') {
+  type GateTabKey = 'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY';
+  const allowedGateTabs = useMemo(
+    () => getAllowedSubKeys(currentUser, 'gatepass') as GateTabKey[],
+    [currentUser]
+  );
+  const firstAllowedGateTab: GateTabKey = allowedGateTabs[0] || 'INWARD';
+
+  const [activeTab, setActiveTab] = useState<GateTabKey>(() => {
+    const initialAllowed = getAllowedSubKeys(currentUser, 'gatepass') as GateTabKey[];
+    const fallback = initialAllowed[0] || 'INWARD';
+    if (
+      (activeSubTab === 'INWARD' ||
+        activeSubTab === 'OUTWARD' ||
+        activeSubTab === 'GATE_PASS' ||
+        activeSubTab === 'MASTER_DIRECTORY') &&
+      initialAllowed.includes(activeSubTab)
+    ) {
       return activeSubTab;
     }
-    return 'INWARD';
+    return fallback;
   });
 
   useEffect(() => {
     if (
-      activeSubTab === 'INWARD' ||
-      activeSubTab === 'OUTWARD' ||
-      activeSubTab === 'GATE_PASS' ||
-      activeSubTab === 'MASTER_DIRECTORY'
+      (activeSubTab === 'INWARD' ||
+        activeSubTab === 'OUTWARD' ||
+        activeSubTab === 'GATE_PASS' ||
+        activeSubTab === 'MASTER_DIRECTORY') &&
+      allowedGateTabs.includes(activeSubTab)
     ) {
       setActiveTab(activeSubTab);
+    } else if (allowedGateTabs.length > 0 && !allowedGateTabs.includes(activeTab)) {
+      setActiveTab(firstAllowedGateTab);
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, allowedGateTabs, firstAllowedGateTab, activeTab]);
   const [showInwardModal, setShowInwardModal] = useState<boolean>(false);
   const [showOutwardModal, setShowOutwardModal] = useState<boolean>(false);
   const [showUniversalModal, setShowUniversalModal] = useState<boolean>(false);
@@ -221,6 +244,21 @@ export const GatePassView: React.FC = () => {
   // Selected Inward & Outward Records for "View Details" Popups
   const [selectedInward, setSelectedInward] = useState<MaterialInwardRecord | null>(null);
   const [selectedOutward, setSelectedOutward] = useState<MaterialOutwardRecord | null>(null);
+  const [editInwardOpen, setEditInwardOpen] = useState<boolean>(false);
+  const [editInwardDraft, setEditInwardDraft] = useState<{
+    partyName: string;
+    materialCategory: 'Party Material' | 'Internal Company';
+    challanNo: string;
+    challanDate: string;
+    receivingDate: string;
+    vehicleNo: string;
+    transporter: string;
+    totalBoxes: string;
+    remarks: string;
+    items: InwardMaterialLineItem[];
+    reason: string;
+  } | null>(null);
+  const [editInwardFeedback, setEditInwardFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   // Per-user Unread Dot state across Inwards, Outwards & Vehicle Gate Passes
   const { isUnread: isGateRecordUnread, markSeen: markGateRecordSeen } = useSeenRecords('gatepass', currentUser);
@@ -228,6 +266,9 @@ export const GatePassView: React.FC = () => {
   const openInwardDetails = (item: MaterialInwardRecord) => {
     markGateRecordSeen(`INW:${item.srNo}`);
     setSelectedInward(item);
+    setEditInwardOpen(false);
+    setEditInwardDraft(null);
+    setEditInwardFeedback(null);
   };
 
   const openOutwardDetails = (item: MaterialOutwardRecord) => {
@@ -471,7 +512,11 @@ export const GatePassView: React.FC = () => {
 
   const handleStep1Next = () => {
     if (!inwardHeader.challanNo.trim() || !inwardHeader.vehicleNo.trim() || !inwardHeader.partyName.trim()) {
-      setFormError('Kripya Challan No, Vehicle No aur Party / Vendor Name bharein!');
+      setFormError(
+        inwardHeader.materialCategory === 'Internal Company'
+          ? 'Kripya Challan No, Vehicle No aur Vendor Name bharein!'
+          : 'Kripya Challan No, Vehicle No aur Customer Name bharein!'
+      );
       return;
     }
     if (inwardHeader.materialCategory === 'Internal Company') {
@@ -479,11 +524,11 @@ export const GatePassView: React.FC = () => {
         v => v.vendorName.trim().toLowerCase() === inwardHeader.partyName.trim().toLowerCase()
       );
       if (finalisedVendors.length === 0) {
-        setFormError('Pehle "Vendors & Parties" me Finalised Company Vendor aur uske materials add karein.');
+        setFormError('Pehle "Vendors & Parties" me Finalised Vendor aur uske materials add karein.');
         return;
       }
       if (!vendorMatch) {
-        setFormError('Internal Company Inward ke liye sirf saved Finalised Vendor list me se Vendor select karein.');
+        setFormError('Vendor Inward ke liye sirf saved Finalised Vendor list me se Vendor select karein.');
         return;
       }
       if (vendorMatch.materials.length === 0) {
@@ -599,7 +644,11 @@ export const GatePassView: React.FC = () => {
       return;
     }
     if (!inwardHeader.partyName.trim()) {
-      setFormError('Kripya Party Name bharein!');
+      setFormError(
+        inwardHeader.materialCategory === 'Internal Company'
+          ? 'Kripya Vendor Name bharein!'
+          : 'Kripya Customer Name bharein!'
+      );
       return;
     }
 
@@ -610,10 +659,10 @@ export const GatePassView: React.FC = () => {
       return;
     }
 
-    // For Internal Company Material, validate Finalised Vendor, Vendor Catalog Material & Supplier Batch No
+    // For Vendor Material, validate Finalised Vendor, Vendor Catalog Material & Supplier Batch No
     if (inwardHeader.materialCategory === 'Internal Company') {
       if (!matchedFinalisedVendor) {
-        setFormError('Internal Company Material ke liye Finalised Vendor list me se Vendor select karein.');
+        setFormError('Vendor Material ke liye Finalised Vendor list me se Vendor select karein.');
         return;
       }
       const unapprovedMat = inwardItems.find(
@@ -628,7 +677,7 @@ export const GatePassView: React.FC = () => {
       }
       const missingBatch = inwardItems.find(i => !i.batchNo?.trim());
       if (missingBatch) {
-        setFormError('Company Material ke liye sabhi rows me Supplier Batch No bharna zaroori hai!');
+        setFormError('Vendor Material ke liye sabhi rows me Batch / Lot No bharna zaroori hai!');
         return;
       }
     }
@@ -968,12 +1017,12 @@ export const GatePassView: React.FC = () => {
       return {
         title: 'Filter Material Inwards',
         partyOptions: inwardParties,
-        partyLabel: 'Party / Supplier',
+        partyLabel: 'Customer / Vendor',
         dateLabel: 'Inward Date Range',
         categoryLabel: 'Inward Type',
         categoryOptions: [
-          { value: 'Party Material', label: 'Party Material' },
-          { value: 'Internal Company', label: 'Internal Company' }
+          { value: 'Party Material', label: 'Customer' },
+          { value: 'Internal Company', label: 'Vendor' }
         ],
         statusLabel: 'GRN Status',
         statusOptions: [
@@ -986,7 +1035,7 @@ export const GatePassView: React.FC = () => {
       return {
         title: 'Filter Material Outwards',
         partyOptions: outwardParties,
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Outward Date Range',
         categoryLabel: 'Type',
         categoryOptions: [],
@@ -998,7 +1047,7 @@ export const GatePassView: React.FC = () => {
       return {
         title: 'Filter Vehicle Passes',
         partyOptions: gatePassParties,
-        partyLabel: 'Party / Visitor',
+        partyLabel: 'Customer / Visitor',
         dateLabel: 'Gate Pass Date Range',
         categoryLabel: 'Movement Type',
         categoryOptions: [
@@ -1016,14 +1065,14 @@ export const GatePassView: React.FC = () => {
       };
     }
     return {
-      title: 'Filter Vendors & Parties',
+      title: 'Filter Vendors & Customers',
       partyOptions: directoryParties,
-      partyLabel: 'Party / Vendor',
+      partyLabel: 'Customer / Vendor',
       dateLabel: 'Last Inward / Updated Date',
       categoryLabel: 'Directory Group',
       categoryOptions: [
-        { value: 'FINALISED', label: 'Finalised Vendors' },
-        { value: 'LEARNED', label: 'Learned Parties' }
+        { value: 'FINALISED', label: 'Vendors' },
+        { value: 'LEARNED', label: 'Customers' }
       ],
       statusLabel: 'Status',
       statusOptions: []
@@ -1048,8 +1097,9 @@ export const GatePassView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tabs Strip (Matched h-8 pill height across entire workspace) */}
+      {/* Canvas Tabs Strip (Matched h-8 pill height across entire workspace — Filtered by Sub-Access) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+        {allowedGateTabs.includes('INWARD') && (
         <button
           onClick={() => {
             setActiveTab('INWARD');
@@ -1069,7 +1119,9 @@ export const GatePassView: React.FC = () => {
             {plantInwards.length}
           </span>
         </button>
+        )}
 
+        {allowedGateTabs.includes('OUTWARD') && (
         <button
           onClick={() => {
             setActiveTab('OUTWARD');
@@ -1089,7 +1141,9 @@ export const GatePassView: React.FC = () => {
             {plantOutwards.length}
           </span>
         </button>
+        )}
 
+        {allowedGateTabs.includes('GATE_PASS') && (
         <button
           onClick={() => {
             setActiveTab('GATE_PASS');
@@ -1109,7 +1163,9 @@ export const GatePassView: React.FC = () => {
             {plantGatePasses.length}
           </span>
         </button>
+        )}
 
+        {allowedGateTabs.includes('MASTER_DIRECTORY') && (
         <button
           onClick={() => {
             setActiveTab('MASTER_DIRECTORY');
@@ -1129,6 +1185,7 @@ export const GatePassView: React.FC = () => {
             {finalisedVendors.length + learnedParties.length}
           </span>
         </button>
+        )}
       </div>
 
       {/* Unified Register Card: Count + Search + Filters + Primary CTA Toolbar */}
@@ -1272,7 +1329,7 @@ export const GatePassView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[20%]">INWARD NO</th>
                       <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
+                      <th className="py-2.5 px-3 w-[29%]">CUSTOMER / VENDOR</th>
                       <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[22%] text-right">ACTION</th>
                     </tr>
@@ -1323,15 +1380,41 @@ export const GatePassView: React.FC = () => {
                               {breakdown.displayTotal}
                             </td>
                             <td className="py-2.5 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => openInwardDetails(item)}
-                                className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                                title="View Full Verification Slip"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>View Details</span>
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openInwardDetails(item)}
+                                  className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                  title="View Full Verification Slip"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
+                                </button>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'INWARD',
+                                        key: item.srNo,
+                                        entityLabel: 'Gate Inward Entry',
+                                        title: `Delete Gate Inward ${item.srNo}`,
+                                        cascadeItems: [
+                                          'Linked IQC Reports',
+                                          'GRNs & Stock Batches',
+                                          'Priorities & Job Cards',
+                                          'MRNs, FPA, IPQC, OQC & PDI',
+                                          'Packing Slips, Invoices & Outwards'
+                                        ]
+                                      })
+                                    }
+                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                    title="Super Admin Cascade Delete Inward"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1411,6 +1494,30 @@ export const GatePassView: React.FC = () => {
                             <Download className="w-3.5 h-3.5" />
                             <span>PDF</span>
                           </button>
+                          {currentUser.role === 'SUPER_ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'INWARD',
+                                  key: item.srNo,
+                                  entityLabel: 'Gate Inward Entry',
+                                  title: `Delete Gate Inward ${item.srNo}`,
+                                  cascadeItems: [
+                                    'Linked IQC Reports',
+                                    'GRNs & Stock Batches',
+                                    'Priorities & Job Cards',
+                                    'MRNs, FPA, IPQC, OQC & PDI',
+                                    'Packing Slips, Invoices & Outwards'
+                                  ]
+                                })
+                              }
+                              className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                              title="Super Admin Cascade Delete Inward"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -1635,7 +1742,7 @@ export const GatePassView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[20%]">PASS NO</th>
                       <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[29%]">PARTY NAME</th>
+                      <th className="py-2.5 px-3 w-[29%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[22%] text-right">ACTION</th>
                     </tr>
@@ -1682,15 +1789,35 @@ export const GatePassView: React.FC = () => {
                               {Number(item.quantity || 0).toLocaleString('en-IN')} {item.unit || 'Pcs'}
                             </td>
                             <td className="py-2.5 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => openOutwardDetails(item)}
-                                className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                                title="View Full Verification Slip"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>View Details</span>
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openOutwardDetails(item)}
+                                  className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                  title="View Full Verification Slip"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
+                                </button>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'OUTWARD',
+                                        key: item.srNo,
+                                        entityLabel: 'Material Outward Pass',
+                                        title: `Delete Outward ${item.gatePassNo || item.srNo}`,
+                                        cascadeItems: ['Material Outward Log Only']
+                                      })
+                                    }
+                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                    title="Super Admin Delete Outward"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -1766,6 +1893,24 @@ export const GatePassView: React.FC = () => {
                           <Download className="w-3.5 h-3.5" />
                           <span>PDF</span>
                         </button>
+                        {currentUser.role === 'SUPER_ADMIN' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSuperAdminDeleteConfirm({
+                                entityType: 'OUTWARD',
+                                key: item.srNo,
+                                entityLabel: 'Material Outward Pass',
+                                title: `Delete Outward ${item.gatePassNo || item.srNo}`,
+                                cascadeItems: ['Material Outward Log Only']
+                              })
+                            }
+                            className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                            title="Super Admin Delete Outward"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1874,8 +2019,26 @@ export const GatePassView: React.FC = () => {
                   </div>
                 </div>
 
-                {gp.status === 'Open' && (
-                  <div className="pt-2 flex justify-end">
+                {gp.status === 'Open' ? (
+                  <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
+                    {currentUser.role === 'SUPER_ADMIN' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openSuperAdminDeleteConfirm({
+                            entityType: 'GATE_PASS',
+                            key: gp.gatePassNo,
+                            entityLabel: 'Vehicle Gate Pass',
+                            title: `Delete Gate Pass ${gp.gatePassNo}`,
+                            cascadeItems: ['Vehicle Gate Pass', 'Linked Material Outwards']
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         markGateRecordSeen(`PASS:${gp.gatePassNo}`);
@@ -1886,7 +2049,26 @@ export const GatePassView: React.FC = () => {
                       Confirm Physical Exit & Close Pass
                     </button>
                   </div>
-                )}
+                ) : currentUser.role === 'SUPER_ADMIN' ? (
+                  <div className="pt-2 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'GATE_PASS',
+                          key: gp.gatePassNo,
+                          entityLabel: 'Vehicle Gate Pass',
+                          title: `Delete Gate Pass ${gp.gatePassNo}`,
+                          cascadeItems: ['Vehicle Gate Pass', 'Linked Material Outwards']
+                        })
+                      }
+                      className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Pass</span>
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ))}
             </div>
@@ -1906,7 +2088,7 @@ export const GatePassView: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                    Internal Company Stock Master
+                    Vendor Material Master
                   </span>
                   <span className="text-xs font-mono text-[#777b86]">
                     {finalisedVendors.length} Finalised Vendor{finalisedVendors.length === 1 ? '' : 's'}
@@ -1916,7 +2098,7 @@ export const GatePassView: React.FC = () => {
                   Finalised Vendors &amp; Approved Material Catalog
                 </h2>
                 <p className="text-xs text-[#777b86]">
-                  Save approved company vendors and exact material names once. During Internal Company Gate Inward, materials are picked strictly from this list — zero spelling duplicates.
+                  Save approved vendors and exact material names once. During Vendor Gate Inward, materials are picked strictly from this list — zero spelling duplicates.
                 </p>
               </div>
 
@@ -2007,24 +2189,24 @@ export const GatePassView: React.FC = () => {
           </div>
           )}
 
-          {/* Card 2: Auto-Learned Party & Material Memory (Party Material Inwards) */}
+          {/* Card 2: Auto-Learned Customer & Material Memory (Customer Inwards) */}
           {filtersByTab.MASTER_DIRECTORY.category !== 'FINALISED' && (
           <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                    Auto-Saved From Party Inwards
+                    Auto-Saved From Customer Inwards
                   </span>
                   <span className="text-xs font-mono text-[#777b86]">
-                    {learnedParties.length} Saved Part{learnedParties.length === 1 ? 'y' : 'ies'}
+                    {learnedParties.length} Saved Customer{learnedParties.length === 1 ? '' : 's'}
                   </span>
                 </div>
                 <h2 className="text-lg font-serif font-normal text-[#17191c] mt-1">
-                  Learned Party &amp; Substrate Suggestions
+                  Learned Customer &amp; Substrate Suggestions
                 </h2>
                 <p className="text-xs text-[#777b86]">
-                  Every new Party Material Inward automatically saves the Party Name and its Material Descriptions here so typing 1–2 letters next time auto-suggests exact names.
+                  Every new Customer Inward automatically saves the Customer Name and its Material Descriptions here so typing 1–2 letters next time auto-suggests exact names.
                 </p>
               </div>
             </div>
@@ -2033,8 +2215,8 @@ export const GatePassView: React.FC = () => {
               <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] text-xs text-[#777b86] space-y-2">
                 <div>
                   {learnedParties.length === 0
-                    ? 'Party Material Inwards submit hone ke baad unke Party Names aur Materials yahan automatically save ho jayenge.'
-                    : 'Active search/filters se koi learned party match nahi hui.'}
+                    ? 'Customer Inwards submit hone ke baad unke Customer Names aur Materials yahan automatically save ho jayenge.'
+                    : 'Active search/filters se koi learned customer match nahi hua.'}
                 </div>
                 {learnedParties.length > 0 && (
                   <button
@@ -2117,10 +2299,27 @@ export const GatePassView: React.FC = () => {
         );
         const hasGrn = Boolean(selectedInward.grnNo && !selectedInward.grnNo.includes('Pending'));
         const hasItemCode = Boolean(selectedInward.items?.some(it => it.itemCode && it.itemCode.trim().length > 0));
-        const rawItems =
+        const rawItems: InwardMaterialLineItem[] =
           selectedInward.items && selectedInward.items.length > 0
             ? selectedInward.items
-            : [{ id: '1', itemCode: '', materialName: selectedInward.descriptionOfMaterial, quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }];
+            : [
+                {
+                  id: '1',
+                  itemCode: '',
+                  materialName: selectedInward.descriptionOfMaterial || '',
+                  quantity: selectedInward.quantity || 1,
+                  unit: (selectedInward.unit && selectedInward.unit !== 'Mixed' ? selectedInward.unit : 'Pcs') as InwardMaterialLineItem['unit']
+                }
+              ];
+        const iqcCompleted = Boolean(selectedInward.iqcStatus && selectedInward.iqcStatus !== 'Pending');
+        const inwardAccess = getInwardCorrectionAccess(currentUser.role, {
+          stage: 'GATE_INWARD',
+          iqcCompleted,
+          hasGrn,
+          gateCorrectionUsed: selectedInward.gateCorrectionUsed,
+          gateCorrectionCount: selectedInward.gateCorrectionCount,
+          iqcCorrectionCount: selectedInward.iqcCorrectionCount
+        });
 
         const columns: RecordDetailTableColumn[] = [
           { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
@@ -2160,6 +2359,11 @@ export const GatePassView: React.FC = () => {
               },
             ];
 
+        const latestCorrection =
+          selectedInward.correctionHistory && selectedInward.correctionHistory.length > 0
+            ? selectedInward.correctionHistory[selectedInward.correctionHistory.length - 1]
+            : undefined;
+
         return (
           <RecordDetailsModal
             isOpen={true}
@@ -2170,8 +2374,23 @@ export const GatePassView: React.FC = () => {
               label: hasGrn ? `GRN: ${selectedInward.grnNo}` : 'Pending GRN',
               tone: hasGrn ? 'gold' : 'amber',
             }}
+            badges={[
+              { label: `${selectedInward.plant} Unit`, tone: 'neutral' },
+              { label: formatMaterialOwnership(selectedInward.materialCategory), tone: 'neutral' },
+              ...(latestCorrection
+                ? [
+                    {
+                      label:
+                        latestCorrection.stage === 'IQC Inspection'
+                          ? `Updated by IQC Team (${latestCorrection.correctedBy})`
+                          : `Gate Corrected (${latestCorrection.correctedBy})`,
+                      tone: 'gold' as const
+                    }
+                  ]
+                : [])
+            ]}
             heroSlots={[
-              { label: 'Supplier / Party', value: selectedInward.partyName },
+              { label: selectedInward.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Customer Name', value: selectedInward.partyName },
               { label: 'Challan No.', value: selectedInward.challanNo || '-', tone: 'gold', mono: true },
               { label: 'Challan Date', value: formatDateDDMMYYYY(selectedInward.challanDate || selectedInward.date), mono: true },
               { label: 'Received Date', value: formatDateDDMMYYYY(selectedInward.receivingDate || selectedInward.date), mono: true },
@@ -2251,8 +2470,473 @@ export const GatePassView: React.FC = () => {
                 onClick: () => window.print(),
                 variant: 'secondary',
               },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete Inward',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      title: 'Super Admin Cascade Delete',
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'INWARD',
+                          key: selectedInward.srNo,
+                          entityLabel: 'Gate Inward Entry',
+                          title: `Delete Gate Inward ${selectedInward.srNo}`,
+                          cascadeItems: [
+                            'Linked IQC Reports',
+                            'GRNs & Stock Batches',
+                            'Priorities & Job Cards',
+                            'MRNs, FPA, IPQC, OQC & PDI',
+                            'Packing Slips, Invoices & Outwards'
+                          ],
+                          onAfterDelete: () => setSelectedInward(null)
+                        })
+                    }
+                  ]
+                : []),
             ]}
-          />
+          >
+            <div className="space-y-3">
+              {!iqcCompleted && !hasGrn && (
+              <div className="bg-[#fafafb] border border-[#ececec] rounded-[16px] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    {inwardAccess.allowed ? (
+                      <Edit className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
+                    )}
+                    <span className="text-xs font-bold text-[#17191c]">
+                      {inwardAccess.allowed
+                        ? 'Wrong Entry? 1-Time Gate Inward Fix'
+                        : 'Gate Inward Correction Locked'}
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                      {inwardAccess.allowed
+                        ? `${inwardAccess.remainingCount}/${inwardAccess.maxCount} Gate Edit Left (Pre-IQC)`
+                        : `${inwardAccess.usedCount}/${inwardAccess.maxCount} Gate Used${iqcCompleted ? ' • IQC Done' : ''}`}
+                    </span>
+                  </div>
+                  {inwardAccess.allowed ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditInwardFeedback(null);
+                        if (!editInwardOpen) {
+                          setEditInwardDraft({
+                            partyName: selectedInward.partyName || '',
+                            materialCategory: selectedInward.materialCategory || 'Party Material',
+                            challanNo: selectedInward.challanNo || '',
+                            challanDate: selectedInward.challanDate || '',
+                            receivingDate: selectedInward.receivingDate || selectedInward.date || '',
+                            vehicleNo: selectedInward.vehicleNo || '',
+                            transporter: selectedInward.transporter || '',
+                            totalBoxes: selectedInward.totalBoxes || '',
+                            remarks: selectedInward.remarks || '',
+                            items: rawItems.map(it => ({ ...it })),
+                            reason: ''
+                          });
+                        }
+                        setEditInwardOpen(prev => !prev);
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer"
+                    >
+                      {editInwardOpen
+                        ? 'Cancel Edit'
+                        : `Edit Inward (${inwardAccess.remainingCount}/${inwardAccess.maxCount} Left)`}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-[#777b86]">
+                      {inwardAccess.reasonIfLocked}
+                    </span>
+                  )}
+                </div>
+
+                {editInwardFeedback && (
+                  <div
+                    className={`text-[11px] px-3 py-2 rounded-[12px] border ${
+                      editInwardFeedback.ok
+                        ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {editInwardFeedback.msg}
+                  </div>
+                )}
+
+                {editInwardOpen && editInwardDraft && inwardAccess.allowed && (
+                  <div className="pt-3 border-t border-[#ececec] space-y-3">
+                    {inwardAccess.isOneTimeGateFix && (
+                      <div className="px-3 py-2 rounded-[12px] bg-[#faf3e0]/70 border border-[#f4e5be] text-[11px] text-[#8a6521]">
+                        Gate Security ko sirf <strong>1 baar</strong> galti theek karne ka chance milta hai (jab tak IQC Pending hai). Save karne ke baad aage koi change IQC / QA Inspector hi karega.
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <div className="sm:col-span-4 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Ownership *
+                        </label>
+                        <div className="grid grid-cols-2 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-9">
+                          {(
+                            [
+                              { value: 'Party Material', label: 'Customer' },
+                              { value: 'Internal Company', label: 'Vendor' }
+                            ] as const
+                          ).map(opt => {
+                            const active = editInwardDraft.materialCategory === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() =>
+                                  setEditInwardDraft(prev => (prev ? { ...prev, materialCategory: opt.value } : null))
+                                }
+                                className={`rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                  active ? 'bg-white text-[#17191c] shadow-2xs' : 'text-[#777b86]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-5 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          {editInwardDraft.materialCategory === 'Internal Company' ? 'Vendor Name *' : 'Customer Name *'}
+                        </label>
+                        <input
+                          type="text"
+                          value={editInwardDraft.partyName}
+                          onChange={e =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: e.target.value } : null))
+                          }
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Challan / Invoice No *
+                        </label>
+                        <input
+                          type="text"
+                          value={editInwardDraft.challanNo}
+                          onChange={e =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, challanNo: e.target.value } : null))
+                          }
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Challan Date
+                        </label>
+                        <PaintkingDatePicker
+                          value={editInwardDraft.challanDate}
+                          onChange={val =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, challanDate: val } : null))
+                          }
+                          placeholder="DD-MM-YYYY"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Receiving Date
+                        </label>
+                        <PaintkingDatePicker
+                          value={editInwardDraft.receivingDate}
+                          onChange={val =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, receivingDate: val } : null))
+                          }
+                          placeholder="DD-MM-YYYY"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Vehicle No *
+                        </label>
+                        <input
+                          type="text"
+                          value={editInwardDraft.vehicleNo}
+                          onChange={e =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, vehicleNo: e.target.value } : null))
+                          }
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono uppercase text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Transporter
+                        </label>
+                        <input
+                          type="text"
+                          value={editInwardDraft.transporter}
+                          onChange={e =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, transporter: e.target.value } : null))
+                          }
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Boxes / Cartons
+                        </label>
+                        <input
+                          type="text"
+                          value={editInwardDraft.totalBoxes}
+                          onChange={e =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, totalBoxes: e.target.value } : null))
+                          }
+                          placeholder="e.g. 5 Cartons"
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Material Line Items ({editInwardDraft.items.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditInwardDraft(prev =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    items: [
+                                      ...prev.items,
+                                      {
+                                        id: String(Date.now()),
+                                        itemCode: '',
+                                        materialName: '',
+                                        quantity: 1,
+                                        unit: 'Pcs',
+                                        batchNo: ''
+                                      }
+                                    ]
+                                  }
+                                : null
+                            )
+                          }
+                          className="px-2.5 py-1 rounded-full bg-white hover:bg-[#f2f2f3] border border-[#dcdfe4] text-[10.5px] font-semibold text-[#17191c] flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add Item
+                        </button>
+                      </div>
+
+                      <div className="space-y-2 p-1">
+                        {editInwardDraft.items.map((item, idx) => (
+                          <div
+                            key={item.id || idx}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-[14px] border border-[#ececec]"
+                          >
+                            <div className="sm:col-span-4">
+                              <input
+                                type="text"
+                                value={item.materialName}
+                                onChange={e =>
+                                  setEditInwardDraft(prev =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.map((it, i) =>
+                                            i === idx ? { ...it, materialName: e.target.value } : it
+                                          )
+                                        }
+                                      : null
+                                  )
+                                }
+                                placeholder="Material / Part Name *"
+                                className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <input
+                                type="text"
+                                value={item.itemCode || ''}
+                                onChange={e =>
+                                  setEditInwardDraft(prev =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.map((it, i) =>
+                                            i === idx ? { ...it, itemCode: e.target.value } : it
+                                          )
+                                        }
+                                      : null
+                                  )
+                                }
+                                placeholder="Part Code"
+                                className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <input
+                                type="number"
+                                min={1}
+                                value={item.quantity || ''}
+                                onChange={e =>
+                                  setEditInwardDraft(prev =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.map((it, i) =>
+                                            i === idx ? { ...it, quantity: Number(e.target.value) || 0 } : it
+                                          )
+                                        }
+                                      : null
+                                  )
+                                }
+                                placeholder="Qty *"
+                                className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+                            <div className="sm:col-span-2">
+                              <PKDropdown
+                                compact
+                                value={item.unit || 'Pcs'}
+                                onChange={val =>
+                                  setEditInwardDraft(prev =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.map((it, i) =>
+                                            i === idx ? { ...it, unit: val as InwardMaterialLineItem['unit'] } : it
+                                          )
+                                        }
+                                      : null
+                                  )
+                                }
+                                options={PORTAL_UNIT_OPTIONS.map(u => ({ value: u, label: u }))}
+                              />
+                            </div>
+                            <div className="sm:col-span-1">
+                              <input
+                                type="text"
+                                value={item.batchNo || ''}
+                                onChange={e =>
+                                  setEditInwardDraft(prev =>
+                                    prev
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.map((it, i) =>
+                                            i === idx ? { ...it, batchNo: e.target.value } : it
+                                          )
+                                        }
+                                      : null
+                                  )
+                                }
+                                placeholder="Lot"
+                                className="w-full h-8.5 px-2 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-[11px] font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+                            <div className="sm:col-span-1 flex justify-end">
+                              <button
+                                type="button"
+                                disabled={editInwardDraft.items.length <= 1}
+                                onClick={() =>
+                                  setEditInwardDraft(prev =>
+                                    prev
+                                      ? { ...prev, items: prev.items.filter((_, i) => i !== idx) }
+                                      : null
+                                  )
+                                }
+                                title="Remove line item"
+                                className="w-7 h-7 rounded-full flex items-center justify-center text-[#979799] hover:text-rose-600 hover:bg-rose-50 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-1">
+                      <div className="sm:col-span-9 space-y-1">
+                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                          Correction Reason (Audit Log) *
+                        </label>
+                        <input
+                          type="text"
+                          value={editInwardDraft.reason}
+                          onChange={e =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, reason: e.target.value } : null))
+                          }
+                          placeholder="e.g. Typing mistake at gate: Qty 499->500, Unit Litres->Pcs"
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+                      <div className="sm:col-span-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!editInwardDraft.partyName.trim() || !editInwardDraft.challanNo.trim() || !editInwardDraft.vehicleNo.trim()) {
+                              setEditInwardFeedback({
+                                ok: false,
+                                msg: 'Customer/Vendor Name, Challan No, and Vehicle No are required.'
+                              });
+                              return;
+                            }
+                            const res = correctMaterialInward({
+                              inwardSrNo: selectedInward.srNo,
+                              partyName: editInwardDraft.partyName,
+                              materialCategory: editInwardDraft.materialCategory,
+                              challanNo: editInwardDraft.challanNo,
+                              challanDate: editInwardDraft.challanDate,
+                              receivingDate: editInwardDraft.receivingDate,
+                              vehicleNo: editInwardDraft.vehicleNo,
+                              transporter: editInwardDraft.transporter,
+                              totalBoxes: editInwardDraft.totalBoxes,
+                              remarks: editInwardDraft.remarks,
+                              items: editInwardDraft.items,
+                              reason: editInwardDraft.reason
+                            });
+                            if (!res.success || !res.updatedInward) {
+                              setEditInwardFeedback({
+                                ok: false,
+                                msg: res.error || 'Could not save Inward correction.'
+                              });
+                              return;
+                            }
+                            setSelectedInward(res.updatedInward);
+                            setEditInwardOpen(false);
+                            setEditInwardDraft(null);
+                            setEditInwardFeedback({
+                              ok: true,
+                              msg: inwardAccess.isOneTimeGateFix
+                                ? 'Inward updated & 1-time Gate correction logged. Further changes go through IQC.'
+                                : 'Inward corrected & synced with full timestamped audit trail.'
+                            });
+                          }}
+                          className="w-full h-9 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer"
+                        >
+                          Save Correction
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+              )}
+
+              <InwardCorrectionHistoryPanel
+                originalSnapshot={selectedInward.originalSnapshot}
+                correctionHistory={selectedInward.correctionHistory}
+              />
+            </div>
+          </RecordDetailsModal>
         );
       })()}
 
@@ -2267,7 +2951,7 @@ export const GatePassView: React.FC = () => {
           title="Gate Outward Verification Slip"
           statusBadge={{ label: '✓ Dispatched', tone: 'gold' }}
           heroSlots={[
-            { label: 'Customer / Party', value: selectedOutward.partyName },
+            { label: 'Customer Name', value: selectedOutward.partyName },
             { label: 'Gate Pass No.', value: selectedOutward.gatePassNo || selectedOutward.srNo, tone: 'gold', mono: true },
             { label: 'Dispatch Date', value: formatDateDDMMYYYY(selectedOutward.date), mono: true },
           ]}
@@ -2340,6 +3024,25 @@ export const GatePassView: React.FC = () => {
               onClick: () => window.print(),
               variant: 'secondary',
             },
+            ...(currentUser.role === 'SUPER_ADMIN'
+              ? [
+                  {
+                    label: 'Delete Outward',
+                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                    variant: 'danger' as const,
+                    title: 'Super Admin Delete Outward',
+                    onClick: () =>
+                      openSuperAdminDeleteConfirm({
+                        entityType: 'OUTWARD',
+                        key: selectedOutward.srNo,
+                        entityLabel: 'Material Outward Pass',
+                        title: `Delete Outward ${selectedOutward.gatePassNo || selectedOutward.srNo}`,
+                        cascadeItems: ['Material Outward Log Only'],
+                        onAfterDelete: () => setSelectedOutward(null)
+                      })
+                  }
+                ]
+              : []),
           ]}
         />
       )}
@@ -2360,7 +3063,7 @@ export const GatePassView: React.FC = () => {
                       {activePlant} Unit
                     </span>
                     <span className="text-[11px] font-mono text-[#777b86]">
-                      {inwardHeader.materialCategory}
+                      {formatMaterialOwnership(inwardHeader.materialCategory)}
                     </span>
                   </div>
                   <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight mt-0.5">
@@ -2456,7 +3159,7 @@ export const GatePassView: React.FC = () => {
                         }`}
                       >
                         <Layers className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                        <span className="truncate">Party Material</span>
+                        <span className="truncate">Customer</span>
                       </button>
 
                       <button
@@ -2476,19 +3179,19 @@ export const GatePassView: React.FC = () => {
                         }`}
                       >
                         <Sparkles className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                        <span className="truncate">Company Stock</span>
+                        <span className="truncate">Vendor</span>
                       </button>
                     </div>
 
                     {/* Clean 2-Column Field Grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Party / Vendor Name (Full Width) */}
+                      {/* Customer / Vendor Name (Full Width) */}
                       <div className="sm:col-span-2 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-[11px] font-semibold text-[#17191c]">
                             {inwardHeader.materialCategory === 'Internal Company'
-                              ? 'Approved Company Vendor'
-                              : 'Party / Customer Name'}{' '}
+                              ? 'Vendor Name'
+                              : 'Customer Name'}{' '}
                             <span className="text-rose-500">*</span>
                           </label>
                           {inwardHeader.materialCategory === 'Internal Company' && (
@@ -2568,10 +3271,10 @@ export const GatePassView: React.FC = () => {
                               options={learnedParties.map(p => ({
                                 value: p.id,
                                 label: p.partyName,
-                                sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'Saved party',
+                                sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'Saved customer',
                                 badge: `${p.materials.length} Parts`
                               }))}
-                              placeholder="Type or select Party Name..."
+                              placeholder="Type or select Customer Name..."
                               className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedLearnedParty && (
@@ -3362,13 +4065,13 @@ export const GatePassView: React.FC = () => {
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
                 <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                  Finalised Company Vendor Catalog
+                  Finalised Vendor Catalog
                 </span>
                 <h3 className="font-serif font-normal text-xl text-[#17191c] mt-1">
                   {editingVendorId ? 'Edit Finalised Vendor & Materials' : 'Register Finalised Vendor & Materials'}
                 </h3>
                 <p className="text-xs text-[#777b86]">
-                  Exact vendor names and approved paint/chemical items saved here appear as dropdown selections during Internal Company Inward.
+                  Exact vendor names and approved paint/chemical items saved here appear as dropdown selections during Vendor Inward.
                 </p>
               </div>
               <button

@@ -17,6 +17,7 @@ import {
   formatOrdinalLot
 } from '../utils/stockEngine';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { usePortalStore } from '../context/PortalStoreContext';
 import { ListFilterState, matchesDateRange } from './ListFilterBar';
 import { UnreadRecordDot } from './UnreadRecordDot';
 import {
@@ -26,7 +27,7 @@ import {
   RecordDetailTableColumn,
   RecordDetailTableRow
 } from './RecordDetailsModal';
-import { Boxes, Eye, User } from 'lucide-react';
+import { Boxes, Eye, Trash2, User } from 'lucide-react';
 
 export interface JobCardDeduction {
   jobCardNo: string;
@@ -488,8 +489,8 @@ export const buildStockLedgerGroups = (
         materialType: mType,
         title: isCompany ? getClassificationTitle(mType) : meta.partyLabel,
         subtitle: isCompany
-          ? 'Internal Company Consumable (FEFO & FIFO Controlled)'
-          : 'Party Material Stock • Model Breakdown',
+          ? 'Vendor Consumable (FEFO & FIFO Controlled)'
+          : 'Customer Material Stock • Model Breakdown',
         category: batch.category,
         uom: batch.uom || (isCompany ? 'Litres' : 'Pcs'),
         inwardDate: meta.inwardDate || undefined,
@@ -728,6 +729,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
   onMarkSeenKey,
   emptyMessage
 }) => {
+  const { currentUser, openSuperAdminDeleteConfirm } = usePortalStore();
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
 
   const openGroupDetails = (itemKey: string) => {
@@ -767,7 +769,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             </button>
           ) : (
             <p className="text-xs text-[#777b86]">
-              {emptyMessage || 'Store GRN verify hone ke baad stock batches aur party material lots yahan automatically appear honge.'}
+              {emptyMessage || 'Store GRN verify hone ke baad stock batches aur customer lots yahan automatically appear honge.'}
             </p>
           )}
         </div>
@@ -780,7 +782,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 <tr>
                   <th className="py-2.5 px-3 w-[18%]">REF / LOT</th>
                   <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
-                  <th className="py-2.5 px-3 w-[34%]">PARTY / MATERIAL</th>
+                  <th className="py-2.5 px-3 w-[34%]">CUSTOMER / VENDOR MATERIAL</th>
                   <th className="py-2.5 px-2.5 w-[15%] text-right">BALANCE</th>
                   <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
                 </tr>
@@ -809,15 +811,39 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                         {group.totalBalance.toLocaleString('en-IN')} {group.uom}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openGroupDetails(group.itemKey)}
-                          className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                          title="View full batch, date, challan & deduction details"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>View Details</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openGroupDetails(group.itemKey)}
+                            className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                            title="View full batch, date, challan & deduction details"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                          {currentUser.role === 'SUPER_ADMIN' && group.batches.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const isSingle = group.batches.length === 1;
+                                const targetKey = isSingle ? group.batches[0].batchId : (group.primaryGrnNo || group.batches[0].batchId);
+                                openSuperAdminDeleteConfirm({
+                                  entityType: isSingle ? 'STOCK_BATCH' : 'GRN',
+                                  key: targetKey,
+                                  entityLabel: isSingle ? 'Stock Batch' : 'GRN Stock Group',
+                                  title: `Delete ${isSingle ? `Batch ${group.batches[0].batchId}` : `GRN ${group.primaryGrnNo}`}`,
+                                  cascadeItems: isSingle
+                                    ? ['Stock Batch', 'Linked MRNs, Job Cards, QA, Packing & Billing']
+                                    : ['All Stock Batches under GRN', 'Priorities, Job Cards, MRNs, QA, Packing & Billing']
+                                });
+                              }}
+                              className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                              title="Super Admin Cascade Delete Stock Batch"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -889,14 +915,38 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                         {group.totalBalance.toLocaleString('en-IN')} {group.uom}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openGroupDetails(group.itemKey)}
-                      className="px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 shrink-0"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>View Details</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openGroupDetails(group.itemKey)}
+                        className="px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 shrink-0"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                        <span>View Details</span>
+                      </button>
+                      {currentUser.role === 'SUPER_ADMIN' && group.batches.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const isSingle = group.batches.length === 1;
+                            const targetKey = isSingle ? group.batches[0].batchId : (group.primaryGrnNo || group.batches[0].batchId);
+                            openSuperAdminDeleteConfirm({
+                              entityType: isSingle ? 'STOCK_BATCH' : 'GRN',
+                              key: targetKey,
+                              entityLabel: isSingle ? 'Stock Batch' : 'GRN Stock Group',
+                              title: `Delete ${isSingle ? `Batch ${group.batches[0].batchId}` : `GRN ${group.primaryGrnNo}`}`,
+                              cascadeItems: isSingle
+                                ? ['Stock Batch', 'Linked MRNs, Job Cards, QA, Packing & Billing']
+                                : ['All Stock Batches under GRN', 'Priorities, Job Cards, MRNs, QA, Packing & Billing']
+                            });
+                          }}
+                          className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                          title="Super Admin Cascade Delete Stock Batch"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -935,7 +985,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             ];
 
         const metadataFields: RecordDetailField[] = [
-          { label: isChemical ? 'Material Group' : 'Customer / Party', value: selectedGroup.title },
+          { label: isChemical ? 'Vendor Material Group' : 'Customer Name', value: selectedGroup.title },
           {
             label: isChemical ? 'Distinct Shades' : 'Models / Total Boxes',
             value: isChemical
@@ -1046,6 +1096,37 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 highlighted: true
               }
             ]}
+            actions={
+              currentUser.role === 'SUPER_ADMIN' && selectedGroup.batches.length > 0
+                ? [
+                    {
+                      label:
+                        selectedGroup.batches.length === 1
+                          ? 'Delete Batch'
+                          : `Delete GRN (${selectedGroup.primaryGrnNo})`,
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () => {
+                        const isSingle = selectedGroup.batches.length === 1;
+                        openSuperAdminDeleteConfirm({
+                          entityType: isSingle ? 'STOCK_BATCH' : 'GRN',
+                          key: isSingle ? selectedGroup.batches[0].batchId : selectedGroup.primaryGrnNo,
+                          entityLabel: isSingle ? 'Stock Batch' : 'Official GRN & Stock Batches',
+                          title: isSingle
+                            ? `Delete Batch ${selectedGroup.batches[0].batchId}`
+                            : `Delete GRN ${selectedGroup.primaryGrnNo}`,
+                          cascadeItems: [
+                            'Stock Ledger Batch(es)',
+                            'Plant Head Priorities & Job Cards',
+                            'MRNs, QA Gates, Packing, Billing & Outwards'
+                          ],
+                          onAfterDelete: () => setSelectedGroupKey(null)
+                        });
+                      }
+                    }
+                  ]
+                : undefined
+            }
           >
             {selectedGroup.deductions.length > 0 && (
               <div className="space-y-2">

@@ -413,7 +413,7 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
   onApply,
   title = 'Filter Records',
   partyOptions = [],
-  partyLabel = 'Party / Customer',
+  partyLabel = 'Customer',
   showDateFilter = true,
   dateLabel = 'Date Range',
   categoryLabel = 'Type',
@@ -436,7 +436,7 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
   const previewCount = getMatchCount ? getMatchCount(draft) : undefined;
 
   const selectOptions: InlineSelectOption[] = [
-    { value: 'ALL', label: `All ${partyLabel === 'Party / Vendor' ? 'Parties & Vendors' : 'Parties'}` },
+    { value: 'ALL', label: `All ${partyLabel === 'Customer / Vendor' ? 'Customers & Vendors' : partyLabel === 'Vendor' ? 'Vendors' : 'Customers'}` },
     ...partyOptions.map(name => ({ value: name, label: name })),
   ];
 

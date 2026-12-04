@@ -131,7 +131,7 @@ export const OfficialGRNDocument: React.FC<OfficialGRNDocumentProps> = ({
 
           <div className="p-3 rounded-[14px] bg-white border border-[#ececec] space-y-1">
             <span className="text-[10px] font-mono uppercase tracking-wider text-[#17191c] font-bold block">
-              Name of Party / Vendor
+              Name of Customer / Vendor
             </span>
             <div className="font-semibold text-xs text-[#17191c] truncate" title={grn.supplierCustomer}>
               {grn.supplierCustomer || '-'}

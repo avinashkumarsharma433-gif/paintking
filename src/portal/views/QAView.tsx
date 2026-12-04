@@ -32,6 +32,7 @@ import {
   IQCInspectionRecord, 
   IQCAspectItem, 
   IQCVerifiedItem, 
+  InwardMaterialLineItem,
   IPQCRecord, 
   FPARecord,
   FinalQualityRelease, 
@@ -41,6 +42,8 @@ import {
 } from '../types/portalTypes';
 import { CustomSelect } from '../components/CustomSelect';
 import { PKDropdown } from '../components/PKDropdown';
+import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
+import { InwardCorrectionHistoryPanel } from '../components/InwardCorrectionHistoryPanel';
 import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY, formatUnitBreakdown, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from '../components/QCBusinessDetailsCard';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
@@ -49,7 +52,7 @@ import { FPAModal } from '../components/FPAModal';
 import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { getAllowedQaGates, matchesPlant } from '../utils/portalAuth';
+import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, matchesPlant, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -76,6 +79,8 @@ export const QAView: React.FC = () => {
     iqcRecords,
     addIQCRecord,
     submitMasterIQCReport,
+    correctMaterialInward,
+    openSuperAdminDeleteConfirm,
     qualityReleases,
     addOQCRelease,
     approveOqcSignOff,
@@ -781,7 +786,7 @@ export const QAView: React.FC = () => {
       return {
         title: fpaViewTab === 'PENDING' ? 'Filter Pending Golden Parts (FPA)' : 'Filter Completed FPA Reports',
         partyOptions: collectParties(partyList),
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Date Range',
         statusLabel: 'Gate 1 Result',
         statusOptions: fpaViewTab === 'PENDING'
@@ -803,7 +808,7 @@ export const QAView: React.FC = () => {
       return {
         title: ipqcViewTab === 'PENDING' ? 'Filter Active Line Audits (IPQC)' : 'Filter Completed IPQC Job Cards',
         partyOptions: collectParties(partyList),
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Audit Date Range',
         statusLabel: 'Status',
         statusOptions: []
@@ -816,7 +821,7 @@ export const QAView: React.FC = () => {
       return {
         title: oqcViewTab === 'PENDING' ? 'Filter Ready OQC Lots' : 'Filter Certified OQC Reports',
         partyOptions: collectParties(partyList),
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Inspection Date Range',
         statusLabel: 'OQC Release Status',
         statusOptions: oqcViewTab === 'PENDING'
@@ -833,7 +838,7 @@ export const QAView: React.FC = () => {
       partyOptions: collectParties(
         (pdiViewTab === 'PENDING' ? pendingPdiReleases : clearedPdiReleases).map(r => r.customer)
       ),
-      partyLabel: 'Customer / Party',
+      partyLabel: 'Customer',
       dateLabel: 'Dispatch Date Range',
       statusLabel: 'PDI Status',
       statusOptions: []
@@ -1095,6 +1100,9 @@ export const QAView: React.FC = () => {
   }, [iqcFormError]);
   const [editingAspectKey, setEditingAspectKey] = useState<{ srNo: number; field: 'aspect' | 'method' } | null>(null);
   const [showCapaFields, setShowCapaFields] = useState(false);
+  const [editGateInIqcOpen, setEditGateInIqcOpen] = useState(false);
+  const [editingIqcItemIds, setEditingIqcItemIds] = useState<Record<string, boolean>>({});
+  const [iqcGateEditFeedback, setIqcGateEditFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const [masterIqcForm, setMasterIqcForm] = useState({
     reportNo: 'IQC-NEW',
@@ -1104,6 +1112,11 @@ export const QAView: React.FC = () => {
     partDescription: '',
     invoiceChallanNo: '',
     invoiceChallanDate: new Date().toISOString().split('T')[0],
+    receivingDate: new Date().toISOString().split('T')[0],
+    vehicleNo: '',
+    transporter: '',
+    totalBoxes: '',
+    gateCorrectionReason: '',
     inspectionDate: new Date().toISOString().split('T')[0],
     batchNo: '',
     invQuantity: 0,
@@ -1140,6 +1153,9 @@ export const QAView: React.FC = () => {
     setIqcFormError(null);
     setEditingAspectKey(null);
     setShowCapaFields(false);
+    setEditGateInIqcOpen(false);
+    setEditingIqcItemIds({});
+    setIqcGateEditFeedback(null);
 
     const cleanMaterialName = (name: string) => {
       if (!name) return '';
@@ -1182,6 +1198,7 @@ export const QAView: React.FC = () => {
         challanQty: itQty,
         actualQty: itQty,
         unit: item.unit || 'Pcs',
+        batchNo: item.batchNo || undefined,
         isReceived: true,
         condition: 'Intact & Clean' as const,
         shortageQty: 0,
@@ -1202,6 +1219,11 @@ export const QAView: React.FC = () => {
       partDescription: desc,
       invoiceChallanNo: inward.challanNo || 'CH-001',
       invoiceChallanDate: inward.challanDate || inward.date || new Date().toISOString().split('T')[0],
+      receivingDate: inward.receivingDate || inward.date || new Date().toISOString().split('T')[0],
+      vehicleNo: inward.vehicleNo || '',
+      transporter: inward.transporter || '',
+      totalBoxes: inward.totalBoxes || '',
+      gateCorrectionReason: '',
       inspectionDate: new Date().toISOString().split('T')[0],
       batchNo: inward.monthlyLotNo ? `${inward.monthlyLotNo} Lot` : `B-${cleanChallan}-${dateStr.slice(-4)}`,
       invQuantity: invQty,
@@ -1308,6 +1330,180 @@ export const QAView: React.FC = () => {
         status: isBatchRejected ? 'Rejected' : hasDiscrepancy ? 'Hold' : 'Accepted',
         aspects: updatedAspects
       };
+    });
+  };
+
+  const handleIqcItemMetaChange = (
+    itemId: string,
+    patch: Partial<Pick<IQCVerifiedItem, 'materialName' | 'itemCode' | 'challanQty' | 'unit' | 'batchNo'>>
+  ) => {
+    setMasterIqcForm(prev => {
+      const updatedItems = prev.verifiedItems.map(it => {
+        if (it.id !== itemId) return it;
+        const nextChallanQty =
+          patch.challanQty !== undefined ? Math.max(0, Math.floor(Number(patch.challanQty) || 0)) : it.challanQty;
+        const wasMatched = it.actualQty === it.challanQty;
+        const nextActual =
+          patch.challanQty !== undefined
+            ? wasMatched
+              ? nextChallanQty
+              : Math.min(it.actualQty, nextChallanQty)
+            : it.actualQty;
+        const nextShortage = Math.max(0, nextChallanQty - nextActual);
+        const nextSample = nextActual > 0 ? Math.min(it.sampleSize || 0, nextActual) : 0;
+        const nextReject = nextSample > 0 ? Math.min(it.rejectQty || 0, nextSample) : 0;
+        const nextPass = Math.max(0, nextSample - nextReject);
+        const nextPct = nextSample > 0 ? Number(((nextReject / nextSample) * 100).toFixed(2)) : 0;
+
+        return {
+          ...it,
+          ...patch,
+          challanQty: nextChallanQty,
+          actualQty: nextActual,
+          shortageQty: nextShortage,
+          sampleSize: nextSample,
+          passQty: nextPass,
+          rejectQty: nextReject,
+          rejectionPercent: nextPct
+        };
+      });
+
+      const totalInv = updatedItems.reduce((acc, it) => acc + (Number(it.challanQty) || 0), 0);
+      const totalActual = updatedItems.reduce((acc, it) => acc + (Number(it.actualQty) || 0), 0);
+      const totalShortage = updatedItems.reduce((acc, it) => acc + (Number(it.shortageQty) || 0), 0);
+      const distinctUnits = Array.from(new Set(updatedItems.map(i => i.unit).filter(Boolean)));
+      const nextUom = distinctUnits.length === 1 ? distinctUnits[0] : prev.uom;
+      const itemCodesSummary = Array.from(new Set(updatedItems.map(i => (i.itemCode || '').trim()).filter(Boolean))).join(', ');
+      const descSummary = updatedItems.map(i => `${i.materialName} (${i.challanQty} ${i.unit})`).join(', ');
+      const hasDiscrepancy = totalShortage > 0 || updatedItems.some(it => !it.isReceived);
+
+      return {
+        ...prev,
+        verifiedItems: updatedItems,
+        invQuantity: totalInv,
+        actualReceived: totalActual,
+        shortageQty: totalShortage,
+        hasDiscrepancy,
+        uom: nextUom,
+        partComponent: itemCodesSummary || prev.partComponent,
+        partDescription: descSummary || prev.partDescription
+      };
+    });
+  };
+
+  const handleItemUnitChange = (itemId: string, newUnit: string) => {
+    handleIqcItemMetaChange(itemId, { unit: newUnit });
+  };
+
+  const handleCancelIqcGateEdit = () => {
+    setEditGateInIqcOpen(false);
+    setEditingIqcItemIds({});
+    setIqcGateEditFeedback(null);
+    if (!selectedInwardForIqc) return;
+    const rawItems =
+      selectedInwardForIqc.items && selectedInwardForIqc.items.length > 0
+        ? selectedInwardForIqc.items
+        : [
+            {
+              id: '1',
+              itemCode: '',
+              materialName: selectedInwardForIqc.descriptionOfMaterial || 'Raw Substrates',
+              quantity: selectedInwardForIqc.totalQuantity || selectedInwardForIqc.quantity || 1,
+              unit: selectedInwardForIqc.unit || 'Pcs'
+            }
+          ];
+    setMasterIqcForm(prev => {
+      const restoredItems = prev.verifiedItems.map((vi, idx) => {
+        const src = rawItems.find(r => r.id && vi.id && r.id === vi.id) || rawItems[idx];
+        if (!src) return vi;
+        const cQty = Number(src.quantity) || vi.challanQty;
+        const aQty = Math.min(vi.actualQty, cQty);
+        return {
+          ...vi,
+          itemCode: src.itemCode || undefined,
+          materialName: src.materialName,
+          challanQty: cQty,
+          actualQty: aQty,
+          unit: src.unit || 'Pcs',
+          batchNo: src.batchNo || undefined,
+          shortageQty: Math.max(0, cQty - aQty)
+        };
+      });
+      const totalInv = restoredItems.reduce((s, it) => s + (Number(it.challanQty) || 0), 0);
+      const totalActual = restoredItems.reduce((s, it) => s + (Number(it.actualQty) || 0), 0);
+      const totalShort = restoredItems.reduce((s, it) => s + (Number(it.shortageQty) || 0), 0);
+      const distinctUnits = Array.from(new Set(restoredItems.map(i => i.unit).filter(Boolean)));
+      return {
+        ...prev,
+        vendorCustomer: selectedInwardForIqc.partyName || prev.vendorCustomer,
+        materialCategory: selectedInwardForIqc.materialCategory || prev.materialCategory,
+        invoiceChallanNo: selectedInwardForIqc.challanNo || prev.invoiceChallanNo,
+        invoiceChallanDate: selectedInwardForIqc.challanDate || selectedInwardForIqc.date || prev.invoiceChallanDate,
+        receivingDate: selectedInwardForIqc.receivingDate || selectedInwardForIqc.date || prev.receivingDate,
+        vehicleNo: selectedInwardForIqc.vehicleNo || '',
+        transporter: selectedInwardForIqc.transporter || '',
+        totalBoxes: selectedInwardForIqc.totalBoxes || '',
+        gateCorrectionReason: '',
+        verifiedItems: restoredItems,
+        invQuantity: totalInv,
+        actualReceived: totalActual,
+        shortageQty: totalShort,
+        uom: distinctUnits.length === 1 ? distinctUnits[0] : prev.uom
+      };
+    });
+  };
+
+  const handleSaveIqcGateCorrection = () => {
+    if (!selectedInwardForIqc) return;
+    if (!masterIqcForm.vendorCustomer.trim() || !masterIqcForm.invoiceChallanNo.trim()) {
+      setIqcGateEditFeedback({ ok: false, msg: 'Customer/Vendor Name aur Challan No zaroori hai.' });
+      return;
+    }
+    const res = correctMaterialInward({
+      targetStage: 'IQC',
+      inwardSrNo: selectedInwardForIqc.srNo,
+      partyName: masterIqcForm.vendorCustomer,
+      materialCategory: masterIqcForm.materialCategory,
+      challanNo: masterIqcForm.invoiceChallanNo,
+      challanDate: masterIqcForm.invoiceChallanDate,
+      receivingDate: masterIqcForm.receivingDate,
+      vehicleNo: masterIqcForm.vehicleNo || selectedInwardForIqc.vehicleNo || 'N/A',
+      transporter: masterIqcForm.transporter,
+      totalBoxes: masterIqcForm.totalBoxes,
+      items: masterIqcForm.verifiedItems.map(vi => ({
+        id: vi.id,
+        itemCode: vi.itemCode,
+        materialName: vi.materialName,
+        quantity: vi.challanQty,
+        unit: (vi.unit || 'Pcs') as InwardMaterialLineItem['unit'],
+        batchNo: vi.batchNo
+      })),
+      reason: masterIqcForm.gateCorrectionReason
+    });
+
+    if (!res.success || !res.updatedInward) {
+      setIqcGateEditFeedback({ ok: false, msg: res.error || 'Could not save Gate correction.' });
+      return;
+    }
+
+    setSelectedInwardForIqc(res.updatedInward);
+    setEditGateInIqcOpen(false);
+    setEditingIqcItemIds({});
+    setMasterIqcForm(prev => ({
+      ...prev,
+      vendorCustomer: res.updatedInward!.partyName,
+      materialCategory: res.updatedInward!.materialCategory,
+      invoiceChallanNo: res.updatedInward!.challanNo,
+      invoiceChallanDate: res.updatedInward!.challanDate || prev.invoiceChallanDate,
+      receivingDate: res.updatedInward!.receivingDate || prev.receivingDate,
+      vehicleNo: res.updatedInward!.vehicleNo,
+      transporter: res.updatedInward!.transporter || '',
+      totalBoxes: res.updatedInward!.totalBoxes || '',
+      gateCorrectionReason: ''
+    }));
+    setIqcGateEditFeedback({
+      ok: true,
+      msg: 'IQC Gate correction saved, synced to Gate Inward, logged in Audit History, and locked (1/1 Used).'
     });
   };
 
@@ -1488,6 +1684,10 @@ export const QAView: React.FC = () => {
       partDescription: masterIqcForm.partDescription,
       invoiceChallanNo: masterIqcForm.invoiceChallanNo,
       invoiceChallanDate: masterIqcForm.invoiceChallanDate,
+      receivingDate: masterIqcForm.receivingDate,
+      vehicleNo: masterIqcForm.vehicleNo,
+      transporter: masterIqcForm.transporter,
+      totalBoxes: masterIqcForm.totalBoxes,
       batchNo: masterIqcForm.batchNo,
       invQuantity: masterIqcForm.invQuantity,
       totalQty: masterIqcForm.invQuantity,
@@ -1499,7 +1699,7 @@ export const QAView: React.FC = () => {
       materialCategory: masterIqcForm.materialCategory,
       hasDiscrepancy: masterIqcForm.hasDiscrepancy,
       discrepancyReportedToProductionManager: masterIqcForm.discrepancyReportedToProductionManager,
-      productionManagerNote: masterIqcForm.productionManagerNote,
+      productionManagerNote: masterIqcForm.gateCorrectionReason.trim() || masterIqcForm.productionManagerNote,
       items: normalizedItems,
       aspects: masterIqcForm.aspects,
       sampleSize: masterIqcForm.sampleSize,
@@ -2341,7 +2541,7 @@ export const QAView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[20%]">INWARD REF</th>
                       <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[30%]">SUPPLIER / PARTY</th>
+                      <th className="py-2.5 px-3 w-[30%]">CUSTOMER / VENDOR</th>
                       <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                     </tr>
@@ -2390,6 +2590,24 @@ export const QAView: React.FC = () => {
                                 <ShieldCheck className="w-3.5 h-3.5 text-[#8a6521]" />
                                 <span>Inspect</span>
                               </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'INWARD',
+                                      key: inw.srNo,
+                                      entityLabel: 'Gate Inward Entry',
+                                      title: `Delete Gate Inward ${inw.srNo}`,
+                                      cascadeItems: ['Linked IQC Reports', 'GRNs & Stock Batches', 'Priorities, Job Cards & Downstream Steps']
+                                    })
+                                  }
+                                  className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                  title="Super Admin Cascade Delete Inward"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -2456,6 +2674,24 @@ export const QAView: React.FC = () => {
                             <ShieldCheck className="w-3.5 h-3.5 text-[#8a6521]" />
                             <span>Inspect</span>
                           </button>
+                          {currentUser.role === 'SUPER_ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'INWARD',
+                                  key: inw.srNo,
+                                  entityLabel: 'Gate Inward Entry',
+                                  title: `Delete Gate Inward ${inw.srNo}`,
+                                  cascadeItems: ['Linked IQC Reports', 'GRNs & Stock Batches', 'Priorities, Job Cards & Downstream Steps']
+                                })
+                              }
+                              className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer active:scale-95"
+                              title="Super Admin Cascade Delete Inward"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -2527,17 +2763,42 @@ export const QAView: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markQaRecordSeen(`IQC_REP:${rec.reportNo}`);
-                                setSelectedIqcReportForView(rec);
-                              }}
-                              className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View Details</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`IQC_REP:${rec.reportNo}`);
+                                  setSelectedIqcReportForView(rec);
+                                }}
+                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'IQC',
+                                      key: rec.reportNo,
+                                      entityLabel: 'IQC Inspection Report',
+                                      title: `Delete IQC Report ${rec.reportNo}`,
+                                      cascadeItems: [
+                                        'Linked GRNs & Stock Batches',
+                                        'Priorities & Job Cards',
+                                        'FPA, IPQC, OQC, PDI & Packing',
+                                        'Resets Gate Inward to Pending IQC'
+                                      ]
+                                    })
+                                  }
+                                  className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                  title="Super Admin Cascade Delete IQC Report"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2586,17 +2847,42 @@ export const QAView: React.FC = () => {
                         <span className={`font-mono font-bold text-[11px] ${isRejected ? 'text-rose-700' : isAccepted ? 'text-[#8a6521]' : 'text-amber-800'}`}>
                           {rec.status}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            markQaRecordSeen(`IQC_REP:${rec.reportNo}`);
-                            setSelectedIqcReportForView(rec);
-                          }}
-                          className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                          <span>View Details</span>
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              markQaRecordSeen(`IQC_REP:${rec.reportNo}`);
+                              setSelectedIqcReportForView(rec);
+                            }}
+                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                          {currentUser.role === 'SUPER_ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'IQC',
+                                  key: rec.reportNo,
+                                  entityLabel: 'IQC Inspection Report',
+                                  title: `Delete IQC Report ${rec.reportNo}`,
+                                  cascadeItems: [
+                                    'Linked GRNs & Stock Batches',
+                                    'Priorities & Job Cards',
+                                    'FPA, IPQC, OQC, PDI & Packing',
+                                    'Resets Gate Inward to Pending IQC'
+                                  ]
+                                })
+                              }
+                              className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer active:scale-95"
+                              title="Super Admin Cascade Delete IQC Report"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
@@ -2674,7 +2960,7 @@ export const QAView: React.FC = () => {
                         <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                           job.materialCategory === 'Party Material' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]' : 'bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4]'
                         }`}>
-                          {job.materialCategory}
+                          {formatMaterialOwnership(job.materialCategory)}
                         </span>
                       </div>
                       <h4 className="font-serif font-normal text-base text-[#17191c] mt-1">{job.partyName}</h4>
@@ -2907,7 +3193,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[20%]">JOB CARD NO</th>
                           <th className="py-2.5 px-2.5 w-[15%]">BOOTH / LINE</th>
-                          <th className="py-2.5 px-3 w-[27%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[27%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[13%] text-right">LOT QTY</th>
                           <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
                         </tr>
@@ -2957,6 +3243,24 @@ export const QAView: React.FC = () => {
                                     <Sparkles className="w-3.5 h-3.5 text-[#8a6521]" />
                                     <span>Inspect FPA</span>
                                   </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && job.jobCardNo && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'JOB_CARD',
+                                          key: job.jobCardNo,
+                                          entityLabel: 'Master Job Card',
+                                          title: `Delete Job Card ${job.jobCardNo}`,
+                                          cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete Job Card"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -3020,6 +3324,24 @@ export const QAView: React.FC = () => {
                                 <Sparkles className="w-3.5 h-3.5 text-[#8a6521]" />
                                 <span>Inspect FPA</span>
                               </button>
+                              {currentUser.role === 'SUPER_ADMIN' && job.jobCardNo && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'JOB_CARD',
+                                      key: job.jobCardNo,
+                                      entityLabel: 'Master Job Card',
+                                      title: `Delete Job Card ${job.jobCardNo}`,
+                                      cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete Job Card"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -3058,7 +3380,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[20%]">REPORT NO</th>
                           <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[14%] text-right">DELTA-E</th>
                           <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                         </tr>
@@ -3091,17 +3413,37 @@ export const QAView: React.FC = () => {
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    markQaRecordSeen(`FPA_REP:${fpa.reportNo}`);
-                                    setSelectedFpaToView(fpa);
-                                  }}
-                                  className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                  <span>View Details</span>
-                                </button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`FPA_REP:${fpa.reportNo}`);
+                                      setSelectedFpaToView(fpa);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span>View Details</span>
+                                  </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && fpa.reportNo && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'FPA',
+                                          key: fpa.reportNo,
+                                          entityLabel: 'FPA Golden Gate',
+                                          title: `Delete FPA ${fpa.reportNo}`,
+                                          cascadeItems: ['FPA Record', 'Downstream IPQC, OQC, PDI & Packing Slips']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete FPA"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3145,17 +3487,37 @@ export const QAView: React.FC = () => {
                             <span className={`font-mono font-bold text-[11px] ${isApproved ? 'text-[#8a6521]' : 'text-rose-700'}`}>
                               {fpa.overallResult}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markQaRecordSeen(`FPA_REP:${fpa.reportNo}`);
-                                setSelectedFpaToView(fpa);
-                              }}
-                              className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View Details</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`FPA_REP:${fpa.reportNo}`);
+                                  setSelectedFpaToView(fpa);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                              {currentUser.role === 'SUPER_ADMIN' && fpa.reportNo && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'FPA',
+                                      key: fpa.reportNo,
+                                      entityLabel: 'FPA Golden Gate',
+                                      title: `Delete FPA ${fpa.reportNo}`,
+                                      cascadeItems: ['FPA Record', 'Downstream IPQC, OQC, PDI & Packing Slips']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete FPA"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -3199,7 +3561,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[20%]">JOB CARD NO</th>
                           <th className="py-2.5 px-2.5 w-[15%]">CURRENT SLOT</th>
-                          <th className="py-2.5 px-3 w-[27%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[27%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[14%] text-right">OUTPUT</th>
                           <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                         </tr>
@@ -3288,6 +3650,24 @@ export const QAView: React.FC = () => {
                                       title="Download Latest IPQC Report PDF"
                                     >
                                       <Download className="w-3.5 h-3.5 text-[#c09748]" />
+                                    </button>
+                                  )}
+                                  {currentUser.role === 'SUPER_ADMIN' && job.jobCardNo && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'JOB_CARD',
+                                          key: job.jobCardNo,
+                                          entityLabel: 'Master Job Card',
+                                          title: `Delete Job Card ${job.jobCardNo}`,
+                                          cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete Job Card"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
                                     </button>
                                   )}
                                 </div>
@@ -3379,6 +3759,24 @@ export const QAView: React.FC = () => {
                                   <Download className="w-3.5 h-3.5 text-[#c09748]" />
                                 </button>
                               )}
+                              {currentUser.role === 'SUPER_ADMIN' && job.jobCardNo && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'JOB_CARD',
+                                      key: job.jobCardNo,
+                                      entityLabel: 'Master Job Card',
+                                      title: `Delete Job Card ${job.jobCardNo}`,
+                                      cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete Job Card"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -3417,7 +3815,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[20%]">JOB CARD NO</th>
                           <th className="py-2.5 px-2.5 w-[13%]">LATEST DATE</th>
-                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[14%] text-right">AUDITS</th>
                           <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                         </tr>
@@ -3443,17 +3841,48 @@ export const QAView: React.FC = () => {
                                 {item.reports.length} {item.reports.length === 1 ? 'Slot' : 'Slots'}
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    markQaRecordSeen(`IPQC_GRP:${item.jobCardNo}`);
-                                    setSelectedJcForCompletedIpqcModal(item);
-                                  }}
-                                  className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                  <span>View Details</span>
-                                </button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`IPQC_GRP:${item.jobCardNo}`);
+                                      setSelectedJcForCompletedIpqcModal(item);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span>View Details</span>
+                                  </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && item.reports.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const single = item.reports.length === 1;
+                                        openSuperAdminDeleteConfirm(
+                                          single
+                                            ? {
+                                                entityType: 'IPQC',
+                                                key: item.reports[0].reportNo,
+                                                entityLabel: 'IPQC Report',
+                                                title: `Delete IPQC Report ${item.reports[0].reportNo}`,
+                                                cascadeItems: ['IPQC Report', 'Downstream OQC / PDI & Packing Slips on Job Card']
+                                              }
+                                            : {
+                                                entityType: 'JOB_CARD',
+                                                key: item.jobCardNo,
+                                                entityLabel: 'Job Card & All IPQC Slots',
+                                                title: `Delete Job Card ${item.jobCardNo} (${item.reports.length} IPQC Slots)`,
+                                                cascadeItems: ['Master Job Card & All IPQC Reports', 'Downstream OQC, PDI, Packing & Billing']
+                                              }
+                                        );
+                                      }}
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title={item.reports.length === 1 ? 'Super Admin Delete IPQC Report' : 'Super Admin Cascade Delete Job Card & All IPQC Slots'}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3492,17 +3921,48 @@ export const QAView: React.FC = () => {
 
                           <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                             <span className="text-[11px] text-[#777b86] truncate">{item.painter || 'Floor Painter'}</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markQaRecordSeen(`IPQC_GRP:${item.jobCardNo}`);
-                                setSelectedJcForCompletedIpqcModal(item);
-                              }}
-                              className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View Details</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`IPQC_GRP:${item.jobCardNo}`);
+                                  setSelectedJcForCompletedIpqcModal(item);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                              {currentUser.role === 'SUPER_ADMIN' && item.reports.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const single = item.reports.length === 1;
+                                    openSuperAdminDeleteConfirm(
+                                      single
+                                        ? {
+                                            entityType: 'IPQC',
+                                            key: item.reports[0].reportNo,
+                                            entityLabel: 'IPQC Report',
+                                            title: `Delete IPQC Report ${item.reports[0].reportNo}`,
+                                            cascadeItems: ['IPQC Report', 'Downstream OQC / PDI & Packing Slips on Job Card']
+                                          }
+                                        : {
+                                            entityType: 'JOB_CARD',
+                                            key: item.jobCardNo,
+                                            entityLabel: 'Job Card & All IPQC Slots',
+                                            title: `Delete Job Card ${item.jobCardNo} (${item.reports.length} IPQC Slots)`,
+                                            cascadeItems: ['Master Job Card & All IPQC Reports', 'Downstream OQC, PDI, Packing & Billing']
+                                          }
+                                    );
+                                  }}
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title={item.reports.length === 1 ? 'Super Admin Delete IPQC Report' : 'Super Admin Cascade Delete Job Card & All IPQC Slots'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -3563,7 +4023,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[19%]">JOB CARD NO</th>
                           <th className="py-2.5 px-2.5 w-[15%]">MODELS</th>
-                          <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[28%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[15%] text-right">READY QTY</th>
                           <th className="py-2.5 px-3 w-[23%] text-right">ACTION</th>
                         </tr>
@@ -3589,18 +4049,38 @@ export const QAView: React.FC = () => {
                                 {group.totalReady.toLocaleString('en-IN')} Pcs
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    markQaRecordSeen(`OQC_LOT:${group.jobCardNo}`);
-                                    setOqcBatchStep(1);
-                                    setActiveOqcGroupJcNo(group.jobCardNo);
-                                  }}
-                                  className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                                >
-                                  <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                                  <span>Inspect / OQC</span>
-                                </button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`OQC_LOT:${group.jobCardNo}`);
+                                      setOqcBatchStep(1);
+                                      setActiveOqcGroupJcNo(group.jobCardNo);
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                                  >
+                                    <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span>Inspect / OQC</span>
+                                  </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && group.jobCardNo && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'JOB_CARD',
+                                          key: group.jobCardNo,
+                                          entityLabel: 'Master Job Card',
+                                          title: `Delete Job Card ${group.jobCardNo}`,
+                                          cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete Job Card"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3642,18 +4122,38 @@ export const QAView: React.FC = () => {
 
                           <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                             <span className="text-[11px] text-[#777b86] truncate">Ready for Outgoing QA</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markQaRecordSeen(`OQC_LOT:${group.jobCardNo}`);
-                                setOqcBatchStep(1);
-                                setActiveOqcGroupJcNo(group.jobCardNo);
-                              }}
-                              className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>Inspect / OQC</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`OQC_LOT:${group.jobCardNo}`);
+                                  setOqcBatchStep(1);
+                                  setActiveOqcGroupJcNo(group.jobCardNo);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Inspect / OQC</span>
+                              </button>
+                              {currentUser.role === 'SUPER_ADMIN' && group.jobCardNo && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'JOB_CARD',
+                                      key: group.jobCardNo,
+                                      entityLabel: 'Master Job Card',
+                                      title: `Delete Job Card ${group.jobCardNo}`,
+                                      cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete Job Card"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -4394,7 +4894,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[19%]">REPORT NO</th>
                           <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                          <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[28%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[13%] text-right">PASSED QTY</th>
                           <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
                         </tr>
@@ -4444,6 +4944,24 @@ export const QAView: React.FC = () => {
                                     <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                     <span>View Details</span>
                                   </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'OQC_RELEASE',
+                                          key: rel.releaseId,
+                                          entityLabel: 'OQC Release',
+                                          title: `Delete OQC Release ${rel.releaseId}`,
+                                          cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete OQC Release"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -4514,6 +5032,24 @@ export const QAView: React.FC = () => {
                                 <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                 <span>View Details</span>
                               </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'OQC_RELEASE',
+                                      key: rel.releaseId,
+                                      entityLabel: 'OQC Release',
+                                      title: `Delete OQC Release ${rel.releaseId}`,
+                                      cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete OQC Release"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -4558,7 +5094,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[20%]">RELEASE ID</th>
                           <th className="py-2.5 px-2.5 w-[13%]">CARTONS</th>
-                          <th className="py-2.5 px-3 w-[29%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[29%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[13%] text-right">PACKED QTY</th>
                           <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
                         </tr>
@@ -4609,6 +5145,24 @@ export const QAView: React.FC = () => {
                                     <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
                                     <span>Perform PDI</span>
                                   </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'OQC_RELEASE',
+                                          key: rel.releaseId,
+                                          entityLabel: 'PDI Staged Consignment',
+                                          title: `Delete Staged Release ${rel.releaseId}`,
+                                          cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete Release"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -4671,6 +5225,24 @@ export const QAView: React.FC = () => {
                                 <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
                                 <span>Perform PDI</span>
                               </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'OQC_RELEASE',
+                                      key: rel.releaseId,
+                                      entityLabel: 'PDI Staged Consignment',
+                                      title: `Delete Staged Release ${rel.releaseId}`,
+                                      cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete Release"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -4709,7 +5281,7 @@ export const QAView: React.FC = () => {
                         <tr>
                           <th className="py-2.5 px-3 w-[20%]">PDI CERT NO</th>
                           <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER / PARTY</th>
+                          <th className="py-2.5 px-3 w-[32%]">CUSTOMER</th>
                           <th className="py-2.5 px-2.5 w-[14%] text-right">DISPATCH QTY</th>
                           <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
                         </tr>
@@ -4735,17 +5307,37 @@ export const QAView: React.FC = () => {
                                 {Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs
                               </td>
                               <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    markQaRecordSeen(`PDI_CLR:${rel.releaseId}`);
-                                    setSelectedPdiToView(rel);
-                                  }}
-                                  className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                  <span>View Details</span>
-                                </button>
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      markQaRecordSeen(`PDI_CLR:${rel.releaseId}`);
+                                      setSelectedPdiToView(rel);
+                                    }}
+                                    className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
+                                  >
+                                    <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                    <span>View Details</span>
+                                  </button>
+                                  {currentUser.role === 'SUPER_ADMIN' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        openSuperAdminDeleteConfirm({
+                                          entityType: 'OQC_RELEASE',
+                                          key: rel.releaseId,
+                                          entityLabel: 'PDI Release',
+                                          title: `Delete PDI Release ${rel.pdiReportNo || rel.releaseId}`,
+                                          cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                        })
+                                      }
+                                      className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                      title="Super Admin Cascade Delete PDI Release"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -4785,17 +5377,37 @@ export const QAView: React.FC = () => {
 
                           <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                             <span className="font-mono font-bold text-[11px] text-[#8a6521]">Cleared for Invoicing</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                markQaRecordSeen(`PDI_CLR:${rel.releaseId}`);
-                                setSelectedPdiToView(rel);
-                              }}
-                              className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>View Details</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markQaRecordSeen(`PDI_CLR:${rel.releaseId}`);
+                                  setSelectedPdiToView(rel);
+                                }}
+                                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'OQC_RELEASE',
+                                      key: rel.releaseId,
+                                      entityLabel: 'PDI Release',
+                                      title: `Delete PDI Release ${rel.pdiReportNo || rel.releaseId}`,
+                                      cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                    })
+                                  }
+                                  className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title="Super Admin Cascade Delete PDI Release"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -4817,7 +5429,7 @@ export const QAView: React.FC = () => {
             <div className="flex justify-between items-center pb-3 border-b border-[#ececec]">
               <div>
                 <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">New IQC Substrate Inspection (PK-STR-IQC-001)</h3>
-                <p className="text-[11px] sm:text-[11px] text-[#777b86]">Select Party Name / WO to auto-fill all substrate details below</p>
+                <p className="text-[11px] sm:text-[11px] text-[#777b86]">Select Customer / Vendor or WO to auto-fill all substrate details below</p>
               </div>
               <button onClick={() => setShowIqcModal(false)} className="text-[#979799] hover:text-[#17191c] cursor-pointer p-1">
                 <X className="w-5 h-5" />
@@ -4825,17 +5437,17 @@ export const QAView: React.FC = () => {
             </div>
 
             <form onSubmit={handleIqcSubmit} className="space-y-3 sm:space-y-4">
-              {/* SMART PARTY / WORK ORDER DROPDOWN AUTO-FILL */}
+              {/* SMART CUSTOMER / WORK ORDER DROPDOWN AUTO-FILL */}
               <div className="p-3 bg-[#faf3e0]/50 rounded-[14px] border border-[#f4e5be] space-y-1.5">
                 <label className="block text-[#8a6521] font-bold text-xs flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#c09748]" />
-                  Select Party Name / Active Work Order (Auto-Fill Details):
+                  Select Customer / Vendor or Active Work Order (Auto-Fill Details):
                 </label>
                 <select
                   onChange={e => selectOrderForIqc(e.target.value)}
                   className="w-full p-2.5 rounded-[12px] border border-[#f4e5be] bg-white font-medium text-xs text-[#17191c] cursor-pointer focus:outline-none"
                 >
-                  <option value="">-- Choose Party / WO to Auto-Populate Form --</option>
+                  <option value="">-- Choose Customer / WO to Auto-Populate Form --</option>
                   {availableOrders.map(o => (
                     <option key={o.jobCardNo} value={o.jobCardNo}>
                       {o.customer} • {o.woNo} ({o.partCode} - {o.color})
@@ -5012,7 +5624,7 @@ export const QAView: React.FC = () => {
                   options={universalJobs.map(j => ({
                     value: j.jobId,
                     label: `${j.jobId} • ${j.partyName} (${j.materialDescription})`,
-                    badge: j.materialCategory,
+                    badge: formatMaterialOwnership(j.materialCategory),
                     badgeColor: j.materialCategory === 'Party Material' ? 'gold' : 'neutral'
                   }))}
                   value={uniIqcForm.jobId}
@@ -5035,8 +5647,8 @@ export const QAView: React.FC = () => {
                   <QCBusinessDetailsCard
                     heroFields={[
                       { label: 'Universal Job ID', value: selectedUniJob.jobId, mono: true, tone: 'gold' },
-                      { label: 'Party / Customer', value: selectedUniJob.partyName },
-                      { label: 'Category', value: selectedUniJob.materialCategory, tone: 'gold' },
+                      { label: selectedUniJob.materialCategory === 'Internal Company' ? 'Vendor' : 'Customer', value: selectedUniJob.partyName },
+                      { label: 'Category', value: formatMaterialOwnership(selectedUniJob.materialCategory), tone: 'gold' },
                       { label: 'Current Stage', value: selectedUniJob.stage }
                     ]}
                     detailFields={[
@@ -5146,8 +5758,8 @@ export const QAView: React.FC = () => {
                   <QCBusinessDetailsCard
                     heroFields={[
                       { label: 'Universal Job ID', value: selectedUniJob.jobId, mono: true, tone: 'gold' },
-                      { label: 'Party / Customer', value: selectedUniJob.partyName },
-                      { label: 'Category', value: selectedUniJob.materialCategory, tone: 'gold' },
+                      { label: selectedUniJob.materialCategory === 'Internal Company' ? 'Vendor' : 'Customer', value: selectedUniJob.partyName },
+                      { label: 'Category', value: formatMaterialOwnership(selectedUniJob.materialCategory), tone: 'gold' },
                       { label: 'Current Stage', value: selectedUniJob.stage }
                     ]}
                     detailFields={[
@@ -5323,36 +5935,219 @@ export const QAView: React.FC = () => {
                 {/* ============================================================== */}
                 {/* STEP 1: CONTEXT, INSPECTION DATE & DYNAMIC QUALITY ASPECTS     */}
                 {/* ============================================================== */}
-                {iqcModalStep === 1 && (
+                {iqcModalStep === 1 && (() => {
+                  const iqcEditAccess = selectedInwardForIqc
+                    ? getInwardCorrectionAccess(currentUser.role, {
+                        stage: 'IQC',
+                        iqcCompleted: false,
+                        hasGrn: Boolean(selectedInwardForIqc.grnNo && !selectedInwardForIqc.grnNo.includes('Pending')),
+                        gateCorrectionUsed: selectedInwardForIqc.gateCorrectionUsed,
+                        gateCorrectionCount: selectedInwardForIqc.gateCorrectionCount,
+                        iqcCorrectionCount: selectedInwardForIqc.iqcCorrectionCount
+                      })
+                    : { allowed: false, isOneTimeGateFix: false, usedCount: 0, maxCount: 1, remainingCount: 0, reasonIfLocked: 'No linked Inward' };
+
+                  return (
                   <div className="space-y-4 animate-in fade-in duration-150">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-semibold text-[#777b86]">
+                          {iqcEditAccess.allowed
+                            ? `IQC Stage Correction (${iqcEditAccess.remainingCount}/${iqcEditAccess.maxCount} Chance Left) — submit par Gate Inward auto-sync hoga.`
+                            : iqcEditAccess.reasonIfLocked}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                          {iqcEditAccess.usedCount}/{iqcEditAccess.maxCount} Used
+                        </span>
+                      </div>
+                      {iqcEditAccess.allowed && !editGateInIqcOpen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIqcGateEditFeedback(null);
+                            setEditGateInIqcOpen(true);
+                          }}
+                          className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer flex items-center gap-1.5 shrink-0"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Correct Gate Info ({iqcEditAccess.remainingCount}/{iqcEditAccess.maxCount})</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {iqcGateEditFeedback && (
+                      <div
+                        className={`text-[11px] px-3 py-2 rounded-[12px] border ${
+                          iqcGateEditFeedback.ok
+                            ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
+                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                        }`}
+                      >
+                        {iqcGateEditFeedback.msg}
+                      </div>
+                    )}
+
+                    {editGateInIqcOpen && iqcEditAccess.allowed && (
+                      <div className="p-3.5 rounded-[18px] bg-[#fafafb] border border-[#f4e5be] space-y-2.5 animate-in fade-in duration-150">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#8a6521]">
+                            Correct Gate Header Details (Syncs to Gate Inward &amp; Audit History)
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                          <div className="sm:col-span-4 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Ownership *</label>
+                            <div className="grid grid-cols-2 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-9">
+                              {(
+                                [
+                                  { value: 'Party Material', label: 'Customer' },
+                                  { value: 'Internal Company', label: 'Vendor' }
+                                ] as const
+                              ).map(opt => {
+                                const active = masterIqcForm.materialCategory === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => setMasterIqcForm(prev => ({ ...prev, materialCategory: opt.value }))}
+                                    className={`rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                      active ? 'bg-white text-[#17191c] shadow-2xs' : 'text-[#777b86]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div className="sm:col-span-5 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
+                              {masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Name *' : 'Customer Name *'}
+                            </label>
+                            <input
+                              type="text"
+                              value={masterIqcForm.vendorCustomer}
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, vendorCustomer: e.target.value }))}
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Challan / Invoice No *</label>
+                            <input
+                              type="text"
+                              value={masterIqcForm.invoiceChallanNo}
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, invoiceChallanNo: e.target.value }))}
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Challan Date</label>
+                            <PaintkingDatePicker
+                              value={masterIqcForm.invoiceChallanDate}
+                              onChange={val => setMasterIqcForm(prev => ({ ...prev, invoiceChallanDate: val }))}
+                              placeholder="DD-MM-YYYY"
+                            />
+                          </div>
+                          <div className="sm:col-span-3 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Receiving Date</label>
+                            <PaintkingDatePicker
+                              value={masterIqcForm.receivingDate}
+                              onChange={val => setMasterIqcForm(prev => ({ ...prev, receivingDate: val }))}
+                              placeholder="DD-MM-YYYY"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Vehicle No</label>
+                            <input
+                              type="text"
+                              value={masterIqcForm.vehicleNo}
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, vehicleNo: e.target.value.toUpperCase() }))}
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono uppercase text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Transporter</label>
+                            <input
+                              type="text"
+                              value={masterIqcForm.transporter}
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, transporter: e.target.value }))}
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Total Boxes</label>
+                            <input
+                              type="text"
+                              value={masterIqcForm.totalBoxes}
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, totalBoxes: e.target.value }))}
+                              placeholder="e.g. 5 Cartons"
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                          <div className="sm:col-span-7 space-y-1">
+                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Correction Reason (Audit Log) *</label>
+                            <input
+                              type="text"
+                              value={masterIqcForm.gateCorrectionReason}
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, gateCorrectionReason: e.target.value }))}
+                              placeholder="e.g. Gate entered wrong Challan No / Vehicle / Customer..."
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                          <div className="sm:col-span-5 flex items-end justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={handleCancelIqcGateEdit}
+                              className="h-9 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-[#f2f2f3] text-[#777b86] text-xs font-semibold cursor-pointer transition"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleSaveIqcGateCorrection}
+                              className="h-9 px-4 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer transition"
+                            >
+                              Save &amp; Lock (1/1)
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
                     <QCBusinessDetailsCard
                       heroFields={[
                         { label: 'Inspection Date', value: masterIqcForm.inspectionDate ? formatDateDDMMYYYY(masterIqcForm.inspectionDate) : 'N/A', mono: true, tone: 'gold' },
                         { label: 'Challan / Invoice No', value: masterIqcForm.invoiceChallanNo, mono: true },
-                        { label: masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name', value: masterIqcForm.vendorCustomer },
-                        { label: 'Vehicle / Plant', value: selectedInwardForIqc?.vehicleNo || (activePlant === 'ALL' ? selectedInwardForIqc?.plant : activePlant), mono: true, tone: 'gold' }
+                        { label: masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Customer Name', value: masterIqcForm.vendorCustomer },
+                        { label: 'Vehicle / Plant', value: masterIqcForm.vehicleNo || selectedInwardForIqc?.vehicleNo || (activePlant === 'ALL' ? selectedInwardForIqc?.plant : activePlant), mono: true, tone: 'gold' }
                       ]}
                       detailFields={[
                         { label: 'IQC Report No', value: masterIqcForm.reportNo, mono: true, gold: true },
                         { label: 'Inward Ref', value: masterIqcForm.inwardSrNo, mono: true },
-                        { label: masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Party Batch / Lot', value: masterIqcForm.batchNo, mono: true, gold: Boolean(masterIqcForm.batchNo) },
-                        { label: 'Ownership', value: masterIqcForm.materialCategory, gold: masterIqcForm.materialCategory === 'Party Material' },
+                        { label: masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Customer Batch / Lot', value: masterIqcForm.batchNo, mono: true, gold: Boolean(masterIqcForm.batchNo) },
+                        { label: 'Ownership', value: formatMaterialOwnership(masterIqcForm.materialCategory), gold: masterIqcForm.materialCategory === 'Party Material' },
                         {
                           label: 'Total Boxes',
-                          value: selectedInwardForIqc?.totalBoxes
-                            ? (/box|carton|pkt|bag/i.test(selectedInwardForIqc.totalBoxes)
-                                ? selectedInwardForIqc.totalBoxes
-                                : `${selectedInwardForIqc.totalBoxes} Boxes`)
+                          value: masterIqcForm.totalBoxes
+                            ? (/box|carton|pkt|bag/i.test(masterIqcForm.totalBoxes)
+                                ? masterIqcForm.totalBoxes
+                                : `${masterIqcForm.totalBoxes} Boxes`)
                             : `${masterIqcForm.verifiedItems.length} Line Item(s)`,
                           mono: true
                         },
                         { label: 'Challan Date', value: masterIqcForm.invoiceChallanDate ? formatDateDDMMYYYY(masterIqcForm.invoiceChallanDate) : 'N/A', mono: true },
+                        { label: 'Receiving Date', value: masterIqcForm.receivingDate ? formatDateDDMMYYYY(masterIqcForm.receivingDate) : 'N/A', mono: true },
                         { label: 'Challan Quantity', value: `${masterIqcForm.invQuantity.toLocaleString('en-IN')} ${masterIqcForm.uom}`, mono: true, gold: true },
-                        { label: 'Transporter', value: selectedInwardForIqc?.transporter }
+                        { label: 'Transporter', value: masterIqcForm.transporter || selectedInwardForIqc?.transporter }
                       ]}
                     />
 
                     {renderIqcMaterialLineItemsTable(masterIqcForm.verifiedItems)}
+
+                    <InwardCorrectionHistoryPanel
+                      originalSnapshot={selectedInwardForIqc?.originalSnapshot}
+                      correctionHistory={selectedInwardForIqc?.correctionHistory}
+                    />
 
                     {/* Unified Editorial Checklist Card (Toolbar + Quick Presets + Checklist Rows) */}
                     {(() => {
@@ -5643,12 +6438,23 @@ export const QAView: React.FC = () => {
                       );
                     })()}
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* ============================================================== */}
                 {/* STEP 2: MANUAL SAMPLING, EXACT LOT COUNT, CAPA & DISPOSITION   */}
                 {/* ============================================================== */}
                 {iqcModalStep === 2 && (() => {
+                  const iqcEditAccess = selectedInwardForIqc
+                    ? getInwardCorrectionAccess(currentUser.role, {
+                        stage: 'IQC',
+                        iqcCompleted: false,
+                        hasGrn: Boolean(selectedInwardForIqc.grnNo && !selectedInwardForIqc.grnNo.includes('Pending')),
+                        gateCorrectionUsed: selectedInwardForIqc.gateCorrectionUsed,
+                        gateCorrectionCount: selectedInwardForIqc.gateCorrectionCount,
+                        iqcCorrectionCount: selectedInwardForIqc.iqcCorrectionCount
+                      })
+                    : { allowed: false, isOneTimeGateFix: false, usedCount: 0, maxCount: 1, remainingCount: 0 };
                   const needsCapa =
                     masterIqcForm.status !== 'Accepted' ||
                     masterIqcForm.rejectQty > 0 ||
@@ -5699,9 +6505,31 @@ export const QAView: React.FC = () => {
                                       {item.materialName}
                                     </h5>
                                   </div>
-                                  <span className="text-[11px] text-[#777b86]">
-                                    Challan Qty: <strong className="font-mono text-[#17191c]">{item.challanQty} {item.unit}</strong>
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-2 mt-1">
+                                    <span className="text-[11px] text-[#777b86]">
+                                      Challan Qty: <strong className="font-mono text-[#17191c]">{item.challanQty} {item.unit}</strong>
+                                    </span>
+                                    {iqcEditAccess.allowed ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setIqcGateEditFeedback(null);
+                                          setEditingIqcItemIds(prev => ({
+                                            ...prev,
+                                            [item.id]: !prev[item.id]
+                                          }));
+                                        }}
+                                        className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold cursor-pointer flex items-center gap-1 transition"
+                                      >
+                                        <Pencil className="w-2.5 h-2.5" />
+                                        <span>{editingIqcItemIds[item.id] ? 'Close Editor' : `Edit Item / Qty / Unit (${iqcEditAccess.remainingCount}/${iqcEditAccess.maxCount})`}</span>
+                                      </button>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded-full bg-[#f2f2f3] text-[#777b86] border border-[#dcdfe4] text-[10px] font-semibold">
+                                        Gate Data Locked ({iqcEditAccess.usedCount}/{iqcEditAccess.maxCount} Used)
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
 
@@ -5719,6 +6547,90 @@ export const QAView: React.FC = () => {
                                   : `${passQty}/${sampleSize} OK • ${rejectPercent}%`}
                               </span>
                             </div>
+
+                            {iqcEditAccess.allowed && editingIqcItemIds[item.id] && (
+                              <div className="px-3.5 py-3 bg-[#faf7ed] border-b border-[#f4e5be] space-y-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                  <div className="sm:col-span-4 space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a6521]">Material Name *</label>
+                                    <input
+                                      type="text"
+                                      value={item.materialName}
+                                      onChange={e => handleIqcItemMetaChange(item.id, { materialName: e.target.value })}
+                                      className="w-full h-8 px-2.5 bg-white border border-[#f4e5be] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-2 space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a6521]">Part Code</label>
+                                    <input
+                                      type="text"
+                                      value={item.itemCode || ''}
+                                      onChange={e => handleIqcItemMetaChange(item.id, { itemCode: e.target.value })}
+                                      placeholder="Code"
+                                      className="w-full h-8 px-2.5 bg-white border border-[#f4e5be] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-2 space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a6521]">Challan Qty *</label>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={item.challanQty || ''}
+                                      onChange={e => handleIqcItemMetaChange(item.id, { challanQty: Number(e.target.value) || 0 })}
+                                      className="w-full h-8 px-2.5 bg-white border border-[#f4e5be] rounded-[10px] text-xs font-mono font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-2 space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a6521]">Unit (UOM) *</label>
+                                    <PKDropdown
+                                      compact
+                                      value={item.unit || 'Pcs'}
+                                      onChange={val => handleItemUnitChange(item.id, val)}
+                                      options={PORTAL_UNIT_OPTIONS.map(u => ({ value: u, label: u }))}
+                                      placeholder="Unit"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-2 space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a6521]">Batch / Lot</label>
+                                    <input
+                                      type="text"
+                                      value={item.batchNo || ''}
+                                      onChange={e => handleIqcItemMetaChange(item.id, { batchNo: e.target.value })}
+                                      placeholder="Lot #"
+                                      className="w-full h-8 px-2.5 bg-white border border-[#f4e5be] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                                  <div className="sm:col-span-7 space-y-1">
+                                    <label className="text-[10px] font-bold uppercase tracking-wider text-[#8a6521]">Correction Reason (Audit Log) *</label>
+                                    <input
+                                      type="text"
+                                      value={masterIqcForm.gateCorrectionReason}
+                                      onChange={e => setMasterIqcForm(prev => ({ ...prev, gateCorrectionReason: e.target.value }))}
+                                      placeholder="e.g. Gate typed Litres instead of Pcs / Challan Qty 499->500"
+                                      className="w-full h-8 px-2.5 bg-white border border-[#f4e5be] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-5 flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={handleCancelIqcGateEdit}
+                                      className="h-8 px-3 rounded-full border border-[#dcdfe4] bg-white hover:bg-[#f2f2f3] text-[#777b86] text-[11px] font-semibold cursor-pointer transition"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={handleSaveIqcGateCorrection}
+                                      className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer transition"
+                                    >
+                                      Save &amp; Lock (1/1)
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
 
                             {/* Compact 3-Column Metric Row (No Redundant 4th Box) */}
                             <div className="p-3 sm:p-3.5 space-y-2.5">
@@ -5835,6 +6747,75 @@ export const QAView: React.FC = () => {
                         </div>
                       </div>
                     )}
+
+                    {iqcGateEditFeedback && (
+                      <div
+                        className={`text-[11px] px-3 py-2 rounded-[12px] border ${
+                          iqcGateEditFeedback.ok
+                            ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
+                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                        }`}
+                      >
+                        {iqcGateEditFeedback.msg}
+                      </div>
+                    )}
+
+                    <InwardCorrectionHistoryPanel
+                      originalSnapshot={selectedInwardForIqc?.originalSnapshot}
+                      correctionHistory={selectedInwardForIqc?.correctionHistory}
+                    />
+
+                    {/* Gate Inward Diff Summary (auto-detected when QA corrects any Gate entry mistake) */}
+                    {selectedInwardForIqc && (() => {
+                      const detectedDiffs = buildInwardFieldDiffs(selectedInwardForIqc, {
+                        partyName: masterIqcForm.vendorCustomer,
+                        materialCategory: masterIqcForm.materialCategory,
+                        challanNo: masterIqcForm.invoiceChallanNo,
+                        challanDate: masterIqcForm.invoiceChallanDate,
+                        receivingDate: masterIqcForm.receivingDate,
+                        vehicleNo: masterIqcForm.vehicleNo,
+                        transporter: masterIqcForm.transporter,
+                        totalBoxes: masterIqcForm.totalBoxes,
+                        items: masterIqcForm.verifiedItems.map(vi => ({
+                          id: vi.id,
+                          itemCode: vi.itemCode,
+                          materialName: vi.materialName,
+                          quantity: vi.challanQty,
+                          unit: (vi.unit || 'Pcs') as InwardMaterialLineItem['unit'],
+                          batchNo: vi.batchNo
+                        }))
+                      });
+                      if (detectedDiffs.length === 0) return null;
+                      return (
+                        <div className="p-3.5 rounded-[16px] bg-[#faf3e0]/60 border border-[#f4e5be] space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider">
+                              Gate Inward Corrections Detected ({detectedDiffs.length}) — Auto-Syncs on Submit
+                            </span>
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[#8a6521]">
+                              Saved with QA Name &amp; Time
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {detectedDiffs.map((d, i) => (
+                              <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[8px] bg-white border border-[#f4e5be] text-[10.5px]">
+                                <span className="text-[#777b86] font-semibold">{d.field}:</span>
+                                <span className="line-through text-rose-700 font-mono">{d.from}</span>
+                                <span className="text-[#979799]">&rarr;</span>
+                                <span className="font-bold text-[#17191c] font-mono">{d.to}</span>
+                              </span>
+                            ))}
+                          </div>
+                          <input
+                            type="text"
+                            value={masterIqcForm.gateCorrectionReason}
+                            onChange={e => setMasterIqcForm(prev => ({ ...prev, gateCorrectionReason: e.target.value }))}
+                            placeholder="Reason for Gate correction (e.g. Gate typed Litres instead of Pcs / Challan qty 499->500)..."
+                            className="w-full h-8.5 px-3 bg-white border border-[#f4e5be] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                          />
+                        </div>
+                      );
+                    })()}
 
                     {/* Modern Final Disposition, Smart Progressive CAPA & Sign-Off Card */}
                     <div className="rounded-[18px] bg-white border border-[#ececec] divide-y divide-[#f2f2f3] overflow-hidden">
@@ -6065,7 +7046,15 @@ export const QAView: React.FC = () => {
             statusBadge={{ label: rep.status, tone: statusTone }}
             badges={[
               { label: 'PK-QA-IQC-001 (Rev 00)', tone: 'neutral' },
-              { label: `${rep.plant} Unit`, tone: 'neutral' }
+              { label: `${rep.plant} Unit`, tone: 'neutral' },
+              ...(rep.correctionHistory && rep.correctionHistory.length > 0
+                ? [
+                    {
+                      label: `Gate Data Corrected (${rep.correctionHistory[rep.correctionHistory.length - 1].correctedBy})`,
+                      tone: 'gold' as const
+                    }
+                  ]
+                : [])
             ]}
             heroSlots={[
               {
@@ -6094,9 +7083,10 @@ export const QAView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: rep.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name', value: rep.vendorCustomer || rep.supplierCustomer || '-' },
+              { label: rep.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Customer Name', value: rep.vendorCustomer || rep.supplierCustomer || '-' },
               { label: 'Challan No.', value: rep.invoiceChallanNo || rep.challanNo || 'N/A', mono: true },
-              { label: rep.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Party Batch / Lot', value: rep.batchNo || 'N/A', mono: true, gold: Boolean(rep.batchNo) },
+              { label: 'Receiving Date', value: rep.receivingDate ? formatDateDDMMYYYY(rep.receivingDate) : formatDateDDMMYYYY(rep.date), mono: true },
+              { label: rep.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Customer Batch / Lot', value: rep.batchNo || 'N/A', mono: true, gold: Boolean(rep.batchNo) },
               { label: 'Box Condition', value: rep.boxCondition || 'Intact & Clean', tone: rep.boxCondition === 'Intact & Clean' ? 'gold' : 'amber' },
               { label: 'Adhesion & Colorimetry', value: `ΔE ${rep.deltaEValue || 0.42} • ASTM 5B Pass`, mono: true, tone: 'gold' },
               { label: 'Shortage / Rejects', value: (rep.shortageQty || 0) > 0 ? `-${rep.shortageQty} Short • ${rep.rejectQty || 0} Rej` : `0 Short • ${rep.rejectQty || 0} Rej`, mono: true, tone: (rep.shortageQty || 0) > 0 || (rep.rejectQty || 0) > 0 ? 'rose' : 'gold' }
@@ -6141,7 +7131,30 @@ export const QAView: React.FC = () => {
                 icon: <Printer className="w-3.5 h-3.5" />,
                 variant: 'secondary',
                 onClick: () => window.print()
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete IQC',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'IQC',
+                          key: rep.reportNo,
+                          entityLabel: 'IQC Inspection Report',
+                          title: `Delete IQC Report ${rep.reportNo}`,
+                          cascadeItems: [
+                            'Linked GRNs & Stock Batches',
+                            'Priorities & Job Cards',
+                            'FPA, IPQC, OQC, PDI & Packing',
+                            'Resets Gate Inward to Pending IQC'
+                          ],
+                          onAfterDelete: () => setSelectedIqcReportForView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           >
             <div className="space-y-3">
@@ -6176,7 +7189,15 @@ export const QAView: React.FC = () => {
                           shortageQty: rep.shortageQty || 0
                         }
                       ];
-                return renderIqcMaterialLineItemsTable(reportItems, { showVerification: true });
+                return (
+                  <>
+                    {renderIqcMaterialLineItemsTable(reportItems, { showVerification: true })}
+                    <InwardCorrectionHistoryPanel
+                      originalSnapshot={linkedInward?.originalSnapshot}
+                      correctionHistory={rep.correctionHistory || linkedInward?.correctionHistory}
+                    />
+                  </>
+                );
               })()}
 
               <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -6262,7 +7283,7 @@ export const QAView: React.FC = () => {
             statusBadge={{ label: 'Awaiting IQC', tone: 'amber' }}
             badges={[
               { label: `${inw.plant} Unit`, tone: 'neutral' },
-              { label: inw.materialCategory || 'Party Material', tone: 'neutral' }
+              { label: formatMaterialOwnership(inw.materialCategory), tone: 'neutral' }
             ]}
             heroSlots={[
               { label: 'Arrival Date', value: inw.receivingDate || inw.date ? formatDateDDMMYYYY(inw.receivingDate || inw.date) : '-', mono: true },
@@ -6272,7 +7293,7 @@ export const QAView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: inw.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name', value: inw.partyName },
+              { label: inw.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Customer Name', value: inw.partyName },
               { label: 'Monthly Lot', value: inw.monthlyLotNo ? `${inw.monthlyLotNo} Lot` : '-', mono: true, tone: inw.monthlyLotNo ? 'gold' : 'default' },
               { label: 'Transporter', value: inw.transporter || 'Direct' },
               {
@@ -6283,7 +7304,7 @@ export const QAView: React.FC = () => {
                 mono: true
               },
               { label: 'Gate Entry Time', value: inw.inTime || '-', mono: true },
-              { label: 'Ownership', value: inw.materialCategory || 'Party Material', tone: inw.materialCategory === 'Party Material' ? 'gold' : 'default' }
+              { label: 'Ownership', value: formatMaterialOwnership(inw.materialCategory), tone: inw.materialCategory === 'Party Material' ? 'gold' : 'default' }
             ]}
             tableTitle={`Material Line Items (${rawItems.length} ${rawItems.length === 1 ? 'Item' : 'Items'})`}
             columns={cols}
@@ -6298,9 +7319,32 @@ export const QAView: React.FC = () => {
                   setSelectedPendingInwardForView(null);
                   openMasterIqcForInward(inw);
                 }
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete Inward',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'INWARD',
+                          key: inw.srNo,
+                          entityLabel: 'Gate Inward Entry',
+                          title: `Delete Gate Inward ${inw.srNo}`,
+                          cascadeItems: ['Linked IQC Reports', 'GRNs & Stock Batches', 'Priorities, Job Cards & Downstream Steps'],
+                          onAfterDelete: () => setSelectedPendingInwardForView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
-          />
+          >
+            <InwardCorrectionHistoryPanel
+              originalSnapshot={inw.originalSnapshot}
+              correctionHistory={inw.correctionHistory}
+            />
+          </RecordDetailsModal>
         );
       })()}
 
@@ -6319,7 +7363,7 @@ export const QAView: React.FC = () => {
               { label: job.boothNo || 'Booth #1', tone: 'neutral' }
             ]}
             heroSlots={[
-              { label: 'Customer / Party', value: job.customer },
+              { label: 'Customer', value: job.customer },
               { label: 'Work Order', value: job.woNo || '-', mono: true },
               { label: 'Lot Quantity', value: `${Number(job.targetQty || 0).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' }
             ]}
@@ -6339,7 +7383,25 @@ export const QAView: React.FC = () => {
                   setSelectedJcForFpa(job);
                   setShowFpaModal(true);
                 }
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN' && job.jobCardNo
+                ? [
+                    {
+                      label: 'Delete Job Card',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'JOB_CARD',
+                          key: job.jobCardNo,
+                          entityLabel: 'Master Job Card',
+                          title: `Delete Job Card ${job.jobCardNo}`,
+                          cascadeItems: ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing'],
+                          onAfterDelete: () => setSelectedFpaJobForView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           />
         );
@@ -6360,7 +7422,7 @@ export const QAView: React.FC = () => {
               ...(grp.woNo ? [{ label: `WO: ${grp.woNo}`, tone: 'neutral' as const }] : [])
             ]}
             heroSlots={[
-              { label: 'Customer / Party', value: grp.customer },
+              { label: 'Customer', value: grp.customer },
               { label: 'Part & Code', value: grp.partDescription || grp.partCode || '-' },
               { label: 'Paint Shade', value: grp.color || 'Standard' },
               { label: 'Total Audits', value: `${grp.reports.length} Slot${grp.reports.length === 1 ? '' : 's'}`, mono: true, tone: 'gold' }
@@ -6453,6 +7515,28 @@ export const QAView: React.FC = () => {
                           >
                             <Download className="w-3 h-3 text-[#c09748]" />
                           </button>
+                          {currentUser.role === 'SUPER_ADMIN' && rep.reportNo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'IPQC',
+                                  key: rep.reportNo,
+                                  entityLabel: 'IPQC Report',
+                                  title: `Delete IPQC Report ${rep.reportNo}`,
+                                  cascadeItems: ['IPQC Report', 'Downstream OQC / PDI & Packing Slips on Job Card'],
+                                  onAfterDelete: () =>
+                                    setSelectedJcForCompletedIpqcModal(prev =>
+                                      prev ? { ...prev, reports: prev.reports.filter(r => r.reportNo !== rep.reportNo) } : null
+                                    )
+                                })
+                              }
+                              className="h-7 w-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 flex items-center justify-center cursor-pointer transition"
+                              title="Super Admin Delete IPQC Slot Report"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -6512,7 +7596,25 @@ export const QAView: React.FC = () => {
                     paintMixing,
                     activePlant
                   })
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete IPQC',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'IPQC',
+                          key: rep.reportNo,
+                          entityLabel: 'IPQC Report',
+                          title: `Delete IPQC Report ${rep.reportNo}`,
+                          cascadeItems: ['IPQC Report', 'Downstream OQC / PDI & Packing Slips on Job Card'],
+                          onAfterDelete: () => setSelectedReportToView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           >
             <div className="space-y-3">
@@ -6613,7 +7715,7 @@ export const QAView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: fpa.customer },
+              { label: 'Customer', value: fpa.customer },
               {
                 label: 'Part Code & Shade',
                 value: `${fpa.partCode} • ${fpa.color && !/multi-colour|painter-wise/i.test(fpa.color) ? fpa.color : 'N/A'}`
@@ -6641,7 +7743,25 @@ export const QAView: React.FC = () => {
                     paintMixing,
                     activePlant
                   })
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete FPA',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'FPA',
+                          key: fpa.reportNo,
+                          entityLabel: 'FPA Golden Gate',
+                          title: `Delete FPA ${fpa.reportNo}`,
+                          cascadeItems: ['FPA Record', 'Downstream IPQC, OQC, PDI & Packing Slips'],
+                          onAfterDelete: () => setSelectedFpaToView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           >
             <div className="space-y-3">
@@ -6772,7 +7892,7 @@ export const QAView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: rel.customer },
+              { label: 'Customer', value: rel.customer },
               { label: 'Part Code & Finish', value: `${rel.partCode} • ${rel.color}` },
               { label: 'PDI Staging', value: rel.pdiStatus || 'Ready for PDI', tone: 'gold' }
             ]}
@@ -6800,7 +7920,25 @@ export const QAView: React.FC = () => {
                 icon: <Download className="w-3.5 h-3.5" />,
                 variant: isSigned ? 'gold' : 'primary',
                 onClick: () => downloadStandardOqcPdf(rel)
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete OQC',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'OQC_RELEASE',
+                          key: rel.releaseId,
+                          entityLabel: 'OQC Release',
+                          title: `Delete OQC Release ${rel.releaseId}`,
+                          cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices'],
+                          onAfterDelete: () => setSelectedOqcToView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           >
             <div className="space-y-3">
@@ -6867,7 +8005,7 @@ export const QAView: React.FC = () => {
               { label: `WO: ${rel.woNo}`, tone: 'neutral' }
             ]}
             heroSlots={[
-              { label: 'Customer / Party', value: rel.customer },
+              { label: 'Customer', value: rel.customer },
               { label: 'Packed Qty', value: `${Number(rel.passedQty || 0).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' },
               { label: 'Est. Cartons', value: `${boxes} Boxes`, mono: true }
             ]}
@@ -6887,7 +8025,25 @@ export const QAView: React.FC = () => {
                   setSelectedReleaseForPdi(rel);
                   setShowPdiModal(true);
                 }
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete Release',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'OQC_RELEASE',
+                          key: rel.releaseId,
+                          entityLabel: 'PDI Staged Consignment',
+                          title: `Delete Staged Release ${rel.releaseId}`,
+                          cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices'],
+                          onAfterDelete: () => setSelectedPdiJobForView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           />
         );
@@ -6923,7 +8079,7 @@ export const QAView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: rel.customer },
+              { label: 'Customer', value: rel.customer },
               { label: 'Part & Finish', value: `${rel.partCode} (${rel.color})` },
               { label: 'Paint Batch', value: rel.paintBatchNumber || 'BAT-2609', mono: true },
               { label: 'Checked Samples', value: `${rel.pdiCheckedSample || 50} Pcs`, mono: true },
@@ -6940,7 +8096,25 @@ export const QAView: React.FC = () => {
                 icon: <Download className="w-3.5 h-3.5" />,
                 variant: 'gold',
                 onClick: () => downloadStandardPdiPdf(rel)
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete PDI',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'OQC_RELEASE',
+                          key: rel.releaseId,
+                          entityLabel: 'PDI Release',
+                          title: `Delete PDI Release ${rel.pdiReportNo || rel.releaseId}`,
+                          cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices'],
+                          onAfterDelete: () => setSelectedPdiToView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           >
             <div className="space-y-3">

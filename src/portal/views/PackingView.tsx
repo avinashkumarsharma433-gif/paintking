@@ -15,6 +15,7 @@ import {
   QrCode,
   Eye,
   Check,
+  Trash2,
   X
 } from 'lucide-react';
 import {
@@ -24,7 +25,7 @@ import {
   getCurrentBoxCounter,
   BoxLabelItem
 } from '../services/boxLabelPdfService';
-import { matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
 import { PDIModal } from '../components/PDIModal';
 import { downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { encodeQrMatrix, buildBoxQrPayload } from '../utils/qrCodeGenerator';
@@ -131,26 +132,48 @@ export const PackingView: React.FC = () => {
     packOqcClearedItem,
     updatePackingSlipBoxes,
     dispatchFgStockFromPacking,
+    openSuperAdminDeleteConfirm,
     activeSubTab: globalSubTab,
     setActiveSubTab: setGlobalSubTab
   } = usePortalStore();
 
   const { isUnread: isPkgRecordUnread, markSeen: markPkgRecordSeen } = useSeenRecords('packing', currentUser);
 
-  const [activeSubTab, setActiveSubTab] = useState<'oqc_queue' | 'fg_labels'>(() =>
-    globalSubTab === 'fg_labels' || globalSubTab === 'PACKING_SLIPS' || globalSubTab === 'TRACEABILITY' || globalSubTab === 'PALLET'
-      ? 'fg_labels'
-      : 'oqc_queue'
+  type PackingTabKey = 'oqc_queue' | 'fg_labels';
+  const allowedPackingTabs = useMemo(
+    () => getAllowedSubKeys(currentUser, 'packing') as PackingTabKey[],
+    [currentUser]
   );
-  useEffect(() => {
-    if (globalSubTab === 'fg_labels' || globalSubTab === 'PACKING_SLIPS' || globalSubTab === 'TRACEABILITY' || globalSubTab === 'PALLET') {
-      setActiveSubTab('fg_labels');
-    } else if (globalSubTab === 'oqc_queue') {
-      setActiveSubTab('oqc_queue');
-    }
-  }, [globalSubTab]);
+  const firstAllowedPackingTab: PackingTabKey = allowedPackingTabs[0] || 'oqc_queue';
 
-  const handleSelectPackingTab = (tab: 'oqc_queue' | 'fg_labels') => {
+  const [activeSubTab, setActiveSubTab] = useState<PackingTabKey>(() => {
+    const initialAllowed = getAllowedSubKeys(currentUser, 'packing') as PackingTabKey[];
+    const wantFg =
+      globalSubTab === 'fg_labels' ||
+      globalSubTab === 'PACKING_SLIPS' ||
+      globalSubTab === 'TRACEABILITY' ||
+      globalSubTab === 'PALLET';
+    if (wantFg && initialAllowed.includes('fg_labels')) return 'fg_labels';
+    if (globalSubTab === 'oqc_queue' && initialAllowed.includes('oqc_queue')) return 'oqc_queue';
+    return initialAllowed[0] || 'oqc_queue';
+  });
+  useEffect(() => {
+    const wantFg =
+      globalSubTab === 'fg_labels' ||
+      globalSubTab === 'PACKING_SLIPS' ||
+      globalSubTab === 'TRACEABILITY' ||
+      globalSubTab === 'PALLET';
+    if (wantFg && allowedPackingTabs.includes('fg_labels')) {
+      setActiveSubTab('fg_labels');
+    } else if (globalSubTab === 'oqc_queue' && allowedPackingTabs.includes('oqc_queue')) {
+      setActiveSubTab('oqc_queue');
+    } else if (allowedPackingTabs.length > 0 && !allowedPackingTabs.includes(activeSubTab)) {
+      setActiveSubTab(firstAllowedPackingTab);
+    }
+  }, [globalSubTab, allowedPackingTabs, firstAllowedPackingTab, activeSubTab]);
+
+  const handleSelectPackingTab = (tab: PackingTabKey) => {
+    if (!allowedPackingTabs.includes(tab)) return;
     setActiveSubTab(tab);
     setGlobalSubTab(tab);
   };
@@ -514,8 +537,9 @@ export const PackingView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top Canvas Pill Tabs (Matching Stores, JobCards & QAHub) */}
+      {/* Top Canvas Pill Tabs (Matching Stores, JobCards & QAHub — Filtered by Sub-Access) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {allowedPackingTabs.includes('oqc_queue') && (
         <button
           type="button"
           onClick={() => {
@@ -538,7 +562,9 @@ export const PackingView: React.FC = () => {
             {totalModelsReadyCount}
           </span>
         </button>
+        )}
 
+        {allowedPackingTabs.includes('fg_labels') && (
         <button
           type="button"
           onClick={() => {
@@ -561,6 +587,7 @@ export const PackingView: React.FC = () => {
             {fgRecords.length}
           </span>
         </button>
+        )}
       </div>
 
       {toastMsg && (
@@ -675,7 +702,7 @@ export const PackingView: React.FC = () => {
                       <tr>
                         <th className="py-2.5 px-3 w-[19%]">OQC REPORT</th>
                         <th className="py-2.5 px-2.5 w-[16%]">MODELS / JC</th>
-                        <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                        <th className="py-2.5 px-3 w-[28%]">CUSTOMER</th>
                         <th className="py-2.5 px-2.5 w-[15%] text-right">READY QTY</th>
                         <th className="py-2.5 px-3 w-[22%] text-right">ACTION</th>
                       </tr>
@@ -701,20 +728,40 @@ export const PackingView: React.FC = () => {
                               {group.totalReadyPcs.toLocaleString('en-IN')} Pcs
                             </td>
                             <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  markPkgRecordSeen(`PKG_Q:${group.releaseId}`);
-                                  setPackModalStep(1);
-                                  setGeneratedPayloads([]);
-                                  setPreviewBoxIdx(0);
-                                  setActivePackGroupId(group.releaseId);
-                                }}
-                                className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                              >
-                                <QrCode className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Pack &amp; Box QR</span>
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    markPkgRecordSeen(`PKG_Q:${group.releaseId}`);
+                                    setPackModalStep(1);
+                                    setGeneratedPayloads([]);
+                                    setPreviewBoxIdx(0);
+                                    setActivePackGroupId(group.releaseId);
+                                  }}
+                                  className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                                >
+                                  <QrCode className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>Pack &amp; Box QR</span>
+                                </button>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'OQC_RELEASE',
+                                        key: group.releaseId,
+                                        entityLabel: 'OQC Queue Release',
+                                        title: `Delete OQC Release ${group.releaseId}`,
+                                        cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                      })
+                                    }
+                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                    title="Super Admin Cascade Delete OQC Release"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -756,20 +803,40 @@ export const PackingView: React.FC = () => {
 
                         <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
                           <span className="text-[11px] text-[#777b86] truncate">Ready for Packing &amp; QR</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              markPkgRecordSeen(`PKG_Q:${group.releaseId}`);
-                              setPackModalStep(1);
-                              setGeneratedPayloads([]);
-                              setPreviewBoxIdx(0);
-                              setActivePackGroupId(group.releaseId);
-                            }}
-                            className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
-                          >
-                            <QrCode className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>Pack &amp; QR</span>
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                markPkgRecordSeen(`PKG_Q:${group.releaseId}`);
+                                setPackModalStep(1);
+                                setGeneratedPayloads([]);
+                                setPreviewBoxIdx(0);
+                                setActivePackGroupId(group.releaseId);
+                              }}
+                              className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                            >
+                              <QrCode className="w-3.5 h-3.5 text-[#c09748]" />
+                              <span>Pack &amp; QR</span>
+                            </button>
+                            {currentUser.role === 'SUPER_ADMIN' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSuperAdminDeleteConfirm({
+                                    entityType: 'OQC_RELEASE',
+                                    key: group.releaseId,
+                                    entityLabel: 'OQC Queue Release',
+                                    title: `Delete OQC Release ${group.releaseId}`,
+                                    cascadeItems: ['OQC & PDI Release', 'Linked Packing Slips & Billing Invoices']
+                                  })
+                                }
+                                className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                title="Super Admin Cascade Delete OQC Release"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -833,7 +900,7 @@ export const PackingView: React.FC = () => {
                       <tr>
                         <th className="py-2.5 px-3 w-[19%]">SLIP NO</th>
                         <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                        <th className="py-2.5 px-3 w-[27%]">CUSTOMER / PARTY</th>
+                        <th className="py-2.5 px-3 w-[27%]">CUSTOMER</th>
                         <th className="py-2.5 px-2.5 w-[16%] text-right">FG BALANCE</th>
                         <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
                       </tr>
@@ -888,6 +955,24 @@ export const PackingView: React.FC = () => {
                                   <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                   <span className="hidden xl:inline">View Details</span>
                                 </button>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'PACKING_SLIP',
+                                        key: slip.slipNo,
+                                        entityLabel: 'FG Packing Slip',
+                                        title: `Delete Packing Slip ${slip.slipNo}`,
+                                        cascadeItems: ['Packing Slip & Box QR', 'Linked Billing Invoice & Gate Outwards']
+                                      })
+                                    }
+                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                    title="Super Admin Cascade Delete Packing Slip"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -960,6 +1045,24 @@ export const PackingView: React.FC = () => {
                               <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                               <span>Details</span>
                             </button>
+                            {currentUser.role === 'SUPER_ADMIN' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openSuperAdminDeleteConfirm({
+                                    entityType: 'PACKING_SLIP',
+                                    key: slip.slipNo,
+                                    entityLabel: 'FG Packing Slip',
+                                    title: `Delete Packing Slip ${slip.slipNo}`,
+                                    cascadeItems: ['Packing Slip & Box QR', 'Linked Billing Invoice & Gate Outwards']
+                                  })
+                                }
+                                className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                title="Super Admin Cascade Delete Packing Slip"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1491,7 +1594,7 @@ export const PackingView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: slip.customer },
+              { label: 'Customer', value: slip.customer },
               { label: 'Part & Finish', value: `${slip.partCode} • ${slip.color}` },
               { label: 'Box Serial Range', value: slip.boxNo || '-', mono: true },
               { label: 'Pcs Per Box', value: `${slip.pcsPerBox || okQty} Pcs`, mono: true },
@@ -1554,6 +1657,24 @@ export const PackingView: React.FC = () => {
                         setSelectedSlipForDetails(null);
                         showTimedToast(`${fgBal} Pcs FG Dispatched (${slip.model}).`);
                       }
+                    }
+                  ]
+                : []),
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete Slip',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'PACKING_SLIP',
+                          key: slip.slipNo,
+                          entityLabel: 'FG Packing Slip',
+                          title: `Delete Packing Slip ${slip.slipNo}`,
+                          cascadeItems: ['Packing Slip', 'Linked Billing Invoices & Outwards'],
+                          onAfterDelete: () => setSelectedSlipForDetails(null)
+                        })
                     }
                   ]
                 : [])

@@ -12,7 +12,8 @@ import {
   UserCheck, 
   AlertCircle, 
   ArrowRight,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { matchesPlant } from '../utils/portalAuth';
@@ -25,7 +26,8 @@ export const ProductionOfferingView: React.FC = () => {
     jobCards, 
     activePlant, 
     activeShift, 
-    currentUser 
+    currentUser,
+    openSuperAdminDeleteConfirm
   } = usePortalStore();
 
   const plantOfferings = productionOfferings.filter(r => matchesPlant(r.plant, activePlant));
@@ -128,6 +130,24 @@ export const ProductionOfferingView: React.FC = () => {
                 <Printer className="w-3.5 h-3.5" />
                 Print Format
               </button>
+              {currentUser.role === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSuperAdminDeleteConfirm({
+                      entityType: 'PRODUCTION_OFFERING',
+                      key: selectedReport.id,
+                      entityLabel: 'Production Offering',
+                      title: `Delete Offering ${selectedReport.id}`,
+                      cascadeItems: ['Production Offering Report Only']
+                    })
+                  }
+                  className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
           </div>
 

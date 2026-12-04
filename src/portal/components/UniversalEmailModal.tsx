@@ -55,7 +55,7 @@ export const UniversalEmailModal: React.FC<UniversalEmailModalProps> = ({
   const handleSendEmail = (e: React.FormEvent) => {
     e.preventDefault();
     if (!toEmail.trim()) {
-      alert('Kripya Party / Vendor ka Email address enter karein.');
+      alert('Kripya Customer / Vendor ka Email address enter karein.');
       return;
     }
 
@@ -143,7 +143,7 @@ export const UniversalEmailModal: React.FC<UniversalEmailModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[10px] text-[#777b86] font-semibold uppercase tracking-wider mb-1">
-                  Party / Vendor Email <span className="text-red-500">*</span>
+                  Customer / Vendor Email <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <input

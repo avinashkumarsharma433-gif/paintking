@@ -20,6 +20,8 @@ import {
   MaterialInwardRecord,
   MaterialOutwardRecord,
   DefectItem,
+  InwardCorrectionEntry,
+  InwardMaterialLineItem,
   UniversalJobRecord,
   PreSprayIQCRecord,
   FinalQAGateRecord,
@@ -117,8 +119,45 @@ import {
   INITIAL_BALANCE_RETURN_SLIPS
 } from '../data/mockInitialData';
 import { persistRemoteState, fetchAllRemoteState } from '../lib/supabaseClient';
-import { matchesPlant } from '../utils/portalAuth';
+import {
+  buildInwardFieldDiffs,
+  createOriginalInwardSnapshot,
+  formatAuditTimestamp,
+  getInwardCorrectionAccess,
+  matchesPlant
+} from '../utils/portalAuth';
 
+
+export type SuperAdminEntityType =
+  | 'INWARD'
+  | 'IQC'
+  | 'GRN'
+  | 'STOCK_BATCH'
+  | 'MRN'
+  | 'PRIORITY'
+  | 'JOB_CARD'
+  | 'PAINTER_ASSIGNMENT'
+  | 'FPA'
+  | 'IPQC'
+  | 'OQC_RELEASE'
+  | 'PACKING_SLIP'
+  | 'BILLING_INVOICE'
+  | 'OUTWARD'
+  | 'GATE_PASS'
+  | 'UNIVERSAL_JOB'
+  | 'PAINT_MIX'
+  | 'CAPA_8D'
+  | 'PRODUCTION_OFFERING'
+  | 'HR_LEAVE'
+  | 'CALIBRATION';
+
+export interface SuperAdminDeleteTarget {
+  entityLabel: string;
+  refNo: string;
+  title: string;
+  cascadeItems: string[];
+  onConfirm: () => { success: boolean; error?: string };
+}
 
 interface PortalContextType {
   // Authentication & Context
@@ -394,6 +433,21 @@ interface PortalContextType {
   deleteGRN: (grnNo: string) => { success: boolean; error?: string };
   addIQCRecord: (iqc: IQCInspectionRecord) => void;
   submitMasterIQCReport: (report: IQCInspectionRecord) => void;
+  correctMaterialInward: (payload: {
+    inwardSrNo: string;
+    partyName: string;
+    materialCategory: 'Party Material' | 'Internal Company';
+    challanNo: string;
+    challanDate?: string;
+    receivingDate?: string;
+    vehicleNo: string;
+    transporter?: string;
+    totalBoxes?: string;
+    remarks?: string;
+    items: InwardMaterialLineItem[];
+    reason: string;
+    targetStage?: 'GATE_INWARD' | 'IQC';
+  }) => { success: boolean; error?: string; updatedInward?: MaterialInwardRecord };
   addIPQCRecord: (ipqc: IPQCRecord) => void;
   addOQCRelease: (release: FinalQualityRelease) => void;
   approveOqcSignOff: (releaseId: string, managerName?: string) => void;
@@ -614,6 +668,20 @@ interface PortalContextType {
   addPackingSlip: (slip: PackingSlipRecord) => void;
   executeDayEndClosure: (notes?: string) => void;
   reopenPlant: () => void;
+
+  // Super Admin Only: Universal Cascading Delete + Manual "DELETE" Confirmation
+  superAdminDeleteTarget: SuperAdminDeleteTarget | null;
+  requestSuperAdminDelete: (target: SuperAdminDeleteTarget) => void;
+  closeSuperAdminDelete: () => void;
+  superAdminDeleteRecord: (entityType: SuperAdminEntityType, key: string) => { success: boolean; error?: string };
+  openSuperAdminDeleteConfirm: (params: {
+    entityType: SuperAdminEntityType;
+    key: string;
+    entityLabel: string;
+    title?: string;
+    cascadeItems: string[];
+    onAfterDelete?: () => void;
+  }) => void;
 }
 
 const PK_STORAGE_VERSION = '3.4.0-zero-demo-guarantee';
@@ -6708,42 +6776,150 @@ export const PortalProvider: React.FC<{
   };
 
   const submitMasterIQCReport = (report: IQCInspectionRecord) => {
+    const matchedInward = materialInwardLogs.find(inw =>
+      (report.inwardSrNo && inw.srNo === report.inwardSrNo) ||
+      (report.invoiceChallanNo && inw.challanNo === report.invoiceChallanNo && matchesPlant(inw.plant, report.plant)) ||
+      (inw.iqcReportNo && inw.iqcReportNo === report.reportNo)
+    );
+
+    const correctedItemsFromIqc: InwardMaterialLineItem[] =
+      report.items && report.items.length > 0
+        ? report.items.map((vi, idx) => ({
+            id: vi.id || String(idx + 1),
+            itemCode: (vi.itemCode || '').trim() || undefined,
+            materialName: vi.materialName,
+            quantity: Number(vi.challanQty) || 0,
+            unit: (vi.unit || 'Pcs') as InwardMaterialLineItem['unit'],
+            batchNo: (vi.batchNo || '').trim() || undefined
+          }))
+        : matchedInward?.items || [];
+
+    const iqcAccess = matchedInward
+      ? getInwardCorrectionAccess(currentUser.role, {
+          stage: 'IQC',
+          iqcCompleted: false,
+          hasGrn: Boolean(matchedInward.grnNo && !matchedInward.grnNo.includes('Pending')),
+          gateCorrectionUsed: matchedInward.gateCorrectionUsed,
+          gateCorrectionCount: matchedInward.gateCorrectionCount,
+          iqcCorrectionCount: matchedInward.iqcCorrectionCount
+        })
+      : null;
+
+    const existingHistory = matchedInward?.correctionHistory || [];
+    const rawDiffs = matchedInward
+      ? buildInwardFieldDiffs(matchedInward, {
+          partyName: report.vendorCustomer,
+          materialCategory: report.materialCategory || matchedInward.materialCategory,
+          challanNo: report.invoiceChallanNo,
+          challanDate: report.invoiceChallanDate,
+          receivingDate: report.receivingDate ?? matchedInward.receivingDate,
+          vehicleNo: report.vehicleNo ?? matchedInward.vehicleNo,
+          transporter: report.transporter ?? matchedInward.transporter,
+          totalBoxes: report.totalBoxes ?? matchedInward.totalBoxes,
+          items: correctedItemsFromIqc
+        })
+      : [];
+    const diffs = iqcAccess?.allowed ? rawDiffs : [];
+
+    const now = new Date();
+    const timestamp = report.generatedTimestamp || formatAuditTimestamp(now);
+    const iqcReason =
+      report.productionManagerNote?.trim() ||
+      report.remarks?.trim() ||
+      'Verified & corrected during IQC inspection';
+
+    const newCorrectionEntry: InwardCorrectionEntry | null =
+      diffs.length > 0
+        ? {
+            id: `CORR-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`,
+            version: existingHistory.length + 2,
+            stage: 'IQC Inspection',
+            correctedBy: currentUser.name || report.preparedBy || 'IQC Inspector',
+            correctedByRole: currentUser.role,
+            correctedAt: now.toISOString(),
+            correctedTimestamp: timestamp,
+            reason: iqcReason,
+            changes: diffs
+          }
+        : null;
+
+    const mergedHistory = newCorrectionEntry
+      ? [...existingHistory, newCorrectionEntry]
+      : existingHistory;
+
+    const enrichedReport: IQCInspectionRecord = {
+      ...report,
+      ...(mergedHistory.length > 0 ? { correctionHistory: mergedHistory } : {})
+    };
+
     setIqcRecords(prev => {
-      const filtered = prev.filter(r => r.reportNo !== report.reportNo);
-      return [report, ...filtered];
+      const filtered = prev.filter(r => r.reportNo !== enrichedReport.reportNo);
+      return [enrichedReport, ...filtered];
     });
 
-    // Link and update Material Inward Log status
+    // Link and sync Gate Inward record with any corrections identified during IQC
     setMaterialInwardLogs(prev => prev.map(inw => {
       const isMatch = (report.inwardSrNo && inw.srNo === report.inwardSrNo) ||
                       (report.invoiceChallanNo && inw.challanNo === report.invoiceChallanNo && matchesPlant(inw.plant, report.plant)) ||
                       (inw.iqcReportNo && inw.iqcReportNo === report.reportNo);
-      if (isMatch) {
-        return {
-          ...inw,
-          iqcStatus: report.status === 'Accepted' 
-            ? 'Passed' 
-            : report.status === 'Part Accepted'
-              ? 'Part Accepted'
-              : report.status === 'Rejected' 
-                ? 'Rejected' 
-                : report.hasDiscrepancy 
-                  ? 'Discrepancy Halt' 
-                  : 'Passed',
-          iqcReportNo: report.reportNo,
-          status: report.status === 'Accepted' 
-            ? 'IQC Cleared - Awaiting Stores GRN' 
-            : report.status === 'Part Accepted'
-              ? 'Part Accepted - Ready for Stores GRN'
-              : report.status === 'Rejected'
-                ? 'IQC Rejected - Return to Party'
-                : inw.status
-        };
-      }
-      return inw;
+      if (!isMatch) return inw;
+
+      const snapshot = diffs.length > 0 ? (inw.originalSnapshot || createOriginalInwardSnapshot(inw)) : inw.originalSnapshot;
+      const nextItems = correctedItemsFromIqc.length > 0 ? correctedItemsFromIqc : inw.items;
+      const totalQty = nextItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+      const distinctUnits = Array.from(new Set(nextItems.map(i => i.unit).filter(Boolean)));
+      const resolvedUnit = (distinctUnits.length === 1 ? distinctUnits[0] : (nextItems.length > 1 ? 'Mixed' : report.uom || inw.unit)) as MaterialInwardRecord['unit'];
+      const summaryDesc = nextItems.map(it => `${it.materialName} (${it.quantity} ${it.unit})`).join(', ');
+      const diffAuditText = newCorrectionEntry
+        ? `[v${newCorrectionEntry.version} IQC Fixed by ${newCorrectionEntry.correctedBy} (${timestamp}): ${diffs.map(d => `${d.field}: ${d.from} -> ${d.to}`).join('; ')}]`
+        : '';
+
+      return {
+        ...inw,
+        ...(snapshot ? { originalSnapshot: snapshot } : {}),
+        ...(mergedHistory.length > 0 ? { correctionHistory: mergedHistory } : {}),
+        ...(diffs.length > 0 ? { iqcCorrectionCount: (inw.iqcCorrectionCount || 0) + 1 } : {}),
+        ...(diffs.length > 0
+          ? {
+              partyName: report.vendorCustomer || inw.partyName,
+              materialCategory: report.materialCategory || inw.materialCategory,
+              challanNo: report.invoiceChallanNo || inw.challanNo,
+              challanDate: report.invoiceChallanDate || inw.challanDate,
+              receivingDate: report.receivingDate !== undefined ? report.receivingDate : inw.receivingDate,
+              vehicleNo: report.vehicleNo !== undefined ? report.vehicleNo : inw.vehicleNo,
+              transporter: report.transporter !== undefined ? report.transporter : inw.transporter,
+              totalBoxes: report.totalBoxes !== undefined ? report.totalBoxes : inw.totalBoxes,
+              items: nextItems,
+              totalQuantity: totalQty || inw.totalQuantity,
+              quantity: totalQty || inw.quantity,
+              unit: resolvedUnit,
+              descriptionOfMaterial: summaryDesc || inw.descriptionOfMaterial
+            }
+          : {}),
+        ...(diffAuditText
+          ? { remarks: inw.remarks ? `${inw.remarks} | ${diffAuditText}` : diffAuditText }
+          : {}),
+        iqcStatus: report.status === 'Accepted'
+          ? 'Passed'
+          : report.status === 'Part Accepted'
+            ? 'Part Accepted'
+            : report.status === 'Rejected'
+              ? 'Rejected'
+              : report.hasDiscrepancy
+                ? 'Discrepancy Halt'
+                : 'Passed',
+        iqcReportNo: report.reportNo,
+        status: report.status === 'Accepted'
+          ? 'IQC Cleared - Awaiting Stores GRN'
+          : report.status === 'Part Accepted'
+            ? 'Part Accepted - Ready for Stores GRN'
+            : report.status === 'Rejected'
+              ? 'IQC Rejected - Return to Party'
+              : inw.status
+      };
     }));
 
-    // Update GRN if matching
+    // Update GRN status if already linked
     setGrnList(prev => prev.map(grn => {
       if ((grn.sourceIqcReportNo && grn.sourceIqcReportNo === report.reportNo) || (report.inwardSrNo && grn.remarks?.includes(report.inwardSrNo))) {
         return {
@@ -6754,6 +6930,174 @@ export const PortalProvider: React.FC<{
       }
       return grn;
     }));
+  };
+
+  const correctMaterialInward: PortalContextType['correctMaterialInward'] = (payload) => {
+    const existing = materialInwardLogs.find(inw => inw.srNo === payload.inwardSrNo);
+    if (!existing) {
+      return { success: false, error: 'Inward record not found.' };
+    }
+
+    const activeTargetStage = payload.targetStage || 'GATE_INWARD';
+    const iqcCompleted = Boolean(existing.iqcStatus && existing.iqcStatus !== 'Pending');
+    const hasGrn = Boolean(existing.grnNo && !existing.grnNo.includes('Pending'));
+    const access = getInwardCorrectionAccess(currentUser.role, {
+      stage: activeTargetStage,
+      iqcCompleted,
+      hasGrn,
+      gateCorrectionUsed: existing.gateCorrectionUsed,
+      gateCorrectionCount: existing.gateCorrectionCount,
+      iqcCorrectionCount: existing.iqcCorrectionCount
+    });
+
+    if (!access.allowed) {
+      return { success: false, error: access.reasonIfLocked || 'Not authorized to edit this Inward entry.' };
+    }
+
+    const reasonText = payload.reason.trim();
+    if (!reasonText) {
+      return { success: false, error: 'Correction reason is required for the audit trail.' };
+    }
+
+    const cleanedItems = payload.items
+      .map((it, idx) => ({
+        ...it,
+        id: it.id || String(idx + 1),
+        itemCode: it.itemCode?.trim() || undefined,
+        materialName: it.materialName.trim(),
+        quantity: Math.max(0, Number(it.quantity) || 0),
+        unit: it.unit || 'Pcs',
+        batchNo: it.batchNo?.trim() || undefined
+      }))
+      .filter(it => it.materialName.length > 0 && it.quantity > 0);
+
+    if (cleanedItems.length === 0) {
+      return { success: false, error: 'Keep at least one valid material line item with quantity > 0.' };
+    }
+
+    const diffs = buildInwardFieldDiffs(existing, {
+      partyName: payload.partyName.trim(),
+      materialCategory: payload.materialCategory,
+      challanNo: payload.challanNo.trim(),
+      challanDate: payload.challanDate?.trim() || undefined,
+      receivingDate: payload.receivingDate?.trim() || undefined,
+      vehicleNo: payload.vehicleNo.trim(),
+      transporter: payload.transporter?.trim() || undefined,
+      totalBoxes: payload.totalBoxes?.trim() || undefined,
+      items: cleanedItems
+    });
+
+    if (diffs.length === 0) {
+      return { success: false, error: 'No field changes detected. Update at least one value before saving.' };
+    }
+
+    const now = new Date();
+    const timestamp = formatAuditTimestamp(now);
+    const existingHistory = existing.correctionHistory || [];
+    const stage: InwardCorrectionEntry['stage'] =
+      activeTargetStage === 'IQC'
+        ? 'IQC Inspection'
+        : currentUser.role === 'SECURITY'
+          ? 'Gate Inward (1-Time Fix)'
+          : currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR' || currentUser.role === 'SUPER_ADMIN'
+            ? 'Executive Correction'
+            : 'IQC Inspection';
+
+    const entry: InwardCorrectionEntry = {
+      id: `CORR-${Date.now().toString().slice(-6)}-${Math.random().toString(36).slice(2, 5)}`,
+      version: existingHistory.length + 2,
+      stage,
+      correctedBy: currentUser.name,
+      correctedByRole: currentUser.role,
+      correctedAt: now.toISOString(),
+      correctedTimestamp: timestamp,
+      reason: reasonText,
+      changes: diffs
+    };
+
+    const snapshot = existing.originalSnapshot || createOriginalInwardSnapshot(existing);
+    const nextHistory = [...existingHistory, entry];
+    const totalQty = cleanedItems.reduce((sum, it) => sum + Number(it.quantity || 0), 0);
+    const distinctUnits = Array.from(new Set(cleanedItems.map(it => it.unit).filter(Boolean)));
+    const nextUnit = (distinctUnits.length === 1 ? distinctUnits[0] : 'Mixed') as MaterialInwardRecord['unit'];
+    const summaryDesc = cleanedItems.map(it => `${it.materialName} (${it.quantity} ${it.unit})`).join(', ');
+    const auditLine = `[v${entry.version} ${stage} by ${currentUser.name} (${timestamp}): ${diffs.map(d => `${d.field}: ${d.from} -> ${d.to}`).join('; ')} • Reason: ${reasonText}]`;
+    const baseRemarks = payload.remarks !== undefined ? payload.remarks.trim() : (existing.remarks || '');
+
+    const updatedInward: MaterialInwardRecord = {
+      ...existing,
+      partyName: payload.partyName.trim(),
+      materialCategory: payload.materialCategory,
+      challanNo: payload.challanNo.trim(),
+      challanDate: payload.challanDate?.trim() || undefined,
+      receivingDate: payload.receivingDate?.trim() || undefined,
+      vehicleNo: payload.vehicleNo.trim().toUpperCase(),
+      transporter: payload.transporter?.trim() || undefined,
+      totalBoxes: payload.totalBoxes?.trim() || undefined,
+      items: cleanedItems,
+      totalQuantity: totalQty,
+      quantity: totalQty,
+      unit: nextUnit,
+      descriptionOfMaterial: summaryDesc,
+      remarks: baseRemarks ? `${baseRemarks} | ${auditLine}` : auditLine,
+      originalSnapshot: snapshot,
+      ...(activeTargetStage === 'IQC'
+        ? { iqcCorrectionCount: access.usedCount + 1 }
+        : { gateCorrectionUsed: true, gateCorrectionCount: access.usedCount + 1 }),
+      correctionHistory: nextHistory
+    };
+
+    setMaterialInwardLogs(prev => prev.map(inw => (inw.srNo === existing.srNo ? updatedInward : inw)));
+
+    // Keep linked IQC report (if already filed) synced as well
+    if (existing.iqcReportNo) {
+      setIqcRecords(prev =>
+        prev.map(rec => {
+          if (rec.reportNo !== existing.iqcReportNo && rec.inwardSrNo !== existing.srNo) return rec;
+          return {
+            ...rec,
+            vendorCustomer: updatedInward.partyName,
+            supplierCustomer: updatedInward.partyName,
+            materialCategory: updatedInward.materialCategory,
+            invoiceChallanNo: updatedInward.challanNo,
+            invoiceChallanDate: updatedInward.challanDate || rec.invoiceChallanDate,
+            receivingDate: updatedInward.receivingDate,
+            vehicleNo: updatedInward.vehicleNo,
+            transporter: updatedInward.transporter,
+            totalBoxes: updatedInward.totalBoxes,
+            invQuantity: updatedInward.totalQuantity,
+            totalQty: updatedInward.totalQuantity,
+            uom: (distinctUnits.length === 1 ? distinctUnits[0] : rec.uom) || 'Pcs',
+            unit: (distinctUnits.length === 1 ? distinctUnits[0] : rec.unit) || 'Pcs',
+            partDescription: updatedInward.descriptionOfMaterial,
+            correctionHistory: nextHistory,
+            items: cleanedItems.map((ci, idx) => {
+              const prevVi = rec.items?.find(v => v.id === ci.id) || rec.items?.[idx];
+              const actQ = prevVi ? Math.min(ci.quantity, prevVi.actualQty) : ci.quantity;
+              return {
+                id: ci.id,
+                itemCode: ci.itemCode,
+                materialName: ci.materialName,
+                challanQty: ci.quantity,
+                actualQty: actQ,
+                unit: ci.unit,
+                batchNo: ci.batchNo,
+                isReceived: prevVi?.isReceived ?? true,
+                condition: prevVi?.condition ?? 'Intact & Clean',
+                shortageQty: Math.max(0, ci.quantity - actQ),
+                sampleSize: prevVi?.sampleSize ?? 0,
+                passQty: prevVi?.passQty ?? 0,
+                rejectQty: prevVi?.rejectQty ?? 0,
+                rejectionPercent: prevVi?.rejectionPercent ?? 0,
+                defectDetail: prevVi?.defectDetail ?? ''
+              };
+            })
+          };
+        })
+      );
+    }
+
+    return { success: true, updatedInward };
   };
 
   const addIPQCRecord = (ipqc: IPQCRecord) => {
@@ -7014,6 +7358,427 @@ export const PortalProvider: React.FC<{
   // Counts for Top Notification badges
   const openOverrunCount = jobCards.filter(jc => jc.status === 'Over-Run Flagged').length;
 
+  const [superAdminDeleteTarget, setSuperAdminDeleteTarget] = useState<SuperAdminDeleteTarget | null>(null);
+  const requestSuperAdminDelete = (target: SuperAdminDeleteTarget) => {
+    if (currentUser.role !== 'SUPER_ADMIN') return;
+    setSuperAdminDeleteTarget(target);
+  };
+  const closeSuperAdminDelete = () => setSuperAdminDeleteTarget(null);
+
+  const superAdminDeleteRecord: PortalContextType['superAdminDeleteRecord'] = (entityType, key) => {
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      return { success: false, error: 'Only Super Admin can delete ERP records.' };
+    }
+    const targetKey = (key || '').trim();
+    if (!targetKey) {
+      return { success: false, error: 'Missing record identifier.' };
+    }
+
+    const cascadeRemoveJobCards = (initialCardNos: Set<string>, alsoDeletePriorities: boolean) => {
+      if (initialCardNos.size === 0) return;
+      const removedCardNos = new Set<string>(initialCardNos);
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        latestJobCardsRef.current.forEach(jc => {
+          if (jc.parentJobCardId && removedCardNos.has(jc.parentJobCardId) && !removedCardNos.has(jc.jobCardNo)) {
+            removedCardNos.add(jc.jobCardNo);
+            expanded = true;
+          }
+        });
+      }
+
+      const removedCards = latestJobCardsRef.current.filter(jc => removedCardNos.has(jc.jobCardNo));
+      const removedWoNos = new Set<string>(removedCards.map(c => c.woNo).filter(Boolean));
+      const removedSlips = packingSlips.filter(s => s.jobCardNo && removedCardNos.has(s.jobCardNo));
+      const removedSlipNos = new Set<string>(removedSlips.map(s => s.slipNo).filter(Boolean));
+      const removedInvoices = billingInvoices.filter(
+        b => (b.woNo && removedWoNos.has(b.woNo)) || (b.jobCardNo && removedCardNos.has(b.jobCardNo))
+      );
+      const removedInvoiceNos = new Set<string>(removedInvoices.map(i => i.invoiceNo).filter(Boolean));
+
+      Array.from(removedCardNos).forEach(jcNo => {
+        if (latestJobCardsRef.current.some(j => j.jobCardNo === jcNo)) {
+          deleteJobCard(jcNo);
+        }
+      });
+
+      if (removedInvoiceNos.size > 0 || removedWoNos.size > 0 || removedCardNos.size > 0) {
+        setBillingInvoices(prev =>
+          prev.filter(
+            b =>
+              !removedInvoiceNos.has(b.invoiceNo) &&
+              !(b.jobCardNo && removedCardNos.has(b.jobCardNo)) &&
+              !(b.woNo && removedWoNos.has(b.woNo))
+          )
+        );
+      }
+
+      if (removedInvoiceNos.size > 0 || removedSlipNos.size > 0 || removedWoNos.size > 0) {
+        setMaterialOutwardLogs(prev =>
+          prev.filter(out => {
+            if (out.invoiceRef && removedInvoiceNos.has(out.invoiceRef)) return false;
+            if (out.woNo && removedWoNos.has(out.woNo)) return false;
+            if (out.packingSlipNos?.some(sn => removedSlipNos.has(sn))) return false;
+            return true;
+          })
+        );
+        setGatePasses(prev =>
+          prev.filter(gp => !(gp.referenceDoc && removedInvoiceNos.has(gp.referenceDoc)))
+        );
+      }
+
+      if (alsoDeletePriorities) {
+        setPlantHeadPriorities(prev =>
+          prev.filter(p => !(p.linkedJobCardNo && removedCardNos.has(p.linkedJobCardNo)))
+        );
+      }
+    };
+
+    const cascadeRemoveGrnsAndBatches = (grnNos: Set<string>, batchIds: Set<string>) => {
+      const expandedBatches = new Set<string>(batchIds);
+      stockBatches.forEach(b => {
+        if (b.grnNo && grnNos.has(b.grnNo)) expandedBatches.add(b.batchId);
+      });
+
+      const affectedPrios = plantHeadPriorities.filter(p => p.grnNo && grnNos.has(p.grnNo));
+      const linkedCardNos = new Set<string>();
+      affectedPrios.forEach(p => {
+        if (p.linkedJobCardNo) linkedCardNos.add(p.linkedJobCardNo);
+      });
+      latestJobCardsRef.current.forEach(jc => {
+        if (jc.sourceGrnNo && grnNos.has(jc.sourceGrnNo)) linkedCardNos.add(jc.jobCardNo);
+        if (jc.issuedMaterials?.some(im => im.batchId && expandedBatches.has(im.batchId))) {
+          linkedCardNos.add(jc.jobCardNo);
+        }
+      });
+      latestReqsRef.current.forEach(req => {
+        const usesDeletedBatch = req.requisitionLines?.some(l =>
+          l.issuedLines?.some(il => il.batchId && expandedBatches.has(il.batchId))
+        );
+        if (usesDeletedBatch && req.jobCardNo) linkedCardNos.add(req.jobCardNo);
+      });
+
+      cascadeRemoveJobCards(linkedCardNos, true);
+
+      if (grnNos.size > 0) {
+        setPlantHeadPriorities(prev => prev.filter(p => !(p.grnNo && grnNos.has(p.grnNo))));
+        latestGrnListRef.current = latestGrnListRef.current.filter(g => !grnNos.has(g.grnNo));
+        setGrnList(prev => prev.filter(g => !grnNos.has(g.grnNo)));
+        setGatePasses(prev => prev.filter(gp => !(gp.referenceDoc && grnNos.has(gp.referenceDoc))));
+      }
+
+      if (expandedBatches.size > 0 || grnNos.size > 0) {
+        setStockBatches(prev =>
+          prev.filter(b => !expandedBatches.has(b.batchId) && !(b.grnNo && grnNos.has(b.grnNo)))
+        );
+      }
+    };
+
+    switch (entityType) {
+      case 'INWARD': {
+        const targetInw = materialInwardLogs.find(inw => inw.srNo === targetKey);
+        if (!targetInw) return { success: false, error: `Inward ${targetKey} not found.` };
+
+        const matchedIqcs = iqcRecords.filter(
+          r =>
+            r.inwardSrNo === targetKey ||
+            (targetInw.iqcReportNo && r.reportNo === targetInw.iqcReportNo) ||
+            (r.invoiceChallanNo === targetInw.challanNo &&
+              r.vendorCustomer === targetInw.partyName &&
+              matchesPlant(r.plant, targetInw.plant))
+        );
+        const iqcReportNos = new Set(matchedIqcs.map(r => r.reportNo));
+        if (targetInw.iqcReportNo) iqcReportNos.add(targetInw.iqcReportNo);
+
+        const matchedGrns = latestGrnListRef.current.filter(
+          g =>
+            (targetInw.grnNo && !targetInw.grnNo.includes('Pending') && g.grnNo === targetInw.grnNo) ||
+            (g.sourceIqcReportNo && iqcReportNos.has(g.sourceIqcReportNo)) ||
+            Boolean(g.remarks?.includes(targetKey))
+        );
+        const grnNos = new Set<string>(matchedGrns.map(g => g.grnNo).filter(Boolean));
+        if (targetInw.grnNo && !targetInw.grnNo.includes('Pending')) grnNos.add(targetInw.grnNo);
+
+        const batchIds = new Set<string>(
+          stockBatches.filter(b => b.inwardSrNo === targetKey || (b.grnNo && grnNos.has(b.grnNo))).map(b => b.batchId)
+        );
+
+        cascadeRemoveGrnsAndBatches(grnNos, batchIds);
+
+        if (iqcReportNos.size > 0) {
+          setIqcRecords(prev => prev.filter(r => !iqcReportNos.has(r.reportNo)));
+        }
+        setUniversalJobs(prev =>
+          prev.filter(
+            uj => !(uj.customerRefChallan === targetInw.challanNo && uj.partyName === targetInw.partyName)
+          )
+        );
+        setGatePasses(prev => prev.filter(gp => gp.referenceDoc !== targetKey));
+        setMaterialInwardLogs(prev => prev.filter(inw => inw.srNo !== targetKey));
+        return { success: true };
+      }
+
+      case 'IQC': {
+        const targetIqc = iqcRecords.find(r => r.reportNo === targetKey);
+        if (!targetIqc) return { success: false, error: `IQC Report ${targetKey} not found.` };
+
+        const matchedGrns = latestGrnListRef.current.filter(
+          g => g.sourceIqcReportNo === targetKey || (targetIqc.inwardSrNo && g.remarks?.includes(targetIqc.inwardSrNo))
+        );
+        const grnNos = new Set<string>(matchedGrns.map(g => g.grnNo).filter(Boolean));
+        cascadeRemoveGrnsAndBatches(grnNos, new Set<string>());
+
+        setIqcRecords(prev => prev.filter(r => r.reportNo !== targetKey));
+        setMaterialInwardLogs(prev =>
+          prev.map(inw => {
+            const isLinked =
+              (targetIqc.inwardSrNo && inw.srNo === targetIqc.inwardSrNo) ||
+              inw.iqcReportNo === targetKey;
+            if (!isLinked) return inw;
+            return {
+              ...inw,
+              iqcStatus: 'Pending',
+              iqcReportNo: undefined,
+              iqcCorrectionCount: 0,
+              grnNo: 'Pending GRN',
+              status: 'Pending IQC Inspection'
+            };
+          })
+        );
+        return { success: true };
+      }
+
+      case 'GRN': {
+        cascadeRemoveGrnsAndBatches(new Set([targetKey]), new Set());
+        setMaterialInwardLogs(prev =>
+          prev.map(inw => {
+            if (inw.grnNo !== targetKey) return inw;
+            return {
+              ...inw,
+              grnNo: 'Pending GRN',
+              status: inw.iqcReportNo ? 'IQC Cleared - Awaiting Stores GRN' : 'Pending IQC Inspection'
+            };
+          })
+        );
+        return { success: true };
+      }
+
+      case 'STOCK_BATCH': {
+        const batch = stockBatches.find(b => b.batchId === targetKey);
+        if (!batch) return { success: false, error: `Batch ${targetKey} not found.` };
+        if (batch.grnNo) {
+          const parentGrn = latestGrnListRef.current.find(g => g.grnNo === batch.grnNo);
+          const remainingItems = (parentGrn?.items || []).filter(
+            it => !(it.partDescription === batch.itemName && (it.partCode || '') === (batch.partCode || batch.itemCode || ''))
+          );
+          if (parentGrn && remainingItems.length === 0) {
+            cascadeRemoveGrnsAndBatches(new Set([batch.grnNo]), new Set([targetKey]));
+            return { success: true };
+          }
+          if (parentGrn) {
+            latestGrnListRef.current = latestGrnListRef.current.map(g =>
+              g.grnNo === batch.grnNo ? { ...g, items: remainingItems } : g
+            );
+            setGrnList(prev => prev.map(g => (g.grnNo === batch.grnNo ? { ...g, items: remainingItems } : g)));
+          }
+        }
+        cascadeRemoveGrnsAndBatches(new Set(), new Set([targetKey]));
+        return { success: true };
+      }
+
+      case 'PRIORITY': {
+        const prio = plantHeadPriorities.find(p => p.id === targetKey);
+        if (!prio) return { success: false, error: 'Priority record not found.' };
+        if (prio.linkedJobCardNo) {
+          cascadeRemoveJobCards(new Set([prio.linkedJobCardNo]), true);
+        }
+        setPlantHeadPriorities(prev => prev.filter(p => p.id !== targetKey));
+        return { success: true };
+      }
+
+      case 'JOB_CARD': {
+        cascadeRemoveJobCards(new Set([targetKey]), false);
+        return { success: true };
+      }
+
+      case 'MRN': {
+        const req = latestReqsRef.current.find(r => r.mrnNo === targetKey);
+        if (!req) return { success: false, error: `MRN ${targetKey} not found.` };
+        if (req.status !== 'Pending Store Issue' && req.status !== 'Cancelled') {
+          const chemRefund = new Map<string, number>();
+          (req.requisitionLines || [])
+            .filter(l => l.category === 'COMPANY_CONSUMABLE')
+            .forEach(l => {
+              (l.issuedLines || []).forEach(il => {
+                if (il.batchId && Number(il.issuedQty) > 0) {
+                  chemRefund.set(il.batchId, (chemRefund.get(il.batchId) || 0) + Number(il.issuedQty));
+                }
+              });
+            });
+          if (chemRefund.size > 0) {
+            setStockBatches(prev =>
+              prev.map(b => {
+                const refund = chemRefund.get(b.batchId) || 0;
+                if (refund <= 0) return b;
+                const nextBal = Math.min(Number(b.receivedQty || 0), Number(b.balanceQty || 0) + refund);
+                return { ...b, balanceQty: Number(nextBal.toFixed(3)), status: nextBal > 0 ? 'Available' : b.status };
+              })
+            );
+          }
+        }
+        latestReqsRef.current = latestReqsRef.current.filter(r => r.mrnNo !== targetKey);
+        setMaterialRequisitions(prev => prev.filter(r => r.mrnNo !== targetKey));
+        return { success: true };
+      }
+
+      case 'PAINTER_ASSIGNMENT': {
+        const removedSlips = packingSlips.filter(s => s.assignmentId === targetKey);
+        const slipNos = new Set(removedSlips.map(s => s.slipNo));
+        latestAssignmentsRef.current = latestAssignmentsRef.current.filter(a => a.assignmentId !== targetKey);
+        setPainterAssignments(prev => prev.filter(a => a.assignmentId !== targetKey));
+        setAssignmentMaterialLogs(prev => prev.filter(l => l.assignmentId !== targetKey));
+        if (slipNos.size > 0) {
+          setPackingSlips(prev => prev.filter(s => !slipNos.has(s.slipNo)));
+          setMaterialOutwardLogs(prev => prev.filter(o => !o.packingSlipNos?.some(n => slipNos.has(n))));
+        }
+        return { success: true };
+      }
+
+      case 'FPA': {
+        const fpa = fpaRecords.find(f => f.reportNo === targetKey);
+        setFpaRecords(prev => prev.filter(f => f.reportNo !== targetKey));
+        if (fpa?.jobCardNo) {
+          setIpqcRecords(prev => prev.filter(x => x.jobCardNo !== fpa.jobCardNo));
+          setQualityReleases(prev => prev.filter(x => x.jobCardNo !== fpa.jobCardNo));
+          setPackingSlips(prev => prev.filter(x => x.jobCardNo !== fpa.jobCardNo));
+        }
+        return { success: true };
+      }
+
+      case 'IPQC': {
+        const ipqc = ipqcRecords.find(i => i.reportNo === targetKey);
+        setIpqcRecords(prev => prev.filter(i => i.reportNo !== targetKey));
+        if (ipqc?.jobCardNo) {
+          setQualityReleases(prev => prev.filter(x => x.jobCardNo !== ipqc.jobCardNo));
+          setPackingSlips(prev => prev.filter(x => x.jobCardNo !== ipqc.jobCardNo));
+        }
+        return { success: true };
+      }
+
+      case 'OQC_RELEASE': {
+        const rel = qualityReleases.find(q => q.releaseId === targetKey);
+        setQualityReleases(prev => prev.filter(q => q.releaseId !== targetKey));
+        if (rel?.jobCardNo) {
+          const slips = packingSlips.filter(s => s.jobCardNo === rel.jobCardNo);
+          const slipNos = new Set(slips.map(s => s.slipNo));
+          setPackingSlips(prev => prev.filter(s => s.jobCardNo !== rel.jobCardNo));
+          setBillingInvoices(prev => prev.filter(b => b.jobCardNo !== rel.jobCardNo));
+          setMaterialOutwardLogs(prev => prev.filter(o => !o.packingSlipNos?.some(n => slipNos.has(n))));
+        }
+        return { success: true };
+      }
+
+      case 'PACKING_SLIP': {
+        const slip = packingSlips.find(s => s.slipNo === targetKey);
+        setPackingSlips(prev => prev.filter(s => s.slipNo !== targetKey));
+        const otherSlipsSameWo = slip?.woNo
+          ? packingSlips.some(s => s.slipNo !== targetKey && s.woNo === slip.woNo)
+          : false;
+        if (slip?.woNo && !otherSlipsSameWo) {
+          const invNos = new Set(billingInvoices.filter(b => b.woNo === slip.woNo).map(b => b.invoiceNo));
+          setBillingInvoices(prev => prev.filter(b => b.woNo !== slip.woNo));
+          setMaterialOutwardLogs(
+            prev =>
+              prev.filter(
+                o =>
+                  !(o.invoiceRef && invNos.has(o.invoiceRef)) &&
+                  !o.packingSlipNos?.includes(targetKey)
+              )
+          );
+        } else {
+          setMaterialOutwardLogs(prev => prev.filter(o => !o.packingSlipNos?.includes(targetKey)));
+        }
+        return { success: true };
+      }
+
+      case 'BILLING_INVOICE': {
+        setBillingInvoices(prev => prev.filter(b => b.invoiceNo !== targetKey));
+        setMaterialOutwardLogs(prev => prev.filter(o => o.invoiceRef !== targetKey));
+        setGatePasses(prev => prev.filter(gp => gp.referenceDoc !== targetKey));
+        return { success: true };
+      }
+
+      case 'OUTWARD': {
+        setMaterialOutwardLogs(prev => prev.filter(o => o.srNo !== targetKey && o.gatePassNo !== targetKey));
+        return { success: true };
+      }
+
+      case 'GATE_PASS': {
+        setGatePasses(prev => prev.filter(gp => gp.gatePassNo !== targetKey));
+        setMaterialOutwardLogs(prev => prev.filter(o => o.gatePassNo !== targetKey));
+        return { success: true };
+      }
+
+      case 'UNIVERSAL_JOB': {
+        setUniversalJobs(prev => prev.filter(j => j.jobId !== targetKey));
+        return { success: true };
+      }
+
+      case 'PAINT_MIX': {
+        setPaintMixing(prev => prev.filter(m => m.mixNo !== targetKey));
+        return { success: true };
+      }
+
+      case 'CAPA_8D': {
+        setCapa8DList(prev => prev.filter(c => c.id !== targetKey));
+        return { success: true };
+      }
+
+      case 'PRODUCTION_OFFERING': {
+        setProductionOfferings(prev => prev.filter(p => p.id !== targetKey));
+        return { success: true };
+      }
+
+      case 'HR_LEAVE': {
+        setHrLeaves(prev => prev.filter(l => l.id !== targetKey));
+        return { success: true };
+      }
+
+      case 'CALIBRATION': {
+        setCalibrationList(prev => prev.filter(c => c.id !== targetKey));
+        return { success: true };
+      }
+
+      default:
+        return { success: false, error: 'Unsupported delete target.' };
+    }
+  };
+
+  const openSuperAdminDeleteConfirm: PortalContextType['openSuperAdminDeleteConfirm'] = ({
+    entityType,
+    key,
+    entityLabel,
+    title,
+    cascadeItems,
+    onAfterDelete
+  }) => {
+    if (currentUser.role !== 'SUPER_ADMIN') return;
+    requestSuperAdminDelete({
+      entityLabel,
+      refNo: key,
+      title: title || `Delete ${entityLabel}`,
+      cascadeItems,
+      onConfirm: () => {
+        const res = superAdminDeleteRecord(entityType, key);
+        if (res.success) {
+          onAfterDelete?.();
+        }
+        return res;
+      }
+    });
+  };
+
   return (
     <PortalContext.Provider
       value={{
@@ -7070,6 +7835,7 @@ export const PortalProvider: React.FC<{
         deleteGRN,
         addIQCRecord,
         submitMasterIQCReport,
+        correctMaterialInward,
         addIPQCRecord,
         addOQCRelease,
         approveOqcSignOff,
@@ -7188,7 +7954,12 @@ export const PortalProvider: React.FC<{
         plantShiftConfig,
         updatePlantShiftConfig,
         executePlantClosingReconciliation,
-        requestNextDayTarget
+        requestNextDayTarget,
+        superAdminDeleteTarget,
+        requestSuperAdminDelete,
+        closeSuperAdminDelete,
+        superAdminDeleteRecord,
+        openSuperAdminDeleteConfirm
       }}
     >
       {children}

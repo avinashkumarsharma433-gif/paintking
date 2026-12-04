@@ -226,7 +226,7 @@ export const QuickInwardModal: React.FC<QuickInwardModalProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-semibold text-[#777b86] mb-1">
-                      Customer / Party Name <span className="text-rose-500">*</span>
+                      Customer Name <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"

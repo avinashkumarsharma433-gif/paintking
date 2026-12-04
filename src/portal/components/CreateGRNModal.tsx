@@ -139,7 +139,8 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
               mfgDate: it.mfgDate || '',
               expiryDate: it.expiryDate || '',
               materialType: it.materialType || (pendingJob.materialCategory === 'Internal Company' ? 'paint' : 'substrate'),
-              category: pendingJob.materialCategory === 'Internal Company' ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL'
+              category: pendingJob.materialCategory === 'Internal Company' ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
+              uom: it.unit || pendingJob.uom || (pendingJob.materialCategory === 'Internal Company' ? 'Litres' : 'Pcs')
             };
           });
 
@@ -167,7 +168,8 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
             remark: 'IQC Cleared',
             supplierBatchNo: pendingJob.batchNo || `LOT-${Date.now().toString().slice(-4)}`,
             mfgDate: '',
-            expiryDate: ''
+            expiryDate: '',
+            uom: pendingJob.uom || (pendingJob.materialCategory === 'Internal Company' ? 'Litres' : 'Pcs')
           }]);
 
           setColorSplits([
@@ -397,7 +399,7 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
                 <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
                   <div className="flex items-center gap-1.5 text-[#777b86]">
                     <Building2 className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span className="text-[10px] font-mono uppercase font-semibold">Party / Supplier</span>
+                    <span className="text-[10px] font-mono uppercase font-semibold">Customer / Vendor</span>
                   </div>
                   <div className="font-semibold text-xs sm:text-sm text-[#17191c] truncate" title={supplierCustomer}>
                     {supplierCustomer}
@@ -536,8 +538,9 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
                             required
                             value={item.actualReceivedQty}
                             onChange={e => handleUpdateItemActual(item.id!, Number(e.target.value))}
-                            className="w-full sm:w-36 h-10 px-3.5 rounded-[12px] border border-[#dcdfe4] font-mono font-bold text-xs sm:text-sm text-[#17191c] bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
+                            className="w-full sm:w-32 h-10 px-3.5 rounded-[12px] border border-[#dcdfe4] font-mono font-bold text-xs sm:text-sm text-[#17191c] bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
                           />
+                          <span className="text-xs font-medium text-[#777b86] shrink-0">{item.uom || 'Pcs'}</span>
                           <span className={`px-3 py-2 rounded-[12px] text-xs font-mono font-bold shrink-0 flex items-center gap-1 ${
                             item.shortExcessQty < 0 
                               ? 'bg-red-50 text-red-700 border border-red-200' 

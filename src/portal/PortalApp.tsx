@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { PortalProvider, usePortalStore, clearLocalPortalCache } from './context/PortalStoreContext';
 import { PortalHeader } from './components/PortalHeader';
 import { PortalSidebar, PortalTab, TAB_LABELS } from './components/PortalSidebar';
+import { SuperAdminDeleteModal } from './components/SuperAdminDeleteModal';
 import { DashboardView } from './views/DashboardView';
 import { JobCardsView } from './views/JobCardsView';
 import { BillingView } from './views/BillingView';
@@ -231,6 +232,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           </PortalErrorBoundary>
         </main>
       </div>
+      <SuperAdminDeleteModal />
     </div>
   );
 };

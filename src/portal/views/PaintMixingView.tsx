@@ -1,9 +1,10 @@
 import React from 'react';
+import { Trash2 } from 'lucide-react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { matchesPlant } from '../utils/portalAuth';
 
 export const PaintMixingView: React.FC = () => {
-  const { paintMixing, activePlant } = usePortalStore();
+  const { paintMixing, activePlant, currentUser, openSuperAdminDeleteConfirm } = usePortalStore();
 
   const plantMixing = paintMixing.filter(pm => matchesPlant(pm.plant, activePlant));
 
@@ -42,9 +43,29 @@ export const PaintMixingView: React.FC = () => {
                 </span>
                 <h3 className="text-lg font-serif font-normal text-[#17191c] mt-1">{pm.color}</h3>
               </div>
-              <span className="self-start sm:self-auto px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold whitespace-nowrap">
-                Batch Verified
-              </span>
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <span className="px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold whitespace-nowrap">
+                  Batch Verified
+                </span>
+                {currentUser.role === 'SUPER_ADMIN' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openSuperAdminDeleteConfirm({
+                        entityType: 'PAINT_MIX',
+                        key: pm.mixNo,
+                        entityLabel: 'Paint Mix Record',
+                        title: `Delete Mix ${pm.mixNo}`,
+                        cascadeItems: ['Paint Mixing Record Only']
+                      })
+                    }
+                    className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer transition"
+                    title="Delete Mix Record"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-center p-3.5 bg-[#fafafb] rounded-[16px] border border-[#ececec]">

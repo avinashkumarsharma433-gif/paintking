@@ -1,6 +1,24 @@
-import { PlantLocation, PortalUserAccount, UserProfile, UserRole } from '../types/portalTypes';
+import {
+  InwardFieldDiff,
+  InwardMaterialLineItem,
+  InwardOriginalSnapshot,
+  MaterialInwardRecord,
+  PlantLocation,
+  PortalUserAccount,
+  UserProfile,
+  UserRole
+} from '../types/portalTypes';
 
 export type QaGateKey = 'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI';
+
+export interface ModuleSubOption {
+  id: string;
+  subTabKey: string;
+  aliasSubTabs?: string[];
+  shortLabel: string;
+  label: string;
+  description: string;
+}
 
 export interface QaGateOption {
   id: string;
@@ -53,6 +71,131 @@ export const ALL_QA_GATES: QaGateKey[] = QA_GATE_CATALOG.map(q => q.gate);
 export const STORE_QA_GATE_IDS = ['qa:iqc', 'qa:pdi'];
 export const PRODUCTION_QA_GATE_IDS = ['qa:fpa', 'qa:ipqc', 'qa:oqc'];
 
+export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
+  gatepass: [
+    {
+      id: 'gatepass:inward',
+      subTabKey: 'INWARD',
+      shortLabel: 'Inwards',
+      label: 'Inward (RGP / NRGP)',
+      description: 'Raw & party inward entries',
+    },
+    {
+      id: 'gatepass:outward',
+      subTabKey: 'OUTWARD',
+      shortLabel: 'Outwards',
+      label: 'Outward (OGP)',
+      description: 'FG & returnable outward passes',
+    },
+    {
+      id: 'gatepass:vehicles',
+      subTabKey: 'GATE_PASS',
+      shortLabel: 'Vehicles',
+      label: 'Vehicle Log',
+      description: 'Vehicle entry & exit passes',
+    },
+    {
+      id: 'gatepass:vendors',
+      subTabKey: 'MASTER_DIRECTORY',
+      shortLabel: 'Vendors',
+      label: 'Vendors & Parties',
+      description: 'Finalised vendor & material catalog',
+    },
+  ],
+  stores: [
+    {
+      id: 'stores:inward_grn',
+      subTabKey: 'PENDING',
+      aliasSubTabs: ['PENDING', 'GRN_REGISTER'],
+      shortLabel: 'Inward (GRN)',
+      label: 'Inward GRN',
+      description: 'Pending GRN intake & completed register',
+    },
+    {
+      id: 'stores:stock_ledger',
+      subTabKey: 'TRACKER',
+      aliasSubTabs: ['TRACKER', 'STOCK_EXHAUSTED'],
+      shortLabel: 'Stock Ledger',
+      label: 'Stock Ledger',
+      description: 'In-stock & exhausted FIFO lots',
+    },
+    {
+      id: 'stores:stock_issues',
+      subTabKey: 'ISSUES',
+      aliasSubTabs: ['ISSUES', 'REQUISITIONS', 'ISSUED_SLIPS'],
+      shortLabel: 'Stock & Issues',
+      label: 'Stock & Issues',
+      description: 'Floor demands (MRN) & issue slips (MIN)',
+    },
+    {
+      id: 'stores:fg_dispatch',
+      subTabKey: 'FG_DISPATCH',
+      aliasSubTabs: ['FG_DISPATCH'],
+      shortLabel: 'FG Dispatch',
+      label: 'FG Dispatch',
+      description: 'Packed FG custody & gate release',
+    },
+  ],
+  jobcards: [
+    {
+      id: 'jobcards:priority_queue',
+      subTabKey: 'PRIORITY_QUEUE',
+      aliasSubTabs: ['PRIORITY_QUEUE', 'ALL', 'PAINTERS', 'REWORK'],
+      shortLabel: 'Master Job Cards',
+      label: 'Priority Queue & JCs',
+      description: 'Active job cards, splits & rework',
+    },
+    {
+      id: 'jobcards:requisitions',
+      subTabKey: 'REQUISITIONS',
+      shortLabel: 'Store Demands',
+      label: 'Store Demands (MRN)',
+      description: 'Material requisitions & floor confirmations',
+    },
+    {
+      id: 'jobcards:booth_fleet',
+      subTabKey: 'BOOTH_FLEET',
+      shortLabel: 'Booth Fleet',
+      label: 'Booth & Painter Fleet',
+      description: 'Spray booths & painter SLA metrics',
+    },
+  ],
+  qa: QA_GATE_CATALOG.map(q => ({
+    id: q.id,
+    subTabKey: q.gate,
+    aliasSubTabs:
+      q.gate === 'IQC'
+        ? ['IQC', 'PENDING', 'COMPLETED', 'UNIVERSAL_IQC']
+        : q.gate === 'OQC' || q.gate === 'PDI'
+        ? [q.gate, 'UNIVERSAL_QA']
+        : [q.gate],
+    shortLabel: q.shortLabel,
+    label: q.label,
+    description: q.description,
+  })),
+  packing: [
+    {
+      id: 'packing:oqc_queue',
+      subTabKey: 'oqc_queue',
+      shortLabel: 'Packing Queue',
+      label: 'Packing Queue',
+      description: 'OQC-approved lots ready for box packing',
+    },
+    {
+      id: 'packing:fg_labels',
+      subTabKey: 'fg_labels',
+      aliasSubTabs: ['fg_labels', 'PACKING_SLIPS', 'TRACEABILITY', 'PALLET'],
+      shortLabel: 'FG Stock & QR',
+      label: 'FG Stock & Box QR',
+      description: 'QR sticker reprints & packed inventory',
+    },
+  ],
+};
+
+export const ALL_SUB_ACCESS_IDS = Object.values(MODULE_SUB_OPTIONS).flatMap(opts =>
+  opts.map(o => o.id)
+);
+
 export const getDefaultQaGateIdsForRole = (role: UserRole): string[] => {
   switch (role) {
     case 'STORES':
@@ -70,6 +213,11 @@ export const getDefaultQaGateIdsForRole = (role: UserRole): string[] => {
     default:
       return [...ALL_QA_GATE_IDS];
   }
+};
+
+export const getDefaultSubIdsForRole = (role: UserRole, moduleId: string): string[] => {
+  if (moduleId === 'qa') return getDefaultQaGateIdsForRole(role);
+  return (MODULE_SUB_OPTIONS[moduleId] || []).map(o => o.id);
 };
 
 export interface ErpModuleOption {
@@ -253,9 +401,15 @@ export function normalizePortalEmail(rawInput: string): string {
   return `${cleaned}@paintking.in`;
 }
 
-export function getAllowedQaGates(user: { role: UserRole; allowedModules?: string[] }): QaGateKey[] {
+export function getAllowedSubKeys(
+  user: { role: UserRole; allowedModules?: string[] },
+  moduleId: string
+): string[] {
+  const catalog = MODULE_SUB_OPTIONS[moduleId];
+  if (!catalog) return [];
+
   if (user.role === 'SUPER_ADMIN') {
-    return [...ALL_QA_GATES];
+    return catalog.map(o => o.subTabKey);
   }
 
   const modules =
@@ -263,25 +417,47 @@ export function getAllowedQaGates(user: { role: UserRole; allowedModules?: strin
       ? user.allowedModules
       : ROLE_PRESETS[user.role]?.defaultModules || [];
 
-  const explicitGateIds = modules.filter(m => ALL_QA_GATE_IDS.includes(m));
-  if (explicitGateIds.length > 0) {
-    return QA_GATE_CATALOG.filter(q => explicitGateIds.includes(q.id)).map(q => q.gate);
+  const moduleSubIdSet = new Set(catalog.map(o => o.id));
+  const explicitIds = modules.filter(m => moduleSubIdSet.has(m));
+  if (explicitIds.length > 0) {
+    return catalog.filter(o => explicitIds.includes(o.id)).map(o => o.subTabKey);
   }
 
-  if (!modules.includes('qa')) {
+  if (!modules.includes(moduleId)) {
     return [];
   }
 
-  // Legacy account fallback (has 'qa' without granular 'qa:*' tokens)
-  const defaultIds = getDefaultQaGateIdsForRole(user.role);
-  return QA_GATE_CATALOG.filter(q => defaultIds.includes(q.id)).map(q => q.gate);
+  // Legacy fallback: parent module granted without granular '<moduleId>:*' tokens
+  const defaultIds = getDefaultSubIdsForRole(user.role, moduleId);
+  return catalog.filter(o => defaultIds.includes(o.id)).map(o => o.subTabKey);
+}
+
+export function canAccessModuleSubTab(
+  user: { role: UserRole; allowedModules?: string[] },
+  moduleId: string,
+  subTabKey: string
+): boolean {
+  const catalog = MODULE_SUB_OPTIONS[moduleId];
+  if (!catalog) return true;
+  if (user.role === 'SUPER_ADMIN') return true;
+
+  const allowedKeys = getAllowedSubKeys(user, moduleId);
+  if (allowedKeys.includes(subTabKey)) return true;
+
+  return catalog.some(
+    opt => allowedKeys.includes(opt.subTabKey) && opt.aliasSubTabs?.includes(subTabKey)
+  );
+}
+
+export function getAllowedQaGates(user: { role: UserRole; allowedModules?: string[] }): QaGateKey[] {
+  return getAllowedSubKeys(user, 'qa') as QaGateKey[];
 }
 
 export function canAccessQaGate(
   user: { role: UserRole; allowedModules?: string[] },
   gate: QaGateKey
 ): boolean {
-  return getAllowedQaGates(user).includes(gate);
+  return canAccessModuleSubTab(user, 'qa', gate);
 }
 
 export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
@@ -301,23 +477,18 @@ export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
     return preset ? preset.defaultModules.includes('calibration') || preset.defaultModules.includes('qa') : false;
   }
 
-  if (tab === 'qa') {
-    if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
-      return (
-        user.allowedModules.includes('qa') ||
-        user.allowedModules.some(m => ALL_QA_GATE_IDS.includes(m))
-      );
-    }
-    const preset = ROLE_PRESETS[user.role];
-    return preset ? preset.defaultModules.includes('qa') : false;
-  }
-
+  const subPrefix = `${tab}:`;
   if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
-    return user.allowedModules.includes(tab);
+    return (
+      user.allowedModules.includes(tab) ||
+      user.allowedModules.some(m => m.startsWith(subPrefix))
+    );
   }
 
   const preset = ROLE_PRESETS[user.role];
-  return preset ? preset.defaultModules.includes(tab) : false;
+  return preset
+    ? preset.defaultModules.includes(tab) || preset.defaultModules.some(m => m.startsWith(subPrefix))
+    : false;
 }
 
 export function getDefaultTabForUser(user: UserProfile): string {
@@ -325,7 +496,10 @@ export function getDefaultTabForUser(user: UserProfile): string {
   if (canAccessPortalTab(user, roleDefault)) return roleDefault;
 
   if (Array.isArray(user.allowedModules)) {
-    const firstAllowed = user.allowedModules.find(m => canAccessPortalTab(user, m));
+    const normalized = Array.from(
+      new Set(user.allowedModules.map(m => (m.includes(':') ? m.split(':')[0] : m)))
+    );
+    const firstAllowed = normalized.find(m => canAccessPortalTab(user, m));
     if (firstAllowed) return firstAllowed;
   }
 
@@ -392,4 +566,281 @@ export function matchesPlant(itemPlant: string | undefined | null, activePlant: 
   const itemNorm = itemPlant.trim().toLowerCase();
   const activeNorm = activePlant.trim().toLowerCase();
   return itemNorm === activeNorm || itemNorm.startsWith(activeNorm) || itemNorm.includes(activeNorm);
+}
+
+/**
+ * Canonical ERP Material Ownership Label:
+ * Strictly displays 'Customer' or 'Vendor' across all UI, filters, modals, and PDFs.
+ */
+export function formatMaterialOwnership(category?: string | null): 'Customer' | 'Vendor' {
+  return category === 'Internal Company' ||
+    category === 'COMPANY_CONSUMABLE' ||
+    category === 'Vendor'
+    ? 'Vendor'
+    : 'Customer';
+}
+
+export const PORTAL_UNIT_OPTIONS = [
+  'Pcs',
+  'Boxes',
+  'Drums',
+  'Litres',
+  'Kg',
+  'Rolls',
+  'Packets',
+] as const;
+
+export const MAX_GATE_INWARD_EDITS = 1;
+export const MAX_IQC_CORRECTIONS = 1;
+
+export interface InwardCorrectionAccess {
+  allowed: boolean;
+  isOneTimeGateFix: boolean;
+  usedCount: number;
+  maxCount: number;
+  remainingCount: number;
+  reasonIfLocked?: string;
+}
+
+/**
+ * Strict Stage-Limited Gate Inward & IQC Correction Policy:
+ * - Gate Inward screen: strictly MAX 1 edit per shipment (only before IQC & GRN) across ALL roles.
+ * - IQC screen: strictly MAX 1 Gate-correction pass per shipment (only before GRN).
+ * - GRN / Stores staff: 0 Inward editing access.
+ */
+export function getInwardCorrectionAccess(
+  role: UserRole,
+  options: {
+    stage?: 'GATE_INWARD' | 'IQC';
+    iqcCompleted: boolean;
+    hasGrn: boolean;
+    gateCorrectionUsed?: boolean;
+    gateCorrectionCount?: number;
+    iqcCorrectionCount?: number;
+  }
+): InwardCorrectionAccess {
+  const stage = options.stage || 'GATE_INWARD';
+  const gateUsed = Math.max(options.gateCorrectionCount || 0, options.gateCorrectionUsed ? 1 : 0);
+  const iqcUsed = options.iqcCorrectionCount || 0;
+
+  if (options.hasGrn) {
+    return {
+      allowed: false,
+      isOneTimeGateFix: stage === 'GATE_INWARD',
+      usedCount: stage === 'GATE_INWARD' ? gateUsed : iqcUsed,
+      maxCount: stage === 'GATE_INWARD' ? MAX_GATE_INWARD_EDITS : MAX_IQC_CORRECTIONS,
+      remainingCount: 0,
+      reasonIfLocked: 'GRN already issued — Inward & IQC details are permanently locked.'
+    };
+  }
+
+  if (stage === 'IQC') {
+    const canActIqc =
+      role === 'IQC_INSPECTOR' ||
+      role === 'QA_QC' ||
+      role === 'MANAGER_QA' ||
+      role === 'PLANT_HEAD' ||
+      role === 'DIRECTOR' ||
+      role === 'SUPER_ADMIN';
+    if (!canActIqc) {
+      return {
+        allowed: false,
+        isOneTimeGateFix: false,
+        usedCount: iqcUsed,
+        maxCount: MAX_IQC_CORRECTIONS,
+        remainingCount: 0,
+        reasonIfLocked: 'Only IQC / QA Inspector can correct Gate data during IQC.'
+      };
+    }
+    if (iqcUsed >= MAX_IQC_CORRECTIONS) {
+      return {
+        allowed: false,
+        isOneTimeGateFix: false,
+        usedCount: iqcUsed,
+        maxCount: MAX_IQC_CORRECTIONS,
+        remainingCount: 0,
+        reasonIfLocked: `IQC correction limit reached (${iqcUsed}/${MAX_IQC_CORRECTIONS} used). No further Gate data changes allowed.`
+      };
+    }
+    return {
+      allowed: true,
+      isOneTimeGateFix: false,
+      usedCount: iqcUsed,
+      maxCount: MAX_IQC_CORRECTIONS,
+      remainingCount: MAX_IQC_CORRECTIONS - iqcUsed
+    };
+  }
+
+  if (options.iqcCompleted) {
+    return {
+      allowed: false,
+      isOneTimeGateFix: true,
+      usedCount: gateUsed,
+      maxCount: MAX_GATE_INWARD_EDITS,
+      remainingCount: 0,
+      reasonIfLocked: 'IQC completed — Gate Inward edit is locked.'
+    };
+  }
+
+  const canActGate =
+    role === 'SECURITY' ||
+    role === 'PLANT_HEAD' ||
+    role === 'DIRECTOR' ||
+    role === 'SUPER_ADMIN';
+  if (!canActGate) {
+    return {
+      allowed: false,
+      isOneTimeGateFix: true,
+      usedCount: gateUsed,
+      maxCount: MAX_GATE_INWARD_EDITS,
+      remainingCount: 0,
+      reasonIfLocked: 'Gate Inward edits are restricted to Gate Security (1-time before IQC) or IQC Inspector in QA Hub.'
+    };
+  }
+
+  if (gateUsed >= MAX_GATE_INWARD_EDITS) {
+    return {
+      allowed: false,
+      isOneTimeGateFix: true,
+      usedCount: gateUsed,
+      maxCount: MAX_GATE_INWARD_EDITS,
+      remainingCount: 0,
+      reasonIfLocked: `Gate Inward edit limit reached (${gateUsed}/${MAX_GATE_INWARD_EDITS} used). Report immediately to IQC Inspector for any further fix.`
+    };
+  }
+
+  return {
+    allowed: true,
+    isOneTimeGateFix: true,
+    usedCount: gateUsed,
+    maxCount: MAX_GATE_INWARD_EDITS,
+    remainingCount: MAX_GATE_INWARD_EDITS - gateUsed
+  };
+}
+
+export function formatAuditTimestamp(date: Date = new Date()): string {
+  const datePart = date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+  const timePart = date.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  });
+  return `${datePart}, ${timePart}`;
+}
+
+export function createOriginalInwardSnapshot(inward: MaterialInwardRecord): InwardOriginalSnapshot {
+  const fallbackItems: InwardMaterialLineItem[] =
+    inward.items && inward.items.length > 0
+      ? inward.items.map(it => ({ ...it }))
+      : [
+          {
+            id: '1',
+            itemCode: '',
+            materialName: inward.descriptionOfMaterial || 'Raw Material',
+            quantity: Number(inward.totalQuantity || inward.quantity || 0),
+            unit: (inward.unit && inward.unit !== 'Mixed' ? inward.unit : 'Pcs') as InwardMaterialLineItem['unit']
+          }
+        ];
+
+  return {
+    capturedAt: inward.receivingDate || inward.date || new Date().toISOString(),
+    capturedBy: inward.securitySignature || inward.receivedBy || 'Gate Security',
+    partyName: inward.partyName,
+    materialCategory: inward.materialCategory,
+    challanNo: inward.challanNo,
+    challanDate: inward.challanDate,
+    receivingDate: inward.receivingDate,
+    vehicleNo: inward.vehicleNo,
+    transporter: inward.transporter,
+    totalBoxes: inward.totalBoxes,
+    totalQuantity: Number(inward.totalQuantity || inward.quantity || 0),
+    unit: inward.unit,
+    items: fallbackItems
+  };
+}
+
+export function buildInwardFieldDiffs(
+  prev: MaterialInwardRecord,
+  next: {
+    partyName: string;
+    materialCategory: 'Party Material' | 'Internal Company';
+    challanNo: string;
+    challanDate?: string;
+    receivingDate?: string;
+    vehicleNo: string;
+    transporter?: string;
+    totalBoxes?: string;
+    items: InwardMaterialLineItem[];
+  }
+): InwardFieldDiff[] {
+  const diffs: InwardFieldDiff[] = [];
+  const pushDiff = (field: string, fromVal?: string | number, toVal?: string | number) => {
+    const f = String(fromVal ?? '').trim() || '-';
+    const t = String(toVal ?? '').trim() || '-';
+    if (f !== t) diffs.push({ field, from: f, to: t });
+  };
+
+  pushDiff('Ownership', formatMaterialOwnership(prev.materialCategory), formatMaterialOwnership(next.materialCategory));
+  pushDiff('Customer / Vendor', prev.partyName, next.partyName);
+  pushDiff('Challan / Invoice No', prev.challanNo, next.challanNo);
+  pushDiff('Challan Date', prev.challanDate, next.challanDate);
+  pushDiff('Receiving Date', prev.receivingDate, next.receivingDate);
+  pushDiff('Vehicle No', prev.vehicleNo, next.vehicleNo);
+  pushDiff('Transporter', prev.transporter, next.transporter);
+  pushDiff('Total Boxes', prev.totalBoxes, next.totalBoxes);
+
+  const prevItems: InwardMaterialLineItem[] =
+    prev.items && prev.items.length > 0
+      ? prev.items
+      : [
+          {
+            id: '1',
+            itemCode: '',
+            materialName: prev.descriptionOfMaterial || 'Raw Material',
+            quantity: Number(prev.totalQuantity || prev.quantity || 0),
+            unit: (prev.unit && prev.unit !== 'Mixed' ? prev.unit : 'Pcs') as InwardMaterialLineItem['unit']
+          }
+        ];
+
+  const usedPrevIds = new Set<string>();
+  next.items.forEach((nItem, idx) => {
+    const matchedPrev =
+      prevItems.find(p => p.id && nItem.id && p.id === nItem.id && !usedPrevIds.has(p.id)) ||
+      (prevItems[idx] && !usedPrevIds.has(prevItems[idx].id || String(idx)) ? prevItems[idx] : undefined);
+
+    if (!matchedPrev) {
+      diffs.push({
+        field: `Added Item #${idx + 1}`,
+        from: 'None',
+        to: `${nItem.materialName} (${nItem.quantity} ${nItem.unit})`
+      });
+      return;
+    }
+
+    usedPrevIds.add(matchedPrev.id || String(idx));
+    const labelPrefix = next.items.length > 1 ? `Item #${idx + 1} ` : '';
+    pushDiff(`${labelPrefix}Material Name`, matchedPrev.materialName, nItem.materialName);
+    pushDiff(`${labelPrefix}Item / Part Code`, matchedPrev.itemCode, nItem.itemCode);
+    pushDiff(`${labelPrefix}Challan Qty`, Number(matchedPrev.quantity || 0), Number(nItem.quantity || 0));
+    pushDiff(`${labelPrefix}Unit (UOM)`, matchedPrev.unit, nItem.unit);
+    pushDiff(`${labelPrefix}Batch / Lot No`, matchedPrev.batchNo, nItem.batchNo);
+  });
+
+  prevItems.forEach((pItem, idx) => {
+    const key = pItem.id || String(idx);
+    if (!usedPrevIds.has(key) && !next.items.some(n => n.id && pItem.id && n.id === pItem.id)) {
+      diffs.push({
+        field: `Removed Item`,
+        from: `${pItem.materialName} (${pItem.quantity} ${pItem.unit})`,
+        to: 'Removed'
+      });
+    }
+  });
+
+  return diffs;
 }

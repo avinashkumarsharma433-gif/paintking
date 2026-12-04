@@ -13,12 +13,13 @@ import {
   Building2, 
   Check, 
   AlertCircle,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export const HRLeaveView: React.FC = () => {
-  const { hrLeaves, addHRLeave, approveHRLeave, currentUser, activePlant } = usePortalStore();
+  const { hrLeaves, addHRLeave, approveHRLeave, currentUser, activePlant, openSuperAdminDeleteConfirm } = usePortalStore();
 
   const safeLeaves: HRLeaveRecord[] = Array.isArray(hrLeaves)
     ? hrLeaves.filter((l): l is HRLeaveRecord => Boolean(l && l.id))
@@ -118,13 +119,33 @@ export const HRLeaveView: React.FC = () => {
               </div>
             </div>
 
-            <button
-              onClick={() => setShowPrintModal(true)}
-              className="px-4 py-2 rounded-full border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Print Leave Slip
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setShowPrintModal(true)}
+                className="px-4 py-2 rounded-full border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print Leave Slip
+              </button>
+              {currentUser.role === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSuperAdminDeleteConfirm({
+                      entityType: 'HR_LEAVE',
+                      key: selectedLeave.id,
+                      entityLabel: 'HR Leave Slip',
+                      title: `Delete Leave ${selectedLeave.id}`,
+                      cascadeItems: ['HR Leave Record Only']
+                    })
+                  }
+                  className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Form Fields Grid 1-to-1 */}

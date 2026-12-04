@@ -517,7 +517,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       }));
 
     if (validMaterials.length === 0) {
-      setErrorMsg('Aaj ke kaam ke liye kam se kam ek Company Material (Paint / Thinner / Hardener) mention karein.');
+      setErrorMsg('Aaj ke kaam ke liye kam se kam ek Vendor Material (Paint / Thinner / Hardener) mention karein.');
       return;
     }
 
@@ -622,7 +622,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
               {[
                 { step: 1 as const, label: '1. Job & Painter' },
                 { step: 2 as const, label: '2. Material & Colour' },
-                { step: 3 as const, label: '3. Company Materials' }
+                { step: 3 as const, label: '3. Vendor Materials' }
               ].map((item, idx) => {
                 const isActive = currentStep === item.step;
                 const isDone = currentStep > item.step;
@@ -1037,7 +1037,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         </span>
                         <h4 className="text-base sm:text-lg font-serif text-[#17191c] font-normal mt-0.5 flex items-center gap-1.5">
                           <FlaskConical className="w-4 h-4 text-[#c09748]" />
-                          <span>Assign Internal Company Materials *</span>
+                          <span>Assign Vendor Materials *</span>
                         </h4>
                         <p className="text-xs text-[#777b86] mt-0.5">
                           Aaj ke {totalBatchQty || 0} Pcs ({distinctEnteredColors.length || 1} colour) ke liye Paints, Thinners &amp; Hardeners — Store ko Floor Demand jayegi.
@@ -1415,7 +1415,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                   onClick={() => goToStep(3)}
                   className="flex-1 sm:flex-initial justify-center px-5 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs font-bold transition cursor-pointer shadow-2xs flex items-center gap-1.5 active:scale-95"
                 >
-                  <span>Next: Company Materials</span>
+                  <span>Next: Vendor Materials</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}

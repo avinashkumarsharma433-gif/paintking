@@ -31,7 +31,8 @@ import {
   ArrowRight,
   Lock,
   Unlock,
-  AlertTriangle
+  AlertTriangle,
+  Trash2
 } from 'lucide-react';
 
 // Number to Words Converter for INR Currency
@@ -66,7 +67,8 @@ export const BillingView: React.FC = () => {
     universalJobs,
     activePlant,
     currentUser,
-    activeSubTab
+    activeSubTab,
+    openSuperAdminDeleteConfirm
   } = usePortalStore();
 
   const qaApprovedJobs = universalJobs.filter(
@@ -590,6 +592,26 @@ export const BillingView: React.FC = () => {
                   <Download className="w-3.5 h-3.5 text-[#c09748]" />
                   <span>Download PDF</span>
                 </button>
+
+                {currentUser.role === 'SUPER_ADMIN' && activeInv && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openSuperAdminDeleteConfirm({
+                        entityType: 'BILLING_INVOICE',
+                        key: activeInv.invoiceNo,
+                        entityLabel: 'Tax Invoice',
+                        title: `Delete Invoice ${activeInv.invoiceNo}`,
+                        cascadeItems: ['Tax Invoice Record', 'Linked Material Outwards & Gate Passes']
+                      })
+                    }
+                    className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                    title="Super Admin Cascade Delete Invoice"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Invoice</span>
+                  </button>
+                )}
               </div>
             </div>
 

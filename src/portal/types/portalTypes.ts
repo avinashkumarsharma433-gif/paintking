@@ -1072,6 +1072,7 @@ export interface IQCVerifiedItem {
   rejectQty?: number;
   rejectionPercent?: number;
   defectDetail?: string;
+  batchNo?: string;
 }
 
 export interface IQCInspectionRecord {
@@ -1146,6 +1147,11 @@ export interface IQCInspectionRecord {
   inspector?: string;
   preparedBy?: string;           // IQC Inspector
   verifiedBy?: string;           // Production Manager / QA Manager
+  receivingDate?: string;
+  vehicleNo?: string;
+  transporter?: string;
+  totalBoxes?: string;
+  correctionHistory?: InwardCorrectionEntry[];
 }
 
 // 6. Multi-Slot In-Process Inspection Report (PK-QA-IPQ-001 / Exact Format)
@@ -1504,6 +1510,40 @@ export interface InwardMaterialLineItem {
   remarks?: string;
 }
 
+export interface InwardFieldDiff {
+  field: string;
+  from: string;
+  to: string;
+}
+
+export interface InwardCorrectionEntry {
+  id: string;
+  version: number; // v2, v3... (v1 = Original Gate Snapshot)
+  stage: 'Gate Inward (1-Time Fix)' | 'IQC Inspection' | 'Executive Correction';
+  correctedBy: string;
+  correctedByRole: string;
+  correctedAt: string;
+  correctedTimestamp: string;
+  reason?: string;
+  changes: InwardFieldDiff[];
+}
+
+export interface InwardOriginalSnapshot {
+  capturedAt: string;
+  capturedBy: string;
+  partyName: string;
+  materialCategory: 'Party Material' | 'Internal Company';
+  challanNo: string;
+  challanDate?: string;
+  receivingDate?: string;
+  vehicleNo: string;
+  transporter?: string;
+  totalBoxes?: string;
+  totalQuantity: number;
+  unit?: string;
+  items: InwardMaterialLineItem[];
+}
+
 // 10b. Security Material Inward Register (12 Fields + Multi-Item Dynamic Rows)
 export interface MaterialInwardRecord {
   srNo: string;
@@ -1536,6 +1576,11 @@ export interface MaterialInwardRecord {
   status: 'Received at Gate' | 'Handed to Stores' | 'Issued to Floor' | 'Pending IQC Inspection' | 'GRN Created - In Stores' | 'IQC Cleared - Awaiting Stores GRN' | 'Part Accepted - Ready for Stores GRN' | 'IQC Rejected - Return to Party';
   iqcStatus?: 'Pending' | 'In-Progress' | 'Passed' | 'Part Accepted' | 'Rejected' | 'Discrepancy Halt';
   iqcReportNo?: string;
+  originalSnapshot?: InwardOriginalSnapshot;
+  gateCorrectionUsed?: boolean;
+  gateCorrectionCount?: number;
+  iqcCorrectionCount?: number;
+  correctionHistory?: InwardCorrectionEntry[];
 }
 
 

@@ -18,7 +18,8 @@ import {
   TrendingDown,
   Layers,
   Wrench,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { matchesPlant } from '../utils/portalAuth';
@@ -31,7 +32,8 @@ export const Capa8DView: React.FC = () => {
     fourMChanges, 
     addFourMChange, 
     currentUser, 
-    activePlant 
+    activePlant,
+    openSuperAdminDeleteConfirm
   } = usePortalStore();
 
   const plantFourMChanges = fourMChanges.filter(c => matchesPlant(c.plant, activePlant));
@@ -177,8 +179,28 @@ export const Capa8DView: React.FC = () => {
                   {dSteps.find(s => s.num === activeDStep)?.title}
                 </h2>
               </div>
-              <div className="text-xs text-slate-500">
-                Target Closure: <strong className="text-slate-900">{selectedCapa.targetClosureDate}</strong>
+              <div className="flex items-center gap-2.5 text-xs text-slate-500">
+                <span>
+                  Target Closure: <strong className="text-slate-900">{selectedCapa.targetClosureDate}</strong>
+                </span>
+                {currentUser.role === 'SUPER_ADMIN' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openSuperAdminDeleteConfirm({
+                        entityType: 'CAPA_8D',
+                        key: selectedCapa.id,
+                        entityLabel: '8D CAPA Report',
+                        title: `Delete 8D CAPA ${selectedCapa.id}`,
+                        cascadeItems: ['8D CAPA Case Only']
+                      })
+                    }
+                    className="px-3 py-1 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Delete CAPA</span>
+                  </button>
+                )}
               </div>
             </div>
 

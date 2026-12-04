@@ -1,5 +1,38 @@
 # WORKING SET
 
+- 2026-12-04: Uniform Super Admin Row & Card Trash Delete Buttons Across All ERP Tabs (`QAView.tsx`, `StoresView.tsx`, `BatchLedger.tsx`, `PackingView.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/views/QAView.tsx` (`openSuperAdminDeleteConfirm`, search `Super Admin Cascade Delete Job Card`): Added `SUPER_ADMIN`-only red `Trash2` quick-delete buttons across `FPA` (Pending/Completed), `IPQC` (Pending/Completed + slot cards), `OQC` (Pending/Completed), and `PDI` (Pending/Completed) desktop rows, mobile cards, and pending details modals.
+    - `src/portal/views/StoresView.tsx`, `src/portal/components/BatchLedger.tsx`, `src/portal/views/PackingView.tsx`, `src/portal/views/JobCardsView.tsx`: Added uniform `SUPER_ADMIN`-only red `Trash2` row & mobile card delete buttons on `Pending IQC Lots`, `MIN Slips`, `FG Dispatch`, `Stock Batch Ledger`, `OQC Packing Queue`, `FG Stock & QR`, `Master Job Cards & Priorities`, and `Store Demands (MRN)`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`10.08s`).
+
+- 2026-12-04: Super Admin Only Universal Cascading Delete With Anti-Paste Manual "DELETE" Confirmation (`SuperAdminDeleteModal.tsx`, `PortalStoreContext.tsx`, `PortalApp.tsx`, `RecordDetailsModal.tsx`, `GatePassView.tsx`, `QAView.tsx`, `StoresView.tsx`, `BatchLedger.tsx`, `JobCardsView.tsx`, `JobCardModal.tsx`, `PackingView.tsx`, `BillingView.tsx`, `CalibrationView.tsx`, `Capa8DView.tsx`, `ProductionOfferingView.tsx`, `HRLeaveView.tsx`, `PaintMixingView.tsx`)
+  - Files touched:
+    - `src/portal/components/SuperAdminDeleteModal.tsx`, `src/portal/PortalApp.tsx`, `src/portal/components/RecordDetailsModal.tsx` (`SuperAdminDeleteModal`, `danger` action variant, search `SuperAdminDeleteModal`): Added global `SUPER_ADMIN`-only confirmation modal requiring manual character-by-character typing of `DELETE` (`onPaste` / multi-char autofill blocked) with downstream cascade list.
+    - `src/portal/context/PortalStoreContext.tsx` (`superAdminDeleteRecord`, `openSuperAdminDeleteConfirm`, `cascadeRemoveJobCards`, `cascadeRemoveGrnsAndBatches`, search `superAdminDeleteRecord`): Implemented forward-only cascading delete across all ERP entities (`INWARD -> IQC -> GRN -> STOCK_BATCH -> PRIORITY -> JOB_CARD -> MRN -> FPA -> IPQC -> OQC/PDI -> PACKING -> BILLING -> OUTWARD -> GATE_PASS`, plus `CALIBRATION`, `CAPA_8D`, `PRODUCTION_OFFERING`, `HR_LEAVE`, `PAINT_MIX`), resetting upstream statuses when deleting downstream steps.
+    - Views & Modals (`GatePassView.tsx`, `QAView.tsx`, `StoresView.tsx`, `BatchLedger.tsx`, `JobCardsView.tsx`, `JobCardModal.tsx`, `PackingView.tsx`, `BillingView.tsx`, `CalibrationView.tsx`, `Capa8DView.tsx`, `ProductionOfferingView.tsx`, `HRLeaveView.tsx`, `PaintMixingView.tsx`): Added strict `SUPER_ADMIN`-only Delete triggers wired through `openSuperAdminDeleteConfirm` (and gated `JobCardsView`/`JobCardModal` delete to `SUPER_ADMIN`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.28s`).
+
+- 2026-12-04: Restricted Inward (1/1 Pre-IQC Fix) & IQC (1/1 Pre-GRN Correction) Strict Stage Limits With Timestamped Audit History (`portalTypes.ts`, `portalAuth.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`, `QAView.tsx`, `InwardCorrectionHistoryPanel.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts`, `src/portal/utils/portalAuth.ts` (`MAX_GATE_INWARD_EDITS`, `MAX_IQC_CORRECTIONS`, `gateCorrectionCount`, `iqcCorrectionCount`, `getInwardCorrectionAccess`, `buildInwardFieldDiffs`, search `MAX_GATE_INWARD_EDITS`): Enforced strict `1/1` Gate Inward edit limit (Pre-IQC) and `1/1` IQC Gate-correction limit (Pre-GRN) across all roles (including Super Admin/Director/Plant Head), with zero GRN/Stores Inward editing.
+    - `src/portal/context/PortalStoreContext.tsx` (`correctMaterialInward`, `submitMasterIQCReport`, `targetStage: 'IQC'`, search `targetStage`): Enforced strict `1/1` commit counters separately on `GATE_INWARD` and `IQC` stages, preserved frozen `v1` `originalSnapshot`, and appended `v2`/`v3` timestamped field-diff entries.
+    - `src/portal/views/GatePassView.tsx`, `src/portal/views/QAView.tsx`, `src/portal/components/InwardCorrectionHistoryPanel.tsx` (`handleSaveIqcGateCorrection`, `Save & Lock (1/1)`, `Updated by IQC Team`, search `handleSaveIqcGateCorrection`): Replaced non-locking IQC toggles with explicit `Save & Lock (1/1)` commit + Cancel revert, hid Gate edit banner post-IQC/GRN, added `Receiving Date` to IQC Step 1/Report cards, displayed `Updated by IQC Team` badge in Gate Inward modal, and rendered `InwardCorrectionHistoryPanel` directly inside IQC Step 1, Step 2, Pending Details, Report Details, and Gate Inward Details.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.33s`).
+
+- 2026-12-04: Standardize All ERP Ownership & Party Labels Strictly to Customer & Vendor (`portalAuth.ts`, `GatePassView.tsx`, `QAView.tsx`, `StoresView.tsx`, `JobCardsView.tsx`, `PackingView.tsx`, `DashboardView.tsx`, `BatchLedger.tsx`, `UniversalJobModal.tsx`, `QuickInwardModal.tsx`, `CreateGRNModal.tsx`, `OfficialGRNDocument.tsx`, `ListFilterBar.tsx`, `JobCardModal.tsx`, `DailyAssignmentModal.tsx`, `UniversalEmailModal.tsx`, `BalanceReturnModal.tsx`, `PortalSidebar.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`formatMaterialOwnership`, search `formatMaterialOwnership`): Added canonical `'Customer' | 'Vendor'` ownership label mapper while keeping internal stored keys (`'Party Material'` / `'Internal Company'`) backwards-compatible for existing records.
+    - All views, modals, filters, sidebar items & PDFs: Replaced `Party Material`, `Company Stock`, `Internal Company`, `Company Material`, `Party / Customer`, `Customer / Party`, `Party / Supplier`, and generic `PARTY NAME` UI labels cleanly with `Customer` vs `Vendor` (and `Customer / Vendor` for dual-ownership tables).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.46s`).
+
+- 2026-12-04: Dedicated Sub-Role Access Selection Across All Main ERP Modules (`portalAuth.ts`, `UserManagementView.tsx`, `PortalSidebar.tsx`, `GatePassView.tsx`, `StoresView.tsx`, `JobCardsView.tsx`, `PackingView.tsx`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`MODULE_SUB_OPTIONS`, `getAllowedSubKeys`, `canAccessModuleSubTab`, `getDefaultSubIdsForRole`, search `MODULE_SUB_OPTIONS`): Unified granular `<module>:<subtab>` tokens across `gatepass` (`Inwards`, `Outwards`, `Vehicles`, `Vendors`), `stores` (`Inward GRN`, `Stock Ledger`, `Stock & Issues`, `FG Dispatch`), `jobcards` (`Master Job Cards`, `Store Demands`, `Booth Fleet`), `qa` (`IQC`, `FPA`, `IPQC`, `OQC`, `PDI`), and `packing` (`Packing Queue`, `FG Stock & QR`) with backwards-compatible legacy fallback.
+    - `src/portal/views/UserManagementView.tsx` (`toggleSubPermission`, `applyModuleSubPreset`, `formatModuleSubSummary`, search `pick dedicated sections below`): Rendered selectable sub-role toggle chips + quick presets on every multi-tab module in Create/Edit Staff modal and displayed exact allowed sub-roles in directory summary & View modal.
+    - `src/portal/components/PortalSidebar.tsx`, `src/portal/views/GatePassView.tsx`, `StoresView.tsx`, `JobCardsView.tsx`, `PackingView.tsx` (`getAllowedSubKeys`, search `getAllowedSubKeys`): Clamped initial/sidebar tab selection and filtered visible top tabs to only permitted sub-roles per user account.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.47s`).
+
 - 2026-12-04: Add Optional Staff Profile Avatar Upload for Create & Edit Staff Accounts (`UserManagementView.tsx`, `portalTypes.ts`, `portalAuth.ts`, `supabaseClient.ts`, `admin-users/index.ts`, `supabase_schema.sql`)
   - Files touched:
     - `src/portal/types/portalTypes.ts`, `src/portal/utils/portalAuth.ts` (`PortalUserAccount.avatarUrl`, `mapDbRowToPortalAccount`, `mapAccountToUserProfile`, search `avatarUrl`): Added optional `avatarUrl` on staff accounts and prioritized uploaded avatar photo over initials fallback.
@@ -35,26 +68,4 @@
     - `src/portal/components/PortalSidebar.tsx`, `src/portal/components/PortalHeader.tsx`: Removed `All Plants` (`'ALL'`) option from Desktop & Mobile plant dropdowns (`Mumbai`, `Haridwar`, `Vasai`, `Vapi` only).
     - `src/portal/context/PortalStoreContext.tsx` (`normalizeConcretePlant`, `repairOrphanInwardPlants`, `repairOrphanGenericPlant`, `setActivePlant`, `hydrateCloudState`): Defaulted `activePlant` cleanly to a concrete plant unit, cleared any stored `pk_active_plant = 'ALL'`, blocked setting `'ALL'`, and auto-repaired any `MaterialInwardRecord`/`IQC`/`GRN`/`StockBatch`/`GatePass`/`Outward` records holding `plant: 'ALL'` or invalid/blank plant (inferring Mumbai/Vapi/Haridwar by vehicle prefix or user default).
     - `src/portal/views/GatePassView.tsx` (`handleInwardSubmit`, search `Material Inward entry karne se pehle`): Added explicit concrete-plant validation guard before saving any inward.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Smooth GPU Slide Animation & Fix Lag on Mobile Sidebar Drawer (`PortalSidebar.tsx`, `PortalApp.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`SidebarBody`, search `Always-mounted GPU layer`): Switched mobile drawer from remounting `<AnimatePresence>` on open to an always-mounted GPU-composited `<aside>` + backdrop (`translate-x-0` / `-translate-x-full`, `duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]`, zero `backdrop-blur`) for visible, lag-free 60fps slide-in/out and wrapped `SidebarBody` in `React.memo`.
-    - `src/portal/PortalApp.tsx` (`activeTabContent`, `handleNavigateTab`, search `activeTabContent`): Memoized active view rendering so toggling `mobileNavOpen` never re-renders heavy ERP views (`QAView`, `StoresView`, `JobCardsView`) mid-animation.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Responsive Pill Sidebar, Mobile-Only Submenu Dropdowns & Single-Open Accordion (`PortalSidebar.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`toggleSection`, `handleTabClick`, `handleSubItemClick`, `isDevExpanded`, search `lg:hidden overflow-hidden`): Hid module sub-menu chevrons and expandable trees on Desktop (`lg:hidden`) while preserving them on Tablet/Mobile drawer and keeping `Development (Draft • 4)` expandable on all viewports, enforced strict single-open accordion state (opening any module or `Development` collapses all others), and converted active sidebar selection buttons and sub-items to full `rounded-full` pills.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Standardize All QC Forms (`FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
-  - Files touched:
-    - `src/portal/components/FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx` (`scrollBodyRef`, search `Sticky Floating Close Button Only`): Applied Master IQC modal layout across all 4 gate forms — pinned only the `[X]` close button top-right (`absolute z-20`), moved title/stepper header and bottom action footer inside the scrollable body (`overflow-y-auto`) with auto-scroll to top on step transitions/errors, and stripped redundant subtitle & duplicate badge clutter.
-    - `src/portal/views/QAView.tsx` (`batchOqcScrollBodyRef`, `showUniversalIqcModal`, `showUniversalQaModal`, `renderIqcMaterialLineItemsTable`, search `Batch Line Models`): Applied the same sticky `[X]` + scrollable header/footer rule to Batch OQC and Universal IQC/QA modals, and replaced comma-joined multi-model strings in Batch OQC Step 1 with the horizontally scrollable `Batch Line Models` table.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.95s`).
-
-- 2026-12-04: Maximize Master IQC Scroll Space (Sticky Close Button Only, Non-Sticky Header & Scroll-End Footer) (`QAView.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `iqcScrollBodyRef`, search `Sticky Floating Close Button Only`): Pinned only the `[X]` close button top-right (`absolute`), moved both the title/stepper header and the bottom `Cancel`/`Next: Sampling`/`Back`/`Submit IQC Report` action bar inside the scrollable `<form>` container so they scroll naturally for maximum workspace, and reset scroll to top on step change or validation error.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).

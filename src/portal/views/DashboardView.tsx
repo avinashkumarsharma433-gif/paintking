@@ -435,7 +435,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           {filteredStoreStockItems.length === 0 ? (
             <div className="p-8 text-center space-y-2">
               <p className="text-xs text-[#777b86]">
-                No IQC-cleared Party Material lots match the current filter.
+                No IQC-cleared Customer lots match the current filter.
               </p>
               {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
                 <button
@@ -459,7 +459,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                     <tr>
                       <th className="py-2.5 px-3 w-[24%]">GRN &amp; PRIORITY</th>
                       <th className="py-2.5 px-2.5 w-[12%]">REC. DATE</th>
-                      <th className="py-2.5 px-3 w-[26%]">CUSTOMER / PARTY</th>
+                      <th className="py-2.5 px-3 w-[26%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[13%] text-right">BALANCE QTY</th>
                       <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
                     </tr>
@@ -623,7 +623,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         onApply={next => setListFilters(next)}
         title="Filter Store Material Lots"
         partyOptions={partyOptions}
-        partyLabel="Party / Customer"
+        partyLabel="Customer"
         showDateFilter
         dateLabel="GRN Received Date"
         statusLabel="Priority Queue"

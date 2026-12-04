@@ -26,14 +26,14 @@ import { usePortalStore } from '../context/PortalStoreContext';
 import { PlantLocation, PortalUserAccount, UserRole } from '../types/portalTypes';
 import { fetchAllPortalUsers, invokeAdminUsersFunction } from '../lib/supabaseClient';
 import {
-  ALL_QA_GATE_IDS,
   ALL_STANDARD_MODULE_IDS,
+  ALL_SUB_ACCESS_IDS,
   ERP_MODULE_CATALOG,
-  getAllowedQaGates,
-  getDefaultQaGateIdsForRole,
+  getAllowedSubKeys,
+  getDefaultSubIdsForRole,
+  MODULE_SUB_OPTIONS,
   normalizePortalEmail,
   PRODUCTION_QA_GATE_IDS,
-  QA_GATE_CATALOG,
   ROLE_PRESETS,
   STORE_QA_GATE_IDS,
 } from '../utils/portalAuth';
@@ -52,7 +52,7 @@ const ROLE_OPTIONS = Object.entries(ROLE_PRESETS) as Array<
 >;
 
 const VALID_CATALOG_IDS = new Set(ERP_MODULE_CATALOG.map(m => m.id));
-const VALID_QA_GATE_SET = new Set(ALL_QA_GATE_IDS);
+const VALID_SUB_ACCESS_SET = new Set(ALL_SUB_ACCESS_IDS);
 const MODULE_LABEL_MAP = new Map(ERP_MODULE_CATALOG.map(m => [m.id, m.label]));
 
 const cleanModuleIds = (modules: string[]): string[] =>
@@ -60,15 +60,20 @@ const cleanModuleIds = (modules: string[]): string[] =>
 
 const cleanPermissionsForState = (modules: string[], role: UserRole): string[] => {
   const topLevel = cleanModuleIds(modules);
-  const qaGates = Array.from(new Set(modules.filter(id => VALID_QA_GATE_SET.has(id))));
+  const explicitSubs = Array.from(new Set(modules.filter(id => VALID_SUB_ACCESS_SET.has(id))));
+  const resultSubs = [...explicitSubs];
 
-  if (qaGates.length > 0 && !topLevel.includes('qa')) {
-    topLevel.push('qa');
+  for (const [moduleId, subOptions] of Object.entries(MODULE_SUB_OPTIONS)) {
+    const moduleSubIds = new Set(subOptions.map(s => s.id));
+    const selectedForModule = explicitSubs.filter(id => moduleSubIds.has(id));
+    if (selectedForModule.length > 0 && !topLevel.includes(moduleId)) {
+      topLevel.push(moduleId);
+    } else if (topLevel.includes(moduleId) && selectedForModule.length === 0) {
+      resultSubs.push(...getDefaultSubIdsForRole(role, moduleId));
+    }
   }
-  if (topLevel.includes('qa') && qaGates.length === 0) {
-    return Array.from(new Set([...topLevel, ...getDefaultQaGateIdsForRole(role)]));
-  }
-  return Array.from(new Set([...topLevel, ...qaGates]));
+
+  return Array.from(new Set([...topLevel, ...resultSubs]));
 };
 
 const getPlantDisplayLabel = (plant: PlantLocation | 'ALL'): string => {
@@ -308,12 +313,14 @@ export const UserManagementView: React.FC = () => {
     if (moduleId === 'user_management' && roleInput !== 'SUPER_ADMIN') {
       return;
     }
-    if (moduleId === 'qa') {
+    const subOptions = MODULE_SUB_OPTIONS[moduleId];
+    if (subOptions && subOptions.length > 0) {
+      const subIdSet = new Set(subOptions.map(s => s.id));
       setAllowedModulesInput(prev => {
-        if (prev.includes('qa')) {
-          return prev.filter(m => m !== 'qa' && !VALID_QA_GATE_SET.has(m));
+        if (prev.includes(moduleId)) {
+          return prev.filter(m => m !== moduleId && !subIdSet.has(m));
         }
-        return Array.from(new Set([...prev, 'qa', ...getDefaultQaGateIdsForRole(roleInput)]));
+        return Array.from(new Set([...prev, moduleId, ...getDefaultSubIdsForRole(roleInput, moduleId)]));
       });
       return;
     }
@@ -322,22 +329,26 @@ export const UserManagementView: React.FC = () => {
     );
   };
 
-  const toggleQaGatePermission = (gateId: string) => {
+  const toggleSubPermission = (moduleId: string, subId: string) => {
     if (roleInput === 'SUPER_ADMIN') return;
+    const subOptions = MODULE_SUB_OPTIONS[moduleId] || [];
+    const subIdSet = new Set(subOptions.map(s => s.id));
     setAllowedModulesInput(prev => {
-      const hasGate = prev.includes(gateId);
-      const next = hasGate ? prev.filter(m => m !== gateId) : [...prev, gateId];
-      const remainingGates = next.filter(m => VALID_QA_GATE_SET.has(m));
-      const withoutQa = next.filter(m => m !== 'qa');
-      return remainingGates.length > 0 ? Array.from(new Set([...withoutQa, 'qa'])) : withoutQa;
+      const hasSub = prev.includes(subId);
+      const next = hasSub ? prev.filter(m => m !== subId) : [...prev, subId];
+      const remainingSubs = next.filter(m => subIdSet.has(m));
+      const withoutParent = next.filter(m => m !== moduleId);
+      return remainingSubs.length > 0 ? Array.from(new Set([...withoutParent, moduleId])) : withoutParent;
     });
   };
 
-  const applyQaGatePreset = (gateIds: string[]) => {
+  const applyModuleSubPreset = (moduleId: string, subIds: string[]) => {
     if (roleInput === 'SUPER_ADMIN') return;
+    const subOptions = MODULE_SUB_OPTIONS[moduleId] || [];
+    const subIdSet = new Set(subOptions.map(s => s.id));
     setAllowedModulesInput(prev => {
-      const withoutQa = prev.filter(m => m !== 'qa' && !VALID_QA_GATE_SET.has(m));
-      return gateIds.length > 0 ? Array.from(new Set([...withoutQa, 'qa', ...gateIds])) : withoutQa;
+      const cleared = prev.filter(m => m !== moduleId && !subIdSet.has(m));
+      return subIds.length > 0 ? Array.from(new Set([...cleared, moduleId, ...subIds])) : cleared;
     });
   };
 
@@ -373,15 +384,20 @@ export const UserManagementView: React.FC = () => {
         ? activePlant || 'Mumbai'
         : plantInput;
 
-    const selectedQaGates = allowedModulesInput.filter(m => VALID_QA_GATE_SET.has(m));
-    const baseModules =
+    const selectedSubIds = allowedModulesInput.filter(m => VALID_SUB_ACCESS_SET.has(m));
+    const finalModules =
       roleInput === 'SUPER_ADMIN'
-        ? Array.from(new Set([...topLevelSelected, ...ALL_QA_GATE_IDS, 'user_management']))
+        ? Array.from(new Set([...topLevelSelected, ...ALL_SUB_ACCESS_IDS, 'user_management']))
         : Array.from(new Set([
-            ...topLevelSelected.filter(m => m !== 'user_management' && (m !== 'qa' || selectedQaGates.length > 0)),
-            ...selectedQaGates,
+            ...topLevelSelected.filter(m => {
+              if (m === 'user_management') return false;
+              const opts = MODULE_SUB_OPTIONS[m];
+              if (!opts) return true;
+              const optSet = new Set(opts.map(o => o.id));
+              return selectedSubIds.some(sid => optSet.has(sid));
+            }),
+            ...selectedSubIds,
           ]));
-    const finalModules = baseModules;
 
     setIsSaving(true);
     try {
@@ -575,27 +591,46 @@ export const UserManagementView: React.FC = () => {
     setRoleFilter('ALL_ROLES');
   };
 
+  const formatModuleSubSummary = (
+    account: PortalUserAccount,
+    moduleId: string
+  ): { shortNames: string[]; isPartial: boolean } => {
+    const subCatalog = MODULE_SUB_OPTIONS[moduleId];
+    if (!subCatalog) return { shortNames: [], isPartial: false };
+    const allowedKeys = new Set(getAllowedSubKeys(account, moduleId));
+    const allowedOpts = subCatalog.filter(o => allowedKeys.has(o.subTabKey));
+    return {
+      shortNames: allowedOpts.map(o => o.shortLabel),
+      isPartial: allowedOpts.length > 0 && allowedOpts.length < subCatalog.length,
+    };
+  };
+
   const viewModalRows: RecordDetailTableRow[] = useMemo(() => {
     if (!selectedUserForView) return [];
-    const qaGates = getAllowedQaGates(selectedUserForView);
     const activeCatalog =
       selectedUserForView.role === 'SUPER_ADMIN'
         ? ERP_MODULE_CATALOG
         : ERP_MODULE_CATALOG.filter(m =>
             cleanModuleIds(selectedUserForView.allowedModules).includes(m.id)
           );
-    return activeCatalog.map((mod, idx) => ({
-      id: mod.id,
-      cells: {
-        sr: String(idx + 1).padStart(2, '0'),
-        docCode: mod.docCode,
-        module: mod.label,
-        scope:
-          mod.id === 'qa'
-            ? `QC Gates: ${qaGates.length > 0 ? qaGates.join(', ') : 'None'}`
-            : mod.description,
-      },
-    }));
+    return activeCatalog.map((mod, idx) => {
+      const subCatalog = MODULE_SUB_OPTIONS[mod.id];
+      let scopeText = mod.description;
+      if (subCatalog) {
+        const allowedKeys = new Set(getAllowedSubKeys(selectedUserForView, mod.id));
+        const names = subCatalog.filter(o => allowedKeys.has(o.subTabKey)).map(o => o.shortLabel);
+        scopeText = `Allowed Sections (${names.length}/${subCatalog.length}): ${names.length > 0 ? names.join(', ') : 'None'}`;
+      }
+      return {
+        id: mod.id,
+        cells: {
+          sr: String(idx + 1).padStart(2, '0'),
+          docCode: mod.docCode,
+          module: mod.label,
+          scope: scopeText,
+        },
+      };
+    });
   }, [selectedUserForView]);
 
   const summarizeModules = (account: PortalUserAccount): { headline: string; detail: string } => {
@@ -609,12 +644,13 @@ export const UserManagementView: React.FC = () => {
     if (validIds.length === 0) {
       return { headline: 'No Modules Assigned', detail: 'Click Edit to enable workspace access' };
     }
-    const qaGates = getAllowedQaGates(account);
     const names = validIds.map(id => {
-      if (id === 'qa') {
-        return qaGates.length > 0 ? `QA (${qaGates.join(', ')})` : 'QA Hub';
+      const baseName = id === 'qa' ? 'QA' : MODULE_LABEL_MAP.get(id) || id;
+      const sub = formatModuleSubSummary(account, id);
+      if (sub.shortNames.length > 0 && (id === 'qa' || sub.isPartial)) {
+        return `${baseName} (${sub.shortNames.join(', ')})`;
       }
-      return MODULE_LABEL_MAP.get(id) || id;
+      return baseName;
     });
     const preview = names.slice(0, 3).join(', ');
     const remaining = names.length > 3 ? ` +${names.length - 3} more` : '';
@@ -1533,7 +1569,7 @@ export const UserManagementView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() =>
-                        setAllowedModulesInput([...ALL_STANDARD_MODULE_IDS, ...ALL_QA_GATE_IDS])
+                        setAllowedModulesInput([...ALL_STANDARD_MODULE_IDS, ...ALL_SUB_ACCESS_IDS])
                       }
                       className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
                     >
@@ -1555,12 +1591,21 @@ export const UserManagementView: React.FC = () => {
                       roleInput === 'SUPER_ADMIN' ? true : allowedModulesInput.includes(mod.id);
                     const isLocked =
                       (mod.superAdminOnly && roleInput !== 'SUPER_ADMIN') || roleInput === 'SUPER_ADMIN';
+                    const subOptions = MODULE_SUB_OPTIONS[mod.id];
 
-                    if (mod.id === 'qa') {
-                      const activeGateCount =
+                    if (subOptions && subOptions.length > 0) {
+                      const activeSubCount =
                         roleInput === 'SUPER_ADMIN'
-                          ? QA_GATE_CATALOG.length
-                          : QA_GATE_CATALOG.filter(g => allowedModulesInput.includes(g.id)).length;
+                          ? subOptions.length
+                          : subOptions.filter(s => allowedModulesInput.includes(s.id)).length;
+                      const gridColsClass =
+                        subOptions.length >= 5
+                          ? 'sm:grid-cols-5'
+                          : subOptions.length === 4
+                          ? 'sm:grid-cols-4'
+                          : subOptions.length === 3
+                          ? 'sm:grid-cols-3'
+                          : 'sm:grid-cols-2';
 
                       return (
                         <div
@@ -1594,83 +1639,84 @@ export const UserManagementView: React.FC = () => {
                                   <span className="text-xs font-semibold text-[#17191c]">{mod.label}</span>
                                   <span className="text-[9px] font-mono text-[#979799]">{mod.docCode}</span>
                                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] font-semibold">
-                                    {activeGateCount} / {QA_GATE_CATALOG.length} QC Gates
+                                    {activeSubCount} / {subOptions.length} Sub-Roles
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-[#777b86] mt-0.5 leading-snug">
-                                  Choose which individual QC stages ({QA_GATE_CATALOG.map(q => q.shortLabel).join(', ')}) this role can inspect & view.
+                                  {mod.description} — pick dedicated sections below.
                                 </p>
                               </div>
                             </button>
 
                             {roleInput !== 'SUPER_ADMIN' && (
                               <div className="flex flex-wrap items-center gap-1">
+                                {mod.id === 'qa' && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => applyModuleSubPreset('qa', STORE_QA_GATE_IDS)}
+                                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
+                                    >
+                                      Store (IQC+PDI)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => applyModuleSubPreset('qa', PRODUCTION_QA_GATE_IDS)}
+                                      className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
+                                    >
+                                      Prod (FPA+IPQC+OQC)
+                                    </button>
+                                  </>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => applyQaGatePreset(STORE_QA_GATE_IDS)}
-                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
-                                >
-                                  Store (IQC+PDI)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => applyQaGatePreset(PRODUCTION_QA_GATE_IDS)}
-                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
-                                >
-                                  Prod (FPA+IPQC+OQC)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => applyQaGatePreset(ALL_QA_GATE_IDS)}
+                                  onClick={() =>
+                                    applyModuleSubPreset(
+                                      mod.id,
+                                      subOptions.map(s => s.id)
+                                    )
+                                  }
                                   className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer"
                                 >
-                                  All 5
+                                  All {subOptions.length}
                                 </button>
                               </div>
                             )}
                           </div>
 
-                          {/* 5 Selectable Dedicated QC Gate Pills */}
-                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1 border-t border-[#f4e5be]/70">
-                            {QA_GATE_CATALOG.map(gateOpt => {
-                              const gateChecked =
-                                roleInput === 'SUPER_ADMIN' || allowedModulesInput.includes(gateOpt.id);
+                          {/* Dedicated Sub-Role Toggle Chips */}
+                          <div className={`grid grid-cols-2 ${gridColsClass} gap-1.5 pt-1 border-t border-[#f4e5be]/70`}>
+                            {subOptions.map(subOpt => {
+                              const subChecked =
+                                roleInput === 'SUPER_ADMIN' || allowedModulesInput.includes(subOpt.id);
                               return (
                                 <button
-                                  key={gateOpt.id}
+                                  key={subOpt.id}
                                   type="button"
                                   disabled={roleInput === 'SUPER_ADMIN'}
-                                  onClick={() => toggleQaGatePermission(gateOpt.id)}
-                                  title={gateOpt.description}
+                                  onClick={() => toggleSubPermission(mod.id, subOpt.id)}
+                                  title={subOpt.description}
                                   className={`px-2.5 py-2 rounded-[12px] border text-left transition flex items-center gap-2 ${
-                                    gateChecked
+                                    subChecked
                                       ? 'bg-white border-[#c09748] text-[#17191c] shadow-2xs'
                                       : 'bg-white/60 border-[#ececec] text-[#777b86] hover:border-[#dcdfe4]'
                                   } ${roleInput === 'SUPER_ADMIN' ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer active:scale-95'}`}
                                 >
                                   <span
                                     className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center border shrink-0 transition ${
-                                      gateChecked
+                                      subChecked
                                         ? 'bg-[#c09748] border-[#c09748] text-white'
                                         : 'bg-white border-[#dcdfe4]'
                                     }`}
                                   >
-                                    {gateChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                    {subChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                                   </span>
                                   <div className="min-w-0 leading-tight">
                                     <div className="text-[11px] font-bold text-[#17191c] truncate">
-                                      {gateOpt.shortLabel}
+                                      {subOpt.shortLabel}
                                     </div>
                                     <div className="text-[9.5px] text-[#777b86] truncate">
-                                      {gateOpt.gate === 'IQC'
-                                        ? 'Inward'
-                                        : gateOpt.gate === 'FPA'
-                                        ? 'Golden'
-                                        : gateOpt.gate === 'IPQC'
-                                        ? 'In-Process'
-                                        : gateOpt.gate === 'OQC'
-                                        ? 'Outward'
-                                        : 'Dispatch'}
+                                      {subOpt.description}
                                     </div>
                                   </div>
                                 </button>

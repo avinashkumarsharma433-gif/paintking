@@ -56,7 +56,7 @@ import { ReassignPainterModal } from '../components/ReassignPainterModal';
 import { PainterDetailProfileView } from './PainterDetailProfileView';
 import { downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
-import { matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -72,7 +72,6 @@ import { RecordDetailsModal, RecordDetailFooterRow, RecordDetailTableColumn, Rec
 export const JobCardsView: React.FC = () => {
   const {
     jobCards,
-    deleteJobCard,
     plantHeadPriorities = [],
     createMasterJobCardFromPriority,
     updatePriorityStatus, 
@@ -119,7 +118,8 @@ export const JobCardsView: React.FC = () => {
     createPainterAssignmentsBatch,
     reassignPainterAssignment,
     closePainterAssignment,
-    getPainterConsumablesLedger
+    getPainterConsumablesLedger,
+    openSuperAdminDeleteConfirm
   } = usePortalStore();
 
   // 3-Tier Job Card Modals State
@@ -148,10 +148,24 @@ export const JobCardsView: React.FC = () => {
   const [selectedJcForQuota, setSelectedJcForQuota] = useState<JobCard | null>(null);
   const [nextQuotaInput, setNextQuotaInput] = useState<number>(2000);
 
-  // Active filter tab: PRIORITY_QUEUE, REQUISITIONS, BOOTH_FLEET
-  const [activeTab, setActiveTab] = useState<'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET'>(() => {
-    if (activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') return activeSubTab;
-    return 'PRIORITY_QUEUE';
+  // Active filter tab: PRIORITY_QUEUE, REQUISITIONS, BOOTH_FLEET (Filtered by Sub-Access)
+  type JobCardsTabKey = 'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET';
+  const allowedJobTabs = useMemo(
+    () => getAllowedSubKeys(currentUser, 'jobcards') as JobCardsTabKey[],
+    [currentUser]
+  );
+  const firstAllowedJobTab: JobCardsTabKey = allowedJobTabs[0] || 'PRIORITY_QUEUE';
+
+  const [activeTab, setActiveTab] = useState<JobCardsTabKey>(() => {
+    const initialAllowed = getAllowedSubKeys(currentUser, 'jobcards') as JobCardsTabKey[];
+    const fallback = initialAllowed[0] || 'PRIORITY_QUEUE';
+    if ((activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') && initialAllowed.includes(activeSubTab)) {
+      return activeSubTab;
+    }
+    if ((activeSubTab === 'PRIORITY_QUEUE' || activeSubTab === 'ALL' || activeSubTab === 'PAINTERS' || activeSubTab === 'REWORK') && initialAllowed.includes('PRIORITY_QUEUE')) {
+      return 'PRIORITY_QUEUE';
+    }
+    return fallback;
   });
 
   // Quality Gates: 1. FPA (Golden Gate), 2. IPQC Line Modal States
@@ -163,21 +177,28 @@ export const JobCardsView: React.FC = () => {
   // Painter SLA Performance Details Modal State
   const [selectedPainterForSlaModal, setSelectedPainterForSlaModal] = useState<any | null>(null);
 
-  // Synchronize with sidebar sub-item clicks
+  // Synchronize with sidebar sub-item clicks & clamp to permitted sub-tabs
   useEffect(() => {
-    if (activeSubTab === 'PRIORITY_QUEUE' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') {
+    if (
+      (activeSubTab === 'PRIORITY_QUEUE' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') &&
+      allowedJobTabs.includes(activeSubTab)
+    ) {
       setActiveTab(activeSubTab);
-    } else if (activeSubTab === 'ALL' || activeSubTab === 'PAINTERS' || activeSubTab === 'REWORK') {
+    } else if (
+      (activeSubTab === 'ALL' || activeSubTab === 'PAINTERS' || activeSubTab === 'REWORK') &&
+      allowedJobTabs.includes('PRIORITY_QUEUE')
+    ) {
       setActiveTab('PRIORITY_QUEUE');
+    } else if (allowedJobTabs.length > 0 && !allowedJobTabs.includes(activeTab)) {
+      setActiveTab(firstAllowedJobTab);
     }
-  }, [activeSubTab]);
+  }, [activeSubTab, allowedJobTabs, firstAllowedJobTab, activeTab]);
 
-  const handleSelectTab = (tab: 'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET') => {
+  const handleSelectTab = (tab: JobCardsTabKey) => {
+    if (!allowedJobTabs.includes(tab)) return;
     setActiveTab(tab);
     setActiveSubTab(tab);
   };
-
-  type JobCardsTabKey = 'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET';
   const [fleetSubTab, setFleetSubTab] = useState<'BOOTHS' | 'PAINTERS'>('BOOTHS');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
@@ -1059,7 +1080,7 @@ export const JobCardsView: React.FC = () => {
       return {
         title: 'Filter Priority Orders & Job Cards',
         partyOptions: collectParties(plantHeadPriorities.filter(p => matchesPlant(p.plant, activePlant)).map(p => p.customer)),
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Target Date Range',
         categoryLabel: 'Priority Tier',
         categoryOptions: [
@@ -1081,7 +1102,7 @@ export const JobCardsView: React.FC = () => {
       return {
         title: 'Filter Store Demands (MRN)',
         partyOptions: collectParties(plantMaterialRequisitions.map(r => r.customer)),
-        partyLabel: 'Customer / Party',
+        partyLabel: 'Customer',
         dateLabel: 'Demand Date Range',
         categoryLabel: 'Type',
         categoryOptions: [],
@@ -1320,8 +1341,9 @@ export const JobCardsView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tab Switcher — PaintKing Business Theme */}
+      {/* Canvas Tab Switcher — PaintKing Business Theme (Filtered by Sub-Access) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        {allowedJobTabs.includes('PRIORITY_QUEUE') && (
         <button
           type="button"
           onClick={() => handleSelectTab('PRIORITY_QUEUE')}
@@ -1339,7 +1361,9 @@ export const JobCardsView: React.FC = () => {
             {plantPriorityOrders.length}
           </span>
         </button>
+        )}
 
+        {allowedJobTabs.includes('REQUISITIONS') && (
         <button
           type="button"
           onClick={() => handleSelectTab('REQUISITIONS')}
@@ -1357,7 +1381,9 @@ export const JobCardsView: React.FC = () => {
             {plantMaterialRequisitions.length}
           </span>
         </button>
+        )}
 
+        {allowedJobTabs.includes('BOOTH_FLEET') && (
         <button
           type="button"
           onClick={() => handleSelectTab('BOOTH_FLEET')}
@@ -1375,6 +1401,7 @@ export const JobCardsView: React.FC = () => {
             {filteredBooths.length}
           </span>
         </button>
+        )}
       </div>
 
       {/* Unified Job Cards Container: Serif Count + Search + Filters + Tab Action */}
@@ -1502,7 +1529,7 @@ export const JobCardsView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[22%]">ORDER / JC NO</th>
                       <th className="py-2.5 px-2.5 w-[13%]">TARGET DATE</th>
-                      <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                      <th className="py-2.5 px-3 w-[28%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
                     </tr>
@@ -1574,6 +1601,26 @@ export const JobCardsView: React.FC = () => {
                               >
                                 <span>{masterCard ? 'Open' : 'Launch'}</span>
                               </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (masterCard?.jobCardNo || prio.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: masterCard ? 'JOB_CARD' : 'PRIORITY',
+                                      key: masterCard ? masterCard.jobCardNo : prio.id,
+                                      entityLabel: masterCard ? 'Master Job Card' : 'Plant Priority Order',
+                                      title: `Delete ${masterCard ? `Job Card ${masterCard.jobCardNo}` : `Priority ${prio.id}`}`,
+                                      cascadeItems: masterCard
+                                        ? ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                        : ['Plant Priority Order', 'Master Job Card & All Downstream Steps']
+                                    })
+                                  }
+                                  className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                  title="Super Admin Cascade Delete Job / Priority"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1671,6 +1718,26 @@ export const JobCardsView: React.FC = () => {
                           >
                             <span>{masterCard ? 'Open' : 'Launch'}</span>
                           </button>
+                          {currentUser.role === 'SUPER_ADMIN' && (masterCard?.jobCardNo || prio.id) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: masterCard ? 'JOB_CARD' : 'PRIORITY',
+                                  key: masterCard ? masterCard.jobCardNo : prio.id,
+                                  entityLabel: masterCard ? 'Master Job Card' : 'Plant Priority Order',
+                                  title: `Delete ${masterCard ? `Job Card ${masterCard.jobCardNo}` : `Priority ${prio.id}`}`,
+                                  cascadeItems: masterCard
+                                    ? ['Master Job Card', 'Painter Assignments, MRNs, FPA, IPQC, OQC, PDI & Billing']
+                                    : ['Plant Priority Order', 'Master Job Card & All Downstream Steps']
+                                })
+                              }
+                              className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                              title="Super Admin Cascade Delete Job / Priority"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1706,7 +1773,7 @@ export const JobCardsView: React.FC = () => {
                     <tr>
                       <th className="py-2.5 px-3 w-[20%]">MRN NO</th>
                       <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[28%]">CUSTOMER / PARTY</th>
+                      <th className="py-2.5 px-3 w-[28%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[26%] text-right">ACTION</th>
                     </tr>
@@ -1761,6 +1828,24 @@ export const JobCardsView: React.FC = () => {
                                 <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                 <span>{isDispatched ? 'Details' : 'View Details'}</span>
                               </button>
+                              {currentUser.role === 'SUPER_ADMIN' && req.mrnNo && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'MRN',
+                                      key: req.mrnNo,
+                                      entityLabel: 'Material Requisition (MRN)',
+                                      title: `Delete MRN ${req.mrnNo}`,
+                                      cascadeItems: ['MRN Demand', 'Linked Store MIN Slip & Batch Deduction']
+                                    })
+                                  }
+                                  className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                  title="Super Admin Cascade Delete MRN"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1855,6 +1940,24 @@ export const JobCardsView: React.FC = () => {
                             >
                               <PackageCheck className="w-3.5 h-3.5 text-[#8a6521]" />
                               <span>Accept</span>
+                            </button>
+                          )}
+                          {currentUser.role === 'SUPER_ADMIN' && req.mrnNo && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openSuperAdminDeleteConfirm({
+                                  entityType: 'MRN',
+                                  key: req.mrnNo,
+                                  entityLabel: 'Material Requisition (MRN)',
+                                  title: `Delete MRN ${req.mrnNo}`,
+                                  cascadeItems: ['MRN Demand', 'Linked Store MIN Slip & Batch Deduction']
+                                })
+                              }
+                              className="h-8 w-8 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                              title="Super Admin Cascade Delete MRN"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
@@ -2723,7 +2826,7 @@ export const JobCardsView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[#17191c] font-semibold mb-1">Customer / Party</label>
+                  <label className="block text-[#17191c] font-semibold mb-1">Customer</label>
                   <input
                     type="text"
                     value={reqCustomer}
@@ -3005,7 +3108,7 @@ export const JobCardsView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: req.customer },
+              { label: 'Customer', value: req.customer },
               { label: 'Priority / Shift', value: `${shortPriority} • ${req.requiredShift || 'Day'}`, tone: priorityTone },
               { label: 'Source GRNs', value: req.sourceGrnNo || 'Direct Stock', mono: Boolean(req.sourceGrnNo) }
             ]}
@@ -4037,7 +4140,7 @@ export const JobCardsView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Customer / Party', value: prio.customer },
+              { label: 'Customer', value: prio.customer },
               { label: 'Painters Assigned', value: `${assignedPaintersCount} Assigned`, mono: true },
               { label: 'OK Completed', value: `${completedOkQty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: completedOkQty > 0 ? 'gold' : 'default' }
             ]}
@@ -4083,21 +4186,48 @@ export const JobCardsView: React.FC = () => {
                           requisitions: materialRequisitions
                         })
                     },
-                    {
-                      label: 'Delete Card',
-                      icon: <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
-                      variant: 'secondary' as const,
-                      onClick: () => {
-                        if (window.confirm(`Are you sure you want to permanently delete Job Card ${masterCard.jobCardNo}?`)) {
-                          deleteJobCard(masterCard.jobCardNo);
-                          setSelectedPriorityForView(null);
-                          setToastMessage(`✓ Job Card ${masterCard.jobCardNo} permanently deleted.`);
-                          setTimeout(() => setToastMessage(null), 3500);
-                        }
-                      }
-                    }
+                    ...(currentUser.role === 'SUPER_ADMIN'
+                      ? [
+                          {
+                            label: 'Delete Card',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            variant: 'danger' as const,
+                            onClick: () =>
+                              openSuperAdminDeleteConfirm({
+                                entityType: 'JOB_CARD',
+                                key: masterCard.jobCardNo,
+                                entityLabel: 'Master Job Card',
+                                title: `Delete Job Card ${masterCard.jobCardNo}`,
+                                cascadeItems: [
+                                  'Child Painter Cards & Assignments',
+                                  'MRNs & Floor Issue Logs',
+                                  'FPA, IPQC, OQC, PDI Reports',
+                                  'Packing Slips, Invoices & Outwards'
+                                ],
+                                onAfterDelete: () => setSelectedPriorityForView(null)
+                              })
+                          }
+                        ]
+                      : [])
                   ]
-                : [])
+                : currentUser.role === 'SUPER_ADMIN'
+                  ? [
+                      {
+                        label: 'Delete Priority',
+                        icon: <Trash2 className="w-3.5 h-3.5" />,
+                        variant: 'danger' as const,
+                        onClick: () =>
+                          openSuperAdminDeleteConfirm({
+                            entityType: 'PRIORITY',
+                            key: prio.id,
+                            entityLabel: 'Plant Head Priority',
+                            title: `Delete Priority (${prio.customer})`,
+                            cascadeItems: ['Plant Head Priority Entry'],
+                            onAfterDelete: () => setSelectedPriorityForView(null)
+                          })
+                      }
+                    ]
+                  : [])
             ]}
           >
             {masterCard && (
@@ -4325,7 +4455,7 @@ export const JobCardsView: React.FC = () => {
 
         const columns: RecordDetailTableColumn[] = painterJobCards.length > 0 ? [
           { key: 'jc', label: 'JOB CARD NO', align: 'left', widthClass: 'w-36', mono: true, emphasis: 'gold' },
-          { key: 'customer', label: 'CUSTOMER / PARTY', align: 'left' },
+          { key: 'customer', label: 'CUSTOMER', align: 'left' },
           { key: 'part', label: 'PART & COLOR', align: 'left', widthClass: 'w-44' },
           { key: 'qty', label: 'QTY / STATUS', align: 'right', widthClass: 'w-32', mono: true }
         ] : [];

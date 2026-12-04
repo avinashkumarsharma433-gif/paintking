@@ -267,7 +267,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     stockBatches,
     materialInwardLogs,
     paintMixing,
-    deleteJobCard,
+    openSuperAdminDeleteConfirm,
     createPainterAssignment,
     createPainterAssignmentsBatch,
     reassignPainterAssignment,
@@ -1867,7 +1867,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   const validateCurrentStep = (step: number): boolean => {
     if (step === 1) {
       if (!customer.trim()) {
-        alert('Please specify the Customer / Party name.');
+        alert('Please specify the Customer name.');
         return false;
       }
       if (!wNo.trim()) {
@@ -1905,12 +1905,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           return false;
         }
         if (alloc.dailyTargetQty <= 0) {
-          alert('Daily Party Material quota must be greater than zero for all allocated painters.');
+          alert('Daily Customer Material quota must be greater than zero for all allocated painters.');
           return false;
         }
         const validDailyChems = (alloc.plannedMaterials || []).filter(m => m.materialName.trim() && Number(m.qty) > 0);
         if (validDailyChems.length === 0) {
-          alert(`Please specify at least one Daily Company Material (Paint / Thinner / Hardener) for ${alloc.painterName}.`);
+          alert(`Please specify at least one Daily Vendor Material (Paint / Thinner / Hardener) for ${alloc.painterName}.`);
           return false;
         }
       }
@@ -1948,7 +1948,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         actionTitle: `Job Card Initialized & Released to Shop Floor (${jobCardNo})`,
         exactChanges: [
           `Job Card Number: ${jobCardNo}`,
-          `Customer / Party: ${customer}`,
+          `Customer: ${customer}`,
           `Work Order / Challan: ${wNo}`,
           `Part Specification: ${partCode} - ${partDescription}`,
           `Target Pieces Allocated: ${targetQty.toLocaleString('en-IN')} Pieces`,
@@ -3028,20 +3028,31 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       ● ACTIVE FLOOR EXECUTION
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (window.confirm(`Are you sure you want to permanently delete Job Card ${jobCardNo}? This action cannot be undone.`)) {
-                        deleteJobCard(jobCardNo);
-                        onClose();
+                  {currentUser.role === 'SUPER_ADMIN' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'JOB_CARD',
+                          key: jobCardNo,
+                          entityLabel: 'Master Job Card',
+                          title: `Delete Job Card ${jobCardNo}`,
+                          cascadeItems: [
+                            'Child Painter Cards & Assignments',
+                            'MRNs & Floor Issue Logs',
+                            'FPA, IPQC, OQC, PDI Reports',
+                            'Packing Slips, Invoices & Outwards'
+                          ],
+                          onAfterDelete: onClose
+                        })
                       }
-                    }}
-                    className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-                    title="Permanently Delete this Job Card"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                    <span>Delete Job Card</span>
-                  </button>
+                      className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                      title="Super Admin Cascade Delete Job Card"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Delete Job Card</span>
+                    </button>
+                  )}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-serif text-[#17191c] font-normal tracking-tight">
                   {customer}
@@ -3160,7 +3171,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     <span>Customer & Order Reference</span>
                   </span>
                   <div className="mt-2.5">
-                    <div className="text-[11px] font-medium text-[#777b86]">Customer / Party Name</div>
+                    <div className="text-[11px] font-medium text-[#777b86]">Customer Name</div>
                     <div className="text-sm font-bold text-[#17191c] font-sans truncate mt-0.5" title={customer}>
                       {customer}
                     </div>
@@ -4034,14 +4045,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             ) : (
                               <Lock className="w-4 h-4 text-[#777b86] shrink-0" />
                             )}
-                            <span>Party Material Daily Target Add-On (+ Add Target)</span>
+                            <span>Customer Material Daily Target Add-On (+ Add Target)</span>
                           </div>
                           <p className="text-[11px] text-[#777b86]">
                             {!isDailyFinished
-                              ? `Current target ke ${metrics.pending.toLocaleString('en-IN')} Pcs baki hain — Party Material target tabhi badhaya ja sakta hai jab aaj ka target 100% finish ho. (Company chemicals neeche kabhi bhi add kar sakte hain).`
+                              ? `Current target ke ${metrics.pending.toLocaleString('en-IN')} Pcs baki hain — Customer Material target tabhi badhaya ja sakta hai jab aaj ka target 100% finish ho. (Vendor chemicals neeche kabhi bhi add kar sakte hain).`
                               : remainingPartOrderBal <= 0
-                                ? 'Master Job Card / inward material balance 0 Pcs hai — koi extra Party Material remaining nahi hai.'
-                                : `Today's target finished! Remaining shift time me up to ${remainingPartOrderBal.toLocaleString('en-IN')} Pcs extra Party Material assign kar sakte hain.`}
+                                ? 'Master Job Card / inward material balance 0 Pcs hai — koi extra Customer Material remaining nahi hai.'
+                                : `Today's target finished! Remaining shift time me up to ${remainingPartOrderBal.toLocaleString('en-IN')} Pcs extra Customer Material assign kar sakte hain.`}
                           </p>
                         </div>
 
@@ -4050,10 +4061,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           disabled={!canAddPartyTarget}
                           title={
                             !isDailyFinished
-                              ? `Complete ${metrics.pending} remaining Pcs before adding Party Material target`
+                              ? `Complete ${metrics.pending} remaining Pcs before adding Customer Material target`
                               : remainingPartOrderBal <= 0
-                                ? 'No remaining Party Material balance in order'
-                                : 'Assign extra Party Material target for remaining shift time'
+                                ? 'No remaining Customer Material balance in order'
+                                : 'Assign extra Customer Material target for remaining shift time'
                           }
                           onClick={() => {
                             setAddTargetError(null);
@@ -4068,17 +4079,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           }`}
                         >
                           {canAddPartyTarget ? <Plus className="w-3.5 h-3.5 text-[#8a6521]" /> : <Lock className="w-3.5 h-3.5" />}
-                          <span>{showAddTargetDrawer ? 'Close Add Target' : '+ Add Target (Party Material)'}</span>
+                          <span>{showAddTargetDrawer ? 'Close Add Target' : '+ Add Target (Customer Material)'}</span>
                         </button>
                       </div>
 
-                      {/* Inline Party Material Add-On Target Drawer */}
+                      {/* Inline Customer Material Add-On Target Drawer */}
                       {showAddTargetDrawer && canAddPartyTarget && (
                         <div className="p-4 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] space-y-3 animate-in fade-in duration-150">
                           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#f4e5be]">
                             <div>
                               <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#8a6521]">
-                                Party Material Add-On Target ({activeTab2Assignment.painterName})
+                                Customer Material Add-On Target ({activeTab2Assignment.painterName})
                               </span>
                               <p className="text-[11px] text-[#777b86]">
                                 Extra Pcs assign karne par Store ko naya Floor Demand (MRN) jayega aur transfer par naya MIN Slip banega.
@@ -4098,7 +4109,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
                               <label className="text-[10.5px] font-mono font-bold text-[#17191c] block">
-                                Extra Party Material Qty (Pcs) *
+                                Extra Customer Material Qty (Pcs) *
                               </label>
                               <input
                                 type="number"
@@ -5291,7 +5302,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
             <div className="grid grid-cols-2 gap-4 border-b border-[#ececec] pb-3 text-xs">
               <div className="space-y-1">
-                <div><strong>Customer / Party:</strong> {customer}</div>
+                <div><strong>Customer:</strong> {customer}</div>
                 <div><strong>Part Code:</strong> {partCode}</div>
                 <div><strong>Description:</strong> {partDescription}</div>
                 <div><strong>Job Card No:</strong> {jobCardNo}</div>
@@ -5860,7 +5871,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           onAssign={(assignmentData) => {
             const res = createPainterAssignment(assignmentData, currentJcForModals);
             if (res?.success) {
-              setToastMessage(`✓ Daily Party & Company materials assigned to ${assignmentData.painterName} — Floor Demand (${res.assignment?.storeDemandMrnNo || 'MRN'}) sent to Store!`);
+              setToastMessage(`✓ Daily Customer & Vendor materials assigned to ${assignmentData.painterName} — Floor Demand (${res.assignment?.storeDemandMrnNo || 'MRN'}) sent to Store!`);
               setTimeout(() => setToastMessage(null), 4000);
             }
             return res;

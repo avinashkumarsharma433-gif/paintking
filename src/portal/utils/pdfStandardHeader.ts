@@ -454,17 +454,17 @@ export const downloadStandardGateInwardPdf = (item: MaterialInwardRecord): void 
   drawMetaField('CHALLAN DATE', formatDateDDMMYYYY(item.challanDate || item.date), metaCol2X, metaY + 5.5, metaY + 11.0, 54);
   drawMetaField('RECEIVING DATE (AT GATE)', formatDateDDMMYYYY(item.receivingDate || item.date), metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
-  // Row 2: CHALLAN / DC NUMBER | NAME OF PARTY / VENDOR | TRANSPORTER NAME
+  // Row 2: CHALLAN / DC NUMBER | CUSTOMER / VENDOR NAME | TRANSPORTER NAME
   drawMetaField('CHALLAN / DC NUMBER', item.challanNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('NAME OF PARTY / VENDOR', item.partyName || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField(item.materialCategory === 'Internal Company' ? 'VENDOR NAME' : 'CUSTOMER NAME', item.partyName || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('TRANSPORTER NAME', item.transporter || 'Direct Delivery', metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
-  // Row 3: VEHICLE NUMBER | MATERIAL TYPE / CATEGORY | PLANT LOCATION
+  // Row 3: VEHICLE NUMBER | OWNERSHIP | PLANT LOCATION
   const matCategoryLabel = item.materialCategory === 'Internal Company' || item.items?.some(i => i.category === 'COMPANY_CONSUMABLE' || i.materialType === 'paint')
-    ? 'Internal Company Material'
-    : 'Party Material';
+    ? 'Vendor'
+    : 'Customer';
   drawMetaField('VEHICLE NUMBER', item.vehicleNo || '-', metaCol1X, metaY + 31.5, metaY + 37.0, 54);
-  drawMetaField('MATERIAL TYPE / CATEGORY', matCategoryLabel, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
+  drawMetaField('MATERIAL OWNERSHIP', matCategoryLabel, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('PLANT LOCATION', item.plant || 'Vapi Main Plant', metaCol3X, metaY + 31.5, metaY + 37.0, 48);
 
   // Section 2: Material Line Items Table (Adaptive Column Widths & Dynamic Multi-Line Row Heights)
@@ -1530,15 +1530,15 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
   drawMetaField('CHALLAN DATE', formatDateDDMMYYYY(record.invoiceChallanDate || record.date), metaCol2X, metaY + 5.5, metaY + 11.0, 54);
   drawMetaField('INSPECTION DATE', formatDateDDMMYYYY(record.inspectionDate || record.date), metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
-  // Row 2: CHALLAN / INV NO. | NAME OF PARTY / VENDOR | MATERIAL TYPE / OWNERSHIP
+  // Row 2: CHALLAN / INV NO. | CUSTOMER / VENDOR NAME | MATERIAL OWNERSHIP
   const vendorName = record.vendorCustomer || record.supplierCustomer || '-';
   const ownershipDisplay = record.materialCategory === 'Internal Company'
-    ? 'Internal Company'
-    : 'Party Material (Client)';
+    ? 'Vendor'
+    : 'Customer';
 
   drawMetaField('CHALLAN / INV NO.', record.invoiceChallanNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('NAME OF PARTY / VENDOR', vendorName, metaCol2X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('MATERIAL TYPE / OWNERSHIP', ownershipDisplay, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
+  drawMetaField(record.materialCategory === 'Internal Company' ? 'VENDOR NAME' : 'CUSTOMER NAME', vendorName, metaCol2X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('MATERIAL OWNERSHIP', ownershipDisplay, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
   // Row 3: PART / MATERIAL | BATCH / LOT NO. | INVOICE & RECEIVED QTY
   const partSummaryLabel = rawItems.length > 1 ? 'CONSIGNMENT / MATERIALS' : 'PART / MATERIAL';
@@ -2118,7 +2118,7 @@ export const downloadStandardGRNPdf = (grn: GoodsReceiptNote): void => {
 
   // Row 2: CHALLAN / DC NUMBER | NAME OF PARTY / VENDOR | CHALLAN DATE
   drawMetaField('CHALLAN / DC NUMBER', grn.invoiceChallanNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('NAME OF PARTY / VENDOR', grn.supplierCustomer || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CUSTOMER / VENDOR NAME', grn.supplierCustomer || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('CHALLAN DATE', formatDateDDMMYYYY(grn.invoiceDate || grn.date), metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
   // Row 3: VEHICLE NUMBER | TRANSPORTER NAME | IQC INSPECTION REF
@@ -3047,7 +3047,7 @@ export const downloadStandardFPAPdf = async (
       ? `${effectivePaintDesc} (${effectiveColor})`
       : effectivePaintDesc || effectiveColor || 'N/A';
   drawMetaField('WORK ORDER NUMBER', fpa.woNo || 'N/A', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('CUSTOMER / PARTY NAME', fpa.customer || 'N/A', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CUSTOMER NAME', fpa.customer || 'N/A', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('PAINT DESCRIPTION & SHADE', shadeText, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
   // Row 3: PART CODE, DESC & FAMILY | PAINT & THINNER BATCH NO. | PAINTER & LINE PARAMS
@@ -3858,7 +3858,7 @@ export const downloadStandardIPQCPdf = async (
       ? `${effectiveIpqcPaintDesc} (${effectiveIpqcColor})`
       : effectiveIpqcPaintDesc || effectiveIpqcColor || 'N/A';
   drawMetaField('WORK ORDER NO.', ipqc.workOrderNo || ipqc.woNo || 'N/A', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('CUSTOMER / PARTY NAME', ipqc.customer || 'N/A', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CUSTOMER NAME', ipqc.customer || 'N/A', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('COATING & SHADE', shadeText, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
   // Row 3: PART CODE & DESCRIPTION | CHEMICAL BATCH TRACEABILITY | PAINTER, SUPERVISOR & VISC.
@@ -4471,7 +4471,7 @@ export const downloadStandardJobCardPdf = (
   };
 
   // Row 1
-  drawField('CUSTOMER / PARTY NAME', jobCard.customer, c1X, metaY + 4.5, metaY + 8.5, 56);
+  drawField('CUSTOMER NAME', jobCard.customer, c1X, metaY + 4.5, metaY + 8.5, 56);
   drawField('DELIVERY CHALLAN / WO REF', jobCard.woNo || jobCard.wNo || '-', c2X, metaY + 4.5, metaY + 8.5, 56);
   drawField(
     'GRN / STORE MIN SLIP',
@@ -4825,7 +4825,7 @@ export const downloadStandardMINPdf = (mrn: MaterialRequisitionNote): void => {
 
   // Row 2 (y: metaY + 18.0, valueY: metaY + 22.0)
   drawMetaField('TARGET JOB CARD:', mrn.jobCardNo || 'JC-OPEN', metaCol1X, metaY + 18.0, metaY + 22.0);
-  drawMetaField('CUSTOMER / PARTY:', mrn.customer || '—', metaCol2X, metaY + 18.0, metaY + 22.0);
+  drawMetaField('CUSTOMER:', mrn.customer || '—', metaCol2X, metaY + 18.0, metaY + 22.0);
   drawMetaField('REQUESTED BY (PROD):', mrn.requestedBy || 'Production Supervisor', metaCol3X, metaY + 18.0, metaY + 22.0);
 
   // Row 3 (y: metaY + 30.5, valueY: metaY + 34.5)
@@ -5299,7 +5299,7 @@ export const downloadStandardOqcPdf = (release: FinalQualityRelease): void => {
 
   // Row 2: CUSTOMER / OEM NAME | PART CODE & MODEL | SHADE & FINISH
   const partCodeModel = `${release.partCode || '-'}${release.model ? ` (${release.model})` : ''}`;
-  drawMetaField('CUSTOMER / PARTY NAME', release.customer || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CUSTOMER NAME', release.customer || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('PART CODE & MODEL', partCodeModel, metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('COATING & SHADE', release.color || '-', metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
@@ -6341,7 +6341,7 @@ export const downloadStandardProductionOfferingPdf = (
   drawMetaField('MANUFACTURING PLANT & SHIFT', plantStr, metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
   // Row 2: CUSTOMER | PART CODE & MODEL | COATING & SHADE
-  drawMetaField('CUSTOMER / PARTY NAME', customerStr, metaCol1X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CUSTOMER NAME', customerStr, metaCol1X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('PART CODE & SPECIFICATION', partCodeModel, metaCol2X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField('COATING & SHADE FINISH', colorStr, metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 

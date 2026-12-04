@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Eye,
   Search,
+  Trash2,
   X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -25,7 +26,7 @@ import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 
 export const CalibrationView: React.FC = () => {
-  const { calibrationList, updateCalibration, activePlant, currentUser } = usePortalStore();
+  const { calibrationList, updateCalibration, activePlant, currentUser, openSuperAdminDeleteConfirm } = usePortalStore();
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusTab, setStatusTab] = useState<'ALL' | 'VALID' | 'DUE_SOON' | 'OVERDUE'>('ALL');
@@ -365,7 +366,25 @@ export const CalibrationView: React.FC = () => {
                   setSelectedGaugeForView(null);
                   openRenewModal(inst);
                 }
-              }
+              },
+              ...(currentUser.role === 'SUPER_ADMIN'
+                ? [
+                    {
+                      label: 'Delete Instrument',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'CALIBRATION',
+                          key: inst.id,
+                          entityLabel: 'Calibration Instrument',
+                          title: `Delete Calibration Record ${inst.equipmentCode}`,
+                          cascadeItems: ['Calibration Register Record Only'],
+                          onAfterDelete: () => setSelectedGaugeForView(null)
+                        })
+                    }
+                  ]
+                : [])
             ]}
           />
         );

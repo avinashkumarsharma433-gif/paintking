@@ -58,7 +58,7 @@ export interface RecordDetailAction {
   label: string;
   icon?: React.ReactNode;
   onClick: () => void;
-  variant?: 'gold' | 'primary' | 'secondary';
+  variant?: 'gold' | 'primary' | 'secondary' | 'danger';
   title?: string;
 }
 
@@ -404,6 +404,8 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                   className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs ${
                     act.variant === 'gold'
                       ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                      : act.variant === 'danger'
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
                       : act.variant === 'primary'
                         ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
                         : 'bg-white hover:bg-gray-50 text-[#777b86] border-[#e5e7eb]'
