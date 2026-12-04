@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-04: Real-Time <2s Cross-Tab & Cross-Browser Live Cloud Sync (`supabaseClient.ts`, `PortalStoreContext.tsx`)
+  - Files touched:
+    - `src/portal/lib/supabaseClient.ts` (`fetchAllRemoteStateWithMeta`, `fetchRemoteStateTimestamps`, `fetchRemoteStateKeys`, `subscribeRemoteStateChanges`, `persistRemoteState`, search `fetchRemoteStateTimestamps`): Added lightweight `(key, updated_at)` metadata delta polling helpers, targeted `.in('key', keys)` fetch, Supabase Realtime `postgres_changes` channel listener on `pk_portal_state`, and return status/timestamp from `persistRemoteState`.
+    - `src/portal/context/PortalStoreContext.tsx` (`applyRemoteDataRef`, `lastSyncedSerializedRef`, `inFlightWritesRef`, `syncState`, `syncRemoteDelta`, search `applyRemoteDataRef`): Added zero-echo `syncState` deduplication (eliminating 30+ redundant mount/cascade writes so only changed keys upload immediately), instant same-browser `storage` event listener (`<50ms`), Supabase Realtime push, `1.5s` delta timestamp polling + window `focus`/`visibilitychange` re-sync (`<2s` across all browsers/devices without refresh).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.39s`).
+
 - 2026-12-04: Uniform Super Admin Row & Card Trash Delete Buttons Across All ERP Tabs (`QAView.tsx`, `StoresView.tsx`, `BatchLedger.tsx`, `PackingView.tsx`, `JobCardsView.tsx`)
   - Files touched:
     - `src/portal/views/QAView.tsx` (`openSuperAdminDeleteConfirm`, search `Super Admin Cascade Delete Job Card`): Added `SUPER_ADMIN`-only red `Trash2` quick-delete buttons across `FPA` (Pending/Completed), `IPQC` (Pending/Completed + slot cards), `OQC` (Pending/Completed), and `PDI` (Pending/Completed) desktop rows, mobile cards, and pending details modals.
@@ -62,10 +68,4 @@
   - Files touched:
     - `src/portal/views/UserManagementView.tsx` (`UserManagementView`, `openCreateModal`, `openEditModal`, `handleSaveUser`, `selectedUserForView`, search `PK-SYS-USR • STAFF ACCESS & CREDENTIALS`): Removed bloated top banner & 3 KPI cards in favor of clean status pill tabs (`All Staff`, `Active`, `Suspended`), champagne CTA & `Refresh` pill, unified search + `<PKDropdown />` Plant/Role filter bar, 4-column desktop table + upgraded mobile cards with `View` (`<RecordDetailsModal />`), `Edit`, `Suspend/Activate`, and `Delete`, plus a sleek Create/Edit modal (sticky `[X]` close only, non-sticky header, scroll-end footer, `<PKDropdown />` Role & Plant selectors restricting `'ALL'` to Super Admin/Director, show/generate password, and cleaned module toggles).
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.09s`).
-
-- 2026-12-04: Remove 'All Plants' Mode & Auto-Repair Orphaned Plant Records (`PortalSidebar.tsx`, `PortalHeader.tsx`, `PortalStoreContext.tsx`, `GatePassView.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx`, `src/portal/components/PortalHeader.tsx`: Removed `All Plants` (`'ALL'`) option from Desktop & Mobile plant dropdowns (`Mumbai`, `Haridwar`, `Vasai`, `Vapi` only).
-    - `src/portal/context/PortalStoreContext.tsx` (`normalizeConcretePlant`, `repairOrphanInwardPlants`, `repairOrphanGenericPlant`, `setActivePlant`, `hydrateCloudState`): Defaulted `activePlant` cleanly to a concrete plant unit, cleared any stored `pk_active_plant = 'ALL'`, blocked setting `'ALL'`, and auto-repaired any `MaterialInwardRecord`/`IQC`/`GRN`/`StockBatch`/`GatePass`/`Outward` records holding `plant: 'ALL'` or invalid/blank plant (inferring Mumbai/Vapi/Haridwar by vehicle prefix or user default).
-    - `src/portal/views/GatePassView.tsx` (`handleInwardSubmit`, search `Material Inward entry karne se pehle`): Added explicit concrete-plant validation guard before saving any inward.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).

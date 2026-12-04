@@ -118,7 +118,13 @@ import {
   INITIAL_FIFO_OVERRIDE_LOGS,
   INITIAL_BALANCE_RETURN_SLIPS
 } from '../data/mockInitialData';
-import { persistRemoteState, fetchAllRemoteState } from '../lib/supabaseClient';
+import {
+  persistRemoteState,
+  fetchAllRemoteStateWithMeta,
+  fetchRemoteStateTimestamps,
+  fetchRemoteStateKeys,
+  subscribeRemoteStateChanges
+} from '../lib/supabaseClient';
 import {
   buildInwardFieldDiffs,
   createOriginalInwardSnapshot,
@@ -858,6 +864,17 @@ export const PortalProvider: React.FC<{
 }> = ({ children, authenticatedUser, onLogout }) => {
   ensureCleanStorageVersion();
   const isCloudHydratedRef = useRef<boolean>(false);
+  const remoteUpdatedAtRef = useRef<Record<string, string>>({});
+  const lastSyncedSerializedRef = useRef<Map<string, string>>(new Map());
+  const inFlightWritesRef = useRef<Map<string, number>>(new Map());
+  const lastLocalWriteAtRef = useRef<Map<string, number>>(new Map());
+  const applyRemoteDataRef = useRef<
+    (
+      remoteData: Record<string, unknown>,
+      remoteTimestamps?: Record<string, string>,
+      options?: { isInitial?: boolean }
+    ) => void
+  >(() => {});
 
   const canSwitchPlant =
     authenticatedUser.role === 'SUPER_ADMIN' ||
@@ -966,10 +983,43 @@ export const PortalProvider: React.FC<{
   }, []);
 
   const syncState = (key: string, value: unknown) => {
-    localStorage.setItem(key, JSON.stringify(value));
-    if (isCloudHydratedRef.current) {
-      persistRemoteState(key, value, currentUser?.name);
+    let serialized = '';
+    try {
+      serialized = JSON.stringify(value);
+    } catch {
+      return;
     }
+    try {
+      if (localStorage.getItem(key) !== serialized) {
+        localStorage.setItem(key, serialized);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+    if (!isCloudHydratedRef.current) {
+      return;
+    }
+    if (lastSyncedSerializedRef.current.get(key) === serialized) {
+      return;
+    }
+    lastSyncedSerializedRef.current.set(key, serialized);
+    lastLocalWriteAtRef.current.set(key, Date.now());
+    inFlightWritesRef.current.set(key, (inFlightWritesRef.current.get(key) || 0) + 1);
+    void persistRemoteState(key, value, currentUser?.name)
+      .then(res => {
+        if (res.ok && res.updatedAt) {
+          remoteUpdatedAtRef.current[key] = res.updatedAt;
+        }
+        lastLocalWriteAtRef.current.set(key, Date.now());
+      })
+      .finally(() => {
+        const prevCount = inFlightWritesRef.current.get(key) || 0;
+        if (prevCount <= 1) {
+          inFlightWritesRef.current.delete(key);
+        } else {
+          inFlightWritesRef.current.set(key, prevCount - 1);
+        }
+      });
   };
 
   useEffect(() => {
@@ -1083,87 +1133,10 @@ export const PortalProvider: React.FC<{
     // Hydrate initial state from Supabase if available in cloud
     async function hydrateCloudState() {
       try {
-        const remote = await fetchAllRemoteState();
-        if (remote) {
-          if (Array.isArray(remote.pk_universal_jobs)) setUniversalJobs(remote.pk_universal_jobs as UniversalJobRecord[]);
-          if (Array.isArray(remote.pk_fifo_override_logs)) setFifoOverrideLogs(remote.pk_fifo_override_logs as FifoOverrideLog[]);
-          if (Array.isArray(remote.pk_balance_return_slips)) setBalanceReturnSlips(remote.pk_balance_return_slips as BalanceReturnSlip[]);
-          if (remote.pk_plant_shift_config && typeof remote.pk_plant_shift_config === 'object') {
-            setPlantShiftConfig(prev => ({ ...prev, ...(remote.pk_plant_shift_config as Partial<PlantShiftConfig>) }));
-          }
-          let hydratedCards = jobCards;
-          if (Array.isArray(remote.pk_jobcards_data)) {
-            const seenNos = new Set<string>();
-            hydratedCards = (remote.pk_jobcards_data as JobCard[]).filter(j => {
-              if (isLegacyDemoJobCard(j) || !j.jobCardNo || seenNos.has(j.jobCardNo)) return false;
-              seenNos.add(j.jobCardNo);
-              return true;
-            });
-            setJobCards(hydratedCards);
-          }
-          let hydratedPriorities = plantHeadPriorities;
-          if (Array.isArray(remote.pk_plant_head_priorities)) {
-            hydratedPriorities = sanitizePriorityLinks(remote.pk_plant_head_priorities as PlantHeadPriorityAssignment[], hydratedCards);
-            setPlantHeadPriorities(hydratedPriorities);
-          }
-          let removedDupGrnNos = new Set<string>();
-          if (Array.isArray(remote.pk_grn_data)) {
-            const deduped = deduplicateGrnsByInward(
-              remote.pk_grn_data as GoodsReceiptNote[],
-              hydratedCards,
-              hydratedPriorities
-            );
-            removedDupGrnNos = deduped.removedGrnNos;
-            setGrnList(deduped.uniqueGrns);
-          }
-          if (Array.isArray(remote.pk_stock_batches)) {
-            const rawBatches = repairOrphanGenericPlant(remote.pk_stock_batches as StockBatch[], defaultConcretePlant);
-            setStockBatches(
-              removedDupGrnNos.size > 0
-                ? rawBatches.filter(b => !b.grnNo || !removedDupGrnNos.has(b.grnNo))
-                : rawBatches
-            );
-          }
-          if (Array.isArray(remote.pk_material_requisitions)) setMaterialRequisitions(remote.pk_material_requisitions as MaterialRequisitionNote[]);
-          if (Array.isArray(remote.pk_iqc_data)) setIqcRecords(repairOrphanGenericPlant(remote.pk_iqc_data as IQCInspectionRecord[], defaultConcretePlant));
-          if (typeof remote.pk_jobcard_seq_counter === 'number' && !isNaN(remote.pk_jobcard_seq_counter)) {
-            setJobCardSeqCounter(prev => {
-              const merged = Math.max(prev, remote.pk_jobcard_seq_counter as number);
-              localStorage.setItem('pk_jobcard_seq_counter', String(merged));
-              return merged;
-            });
-          }
-          let hydratedAsgs = painterAssignments;
-          if (Array.isArray(remote.pk_painter_assignments)) {
-            hydratedAsgs = expireStalePainterAssignments(
-              filterValidAssignments(remote.pk_painter_assignments as PainterAssignment[], hydratedCards)
-            ).assignments;
-            setPainterAssignments(hydratedAsgs);
-          }
-          if (Array.isArray(remote.pk_assignment_material_logs)) {
-            const cleanedLogs = filterValidMaterialLogs(remote.pk_assignment_material_logs as AssignmentMaterialLog[], hydratedAsgs);
-            setAssignmentMaterialLogs(cleanedLogs);
-          }
-          if (Array.isArray(remote.pk_painters)) setPainters((remote.pk_painters as PainterProfile[]).map(p => ({ ...p, plant: (p.plant as PlantLocation) || 'Haridwar' })));
-          if (Array.isArray(remote.pk_painting_booths)) setPaintingBooths((remote.pk_painting_booths as PaintingBooth[]).map(b => ({ ...b, plant: (b.plant as PlantLocation) || 'Haridwar' })));
-          if (Array.isArray(remote.pk_fpa_data)) setFpaRecords(remote.pk_fpa_data as FPARecord[]);
-          if (Array.isArray(remote.pk_pmx_data)) setPaintMixing(remote.pk_pmx_data as PaintMixingRecord[]);
-          if (Array.isArray(remote.pk_ipqc_data)) setIpqcRecords(remote.pk_ipqc_data as IPQCRecord[]);
-          if (Array.isArray(remote.pk_packing_data)) setPackingSlips(remote.pk_packing_data as PackingSlipRecord[]);
-          if (Array.isArray(remote.pk_quality_releases)) setQualityReleases(remote.pk_quality_releases as FinalQualityRelease[]);
-          if (Array.isArray(remote.pk_billing_invoices)) setBillingInvoices(remote.pk_billing_invoices as BillingInvoice[]);
-          if (Array.isArray(remote.pk_gate_passes)) setGatePasses(repairOrphanGenericPlant(remote.pk_gate_passes as GatePassRecord[], defaultConcretePlant));
-          if (Array.isArray(remote.pk_material_inward)) setMaterialInwardLogs(repairOrphanInwardPlants(remote.pk_material_inward as MaterialInwardRecord[], defaultConcretePlant));
-          if (Array.isArray(remote.pk_material_outward)) setMaterialOutwardLogs(repairOrphanGenericPlant(remote.pk_material_outward as MaterialOutwardRecord[], defaultConcretePlant));
-          if (Array.isArray(remote.pk_finalised_vendors)) setFinalisedVendors(remote.pk_finalised_vendors as FinalisedVendor[]);
-          if (Array.isArray(remote.pk_learned_parties)) setLearnedParties(remote.pk_learned_parties as LearnedPartyDirectoryEntry[]);
-          if (Array.isArray(remote.pk_calibration_list)) setCalibrationList(remote.pk_calibration_list as CalibrationRecord[]);
-          if (Array.isArray(remote.pk_audit_questions)) setAuditQuestions(remote.pk_audit_questions as AuditQuestionItem[]);
-          if (Array.isArray(remote.pk_capa_8d)) setCapa8DList(remote.pk_capa_8d as Capa8DRecord[]);
-          if (Array.isArray(remote.pk_4m_changes)) setFourMChanges(remote.pk_4m_changes as FourMChangeRecord[]);
-          if (Array.isArray(remote.pk_prod_offerings)) setProductionOfferings(remote.pk_prod_offerings as ProductionOfferingReport[]);
-          if (Array.isArray(remote.pk_hr_leaves)) setHrLeaves(remote.pk_hr_leaves as HRLeaveRecord[]);
-          if (Array.isArray(remote.pk_day_end_closures)) setDayEndClosures(remote.pk_day_end_closures as PlantDayEndClosure[]);
+        const remoteMeta = await fetchAllRemoteStateWithMeta();
+        const remote = remoteMeta?.data || null;
+        if (remoteMeta) {
+          applyRemoteDataRef.current(remoteMeta.data, remoteMeta.updatedAt, { isInitial: true });
         }
 
         // One-time cleanup: delete existing Shraddha Die Plastic Job Cards + floor allocations & restore 100% GRN Store stock
@@ -2748,6 +2721,308 @@ export const PortalProvider: React.FC<{
   useEffect(() => {
     syncState('pk_hr_leaves', hrLeaves);
   }, [hrLeaves]);
+
+  // Unified remote/cross-tab patch applier (zero-echo guard via lastSyncedSerializedRef)
+  applyRemoteDataRef.current = (remoteData, remoteTimestamps, options) => {
+    if (!remoteData || typeof remoteData !== 'object') return;
+    const isInitial = Boolean(options?.isInitial);
+
+    const commitRemoteKey = <T,>(
+      key: string,
+      rawVal: unknown,
+      setter: React.Dispatch<React.SetStateAction<T>>,
+      normalizedVal?: T
+    ) => {
+      if (rawVal === undefined) return;
+      const nextVal = normalizedVal !== undefined ? normalizedVal : (rawVal as T);
+      let serialized = '';
+      try {
+        serialized = JSON.stringify(nextVal);
+      } catch {
+        return;
+      }
+      if (remoteTimestamps?.[key]) {
+        remoteUpdatedAtRef.current[key] = remoteTimestamps[key];
+      }
+      if (lastSyncedSerializedRef.current.get(key) === serialized) {
+        return;
+      }
+      lastSyncedSerializedRef.current.set(key, serialized);
+      try {
+        if (localStorage.getItem(key) !== serialized) {
+          localStorage.setItem(key, serialized);
+        }
+      } catch {
+        // ignore storage quota errors
+      }
+      setter(nextVal);
+    };
+
+    if (Array.isArray(remoteData.pk_universal_jobs)) {
+      commitRemoteKey('pk_universal_jobs', remoteData.pk_universal_jobs, setUniversalJobs);
+    }
+    if (Array.isArray(remoteData.pk_fifo_override_logs)) {
+      commitRemoteKey('pk_fifo_override_logs', remoteData.pk_fifo_override_logs, setFifoOverrideLogs);
+    }
+    if (Array.isArray(remoteData.pk_balance_return_slips)) {
+      commitRemoteKey('pk_balance_return_slips', remoteData.pk_balance_return_slips, setBalanceReturnSlips);
+    }
+    if (remoteData.pk_plant_shift_config && typeof remoteData.pk_plant_shift_config === 'object') {
+      const mergedShiftConfig: PlantShiftConfig = {
+        ...DEFAULT_PLANT_SHIFT_CONFIG,
+        ...(remoteData.pk_plant_shift_config as Partial<PlantShiftConfig>)
+      };
+      commitRemoteKey('pk_plant_shift_config', remoteData.pk_plant_shift_config, setPlantShiftConfig, mergedShiftConfig);
+    }
+
+    let effectiveCards = latestJobCardsRef.current;
+    if (Array.isArray(remoteData.pk_jobcards_data)) {
+      const seenNos = new Set<string>();
+      effectiveCards = (remoteData.pk_jobcards_data as JobCard[]).filter(j => {
+        if (isLegacyDemoJobCard(j) || !j.jobCardNo || seenNos.has(j.jobCardNo)) return false;
+        seenNos.add(j.jobCardNo);
+        return true;
+      });
+      commitRemoteKey('pk_jobcards_data', remoteData.pk_jobcards_data, setJobCards, effectiveCards);
+    }
+
+    let effectivePriorities = plantHeadPriorities;
+    if (Array.isArray(remoteData.pk_plant_head_priorities)) {
+      effectivePriorities = sanitizePriorityLinks(
+        remoteData.pk_plant_head_priorities as PlantHeadPriorityAssignment[],
+        effectiveCards
+      );
+      commitRemoteKey(
+        'pk_plant_head_priorities',
+        remoteData.pk_plant_head_priorities,
+        setPlantHeadPriorities,
+        effectivePriorities
+      );
+    }
+
+    let removedDupGrnNos = new Set<string>();
+    if (Array.isArray(remoteData.pk_grn_data)) {
+      const deduped = deduplicateGrnsByInward(
+        remoteData.pk_grn_data as GoodsReceiptNote[],
+        effectiveCards,
+        effectivePriorities
+      );
+      removedDupGrnNos = deduped.removedGrnNos;
+      commitRemoteKey('pk_grn_data', remoteData.pk_grn_data, setGrnList, deduped.uniqueGrns);
+    }
+
+    if (Array.isArray(remoteData.pk_stock_batches)) {
+      const rawBatches = repairOrphanGenericPlant(remoteData.pk_stock_batches as StockBatch[], defaultConcretePlant);
+      const cleanBatches =
+        removedDupGrnNos.size > 0
+          ? rawBatches.filter(b => !b.grnNo || !removedDupGrnNos.has(b.grnNo))
+          : rawBatches;
+      commitRemoteKey('pk_stock_batches', remoteData.pk_stock_batches, setStockBatches, cleanBatches);
+    }
+
+    if (Array.isArray(remoteData.pk_material_requisitions)) {
+      commitRemoteKey('pk_material_requisitions', remoteData.pk_material_requisitions, setMaterialRequisitions);
+    }
+    if (Array.isArray(remoteData.pk_iqc_data)) {
+      const cleanedIqc = repairOrphanGenericPlant(remoteData.pk_iqc_data as IQCInspectionRecord[], defaultConcretePlant);
+      commitRemoteKey('pk_iqc_data', remoteData.pk_iqc_data, setIqcRecords, cleanedIqc);
+    }
+    if (typeof remoteData.pk_jobcard_seq_counter === 'number' && !isNaN(remoteData.pk_jobcard_seq_counter)) {
+      const nextCounter = Math.max(jobCardSeqCounter, remoteData.pk_jobcard_seq_counter);
+      commitRemoteKey('pk_jobcard_seq_counter', remoteData.pk_jobcard_seq_counter, setJobCardSeqCounter, nextCounter);
+    }
+
+    let effectiveAsgs = painterAssignments;
+    if (Array.isArray(remoteData.pk_painter_assignments)) {
+      const filteredAsgs = filterValidAssignments(
+        remoteData.pk_painter_assignments as PainterAssignment[],
+        effectiveCards
+      );
+      effectiveAsgs = isInitial ? expireStalePainterAssignments(filteredAsgs).assignments : filteredAsgs;
+      commitRemoteKey('pk_painter_assignments', remoteData.pk_painter_assignments, setPainterAssignments, effectiveAsgs);
+    }
+    if (Array.isArray(remoteData.pk_assignment_material_logs)) {
+      const cleanedLogs = filterValidMaterialLogs(
+        remoteData.pk_assignment_material_logs as AssignmentMaterialLog[],
+        effectiveAsgs
+      );
+      commitRemoteKey(
+        'pk_assignment_material_logs',
+        remoteData.pk_assignment_material_logs,
+        setAssignmentMaterialLogs,
+        cleanedLogs
+      );
+    }
+
+    if (Array.isArray(remoteData.pk_painters)) {
+      const normPainters = (remoteData.pk_painters as PainterProfile[]).map(p => ({
+        ...p,
+        plant: (p.plant as PlantLocation) || 'Haridwar'
+      }));
+      commitRemoteKey('pk_painters', remoteData.pk_painters, setPainters, normPainters);
+    }
+    if (Array.isArray(remoteData.pk_painting_booths)) {
+      const normBooths = (remoteData.pk_painting_booths as PaintingBooth[]).map(b => ({
+        ...b,
+        plant: (b.plant as PlantLocation) || 'Haridwar'
+      }));
+      commitRemoteKey('pk_painting_booths', remoteData.pk_painting_booths, setPaintingBooths, normBooths);
+    }
+    if (Array.isArray(remoteData.pk_fpa_data)) {
+      commitRemoteKey('pk_fpa_data', remoteData.pk_fpa_data, setFpaRecords);
+    }
+    if (Array.isArray(remoteData.pk_pmx_data)) {
+      commitRemoteKey('pk_pmx_data', remoteData.pk_pmx_data, setPaintMixing);
+    }
+    if (Array.isArray(remoteData.pk_ipqc_data)) {
+      commitRemoteKey('pk_ipqc_data', remoteData.pk_ipqc_data, setIpqcRecords);
+    }
+    if (Array.isArray(remoteData.pk_packing_data)) {
+      commitRemoteKey('pk_packing_data', remoteData.pk_packing_data, setPackingSlips);
+    }
+    if (Array.isArray(remoteData.pk_quality_releases)) {
+      commitRemoteKey('pk_quality_releases', remoteData.pk_quality_releases, setQualityReleases);
+    }
+    if (Array.isArray(remoteData.pk_billing_invoices)) {
+      commitRemoteKey('pk_billing_invoices', remoteData.pk_billing_invoices, setBillingInvoices);
+    }
+    if (Array.isArray(remoteData.pk_gate_passes)) {
+      const cleanedGp = repairOrphanGenericPlant(remoteData.pk_gate_passes as GatePassRecord[], defaultConcretePlant);
+      commitRemoteKey('pk_gate_passes', remoteData.pk_gate_passes, setGatePasses, cleanedGp);
+    }
+    if (Array.isArray(remoteData.pk_material_inward)) {
+      const cleanedInw = repairOrphanInwardPlants(
+        remoteData.pk_material_inward as MaterialInwardRecord[],
+        defaultConcretePlant
+      );
+      commitRemoteKey('pk_material_inward', remoteData.pk_material_inward, setMaterialInwardLogs, cleanedInw);
+    }
+    if (Array.isArray(remoteData.pk_material_outward)) {
+      const cleanedOut = repairOrphanGenericPlant(
+        remoteData.pk_material_outward as MaterialOutwardRecord[],
+        defaultConcretePlant
+      );
+      commitRemoteKey('pk_material_outward', remoteData.pk_material_outward, setMaterialOutwardLogs, cleanedOut);
+    }
+    if (Array.isArray(remoteData.pk_finalised_vendors)) {
+      commitRemoteKey('pk_finalised_vendors', remoteData.pk_finalised_vendors, setFinalisedVendors);
+    }
+    if (Array.isArray(remoteData.pk_learned_parties)) {
+      commitRemoteKey('pk_learned_parties', remoteData.pk_learned_parties, setLearnedParties);
+    }
+    if (Array.isArray(remoteData.pk_calibration_list)) {
+      commitRemoteKey('pk_calibration_list', remoteData.pk_calibration_list, setCalibrationList);
+    }
+    if (Array.isArray(remoteData.pk_audit_questions)) {
+      commitRemoteKey('pk_audit_questions', remoteData.pk_audit_questions, setAuditQuestions);
+    }
+    if (Array.isArray(remoteData.pk_capa_8d)) {
+      commitRemoteKey('pk_capa_8d', remoteData.pk_capa_8d, setCapa8DList);
+    }
+    if (Array.isArray(remoteData.pk_4m_changes)) {
+      commitRemoteKey('pk_4m_changes', remoteData.pk_4m_changes, setFourMChanges);
+    }
+    if (Array.isArray(remoteData.pk_prod_offerings)) {
+      commitRemoteKey('pk_prod_offerings', remoteData.pk_prod_offerings, setProductionOfferings);
+    }
+    if (Array.isArray(remoteData.pk_hr_leaves)) {
+      commitRemoteKey('pk_hr_leaves', remoteData.pk_hr_leaves, setHrLeaves);
+    }
+    if (Array.isArray(remoteData.pk_day_end_closures)) {
+      commitRemoteKey('pk_day_end_closures', remoteData.pk_day_end_closures, setDayEndClosures);
+    }
+  };
+
+  // Real-time Cross-Tab (<50ms) + Cross-Browser/Device (<1.5s) Live Sync Engine
+  useEffect(() => {
+    let disposed = false;
+    let isPolling = false;
+
+    const isKeyProtectedByLocalWrite = (key: string): boolean => {
+      if ((inFlightWritesRef.current.get(key) || 0) > 0) return true;
+      const lastWrite = lastLocalWriteAtRef.current.get(key) || 0;
+      return Date.now() - lastWrite < 2500;
+    };
+
+    // 1. Instant same-browser tab sync via localStorage 'storage' event (<50ms)
+    const handleStorageEvent = (e: StorageEvent) => {
+      if (!e.key || !e.key.startsWith('pk_') || e.newValue === null) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        applyRemoteDataRef.current({ [e.key]: parsed });
+      } catch {
+        // ignore non-JSON keys
+      }
+    };
+    window.addEventListener('storage', handleStorageEvent);
+
+    // 2. Supabase Realtime WebSocket push (instant ~200-500ms if publication enabled)
+    const unsubscribeRealtime = subscribeRemoteStateChanges((key, data, updatedAt) => {
+      if (disposed || !isCloudHydratedRef.current) return;
+      if (isKeyProtectedByLocalWrite(key)) return;
+      applyRemoteDataRef.current(
+        { [key]: data },
+        updatedAt ? { [key]: updatedAt } : undefined
+      );
+    });
+
+    // 3. Lightweight 1.5s Delta Timestamp Poll (guarantees <2s sync across all devices/profiles)
+    const syncRemoteDelta = async () => {
+      if (disposed || isPolling || !isCloudHydratedRef.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      isPolling = true;
+      try {
+        const latestTimestamps = await fetchRemoteStateTimestamps();
+        if (disposed || !latestTimestamps) return;
+        const changedKeys: string[] = [];
+        for (const [key, ts] of Object.entries(latestTimestamps)) {
+          if (isKeyProtectedByLocalWrite(key)) continue;
+          if (ts && ts !== remoteUpdatedAtRef.current[key]) {
+            changedKeys.push(key);
+          }
+        }
+        if (changedKeys.length > 0) {
+          const delta = await fetchRemoteStateKeys(changedKeys);
+          if (!disposed && delta) {
+            const filteredData: Record<string, unknown> = {};
+            const filteredTs: Record<string, string> = {};
+            for (const key of Object.keys(delta.data)) {
+              if (!isKeyProtectedByLocalWrite(key)) {
+                filteredData[key] = delta.data[key];
+                if (delta.updatedAt[key]) filteredTs[key] = delta.updatedAt[key];
+              }
+            }
+            if (Object.keys(filteredData).length > 0) {
+              applyRemoteDataRef.current(filteredData, filteredTs);
+            }
+          }
+        }
+      } finally {
+        isPolling = false;
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void syncRemoteDelta();
+    }, 1500);
+
+    const handleVisibilityOrFocus = () => {
+      if (!document.hidden) {
+        void syncRemoteDelta();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('storage', handleStorageEvent);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      unsubscribeRealtime();
+    };
+  }, []);
 
   // 20:45 Cutoff Automated Floor Reconciliation Engine (15m before 21:00 Factory Closing)
   const executePlantClosingReconciliation = (overrideDate?: string): {

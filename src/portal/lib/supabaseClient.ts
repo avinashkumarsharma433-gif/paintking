@@ -43,13 +43,16 @@ export async function fetchRemoteState<T>(key: string, localFallback: T): Promis
 }
 
 /**
- * Universal Sync Helper: Loads all persisted portal state keys in a single query
+ * Universal Sync Helper: Loads all persisted portal state keys + server timestamps in a single query
  */
-export async function fetchAllRemoteState(): Promise<Record<string, unknown> | null> {
+export async function fetchAllRemoteStateWithMeta(): Promise<{
+  data: Record<string, unknown>;
+  updatedAt: Record<string, string>;
+} | null> {
   try {
     const { data, error } = await supabase
       .from('pk_portal_state')
-      .select('key, data');
+      .select('key, data, updated_at');
 
     if (error) {
       console.warn('[SupabaseSync] fetchAll error:', error.message);
@@ -58,12 +61,16 @@ export async function fetchAllRemoteState(): Promise<Record<string, unknown> | n
 
     if (data && Array.isArray(data)) {
       const result: Record<string, unknown> = {};
+      const updatedAt: Record<string, string> = {};
       for (const row of data) {
         if (row && typeof row.key === 'string') {
           result[row.key] = row.data;
+          if (typeof row.updated_at === 'string') {
+            updatedAt[row.key] = row.updated_at;
+          }
         }
       }
-      return result;
+      return { data: result, updatedAt };
     }
   } catch (err) {
     console.warn('[SupabaseSync] fetchAll network exception:', err);
@@ -72,24 +79,128 @@ export async function fetchAllRemoteState(): Promise<Record<string, unknown> | n
 }
 
 /**
+ * Universal Sync Helper: Loads all persisted portal state keys in a single query
+ */
+export async function fetchAllRemoteState(): Promise<Record<string, unknown> | null> {
+  const meta = await fetchAllRemoteStateWithMeta();
+  return meta ? meta.data : null;
+}
+
+/**
+ * Lightweight Live Sync Helper: Fetches only (key, updated_at) metadata (~1-2KB)
+ */
+export async function fetchRemoteStateTimestamps(): Promise<Record<string, string> | null> {
+  try {
+    const { data, error } = await supabase
+      .from('pk_portal_state')
+      .select('key, updated_at');
+
+    if (error || !Array.isArray(data)) {
+      return null;
+    }
+
+    const updatedAt: Record<string, string> = {};
+    for (const row of data) {
+      if (row && typeof row.key === 'string' && typeof row.updated_at === 'string') {
+        updatedAt[row.key] = row.updated_at;
+      }
+    }
+    return updatedAt;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Targeted Delta Fetch: Downloads only keys whose updated_at changed remotely
+ */
+export async function fetchRemoteStateKeys(keys: string[]): Promise<{
+  data: Record<string, unknown>;
+  updatedAt: Record<string, string>;
+} | null> {
+  if (!keys.length) return null;
+  try {
+    const { data, error } = await supabase
+      .from('pk_portal_state')
+      .select('key, data, updated_at')
+      .in('key', keys);
+
+    if (error || !Array.isArray(data)) {
+      return null;
+    }
+
+    const result: Record<string, unknown> = {};
+    const updatedAt: Record<string, string> = {};
+    for (const row of data) {
+      if (row && typeof row.key === 'string') {
+        result[row.key] = row.data;
+        if (typeof row.updated_at === 'string') {
+          updatedAt[row.key] = row.updated_at;
+        }
+      }
+    }
+    return { data: result, updatedAt };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Supabase Realtime listener for pk_portal_state changes across all browsers/devices
+ */
+export function subscribeRemoteStateChanges(
+  onRowChange: (key: string, data: unknown, updatedAt?: string) => void
+): () => void {
+  const channel = supabase
+    .channel(`pk-portal-state-live-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'pk_portal_state' },
+      payload => {
+        const rec = (payload.new || null) as Record<string, unknown> | null;
+        if (rec && typeof rec.key === 'string' && 'data' in rec) {
+          onRowChange(
+            rec.key,
+            rec.data,
+            typeof rec.updated_at === 'string' ? rec.updated_at : undefined
+          );
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}
+
+/**
  * Universal Sync Helper: Persists state to Supabase in background
  */
-export async function persistRemoteState(key: string, data: unknown, updatedBy?: string): Promise<void> {
+export async function persistRemoteState(
+  key: string,
+  data: unknown,
+  updatedBy?: string
+): Promise<{ ok: boolean; updatedAt?: string }> {
   try {
+    const updatedAt = new Date().toISOString();
     const { error } = await supabase
       .from('pk_portal_state')
       .upsert({
         key,
         data,
-        updated_at: new Date().toISOString(),
+        updated_at: updatedAt,
         updated_by: updatedBy || 'factory-terminal',
       });
 
     if (error) {
       console.warn(`[SupabaseSync] persist error for ${key}:`, error.message);
+      return { ok: false };
     }
+    return { ok: true, updatedAt };
   } catch (err) {
     console.warn(`[SupabaseSync] network exception for ${key}:`, err);
+    return { ok: false };
   }
 }
 
