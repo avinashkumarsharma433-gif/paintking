@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-04: Hide Development Sidebar Section From All Non-Super-Admin Roles (`PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx` (`visibleDevItems`, search `currentUser.role === 'SUPER_ADMIN'`): Restricted `Development` draft modules drawer strictly to `SUPER_ADMIN`; non-Super-Admin roles see only promoted main `navItems` enabled in their permissions.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-04: Granular QC Hub Gate Permissions (`IQC`, `FPA`, `IPQC`, `OQC`, `PDI`) in Users & Access, Sidebar & QAView (`portalAuth.ts`, `UserManagementView.tsx`, `PortalSidebar.tsx`, `QAView.tsx`)
   - Files touched:
     - `src/portal/utils/portalAuth.ts` (`QA_GATE_CATALOG`, `STORE_QA_GATE_IDS`, `PRODUCTION_QA_GATE_IDS`, `getAllowedQaGates`, `canAccessQaGate`, `ROLE_PRESETS`, search `QA_GATE_CATALOG`): Added granular `qa:iqc`, `qa:fpa`, `qa:ipqc`, `qa:oqc`, `qa:pdi` tokens stored in `allowedModules` (with backwards-compatible fallback for legacy `qa` accounts), updated `STORES` preset (`IQC` + `PDI`) and `PRODUCTION` preset (`FPA` + `IPQC` + `OQC`), and allowed `canAccessPortalTab(user, 'qa')` when `'qa'` or any `qa:*` token is active.
@@ -50,10 +55,4 @@
 - 2026-12-04: Clean Up IQC Modal Header, Ownership-Aware Labels & Move IQC Report No Before Inward Ref (`QAView.tsx`)
   - Files touched:
     - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `selectedIqcReportForView`, `selectedPendingInwardForView`, search `materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name'`): Removed redundant top subtitle under `Incoming Quality Control (IQC)`, placed `IQC Report No` before `Inward Ref`, removed unused `PO / E-Way Ref`, fixed `Total Boxes` double suffix, and dynamically labeled `Party Name` / `Party Batch / Lot` vs `Vendor Name` / `Vendor Batch / Lot` based on `materialCategory` ownership across IQC Inspect, Pending Details, and Report Details modals.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Render Desktop-Identical Horizontally Scrollable Table on Mobile (`QAView.tsx`, `RecordDetailsModal.tsx`)
-  - Files touched:
-    - `src/portal/views/QAView.tsx` (`renderIqcMaterialLineItemsTable`, search `Unified Desktop & Mobile Table`): Removed the separate mobile card layout and enabled the desktop table on all screen sizes (`min-w-[560px]` / `min-w-[660px]` + `overflow-x-auto`) with `whitespace-nowrap` cells for crisp horizontal scrolling on mobile.
-    - `src/portal/components/RecordDetailsModal.tsx` (`RecordDetailsModal`, search `Unified Desktop & Mobile Standardized Table`): Replaced mobile card breakdown with the desktop table (`min-w-[560px]` + `overflow-x-auto`) so mobile renders identically to desktop.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).

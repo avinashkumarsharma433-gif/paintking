@@ -742,7 +742,10 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     }
   ];
 
-  const visibleDevItems = devItems.filter(item => canAccessPortalTab(currentUser, item.id));
+  const visibleDevItems =
+    currentUser.role === 'SUPER_ADMIN'
+      ? devItems.filter(item => canAccessPortalTab(currentUser, item.id))
+      : [];
   const isDevSectionActive = visibleDevItems.some(d => d.id === activeTab);
   const isDevExpanded = Boolean(expandedSections['__development__']);
 
