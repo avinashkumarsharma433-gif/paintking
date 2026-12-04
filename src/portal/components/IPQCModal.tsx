@@ -19,6 +19,7 @@ import { downloadStandardIPQCPdf, formatDateDDMMYYYY, resolveJobCardTraceability
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
+import { DefectPhotoReasonRow } from './DefectPhotoReasonRow';
 
 interface IPQCModalProps {
   isOpen: boolean;
@@ -201,11 +202,21 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
 
   // Photo Upload Mode State (auto-activated strictly when linked FPA used PHOTO_UPLOAD)
   const [ipqcPhotoUrl, setIpqcPhotoUrl] = useState<string>('');
+  const [defectPhotos, setDefectPhotos] = useState<Record<string, { reason?: string; photoUrl?: string }>>({});
+  const [uploadingDefectKeys, setUploadingDefectKeys] = useState<Record<string, boolean>>({});
+  const isAnyDefectUploading = Object.values(uploadingDefectKeys).some(Boolean);
   const [manualIpqcResult, setManualIpqcResult] = useState<'Pass' | 'Hold'>('Pass');
   const [manualSlotLabel, setManualSlotLabel] = useState<string>('');
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDefectPhotos({});
+      setUploadingDefectKeys({});
+    }
+  }, [isOpen, jobCard?.jobCardNo]);
 
   useEffect(() => {
     scrollBodyRef.current?.scrollTo({ top: 0 });
@@ -537,6 +548,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       timeSlots: normalizedTimeSlots,
       loggedSlotKey: activeSlotKey,
       submissionMode: 'SOFTWARE_FORM',
+      defectPhotos: Object.keys(defectPhotos).length > 0 ? defectPhotos : undefined,
       commentOfQualityEngineer,
       remarks: commentOfQualityEngineer,
       inspectedByShiftA,
@@ -978,42 +990,88 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                         return (
                           <div
                             key={item.field}
-                            className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#fafafb]/60 transition"
+                            className={`px-4 py-2.5 transition space-y-2 ${!isOk ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/60'}`}
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
-                                {item.num}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="font-semibold text-xs text-[#17191c] truncate">{item.title}</div>
-                                <div className="text-[10px] text-[#777b86] truncate">{item.method}</div>
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                  {item.num}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-xs text-[#17191c] truncate">{item.title}</div>
+                                  <div className="text-[10px] text-[#777b86] truncate">{item.method}</div>
+                                </div>
+                              </div>
+
+                              <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateSlotField(activeSlotKey, item.field, 'Pass')}
+                                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                    isOk
+                                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                      : 'text-[#777b86] hover:text-[#17191c]'
+                                  }`}
+                                >
+                                  OK
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateSlotField(activeSlotKey, item.field, 'Fail')}
+                                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                    !isOk
+                                      ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
+                                      : 'text-[#777b86] hover:text-rose-700'
+                                  }`}
+                                >
+                                  NOT OK
+                                </button>
                               </div>
                             </div>
 
-                            <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateSlotField(activeSlotKey, item.field, 'Pass')}
-                                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                  isOk
-                                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                                    : 'text-[#777b86] hover:text-[#17191c]'
-                                }`}
-                              >
-                                OK
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleUpdateSlotField(activeSlotKey, item.field, 'Fail')}
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                  !isOk
-                                    ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
-                                    : 'text-[#777b86] hover:text-rose-700'
-                                }`}
-                              >
-                                NOT OK
-                              </button>
-                            </div>
+                            {!isOk && (
+                              <div className="sm:pl-7.5">
+                                <DefectPhotoReasonRow
+                                  compact
+                                  reason={defectPhotos[item.field]?.reason || ''}
+                                  onReasonChange={val =>
+                                    setDefectPhotos(prev => ({
+                                      ...prev,
+                                      [item.field]: { ...prev[item.field], reason: val }
+                                    }))
+                                  }
+                                  reasonPlaceholder={`${item.title} fail reason likhein...`}
+                                  photoUrl={defectPhotos[item.field]?.photoUrl}
+                                  altText={`${item.title} defect proof`}
+                                  uploadOptions={{
+                                    plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+                                    category: 'ipqc',
+                                    referenceNo: jobCard?.jobCardNo || woNo || 'ipqc_lot',
+                                    proofType: `fail_${item.field}`,
+                                    customer,
+                                    partCode,
+                                    woNo,
+                                    date,
+                                    tags: ['ipqc', 'defect']
+                                  }}
+                                  onPhotoUploaded={url =>
+                                    setDefectPhotos(prev => ({
+                                      ...prev,
+                                      [item.field]: { ...prev[item.field], photoUrl: url }
+                                    }))
+                                  }
+                                  onPhotoRemoved={() =>
+                                    setDefectPhotos(prev => ({
+                                      ...prev,
+                                      [item.field]: { ...prev[item.field], photoUrl: undefined }
+                                    }))
+                                  }
+                                  onUploadingChange={uploading =>
+                                    setUploadingDefectKeys(prev => ({ ...prev, [item.field]: uploading }))
+                                  }
+                                />
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1240,20 +1298,22 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
                         <button
                           key="ipqc-next-btn"
                           type="button"
+                          disabled={isAnyDefectUploading}
                           onClick={() => setCurrentStep(2)}
-                          className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                          className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                         >
-                          <span>Next: QA Sign-Off</span>
+                          <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Next: QA Sign-Off'}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       ) : (
                         <button
                           key="ipqc-submit-btn"
                           type="submit"
-                          className="px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95"
+                          disabled={isAnyDefectUploading}
+                          className="px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Save IPQC Report</span>
+                          <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Save IPQC Report'}</span>
                         </button>
                       )}
                     </div>

@@ -1245,6 +1245,7 @@ export interface IPQCRecord {
   // Signatures & Comments
   submissionMode?: 'SOFTWARE_FORM' | 'PHOTO_UPLOAD';
   ipqcPhotoUrl?: string;
+  defectPhotos?: Record<string, { reason?: string; photoUrl?: string }>;
   commentOfQualityEngineer?: string;
   remarks?: string;
   inspectedByShiftA?: string;
@@ -1325,6 +1326,8 @@ export interface FinalQualityRelease {
   packedModelsCount?: number;
   oqcCheckedItems?: OQCCheckedModelItem[];
   visualChecklist?: Record<string, 'Pass' | 'Fail'>;
+  oqcDefectPhotos?: Record<string, { reason?: string; photoUrl?: string }>;
+  pdiDefectPhotos?: Record<string, { reason?: string; photoUrl?: string }>;
   deltaSource?: 'IPQC' | 'Manual' | 'FPA' | 'Visual' | 'None';
   date: string;
   plant: PlantLocation;

@@ -8,7 +8,7 @@ export interface CompressImageOptions {
   quality?: number;
 }
 
-export type CloudinaryProofCategory = 'fpa' | 'ipqc' | 'oqc' | 'iqc' | 'portal';
+export type CloudinaryProofCategory = 'fpa' | 'ipqc' | 'oqc' | 'pdi' | 'iqc' | 'portal';
 
 export interface CloudinaryProofUploadOptions extends CompressImageOptions {
   plant?: string;

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { downloadStandardOqcPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
+import { DefectPhotoReasonRow } from './DefectPhotoReasonRow';
 
 interface OQCModalProps {
   isOpen: boolean;
@@ -131,6 +132,9 @@ export const OQCModal: React.FC<OQCModalProps> = ({
   );
 
   const [createdRelease, setCreatedRelease] = useState<FinalQualityRelease | null>(null);
+  const [oqcDefectPhotos, setOqcDefectPhotos] = useState<Record<string, { reason?: string; photoUrl?: string }>>({});
+  const [uploadingDefectKeys, setUploadingDefectKeys] = useState<Record<string, boolean>>({});
+  const isAnyDefectUploading = Object.values(uploadingDefectKeys).some(Boolean);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -163,6 +167,8 @@ export const OQCModal: React.FC<OQCModalProps> = ({
     setReportNo(`PK-OQC-2026-${Math.floor(1000 + Math.random() * 9000)}`);
     setDate(new Date().toISOString().split('T')[0]);
     setActiveVisualSample('s1');
+    setOqcDefectPhotos({});
+    setUploadingDefectKeys({});
     setActiveSpectroSample('s1');
     setRejectedQty(0);
     setLotAcceptance('Accepted');
@@ -315,6 +321,7 @@ export const OQCModal: React.FC<OQCModalProps> = ({
       lotAcceptance,
       oqcStatus: lotAcceptance,
       visualChecklist: visualChecklistMap,
+      oqcDefectPhotos: Object.keys(oqcDefectPhotos).length > 0 ? oqcDefectPhotos : undefined,
       deltaSource: includeDeltaReport ? (deltaOrigin === 'IPQC' ? 'IPQC' : 'Manual') : 'None',
       // Visual Checklist
       sample1: visualItems.every(i => i.s1 === 'Pass') ? 'Pass' : 'Fail',
@@ -585,55 +592,101 @@ export const OQCModal: React.FC<OQCModalProps> = ({
                         return (
                           <div
                             key={param.id}
-                            className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#fafafb]/60 transition"
+                            className={`px-4 py-2.5 transition space-y-2 ${!isOk || failedSamples.length > 0 ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/60'}`}
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
-                                {param.id}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-semibold text-xs text-[#17191c]">{param.name}</span>
-                                  {failedSamples.length > 0 && (
-                                    <span className="px-1.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[9px] font-mono font-semibold">
-                                      Fail: {failedSamples.join(', ')}
-                                    </span>
-                                  )}
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                                  {param.id}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-xs text-[#17191c]">{param.name}</span>
+                                    {failedSamples.length > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[9px] font-mono font-semibold">
+                                        Fail: {failedSamples.join(', ')}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-[#777b86] truncate">
+                                    {param.tech} • {param.spec}
+                                  </div>
                                 </div>
-                                <div className="text-[10px] text-[#777b86] truncate">
-                                  {param.tech} • {param.spec}
-                                </div>
+                              </div>
+
+                              <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!isOk) toggleSampleStatus(param.id, activeVisualSample);
+                                  }}
+                                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                    isOk
+                                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                      : 'text-[#777b86] hover:text-[#17191c]'
+                                  }`}
+                                >
+                                  OK
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isOk) toggleSampleStatus(param.id, activeVisualSample);
+                                  }}
+                                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                    !isOk
+                                      ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
+                                      : 'text-[#777b86] hover:text-rose-700'
+                                  }`}
+                                >
+                                  NOT OK
+                                </button>
                               </div>
                             </div>
 
-                            <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (!isOk) toggleSampleStatus(param.id, activeVisualSample);
-                                }}
-                                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                  isOk
-                                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                                    : 'text-[#777b86] hover:text-[#17191c]'
-                                }`}
-                              >
-                                OK
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (isOk) toggleSampleStatus(param.id, activeVisualSample);
-                                }}
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                  !isOk
-                                    ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
-                                    : 'text-[#777b86] hover:text-rose-700'
-                                }`}
-                              >
-                                NOT OK
-                              </button>
-                            </div>
+                            {(!isOk || failedSamples.length > 0) && (
+                              <div className="sm:pl-7.5">
+                                <DefectPhotoReasonRow
+                                  compact
+                                  reason={oqcDefectPhotos[param.name]?.reason || ''}
+                                  onReasonChange={val =>
+                                    setOqcDefectPhotos(prev => ({
+                                      ...prev,
+                                      [param.name]: { ...prev[param.name], reason: val }
+                                    }))
+                                  }
+                                  reasonPlaceholder={`${param.name} NOT OK reason likhein...`}
+                                  photoUrl={oqcDefectPhotos[param.name]?.photoUrl}
+                                  altText={`${param.name} OQC defect proof`}
+                                  uploadOptions={{
+                                    plant: activePlant,
+                                    category: 'oqc',
+                                    referenceNo: reportNo,
+                                    proofType: `visual_${param.id}`,
+                                    customer,
+                                    partCode,
+                                    woNo,
+                                    date,
+                                    tags: ['oqc', 'defect']
+                                  }}
+                                  onPhotoUploaded={url =>
+                                    setOqcDefectPhotos(prev => ({
+                                      ...prev,
+                                      [param.name]: { ...prev[param.name], photoUrl: url }
+                                    }))
+                                  }
+                                  onPhotoRemoved={() =>
+                                    setOqcDefectPhotos(prev => ({
+                                      ...prev,
+                                      [param.name]: { ...prev[param.name], photoUrl: undefined }
+                                    }))
+                                  }
+                                  onUploadingChange={uploading =>
+                                    setUploadingDefectKeys(prev => ({ ...prev, [param.name]: uploading }))
+                                  }
+                                />
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -923,6 +976,47 @@ export const OQCModal: React.FC<OQCModalProps> = ({
                         })}
                       </div>
                     </div>
+
+                    {(rejectedQty > 0 || lotAcceptance !== 'Accepted') && (
+                      <DefectPhotoReasonRow
+                        reason={oqcDefectPhotos.lot_rejection?.reason || ''}
+                        onReasonChange={val =>
+                          setOqcDefectPhotos(prev => ({
+                            ...prev,
+                            lot_rejection: { ...prev.lot_rejection, reason: val }
+                          }))
+                        }
+                        reasonPlaceholder="Lot Rejection / Hold reason likhein..."
+                        photoUrl={oqcDefectPhotos.lot_rejection?.photoUrl}
+                        altText="OQC Lot Rejection Proof"
+                        uploadOptions={{
+                          plant: activePlant,
+                          category: 'oqc',
+                          referenceNo: reportNo,
+                          proofType: 'lot_rejection',
+                          customer,
+                          partCode,
+                          woNo,
+                          date,
+                          tags: ['oqc', 'rejection']
+                        }}
+                        onPhotoUploaded={url =>
+                          setOqcDefectPhotos(prev => ({
+                            ...prev,
+                            lot_rejection: { ...prev.lot_rejection, photoUrl: url }
+                          }))
+                        }
+                        onPhotoRemoved={() =>
+                          setOqcDefectPhotos(prev => ({
+                            ...prev,
+                            lot_rejection: { ...prev.lot_rejection, photoUrl: undefined }
+                          }))
+                        }
+                        onUploadingChange={uploading =>
+                          setUploadingDefectKeys(prev => ({ ...prev, lot_rejection: uploading }))
+                        }
+                      />
+                    )}
                   </div>
 
                   {/* Card 2: Department Authorization Sign-Off */}
@@ -1010,20 +1104,22 @@ export const OQCModal: React.FC<OQCModalProps> = ({
                     <button
                       key="oqc-next-btn"
                       type="button"
+                      disabled={isAnyDefectUploading}
                       onClick={() => setCurrentStep(2)}
-                      className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                     >
-                      <span>Next: Lot &amp; Sign-Off</span>
+                      <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Next: Lot & Sign-Off'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   ) : (
                     <button
                       key="oqc-submit-btn"
                       type="submit"
-                      className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      disabled={isAnyDefectUploading}
+                      className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>Generate OQC Report</span>
+                      <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Generate OQC Report'}</span>
                     </button>
                   )}
                 </div>

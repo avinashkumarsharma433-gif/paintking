@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-04: Universal Fail Reason + Cloudinary Defect Photo Capture Across All QC Gates (`DefectPhotoReasonRow.tsx`, `imageCompression.ts`, `portalTypes.ts`, `PortalStoreContext.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/components/DefectPhotoReasonRow.tsx` (`DefectPhotoReasonRow`, `DefectEvidenceGallery`, search `DefectPhotoReasonRow`): Extracted shared inline Fail/Defect reason input + Mobile rear Camera (`capture="environment"`), Mobile Gallery picker, and Desktop `Upload Photo` picker (`uploadCompressedProofToCloudinary`), plus reusable `DefectEvidenceGallery` for View Details modals.
+    - `src/portal/utils/imageCompression.ts`, `src/portal/types/portalTypes.ts`, `src/portal/context/PortalStoreContext.tsx` (`CloudinaryProofCategory`, `IPQCRecord.defectPhotos`, `FinalQualityRelease.oqcDefectPhotos`, `FinalQualityRelease.pdiDefectPhotos`, `recordQcOqcBatch`): Added `'pdi'` Cloudinary folder category and typed defect photo maps across IPQC, OQC, and PDI.
+    - `src/portal/components/IPQCModal.tsx`, `src/portal/components/OQCModal.tsx`, `src/portal/components/PDIModal.tsx`, `src/portal/views/QAView.tsx`: Integrated `<DefectPhotoReasonRow />` across `IQC` (refactored), `IPQC` Software checks (`NOT OK`), `OQC` standalone & batch Visual checks (`NOT OK`) + Rework/Rejection qty, and `PDI` Aesthetic + Cross-Cut Tape + Rejection steps (while FPA already mandates proof photos via `ProofPhotoUploadSlot`); wired `<DefectEvidenceGallery />` into IQC, IPQC, OQC, and PDI View Details modals.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.03s`).
+
 - 2026-12-04: IQC Quality Aspects Header Cleanup, Pass/Fail/N/A Toggle & Fail Reason Defect Photo Upload (`portalTypes.ts`, `QAView.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`IQCAspectItem`, search `defectPhotoUrl`): Added `'N/A'` result union & optional `defectPhotoUrl` field on `IQCAspectItem`.
@@ -65,9 +72,4 @@
     - `src/portal/components/PortalSidebar.tsx` (`filterSubItemsByRole`, `handleTabClick`, search `canAccessQaGate`): Filtered QA sidebar sub-items by `canAccessQaGate` and defaulted click navigation to the first permitted QC gate.
     - `src/portal/views/QAView.tsx` (`allowedQaGates`, `handleSelectQaTab`, search `getAllowedQaGates`): Clamped active QA tab and conditionally rendered only allowed top gate tabs (`IQC`, `FPA`, `IPQC`, `OQC`, `PDI`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.65s`).
-
-- 2026-12-04: Expand GatePass Desktop Inward & Outward Tables to Full Available Viewport Height (`GatePassView.tsx`)
-  - Files touched:
-    - `src/portal/views/GatePassView.tsx` (`inwardTableRef`, `outwardTableRef`, search `calc(100dvh-210px)`): Replaced fixed `max-h-[520px]` desktop height cap on Inward & Outward tables with `max-h-[calc(100dvh-210px)]` / `max-h-[calc(100dvh-225px)]` so desktop monitors render all visible rows cleanly down to the bottom of the screen while keeping sticky table headers and `ScrollRemainingToast` accurate when rows exceed the screen.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`).

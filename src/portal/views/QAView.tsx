@@ -26,10 +26,7 @@ import {
   ChevronRight,
   Trash2,
   Mail,
-  Pencil,
-  Camera,
-  ImagePlus,
-  Loader2
+  Pencil
 } from 'lucide-react';
 import { 
   IQCInspectionRecord, 
@@ -54,8 +51,8 @@ import { IPQCModal, getDefaultActiveSlotKey, TIME_SLOTS } from '../components/IP
 import { FPAModal } from '../components/FPAModal';
 import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
+import { DefectPhotoReasonRow, DefectEvidenceGallery, defectPhotoMapToItems } from '../components/DefectPhotoReasonRow';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, matchesPlant, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
@@ -194,6 +191,11 @@ export const QAView: React.FC = () => {
     Record<string, { okQty: number; reworkQty: number; scrapQty: number; defectReason: string }>
   >({});
   const [oqcVisualChecks, setOqcVisualChecks] = useState<Record<string, Record<string, 'Pass' | 'Fail'>>>({});
+  const [oqcBatchDefectPhotosByJc, setOqcBatchDefectPhotosByJc] = useState<
+    Record<string, Record<string, { reason?: string; photoUrl?: string }>>
+  >({});
+  const [uploadingDefectKeys, setUploadingDefectKeys] = useState<Record<string, boolean>>({});
+  const isAnyDefectUploading = Object.values(uploadingDefectKeys).some(Boolean);
   const [oqcManualDeltaByJc, setOqcManualDeltaByJc] = useState<
     Record<
       string,
@@ -1103,8 +1105,6 @@ export const QAView: React.FC = () => {
     }
   }, [iqcFormError]);
   const [editingAspectKey, setEditingAspectKey] = useState<{ srNo: number; field: 'aspect' | 'method' } | null>(null);
-  const [uploadingAspectPhotoSrNo, setUploadingAspectPhotoSrNo] = useState<number | null>(null);
-  const [aspectPhotoError, setAspectPhotoError] = useState<{ srNo: number; msg: string } | null>(null);
   const [showCapaFields, setShowCapaFields] = useState(false);
   const [editGateInIqcOpen, setEditGateInIqcOpen] = useState(false);
   const [editingIqcItemIds, setEditingIqcItemIds] = useState<Record<string, boolean>>({});
@@ -1158,8 +1158,7 @@ export const QAView: React.FC = () => {
     setIqcModalStep(1);
     setIqcFormError(null);
     setEditingAspectKey(null);
-    setUploadingAspectPhotoSrNo(null);
-    setAspectPhotoError(null);
+    setUploadingDefectKeys({});
     setShowCapaFields(false);
     setEditGateInIqcOpen(false);
     setEditingIqcItemIds({});
@@ -1587,39 +1586,10 @@ export const QAView: React.FC = () => {
     }));
   };
 
-  const handleAspectPhotoSelect = async (srNo: number, file: File) => {
-    setAspectPhotoError(null);
-    setUploadingAspectPhotoSrNo(srNo);
-    try {
-      const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
-        plant: selectedInwardForIqc?.plant || activePlant,
-        category: 'iqc',
-        referenceNo: masterIqcForm.reportNo || masterIqcForm.inwardSrNo,
-        proofType: `aspect_${srNo}`,
-        customer: masterIqcForm.vendorCustomer,
-        partCode: masterIqcForm.partComponent,
-        date: masterIqcForm.inspectionDate,
-        tags: ['iqc', 'aspect_fail']
-      });
-      setMasterIqcForm(prev => ({
-        ...prev,
-        aspects: prev.aspects.map(a => (a.srNo === srNo ? { ...a, defectPhotoUrl: cloudinaryUrl } : a))
-      }));
-    } catch (err) {
-      setAspectPhotoError({
-        srNo,
-        msg: err instanceof Error ? err.message : 'Photo upload failed.'
-      });
-    } finally {
-      setUploadingAspectPhotoSrNo(null);
-    }
-  };
-
-  const handleRemoveAspectPhoto = (srNo: number) => {
-    setAspectPhotoError(prev => (prev?.srNo === srNo ? null : prev));
+  const handleUpdateAspectDefectPhoto = (srNo: number, url?: string) => {
     setMasterIqcForm(prev => ({
       ...prev,
-      aspects: prev.aspects.map(a => (a.srNo === srNo ? { ...a, defectPhotoUrl: undefined } : a))
+      aspects: prev.aspects.map(a => (a.srNo === srNo ? { ...a, defectPhotoUrl: url } : a))
     }));
   };
 
@@ -4258,6 +4228,7 @@ export const QAView: React.FC = () => {
                     .filter(it => it.offeredQty > 0);
                   if (items.length === 0) return;
 
+                  const batchDefectPhotos = oqcBatchDefectPhotosByJc[group.jobCardNo];
                   const rel = recordQcOqcBatch({
                     jobCardNo: group.jobCardNo,
                     woNo: group.woNo,
@@ -4265,11 +4236,21 @@ export const QAView: React.FC = () => {
                     plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
                     checkedBy: currentUser.name,
                     visualChecks: defaultVisualMap,
+                    oqcDefectPhotos:
+                      batchDefectPhotos && Object.keys(batchDefectPhotos).length > 0
+                        ? batchDefectPhotos
+                        : undefined,
                     manualDelta:
                       manualDeltaState.enabled && manualDeltaState.deltaE.trim() !== ''
                         ? manualDeltaState
                         : undefined,
                     items
+                  });
+                  setOqcBatchDefectPhotosByJc(curr => {
+                    if (!curr[group.jobCardNo]) return curr;
+                    const next = { ...curr };
+                    delete next[group.jobCardNo];
+                    return next;
                   });
                   setOqcEdits(curr => {
                     const next = { ...curr };
@@ -4467,52 +4448,107 @@ export const QAView: React.FC = () => {
                                 <div className="max-h-[370px] sm:max-h-[300px] overflow-y-auto overscroll-auto divide-y divide-[#f2f2f3]">
                                   {OQC_VISUAL_PARAM_NAMES.map((paramName, idx) => {
                                     const isPass = defaultVisualMap[paramName] === 'Pass';
+                                    const batchPhotos = oqcBatchDefectPhotosByJc[group.jobCardNo] || {};
+                                    const uploadTrackKey = `oqc_vis_${group.jobCardNo}_${paramName}`;
                                     return (
                                       <div
                                         key={paramName}
-                                        className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#fafafb]/60 transition"
+                                        className={`px-4 py-2.5 transition space-y-2 ${!isPass ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/60'}`}
                                       >
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                          <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
-                                            {idx + 1}
-                                          </span>
-                                          <span className="font-semibold text-xs text-[#17191c] truncate">{paramName}</span>
+                                        <div className="flex items-center justify-between gap-3">
+                                          <div className="flex items-center gap-2.5 min-w-0">
+                                            <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                              {idx + 1}
+                                            </span>
+                                            <span className="font-semibold text-xs text-[#17191c] truncate">{paramName}</span>
+                                          </div>
+
+                                          <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setOqcVisualChecks(prev => ({
+                                                  ...prev,
+                                                  [group.jobCardNo]: { ...defaultVisualMap, [paramName]: 'Pass' }
+                                                }))
+                                              }
+                                              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                                isPass
+                                                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                                  : 'text-[#777b86] hover:text-[#17191c]'
+                                              }`}
+                                            >
+                                              OK
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setOqcVisualChecks(prev => ({
+                                                  ...prev,
+                                                  [group.jobCardNo]: { ...defaultVisualMap, [paramName]: 'Fail' }
+                                                }))
+                                              }
+                                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                                !isPass
+                                                  ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
+                                                  : 'text-[#777b86] hover:text-rose-700'
+                                              }`}
+                                            >
+                                              NOT OK
+                                            </button>
+                                          </div>
                                         </div>
 
-                                        <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setOqcVisualChecks(prev => ({
-                                                ...prev,
-                                                [group.jobCardNo]: { ...defaultVisualMap, [paramName]: 'Pass' }
-                                              }))
-                                            }
-                                            className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                              isPass
-                                                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                                                : 'text-[#777b86] hover:text-[#17191c]'
-                                            }`}
-                                          >
-                                            OK
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setOqcVisualChecks(prev => ({
-                                                ...prev,
-                                                [group.jobCardNo]: { ...defaultVisualMap, [paramName]: 'Fail' }
-                                              }))
-                                            }
-                                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                              !isPass
-                                                ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
-                                                : 'text-[#777b86] hover:text-rose-700'
-                                            }`}
-                                          >
-                                            NOT OK
-                                          </button>
-                                        </div>
+                                        {!isPass && (
+                                          <div className="sm:pl-7.5">
+                                            <DefectPhotoReasonRow
+                                              compact
+                                              reason={batchPhotos[paramName]?.reason || ''}
+                                              onReasonChange={val =>
+                                                setOqcBatchDefectPhotosByJc(prev => ({
+                                                  ...prev,
+                                                  [group.jobCardNo]: {
+                                                    ...(prev[group.jobCardNo] || {}),
+                                                    [paramName]: { ...(prev[group.jobCardNo]?.[paramName] || {}), reason: val }
+                                                  }
+                                                }))
+                                              }
+                                              reasonPlaceholder={`${paramName} NOT OK reason likhein...`}
+                                              photoUrl={batchPhotos[paramName]?.photoUrl}
+                                              altText={`${paramName} OQC defect proof`}
+                                              uploadOptions={{
+                                                plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+                                                category: 'oqc',
+                                                referenceNo: group.jobCardNo,
+                                                proofType: `visual_${idx + 1}`,
+                                                customer: group.customer,
+                                                woNo: group.woNo,
+                                                tags: ['oqc', 'visual_fail']
+                                              }}
+                                              onPhotoUploaded={url =>
+                                                setOqcBatchDefectPhotosByJc(prev => ({
+                                                  ...prev,
+                                                  [group.jobCardNo]: {
+                                                    ...(prev[group.jobCardNo] || {}),
+                                                    [paramName]: { ...(prev[group.jobCardNo]?.[paramName] || {}), photoUrl: url }
+                                                  }
+                                                }))
+                                              }
+                                              onPhotoRemoved={() =>
+                                                setOqcBatchDefectPhotosByJc(prev => ({
+                                                  ...prev,
+                                                  [group.jobCardNo]: {
+                                                    ...(prev[group.jobCardNo] || {}),
+                                                    [paramName]: { ...(prev[group.jobCardNo]?.[paramName] || {}), photoUrl: undefined }
+                                                  }
+                                                }))
+                                              }
+                                              onUploadingChange={uploading =>
+                                                setUploadingDefectKeys(prev => ({ ...prev, [uploadTrackKey]: uploading }))
+                                              }
+                                            />
+                                          </div>
+                                        )}
                                       </div>
                                     );
                                   })}
@@ -4816,24 +4852,68 @@ export const QAView: React.FC = () => {
                                       </div>
                                     </div>
 
-                                    {hasDefects && (
-                                      <div className="pt-1">
-                                        <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block mb-1">
-                                          Defect Reason (Rework / Rejection)
-                                        </label>
-                                        <PKDropdown
-                                          compact
-                                          value={v.defectReason}
-                                          onChange={val =>
-                                            setOqcEdits(curr => ({
-                                              ...curr,
-                                              [r.rowKey]: { ...getOqcRowEdit(r), defectReason: val }
-                                            }))
-                                          }
-                                          options={OQC_DEFECT_REASONS.map(d => ({ value: d, label: d }))}
-                                        />
-                                      </div>
-                                    )}
+                                    {hasDefects && (() => {
+                                      const rowPhotoKey = `${r.partCode || r.partDescription} (${r.color})`;
+                                      const batchPhotos = oqcBatchDefectPhotosByJc[group.jobCardNo] || {};
+                                      const uploadTrackKey = `oqc_row_${group.jobCardNo}_${r.rowKey}`;
+                                      return (
+                                        <div className="pt-1 space-y-2">
+                                          <div>
+                                            <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block mb-1">
+                                              Defect Reason (Rework / Rejection)
+                                            </label>
+                                            <PKDropdown
+                                              compact
+                                              value={v.defectReason}
+                                              onChange={val =>
+                                                setOqcEdits(curr => ({
+                                                  ...curr,
+                                                  [r.rowKey]: { ...getOqcRowEdit(r), defectReason: val }
+                                                }))
+                                              }
+                                              options={OQC_DEFECT_REASONS.map(d => ({ value: d, label: d }))}
+                                            />
+                                          </div>
+                                          <DefectPhotoReasonRow
+                                            hideReasonInput
+                                            compact
+                                            photoUrl={batchPhotos[rowPhotoKey]?.photoUrl}
+                                            altText={`${rowPhotoKey} rework/rejection proof`}
+                                            uploadOptions={{
+                                              plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
+                                              category: 'oqc',
+                                              referenceNo: group.jobCardNo,
+                                              proofType: `row_${rIdx + 1}`,
+                                              customer: group.customer,
+                                              partCode: r.partCode,
+                                              woNo: group.woNo,
+                                              tags: ['oqc', 'rejection']
+                                            }}
+                                            onPhotoUploaded={url =>
+                                              setOqcBatchDefectPhotosByJc(prev => ({
+                                                ...prev,
+                                                [group.jobCardNo]: {
+                                                  ...(prev[group.jobCardNo] || {}),
+                                                  [rowPhotoKey]: { reason: v.defectReason, photoUrl: url }
+                                                }
+                                              }))
+                                            }
+                                            onPhotoRemoved={() =>
+                                              setOqcBatchDefectPhotosByJc(prev => ({
+                                                ...prev,
+                                                [group.jobCardNo]: {
+                                                  ...(prev[group.jobCardNo] || {}),
+                                                  [rowPhotoKey]: { ...(prev[group.jobCardNo]?.[rowPhotoKey] || {}), photoUrl: undefined }
+                                                }
+                                              }))
+                                            }
+                                            onUploadingChange={uploading =>
+                                              setUploadingDefectKeys(prev => ({ ...prev, [uploadTrackKey]: uploading }))
+                                            }
+                                          />
+                                        </div>
+                                      );
+                                    })()}
                                   </div>
                                 );
                               })}
@@ -4869,24 +4949,27 @@ export const QAView: React.FC = () => {
                                 <button
                                   key="oqc-batch-next"
                                   type="button"
+                                  disabled={isAnyDefectUploading}
                                   onClick={() => setOqcBatchStep(2)}
-                                  className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                  className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                                 >
-                                  <span>Next: Lot Qty</span>
+                                  <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Next: Lot Qty'}</span>
                                   <ArrowRight className="w-3.5 h-3.5" />
                                 </button>
                               ) : (
                                 <button
                                   key="oqc-batch-submit"
                                   type="submit"
-                                  disabled={selectedRows.length === 0}
+                                  disabled={selectedRows.length === 0 || isAnyDefectUploading}
                                   className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-45 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
                                   <span>
-                                    {group.rows.length > 1
-                                      ? `Create OQC Report (${selectedRows.length} Selected)`
-                                      : 'Create OQC Report'}
+                                    {isAnyDefectUploading
+                                      ? 'Uploading Photo...'
+                                      : group.rows.length > 1
+                                        ? `Create OQC Report (${selectedRows.length} Selected)`
+                                        : 'Create OQC Report'}
                                   </span>
                                 </button>
                               )}
@@ -6453,148 +6536,29 @@ export const QAView: React.FC = () => {
                             </div>
 
                             {isFail && (
-                              <div className="mt-2 sm:ml-7.5 space-y-2 animate-in fade-in duration-100">
-                                <div className="flex items-center gap-1.5 sm:gap-2">
-                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                                  <input
-                                    type="text"
-                                    value={asp.observation || ''}
-                                    onChange={e => handleUpdateAspectObservation(asp.srNo, e.target.value)}
-                                    placeholder="Fail reason likhein (e.g. Peeling off on 3M tape test, scratches)..."
-                                    className="flex-1 min-w-0 h-8 px-2.5 text-xs rounded-[10px] border border-rose-200 bg-white text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-400"
-                                  />
-
-                                  {/* Mobile & Tablet (<1024px): Camera capture icon + Gallery file picker */}
-                                  <div className="flex items-center gap-1 lg:hidden shrink-0">
-                                    <label
-                                      title="Camera se photo click karein"
-                                      className={`h-8 w-8 rounded-full border inline-flex items-center justify-center transition cursor-pointer active:scale-95 ${
-                                        uploadingAspectPhotoSrNo === asp.srNo
-                                          ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] pointer-events-none'
-                                          : 'bg-[#faf3e0] hover:bg-[#f4e5be] border-[#f4e5be] text-[#8a6521]'
-                                      }`}
-                                    >
-                                      {uploadingAspectPhotoSrNo === asp.srNo ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#c09748]" />
-                                      ) : (
-                                        <Camera className="w-3.5 h-3.5 text-[#8a6521]" />
-                                      )}
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        capture="environment"
-                                        disabled={uploadingAspectPhotoSrNo !== null}
-                                        onChange={e => {
-                                          const f = e.target.files?.[0];
-                                          e.target.value = '';
-                                          if (f) void handleAspectPhotoSelect(asp.srNo, f);
-                                        }}
-                                        className="hidden"
-                                      />
-                                    </label>
-                                    <label
-                                      title="Gallery se photo select karein"
-                                      className={`h-8 w-8 rounded-full border inline-flex items-center justify-center transition cursor-pointer active:scale-95 ${
-                                        uploadingAspectPhotoSrNo === asp.srNo
-                                          ? 'bg-[#f2f2f3] border-[#dcdfe4] text-[#777b86] pointer-events-none opacity-60'
-                                          : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] border-[#dcdfe4] text-[#17191c]'
-                                      }`}
-                                    >
-                                      <ImagePlus className="w-3.5 h-3.5 text-[#c09748]" />
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        disabled={uploadingAspectPhotoSrNo !== null}
-                                        onChange={e => {
-                                          const f = e.target.files?.[0];
-                                          e.target.value = '';
-                                          if (f) void handleAspectPhotoSelect(asp.srNo, f);
-                                        }}
-                                        className="hidden"
-                                      />
-                                    </label>
-                                  </div>
-
-                                  {/* Desktop (>=1024px): Clean file upload button */}
-                                  <label
-                                    title="Computer se defect photo upload karein"
-                                    className={`hidden lg:inline-flex h-8 px-3 rounded-full border text-[11px] font-semibold items-center gap-1.5 shrink-0 transition cursor-pointer active:scale-95 ${
-                                      uploadingAspectPhotoSrNo === asp.srNo
-                                        ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] pointer-events-none'
-                                        : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] border-[#dcdfe4] text-[#17191c]'
-                                    }`}
-                                  >
-                                    {uploadingAspectPhotoSrNo === asp.srNo ? (
-                                      <>
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#c09748]" />
-                                        <span>Uploading...</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <ImagePlus className="w-3.5 h-3.5 text-[#c09748]" />
-                                        <span>{asp.defectPhotoUrl ? 'Change Photo' : 'Upload Photo'}</span>
-                                      </>
-                                    )}
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      disabled={uploadingAspectPhotoSrNo !== null}
-                                      onChange={e => {
-                                        const f = e.target.files?.[0];
-                                        e.target.value = '';
-                                        if (f) void handleAspectPhotoSelect(asp.srNo, f);
-                                      }}
-                                      className="hidden"
-                                    />
-                                  </label>
-                                </div>
-
-                                {aspectPhotoError?.srNo === asp.srNo && (
-                                  <p className="text-[11px] text-rose-700 font-medium pl-5">
-                                    {aspectPhotoError.msg}
-                                  </p>
-                                )}
-
-                                {asp.defectPhotoUrl && (
-                                  <div className="sm:pl-5 flex items-center justify-between gap-2.5 p-2 rounded-[12px] bg-white border border-rose-200">
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                      <a
-                                        href={asp.defectPhotoUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="shrink-0 block rounded-[8px] overflow-hidden border border-[#ececec]"
-                                        title="View full defect photo"
-                                      >
-                                        <img
-                                          src={asp.defectPhotoUrl}
-                                          alt={`${asp.aspect} defect proof`}
-                                          className="w-14 h-11 object-cover bg-[#fafafb]"
-                                        />
-                                      </a>
-                                      <div className="min-w-0">
-                                        <div className="text-[11px] font-semibold text-[#17191c] truncate">
-                                          Defect Proof Photo Uploaded
-                                        </div>
-                                        <a
-                                          href={asp.defectPhotoUrl}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="text-[10.5px] font-semibold text-[#8a6521] hover:underline"
-                                        >
-                                          View Full Image
-                                        </a>
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoveAspectPhoto(asp.srNo)}
-                                      className="h-7 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 transition active:scale-95"
-                                    >
-                                      <X className="w-3 h-3" />
-                                      <span>Remove</span>
-                                    </button>
-                                  </div>
-                                )}
+                              <div className="mt-2 sm:ml-7.5">
+                                <DefectPhotoReasonRow
+                                  reason={asp.observation || ''}
+                                  onReasonChange={val => handleUpdateAspectObservation(asp.srNo, val)}
+                                  reasonPlaceholder="Fail reason likhein (e.g. Peeling off on 3M tape test, scratches)..."
+                                  photoUrl={asp.defectPhotoUrl}
+                                  altText={`${asp.aspect} defect proof`}
+                                  uploadOptions={{
+                                    plant: selectedInwardForIqc?.plant || activePlant,
+                                    category: 'iqc',
+                                    referenceNo: masterIqcForm.reportNo || masterIqcForm.inwardSrNo,
+                                    proofType: `aspect_${asp.srNo}`,
+                                    customer: masterIqcForm.vendorCustomer,
+                                    partCode: masterIqcForm.partComponent,
+                                    date: masterIqcForm.inspectionDate,
+                                    tags: ['iqc', 'aspect_fail']
+                                  }}
+                                  onPhotoUploaded={url => handleUpdateAspectDefectPhoto(asp.srNo, url)}
+                                  onPhotoRemoved={() => handleUpdateAspectDefectPhoto(asp.srNo, undefined)}
+                                  onUploadingChange={uploading =>
+                                    setUploadingDefectKeys(prev => ({ ...prev, [`iqc_asp_${asp.srNo}`]: uploading }))
+                                  }
+                                />
                               </div>
                             )}
                           </div>
@@ -7124,7 +7088,7 @@ export const QAView: React.FC = () => {
                       <button
                         key="iqc-next-btn"
                         type="button"
-                        disabled={uploadingAspectPhotoSrNo !== null}
+                        disabled={isAnyDefectUploading}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -7134,7 +7098,7 @@ export const QAView: React.FC = () => {
                         }}
                         className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                       >
-                        <span>{uploadingAspectPhotoSrNo !== null ? 'Uploading Photo...' : 'Next: Sampling'}</span>
+                        <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Next: Sampling'}</span>
                         <ChevronRight className="w-4 h-4 text-[#c09748]" />
                       </button>
                     </>
@@ -7383,39 +7347,18 @@ export const QAView: React.FC = () => {
                 </div>
               </div>
 
-              {rep.aspects && rep.aspects.some(a => Boolean(a.defectPhotoUrl)) && (
-                <div className="p-3.5 rounded-[16px] bg-rose-50/40 border border-rose-200 space-y-2.5 text-xs">
-                  <span className="text-[11px] font-bold text-rose-800 uppercase tracking-wider block">
-                    Failed Aspect Defect Proof Photos
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {rep.aspects
-                      .filter(a => Boolean(a.defectPhotoUrl))
-                      .map(a => (
-                        <div key={a.srNo} className="rounded-[12px] border border-rose-200 overflow-hidden bg-white">
-                          <div className="px-2.5 py-1.5 border-b border-rose-100 flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-semibold text-[#17191c] truncate">
-                              #{a.srNo} {a.aspect}
-                            </span>
-                            <span className="text-[10px] font-bold text-rose-700 shrink-0">{a.result}</span>
-                          </div>
-                          <a href={a.defectPhotoUrl} target="_blank" rel="noopener noreferrer" className="block">
-                            <img
-                              src={a.defectPhotoUrl}
-                              alt={`${a.aspect} defect proof`}
-                              className="w-full max-h-44 object-contain bg-white"
-                            />
-                          </a>
-                          {a.observation && (
-                            <div className="px-2.5 py-1.5 text-[11px] text-[#777b86] border-t border-[#f2f2f3]">
-                              {a.observation}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              )}
+              <DefectEvidenceGallery
+                title="Failed Aspect Defect Proof Photos"
+                items={(rep.aspects || [])
+                  .filter(a => Boolean(a.defectPhotoUrl))
+                  .map(a => ({
+                    key: String(a.srNo),
+                    label: `#${a.srNo} ${a.aspect}`,
+                    statusLabel: a.result,
+                    reason: a.observation,
+                    photoUrl: a.defectPhotoUrl || ''
+                  }))}
+              />
 
               {rep.productionManagerNote && (
                 <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
@@ -7877,6 +7820,23 @@ export const QAView: React.FC = () => {
                   />
                 </div>
               )}
+
+              {rep.defectPhotos && (
+                <DefectEvidenceGallery
+                  title="IPQC Defect Proof Photos"
+                  items={defectPhotoMapToItems(rep.defectPhotos, {
+                    statusLabel: 'NOT OK',
+                    labelMap: {
+                      bubble: 'Bubble / Solvent Pop',
+                      dustSpot: 'Dust Spot / Nibs',
+                      overPaint: 'Over Paint / Sagging',
+                      paintMissing: 'Paint Missing / Dry',
+                      overallFinishing: 'Finishing & Texture',
+                      adhesionTest: 'ASTM 5B Cross-Cut'
+                    }
+                  })}
+                />
+              )}
             </div>
           </RecordDetailsModal>
         );
@@ -8186,6 +8146,16 @@ export const QAView: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {rel.oqcDefectPhotos && (
+                <DefectEvidenceGallery
+                  title="OQC Defect & Rejection Proof Photos"
+                  items={defectPhotoMapToItems(rel.oqcDefectPhotos, {
+                    statusLabel: 'NOT OK',
+                    labelMap: { lot_rejection: 'Lot Rejection / Hold' }
+                  })}
+                />
+              )}
             </div>
           </RecordDetailsModal>
         );
@@ -8359,6 +8329,16 @@ export const QAView: React.FC = () => {
                   ))}
                 </div>
               </div>
+
+              {rel.pdiDefectPhotos && (
+                <DefectEvidenceGallery
+                  title="PDI Defect Proof Photos"
+                  items={defectPhotoMapToItems(rel.pdiDefectPhotos, {
+                    statusLabel: 'Flagged',
+                    labelMap: { pdi_rejection: 'Dispatch Hold / Rejection' }
+                  })}
+                />
+              )}
             </div>
           </RecordDetailsModal>
         );

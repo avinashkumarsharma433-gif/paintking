@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { downloadStandardPdiPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
+import { DefectPhotoReasonRow } from './DefectPhotoReasonRow';
 
 interface PDIModalProps {
   isOpen: boolean;
@@ -94,6 +95,9 @@ export const PDIModal: React.FC<PDIModalProps> = ({
   const [managerQASign, setManagerQASign] = useState<string>('Rajesh Nair (Head QA & Compliance)');
 
   const [createdPdiRelease, setCreatedPdiRelease] = useState<FinalQualityRelease | null>(null);
+  const [pdiDefectPhotos, setPdiDefectPhotos] = useState<Record<string, { reason?: string; photoUrl?: string }>>({});
+  const [uploadingDefectKeys, setUploadingDefectKeys] = useState<Record<string, boolean>>({});
+  const isAnyDefectUploading = Object.values(uploadingDefectKeys).some(Boolean);
 
   // Lock background scroll while modal is open
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
@@ -135,6 +139,8 @@ export const PDIModal: React.FC<PDIModalProps> = ({
     setRejectedNos(0);
     setLotAcceptance('Accepted');
     setCreatedPdiRelease(null);
+    setPdiDefectPhotos({});
+    setUploadingDefectKeys({});
 
     if (release) {
       if (release.customer) setCustomer(release.customer);
@@ -316,6 +322,7 @@ export const PDIModal: React.FC<PDIModalProps> = ({
       pdiCheckedSample: checkedSamplePdi,
       pdiRejectedNos: rejectedNos,
       pdiDefectDetails: defectDetails,
+      pdiDefectPhotos: Object.keys(pdiDefectPhotos).length > 0 ? pdiDefectPhotos : undefined,
       pdiLotAcceptance: lotAcceptance,
       pdiQualityEngineerSign: qualityEngineerSign,
       pdiManagerQASign: managerQASign,
@@ -602,78 +609,168 @@ export const PDIModal: React.FC<PDIModalProps> = ({
                       {aestheticChecks.map(item => (
                         <div
                           key={item.num}
-                          className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-[#fafafb]/60 transition"
+                          className={`px-4 py-2.5 transition space-y-2 ${!item.isOk ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/60'}`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
-                              {item.num}
-                            </span>
-                            <div className="min-w-0">
-                              <div className="font-semibold text-xs text-[#17191c] truncate">{item.title}</div>
-                              <div className="text-[10px] text-[#777b86] truncate">{item.spec}</div>
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-5 h-5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-bold flex items-center justify-center shrink-0">
+                                {item.num}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-xs text-[#17191c] truncate">{item.title}</div>
+                                <div className="text-[10px] text-[#777b86] truncate">{item.spec}</div>
+                              </div>
+                            </div>
+
+                            <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
+                              <button
+                                type="button"
+                                onClick={item.onPass}
+                                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                  item.isOk
+                                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                    : 'text-[#777b86] hover:text-[#17191c]'
+                                }`}
+                              >
+                                {item.okLabel}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={item.onFail}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                                  !item.isOk
+                                    ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
+                                    : 'text-[#777b86] hover:text-rose-700'
+                                }`}
+                              >
+                                {item.failLabel}
+                              </button>
                             </div>
                           </div>
 
-                          <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
-                            <button
-                              type="button"
-                              onClick={item.onPass}
-                              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                item.isOk
-                                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                                  : 'text-[#777b86] hover:text-[#17191c]'
-                              }`}
-                            >
-                              {item.okLabel}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={item.onFail}
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                                !item.isOk
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
-                                  : 'text-[#777b86] hover:text-rose-700'
-                              }`}
-                            >
-                              {item.failLabel}
-                            </button>
-                          </div>
+                          {!item.isOk && (
+                            <div className="sm:pl-7.5">
+                              <DefectPhotoReasonRow
+                                compact
+                                reason={pdiDefectPhotos[item.title]?.reason || ''}
+                                onReasonChange={val =>
+                                  setPdiDefectPhotos(prev => ({
+                                    ...prev,
+                                    [item.title]: { ...prev[item.title], reason: val }
+                                  }))
+                                }
+                                reasonPlaceholder={`${item.title} fail reason likhein...`}
+                                photoUrl={pdiDefectPhotos[item.title]?.photoUrl}
+                                altText={`${item.title} PDI defect proof`}
+                                uploadOptions={{
+                                  plant: release?.plant,
+                                  category: 'pdi',
+                                  referenceNo: pdiReportNo,
+                                  proofType: `aesthetic_${item.num}`,
+                                  customer,
+                                  partCode,
+                                  woNo,
+                                  date,
+                                  tags: ['pdi', 'defect']
+                                }}
+                                onPhotoUploaded={url =>
+                                  setPdiDefectPhotos(prev => ({
+                                    ...prev,
+                                    [item.title]: { ...prev[item.title], photoUrl: url }
+                                  }))
+                                }
+                                onPhotoRemoved={() =>
+                                  setPdiDefectPhotos(prev => ({
+                                    ...prev,
+                                    [item.title]: { ...prev[item.title], photoUrl: undefined }
+                                  }))
+                                }
+                                onUploadingChange={uploading =>
+                                  setUploadingDefectKeys(prev => ({ ...prev, [item.title]: uploading }))
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
                   </div>
 
                   {/* Card 2: ASTM D3359 Cross-Cut Tape Adhesion */}
-                  <div className="rounded-[18px] bg-white border border-[#ececec] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-xs text-[#17191c]">ASTM D3359 Cross-Cut 3M Tape Adhesion</div>
-                      <div className="text-[10px] text-[#777b86]">Physical 3M 600 tape pull • zero coating flaking</div>
+                  <div className={`rounded-[18px] bg-white border border-[#ececec] px-4 py-3 space-y-2.5 ${crossCutTapeTest === 'NOT OK' ? 'bg-rose-50/30 border-rose-200' : ''}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs text-[#17191c]">ASTM D3359 Cross-Cut 3M Tape Adhesion</div>
+                        <div className="text-[10px] text-[#777b86]">Physical 3M 600 tape pull • zero coating flaking</div>
+                      </div>
+
+                      <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setCrossCutTapeTest('OK')}
+                          className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                            crossCutTapeTest === 'OK'
+                              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                              : 'text-[#777b86] hover:text-[#17191c]'
+                          }`}
+                        >
+                          OK
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCrossCutTapeTest('NOT OK')}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
+                            crossCutTapeTest === 'NOT OK'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
+                              : 'text-[#777b86] hover:text-rose-700'
+                          }`}
+                        >
+                          NOT OK
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="inline-flex items-center p-0.5 rounded-full bg-[#f2f2f3] border border-[#e2e4e9] shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setCrossCutTapeTest('OK')}
-                        className={`px-3 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                          crossCutTapeTest === 'OK'
-                            ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                            : 'text-[#777b86] hover:text-[#17191c]'
-                        }`}
-                      >
-                        OK
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCrossCutTapeTest('NOT OK')}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                          crossCutTapeTest === 'NOT OK'
-                            ? 'bg-rose-50 text-rose-700 border border-rose-200 shadow-2xs'
-                            : 'text-[#777b86] hover:text-rose-700'
-                        }`}
-                      >
-                        NOT OK
-                      </button>
-                    </div>
+                    {crossCutTapeTest === 'NOT OK' && (
+                      <DefectPhotoReasonRow
+                        compact
+                        reason={pdiDefectPhotos['Cross-Cut Adhesion']?.reason || ''}
+                        onReasonChange={val =>
+                          setPdiDefectPhotos(prev => ({
+                            ...prev,
+                            'Cross-Cut Adhesion': { ...prev['Cross-Cut Adhesion'], reason: val }
+                          }))
+                        }
+                        reasonPlaceholder="Tape adhesion peel / flaking detail likhein..."
+                        photoUrl={pdiDefectPhotos['Cross-Cut Adhesion']?.photoUrl}
+                        altText="Cross-Cut adhesion failure proof"
+                        uploadOptions={{
+                          plant: release?.plant,
+                          category: 'pdi',
+                          referenceNo: pdiReportNo,
+                          proofType: 'cross_cut_tape',
+                          customer,
+                          partCode,
+                          woNo,
+                          date,
+                          tags: ['pdi', 'adhesion_fail']
+                        }}
+                        onPhotoUploaded={url =>
+                          setPdiDefectPhotos(prev => ({
+                            ...prev,
+                            'Cross-Cut Adhesion': { ...prev['Cross-Cut Adhesion'], photoUrl: url }
+                          }))
+                        }
+                        onPhotoRemoved={() =>
+                          setPdiDefectPhotos(prev => ({
+                            ...prev,
+                            'Cross-Cut Adhesion': { ...prev['Cross-Cut Adhesion'], photoUrl: undefined }
+                          }))
+                        }
+                        onUploadingChange={uploading =>
+                          setUploadingDefectKeys(prev => ({ ...prev, 'Cross-Cut Adhesion': uploading }))
+                        }
+                      />
+                    )}
                   </div>
 
                   {/* Card 3: Optional Spectrometer Delta-E */}
@@ -854,6 +951,41 @@ export const PDIModal: React.FC<PDIModalProps> = ({
                       />
                     </div>
 
+                    {(rejectedNos > 0 || lotAcceptance !== 'Accepted') && (
+                      <DefectPhotoReasonRow
+                        hideReasonInput
+                        compact
+                        photoUrl={pdiDefectPhotos.pdi_rejection?.photoUrl}
+                        altText="PDI Dispatch Defect Proof"
+                        uploadOptions={{
+                          plant: release?.plant,
+                          category: 'pdi',
+                          referenceNo: pdiReportNo,
+                          proofType: 'pdi_rejection',
+                          customer,
+                          partCode,
+                          woNo,
+                          date,
+                          tags: ['pdi', 'rejection']
+                        }}
+                        onPhotoUploaded={url =>
+                          setPdiDefectPhotos(prev => ({
+                            ...prev,
+                            pdi_rejection: { reason: defectDetails, photoUrl: url }
+                          }))
+                        }
+                        onPhotoRemoved={() =>
+                          setPdiDefectPhotos(prev => ({
+                            ...prev,
+                            pdi_rejection: { ...prev.pdi_rejection, photoUrl: undefined }
+                          }))
+                        }
+                        onUploadingChange={uploading =>
+                          setUploadingDefectKeys(prev => ({ ...prev, pdi_rejection: uploading }))
+                        }
+                      />
+                    )}
+
                     <div>
                       <label className="text-[10px] uppercase font-bold tracking-wider text-[#777b86] block mb-1.5">
                         Dispatch Acceptance Decision *
@@ -957,20 +1089,22 @@ export const PDIModal: React.FC<PDIModalProps> = ({
                     <button
                       key="pdi-next-btn"
                       type="button"
+                      disabled={isAnyDefectUploading}
                       onClick={() => setCurrentStep(2)}
-                      className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                     >
-                      <span>Next: Sample &amp; Sign-Off</span>
+                      <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Next: Sample & Sign-Off'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   ) : (
                     <button
                       key="pdi-submit-btn"
                       type="submit"
-                      className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      disabled={isAnyDefectUploading}
+                      className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>Grant PDI Clearance</span>
+                      <span>{isAnyDefectUploading ? 'Uploading Photo...' : 'Grant PDI Clearance'}</span>
                     </button>
                   )}
                 </div>

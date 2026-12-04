@@ -515,6 +515,7 @@ interface PortalContextType {
     plant?: PlantLocation;
     checkedBy?: string;
     visualChecks?: Record<string, 'Pass' | 'Fail'>;
+    oqcDefectPhotos?: Record<string, { reason?: string; photoUrl?: string }>;
     manualDelta?: {
       masterL?: number | string;
       masterA?: number | string;
@@ -5077,6 +5078,7 @@ export const PortalProvider: React.FC<{
     plant?: PlantLocation;
     checkedBy?: string;
     visualChecks?: Record<string, 'Pass' | 'Fail'>;
+    oqcDefectPhotos?: Record<string, { reason?: string; photoUrl?: string }>;
     manualDelta?: {
       masterL?: number | string;
       masterA?: number | string;
@@ -5176,6 +5178,7 @@ export const PortalProvider: React.FC<{
       packedModelsCount: params.items.length,
       oqcCheckedItems: params.items,
       visualChecklist: vc,
+      oqcDefectPhotos: params.oqcDefectPhotos,
       deltaSource,
       date: todayIso,
       plant: resolvedPlant,
