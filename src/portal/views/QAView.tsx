@@ -26,7 +26,10 @@ import {
   ChevronRight,
   Trash2,
   Mail,
-  Pencil
+  Pencil,
+  Camera,
+  ImagePlus,
+  Loader2
 } from 'lucide-react';
 import { 
   IQCInspectionRecord, 
@@ -52,6 +55,7 @@ import { FPAModal } from '../components/FPAModal';
 import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
+import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, matchesPlant, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
@@ -1099,6 +1103,8 @@ export const QAView: React.FC = () => {
     }
   }, [iqcFormError]);
   const [editingAspectKey, setEditingAspectKey] = useState<{ srNo: number; field: 'aspect' | 'method' } | null>(null);
+  const [uploadingAspectPhotoSrNo, setUploadingAspectPhotoSrNo] = useState<number | null>(null);
+  const [aspectPhotoError, setAspectPhotoError] = useState<{ srNo: number; msg: string } | null>(null);
   const [showCapaFields, setShowCapaFields] = useState(false);
   const [editGateInIqcOpen, setEditGateInIqcOpen] = useState(false);
   const [editingIqcItemIds, setEditingIqcItemIds] = useState<Record<string, boolean>>({});
@@ -1152,6 +1158,8 @@ export const QAView: React.FC = () => {
     setIqcModalStep(1);
     setIqcFormError(null);
     setEditingAspectKey(null);
+    setUploadingAspectPhotoSrNo(null);
+    setAspectPhotoError(null);
     setShowCapaFields(false);
     setEditGateInIqcOpen(false);
     setEditingIqcItemIds({});
@@ -1307,6 +1315,7 @@ export const QAView: React.FC = () => {
 
       const updatedAspects = prev.aspects.map(asp => {
         if (asp.srNo !== 3) return asp;
+        if (totalShortage === 0 && asp.result === 'N/A') return asp;
         return {
           ...asp,
           result: totalShortage > 0 ? `Short (${totalShortage} ${prev.uom})` : 'Pass',
@@ -1507,7 +1516,7 @@ export const QAView: React.FC = () => {
     });
   };
 
-  const toggleAspectResult = (srNo: number, res: 'Pass' | 'Fail') => {
+  const toggleAspectResult = (srNo: number, res: 'Pass' | 'Fail' | 'N/A') => {
     setMasterIqcForm(prev => ({
       ...prev,
       aspects: prev.aspects.map(a => a.srNo === srNo ? { ...a, result: res } : a)
@@ -1537,17 +1546,6 @@ export const QAView: React.FC = () => {
     if (!preset) {
       setEditingAspectKey({ srNo: nextSrNo, field: 'aspect' });
     }
-  };
-
-  // Allows removing ANY aspect from table (keeps at least 1 aspect)
-  const handleRemoveAspect = (srNo: number) => {
-    if (masterIqcForm.aspects.length <= 1) return;
-    const filtered = masterIqcForm.aspects.filter(a => a.srNo !== srNo);
-    const reindexed = filtered.map((a, idx) => ({ ...a, srNo: idx + 1 }));
-    setMasterIqcForm(prev => ({
-      ...prev,
-      aspects: reindexed
-    }));
   };
 
   const handleMarkAllAspectsCompliant = () => {
@@ -1586,6 +1584,42 @@ export const QAView: React.FC = () => {
     setMasterIqcForm(prev => ({
       ...prev,
       aspects: prev.aspects.map(a => a.srNo === srNo ? { ...a, observation: obs } : a)
+    }));
+  };
+
+  const handleAspectPhotoSelect = async (srNo: number, file: File) => {
+    setAspectPhotoError(null);
+    setUploadingAspectPhotoSrNo(srNo);
+    try {
+      const cloudinaryUrl = await uploadCompressedProofToCloudinary(file, {
+        plant: selectedInwardForIqc?.plant || activePlant,
+        category: 'iqc',
+        referenceNo: masterIqcForm.reportNo || masterIqcForm.inwardSrNo,
+        proofType: `aspect_${srNo}`,
+        customer: masterIqcForm.vendorCustomer,
+        partCode: masterIqcForm.partComponent,
+        date: masterIqcForm.inspectionDate,
+        tags: ['iqc', 'aspect_fail']
+      });
+      setMasterIqcForm(prev => ({
+        ...prev,
+        aspects: prev.aspects.map(a => (a.srNo === srNo ? { ...a, defectPhotoUrl: cloudinaryUrl } : a))
+      }));
+    } catch (err) {
+      setAspectPhotoError({
+        srNo,
+        msg: err instanceof Error ? err.message : 'Photo upload failed.'
+      });
+    } finally {
+      setUploadingAspectPhotoSrNo(null);
+    }
+  };
+
+  const handleRemoveAspectPhoto = (srNo: number) => {
+    setAspectPhotoError(prev => (prev?.srNo === srNo ? null : prev));
+    setMasterIqcForm(prev => ({
+      ...prev,
+      aspects: prev.aspects.map(a => (a.srNo === srNo ? { ...a, defectPhotoUrl: undefined } : a))
     }));
   };
 
@@ -1716,8 +1750,8 @@ export const QAView: React.FC = () => {
       status: masterIqcForm.status,
       preparedBy: masterIqcForm.preparedBy,
       verifiedBy: masterIqcForm.verifiedBy,
-      damage: masterIqcForm.aspects.find(a => a.srNo === 1)?.result === 'Pass' ? 'Pass' : 'Fail',
-      scratch: masterIqcForm.aspects.find(a => a.srNo === 4)?.result === 'Pass' ? 'Pass' : 'Fail',
+      damage: masterIqcForm.aspects.find(a => a.srNo === 1)?.result.startsWith('Fail') ? 'Fail' : 'Pass',
+      scratch: masterIqcForm.aspects.find(a => a.srNo === 4)?.result.startsWith('Fail') ? 'Fail' : 'Pass',
       sinkMark: 'Pass',
       shortFill: 'Pass',
       bubble: 'Pass',
@@ -6152,23 +6186,27 @@ export const QAView: React.FC = () => {
                     {/* Unified Editorial Checklist Card (Toolbar + Quick Presets + Checklist Rows) */}
                     {(() => {
                       const failCount = masterIqcForm.aspects.filter(a => a.result.startsWith('Fail') || a.result.startsWith('Short')).length;
-                      const passCount = masterIqcForm.aspects.length - failCount;
-                      const allPassed = failCount === 0 && masterIqcForm.aspects.length > 0;
+                      const naCount = masterIqcForm.aspects.filter(a => a.result === 'N/A').length;
+                      const passCount = masterIqcForm.aspects.length - failCount - naCount;
+                      const allPassed = failCount === 0 && naCount === 0 && masterIqcForm.aspects.length > 0;
+                      const summaryText =
+                        failCount > 0
+                          ? `${passCount} Pass • ${failCount} Fail${naCount > 0 ? ` • ${naCount} N/A` : ''}`
+                          : naCount > 0
+                            ? `${passCount} Pass • ${naCount} N/A`
+                            : 'All Pass';
                       return (
                         <div className="flex flex-col rounded-[18px] border border-[#ececec] bg-white overflow-hidden">
                           {/* 1. Integrated Top Action Bar */}
                           <div className="shrink-0 px-3.5 py-2.5 bg-white border-b border-[#f2f2f3] flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-5.5 h-5.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono font-bold text-[10.5px] flex items-center justify-center shrink-0">
-                                {masterIqcForm.aspects.length}
-                              </span>
                               <span className="text-xs font-semibold text-[#17191c] truncate">Quality Aspects</span>
                               <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
                                 failCount > 0
                                   ? 'bg-rose-50 text-rose-700 border-rose-200'
                                   : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                               }`}>
-                                {failCount > 0 ? `${passCount} Pass • ${failCount} Fail` : 'All Pass'}
+                                {summaryText}
                               </span>
                             </div>
 
@@ -6236,9 +6274,9 @@ export const QAView: React.FC = () => {
                               <span className="w-5 text-center">#</span>
                               <span>Aspect &amp; Method (Tap text to edit)</span>
                             </div>
-                            <div className="flex items-center gap-1.5 pr-8.5">
+                            <div className="flex items-center gap-1.5">
                               <span className="w-[84px] text-center">Impact</span>
-                              <span className="w-[96px] text-center">Result</span>
+                              <span className="w-[138px] text-center">Result</span>
                             </div>
                           </div>
 
@@ -6248,6 +6286,7 @@ export const QAView: React.FC = () => {
                       {masterIqcForm.aspects.map((asp) => {
                         const isPass = asp.result.startsWith('Pass');
                         const isFail = asp.result.startsWith('Fail') || asp.result.startsWith('Short');
+                        const isNA = asp.result === 'N/A';
                         const isEditingName = editingAspectKey?.srNo === asp.srNo && editingAspectKey?.field === 'aspect';
                         const isEditingMethod = editingAspectKey?.srNo === asp.srNo && editingAspectKey?.field === 'method';
                         const currentImpact = asp.impact || 'Major';
@@ -6270,12 +6309,12 @@ export const QAView: React.FC = () => {
                           <div
                             key={asp.srNo}
                             className={`px-3 sm:px-3.5 py-3 sm:py-2.5 transition-colors ${
-                              isFail ? 'bg-rose-50/35' : 'hover:bg-[#fafafb]/70'
+                              isFail ? 'bg-rose-50/35' : isNA ? 'bg-[#fafafb]/90' : 'hover:bg-[#fafafb]/70'
                             }`}
                           >
-                            <div className="grid grid-cols-[minmax(0,1fr)_auto] sm:flex sm:items-center sm:justify-between gap-x-2 gap-y-2">
+                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                               {/* Left: Index + Editable Aspect Title + Wrapping Method Subheading */}
-                              <div className="col-start-1 row-start-1 flex items-start gap-2.5 flex-1 min-w-0">
+                              <div className="flex items-start gap-2.5 flex-1 min-w-0">
                                 <span className="w-5 h-5 mt-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[10.5px] flex items-center justify-center shrink-0">
                                   {asp.srNo}
                                 </span>
@@ -6337,97 +6376,225 @@ export const QAView: React.FC = () => {
                                 </div>
                               </div>
 
-                              {/* Controls: Mobile places Trash top-right and fills bottom bar with 3-button Impact + Pass|Fail; sm:+ keeps single horizontal row */}
-                              <div className="contents sm:flex sm:items-center sm:justify-end sm:gap-1.5 sm:shrink-0">
-                                <div className="col-span-2 row-start-2 pt-0.5 flex items-center justify-between gap-2 sm:pt-0 sm:justify-end sm:gap-1.5">
-                                  {/* Mobile (< 640px): Dedicated 3-way Impact segmented bar */}
-                                  <div className="sm:hidden flex-1 grid grid-cols-3 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-7.5 items-center min-w-0">
-                                    {(['Critical', 'Major', 'Minor'] as const).map((lvl) => {
-                                      const isSelected = currentImpact === lvl;
-                                      const activeClass =
-                                        lvl === 'Critical'
-                                          ? 'bg-rose-50 text-rose-800 border border-rose-200 shadow-2xs'
-                                          : lvl === 'Minor'
-                                            ? 'bg-white text-[#17191c] border border-[#dcdfe4] shadow-2xs'
-                                            : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs';
-                                      return (
-                                        <button
-                                          key={lvl}
-                                          type="button"
-                                          onClick={() => handleUpdateAspectImpact(asp.srNo, lvl)}
-                                          className={`h-full rounded-full font-bold text-[10.5px] cursor-pointer transition inline-flex items-center justify-center truncate px-1 ${
-                                            isSelected ? activeClass : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                                          }`}
-                                        >
-                                          {lvl}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-
-                                  {/* Tablet / Desktop (>= 640px): Compact 1-tap Impact cycle pill */}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateAspectImpact(asp.srNo, nextImpact)}
-                                    title="Tap to cycle Impact: Major → Critical → Minor"
-                                    className={`hidden sm:inline-flex h-7.5 px-2 rounded-full border text-[11px] font-bold transition cursor-pointer items-center justify-center gap-1.5 shrink-0 w-[84px] active:scale-95 ${impactPillClass}`}
-                                  >
-                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${impactDotClass}`} />
-                                    <span>{currentImpact}</span>
-                                  </button>
-
-                                  <div className="grid grid-cols-2 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] shrink-0 w-[96px] h-7.5 items-center">
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleAspectResult(asp.srNo, 'Pass')}
-                                      className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
-                                        isPass
-                                          ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                                          : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                                      }`}
-                                    >
-                                      Pass
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleAspectResult(asp.srNo, 'Fail')}
-                                      className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
-                                        isFail
-                                          ? 'bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs'
-                                          : 'text-[#777b86] hover:text-rose-700 border border-transparent'
-                                      }`}
-                                    >
-                                      Fail
-                                    </button>
-                                  </div>
+                              {/* Controls: Mobile shows Impact + Pass|Fail|N/A bar; sm:+ keeps single horizontal row */}
+                              <div className="flex items-center justify-between gap-2 sm:justify-end sm:gap-1.5 sm:shrink-0">
+                                {/* Mobile (< 640px): Dedicated 3-way Impact segmented bar */}
+                                <div className="sm:hidden flex-1 grid grid-cols-3 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] h-7.5 items-center min-w-0">
+                                  {(['Critical', 'Major', 'Minor'] as const).map((lvl) => {
+                                    const isSelected = currentImpact === lvl;
+                                    const activeClass =
+                                      lvl === 'Critical'
+                                        ? 'bg-rose-50 text-rose-800 border border-rose-200 shadow-2xs'
+                                        : lvl === 'Minor'
+                                          ? 'bg-white text-[#17191c] border border-[#dcdfe4] shadow-2xs'
+                                          : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs';
+                                    return (
+                                      <button
+                                        key={lvl}
+                                        type="button"
+                                        onClick={() => handleUpdateAspectImpact(asp.srNo, lvl)}
+                                        className={`h-full rounded-full font-bold text-[10.5px] cursor-pointer transition inline-flex items-center justify-center truncate px-1 ${
+                                          isSelected ? activeClass : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                                        }`}
+                                      >
+                                        {lvl}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
 
+                                {/* Tablet / Desktop (>= 640px): Compact 1-tap Impact cycle pill */}
                                 <button
                                   type="button"
-                                  onClick={() => handleRemoveAspect(asp.srNo)}
-                                  disabled={masterIqcForm.aspects.length <= 1}
-                                  className={`col-start-2 row-start-1 self-start -mr-0.5 sm:mr-0 sm:self-auto w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer shrink-0 ${
-                                    masterIqcForm.aspects.length <= 1
-                                      ? 'opacity-30 cursor-not-allowed text-gray-400'
-                                      : 'text-[#777b86] hover:text-rose-600 hover:bg-rose-50'
-                                  }`}
-                                  title="Remove aspect"
+                                  onClick={() => handleUpdateAspectImpact(asp.srNo, nextImpact)}
+                                  title="Tap to cycle Impact: Major → Critical → Minor"
+                                  className={`hidden sm:inline-flex h-7.5 px-2 rounded-full border text-[11px] font-bold transition cursor-pointer items-center justify-center gap-1.5 shrink-0 w-[84px] active:scale-95 ${impactPillClass}`}
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${impactDotClass}`} />
+                                  <span>{currentImpact}</span>
                                 </button>
+
+                                <div className="grid grid-cols-3 p-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] shrink-0 w-[132px] sm:w-[138px] h-7.5 items-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleAspectResult(asp.srNo, 'Pass')}
+                                    className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
+                                      isPass
+                                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                                        : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                                    }`}
+                                  >
+                                    Pass
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleAspectResult(asp.srNo, 'Fail')}
+                                    className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
+                                      isFail
+                                        ? 'bg-rose-100 text-rose-800 border border-rose-300 shadow-2xs'
+                                        : 'text-[#777b86] hover:text-rose-700 border border-transparent'
+                                    }`}
+                                  >
+                                    Fail
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleAspectResult(asp.srNo, 'N/A')}
+                                    className={`h-full rounded-full font-bold text-[11px] cursor-pointer transition inline-flex items-center justify-center ${
+                                      isNA
+                                        ? 'bg-white text-[#17191c] border border-[#dcdfe4] shadow-2xs'
+                                        : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                                    }`}
+                                  >
+                                    N/A
+                                  </button>
+                                </div>
                               </div>
                             </div>
 
                             {isFail && (
-                              <div className="mt-2 sm:ml-7.5 flex items-center gap-2 animate-in fade-in duration-100">
-                                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                                <input
-                                  type="text"
-                                  value={asp.observation || ''}
-                                  onChange={e => handleUpdateAspectObservation(asp.srNo, e.target.value)}
-                                  placeholder="Defect observation note likhein (e.g. Peeling off on 3M tape test, scratches)..."
-                                  className="flex-1 h-8 px-2.5 text-xs rounded-[10px] border border-rose-200 bg-white text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-400"
-                                />
+                              <div className="mt-2 sm:ml-7.5 space-y-2 animate-in fade-in duration-100">
+                                <div className="flex items-center gap-1.5 sm:gap-2">
+                                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                  <input
+                                    type="text"
+                                    value={asp.observation || ''}
+                                    onChange={e => handleUpdateAspectObservation(asp.srNo, e.target.value)}
+                                    placeholder="Fail reason likhein (e.g. Peeling off on 3M tape test, scratches)..."
+                                    className="flex-1 min-w-0 h-8 px-2.5 text-xs rounded-[10px] border border-rose-200 bg-white text-rose-900 placeholder:text-rose-300 focus:outline-none focus:border-rose-400"
+                                  />
+
+                                  {/* Mobile & Tablet (<1024px): Camera capture icon + Gallery file picker */}
+                                  <div className="flex items-center gap-1 lg:hidden shrink-0">
+                                    <label
+                                      title="Camera se photo click karein"
+                                      className={`h-8 w-8 rounded-full border inline-flex items-center justify-center transition cursor-pointer active:scale-95 ${
+                                        uploadingAspectPhotoSrNo === asp.srNo
+                                          ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] pointer-events-none'
+                                          : 'bg-[#faf3e0] hover:bg-[#f4e5be] border-[#f4e5be] text-[#8a6521]'
+                                      }`}
+                                    >
+                                      {uploadingAspectPhotoSrNo === asp.srNo ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#c09748]" />
+                                      ) : (
+                                        <Camera className="w-3.5 h-3.5 text-[#8a6521]" />
+                                      )}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        disabled={uploadingAspectPhotoSrNo !== null}
+                                        onChange={e => {
+                                          const f = e.target.files?.[0];
+                                          e.target.value = '';
+                                          if (f) void handleAspectPhotoSelect(asp.srNo, f);
+                                        }}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                    <label
+                                      title="Gallery se photo select karein"
+                                      className={`h-8 w-8 rounded-full border inline-flex items-center justify-center transition cursor-pointer active:scale-95 ${
+                                        uploadingAspectPhotoSrNo === asp.srNo
+                                          ? 'bg-[#f2f2f3] border-[#dcdfe4] text-[#777b86] pointer-events-none opacity-60'
+                                          : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] border-[#dcdfe4] text-[#17191c]'
+                                      }`}
+                                    >
+                                      <ImagePlus className="w-3.5 h-3.5 text-[#c09748]" />
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        disabled={uploadingAspectPhotoSrNo !== null}
+                                        onChange={e => {
+                                          const f = e.target.files?.[0];
+                                          e.target.value = '';
+                                          if (f) void handleAspectPhotoSelect(asp.srNo, f);
+                                        }}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                  </div>
+
+                                  {/* Desktop (>=1024px): Clean file upload button */}
+                                  <label
+                                    title="Computer se defect photo upload karein"
+                                    className={`hidden lg:inline-flex h-8 px-3 rounded-full border text-[11px] font-semibold items-center gap-1.5 shrink-0 transition cursor-pointer active:scale-95 ${
+                                      uploadingAspectPhotoSrNo === asp.srNo
+                                        ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] pointer-events-none'
+                                        : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] border-[#dcdfe4] text-[#17191c]'
+                                    }`}
+                                  >
+                                    {uploadingAspectPhotoSrNo === asp.srNo ? (
+                                      <>
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#c09748]" />
+                                        <span>Uploading...</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ImagePlus className="w-3.5 h-3.5 text-[#c09748]" />
+                                        <span>{asp.defectPhotoUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                                      </>
+                                    )}
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      disabled={uploadingAspectPhotoSrNo !== null}
+                                      onChange={e => {
+                                        const f = e.target.files?.[0];
+                                        e.target.value = '';
+                                        if (f) void handleAspectPhotoSelect(asp.srNo, f);
+                                      }}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                </div>
+
+                                {aspectPhotoError?.srNo === asp.srNo && (
+                                  <p className="text-[11px] text-rose-700 font-medium pl-5">
+                                    {aspectPhotoError.msg}
+                                  </p>
+                                )}
+
+                                {asp.defectPhotoUrl && (
+                                  <div className="sm:pl-5 flex items-center justify-between gap-2.5 p-2 rounded-[12px] bg-white border border-rose-200">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <a
+                                        href={asp.defectPhotoUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="shrink-0 block rounded-[8px] overflow-hidden border border-[#ececec]"
+                                        title="View full defect photo"
+                                      >
+                                        <img
+                                          src={asp.defectPhotoUrl}
+                                          alt={`${asp.aspect} defect proof`}
+                                          className="w-14 h-11 object-cover bg-[#fafafb]"
+                                        />
+                                      </a>
+                                      <div className="min-w-0">
+                                        <div className="text-[11px] font-semibold text-[#17191c] truncate">
+                                          Defect Proof Photo Uploaded
+                                        </div>
+                                        <a
+                                          href={asp.defectPhotoUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-[10.5px] font-semibold text-[#8a6521] hover:underline"
+                                        >
+                                          View Full Image
+                                        </a>
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveAspectPhoto(asp.srNo)}
+                                      className="h-7 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 transition active:scale-95"
+                                    >
+                                      <X className="w-3 h-3" />
+                                      <span>Remove</span>
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -6957,6 +7124,7 @@ export const QAView: React.FC = () => {
                       <button
                         key="iqc-next-btn"
                         type="button"
+                        disabled={uploadingAspectPhotoSrNo !== null}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
@@ -6964,9 +7132,9 @@ export const QAView: React.FC = () => {
                           setIqcModalStep(2);
                           iqcScrollBodyRef.current?.scrollTo({ top: 0 });
                         }}
-                        className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                        className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                       >
-                        <span>Next: Sampling</span>
+                        <span>{uploadingAspectPhotoSrNo !== null ? 'Uploading Photo...' : 'Next: Sampling'}</span>
                         <ChevronRight className="w-4 h-4 text-[#c09748]" />
                       </button>
                     </>
@@ -7214,6 +7382,40 @@ export const QAView: React.FC = () => {
                   <div className="text-[#17191c] font-medium mt-0.5">{rep.correctiveAction || 'N/A'} | {rep.preventiveAction || 'N/A'}</div>
                 </div>
               </div>
+
+              {rep.aspects && rep.aspects.some(a => Boolean(a.defectPhotoUrl)) && (
+                <div className="p-3.5 rounded-[16px] bg-rose-50/40 border border-rose-200 space-y-2.5 text-xs">
+                  <span className="text-[11px] font-bold text-rose-800 uppercase tracking-wider block">
+                    Failed Aspect Defect Proof Photos
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {rep.aspects
+                      .filter(a => Boolean(a.defectPhotoUrl))
+                      .map(a => (
+                        <div key={a.srNo} className="rounded-[12px] border border-rose-200 overflow-hidden bg-white">
+                          <div className="px-2.5 py-1.5 border-b border-rose-100 flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#17191c] truncate">
+                              #{a.srNo} {a.aspect}
+                            </span>
+                            <span className="text-[10px] font-bold text-rose-700 shrink-0">{a.result}</span>
+                          </div>
+                          <a href={a.defectPhotoUrl} target="_blank" rel="noopener noreferrer" className="block">
+                            <img
+                              src={a.defectPhotoUrl}
+                              alt={`${a.aspect} defect proof`}
+                              className="w-full max-h-44 object-contain bg-white"
+                            />
+                          </a>
+                          {a.observation && (
+                            <div className="px-2.5 py-1.5 text-[11px] text-[#777b86] border-t border-[#f2f2f3]">
+                              {a.observation}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               {rep.productionManagerNote && (
                 <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">

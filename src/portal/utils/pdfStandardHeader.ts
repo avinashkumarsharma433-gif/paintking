@@ -1752,9 +1752,13 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
     doc.text(asp.impact, 169, currentY + 4.3, { align: 'center' });
 
     // Result Badge
-    const isPass = String(asp.result).toLowerCase().includes('pass');
+    const resLower = String(asp.result).toLowerCase();
+    const isPass = resLower.includes('pass');
+    const isNA = resLower === 'n/a' || resLower === 'na';
     if (isPass) {
       doc.setTextColor(16, 116, 55);
+    } else if (isNA) {
+      doc.setTextColor(107, 114, 128);
     } else {
       doc.setTextColor(220, 38, 38);
     }

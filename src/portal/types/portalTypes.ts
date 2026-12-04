@@ -1052,8 +1052,9 @@ export interface IQCAspectItem {
   aspect: string;
   methodOfMeasurement: string;
   impact: 'Critical' | 'Major' | 'Minor';
-  result: 'Pass' | 'Fail' | string;
+  result: 'Pass' | 'Fail' | 'N/A' | string;
   observation?: string;
+  defectPhotoUrl?: string;
 }
 
 export interface IQCVerifiedItem {

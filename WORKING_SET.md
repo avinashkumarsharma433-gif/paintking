@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-04: IQC Quality Aspects Header Cleanup, Pass/Fail/N/A Toggle & Fail Reason Defect Photo Upload (`portalTypes.ts`, `QAView.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`IQCAspectItem`, search `defectPhotoUrl`): Added `'N/A'` result union & optional `defectPhotoUrl` field on `IQCAspectItem`.
+    - `src/portal/views/QAView.tsx` (`toggleAspectResult`, `handleAspectPhotoSelect`, `handleRemoveAspectPhoto`, search `Fail reason likhein`): Removed redundant `7` count badge before `Quality Aspects`, removed per-row Trash button & `handleRemoveAspect`, added 3-way `Pass | Fail | N/A` segmented toggle + summary counters, added inline Mobile Camera (`capture="environment"`) + Gallery icons and Desktop File Upload button (`uploadCompressedProofToCloudinary`, `category: 'iqc'`) next to the Fail reason input with live preview/remove, and rendered `Failed Aspect Defect Proof Photos` in the IQC View Details modal.
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardIQCPdf`, search `isNA`): Rendered `'N/A'` aspect results in neutral slate `(107, 114, 128)` instead of fail-red.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.84s`).
+
 - 2026-12-04: Real-Time <2s Cross-Tab & Cross-Browser Live Cloud Sync (`supabaseClient.ts`, `PortalStoreContext.tsx`)
   - Files touched:
     - `src/portal/lib/supabaseClient.ts` (`fetchAllRemoteStateWithMeta`, `fetchRemoteStateTimestamps`, `fetchRemoteStateKeys`, `subscribeRemoteStateChanges`, `persistRemoteState`, search `fetchRemoteStateTimestamps`): Added lightweight `(key, updated_at)` metadata delta polling helpers, targeted `.in('key', keys)` fetch, Supabase Realtime `postgres_changes` channel listener on `pk_portal_state`, and return status/timestamp from `persistRemoteState`.
@@ -63,9 +70,4 @@
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`inwardTableRef`, `outwardTableRef`, search `calc(100dvh-210px)`): Replaced fixed `max-h-[520px]` desktop height cap on Inward & Outward tables with `max-h-[calc(100dvh-210px)]` / `max-h-[calc(100dvh-225px)]` so desktop monitors render all visible rows cleanly down to the bottom of the screen while keeping sticky table headers and `ScrollRemainingToast` accurate when rows exceed the screen.
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Redesign Users & Access Console in PK-OS Editorial Luxury Design (`UserManagementView.tsx`)
-  - Files touched:
-    - `src/portal/views/UserManagementView.tsx` (`UserManagementView`, `openCreateModal`, `openEditModal`, `handleSaveUser`, `selectedUserForView`, search `PK-SYS-USR • STAFF ACCESS & CREDENTIALS`): Removed bloated top banner & 3 KPI cards in favor of clean status pill tabs (`All Staff`, `Active`, `Suspended`), champagne CTA & `Refresh` pill, unified search + `<PKDropdown />` Plant/Role filter bar, 4-column desktop table + upgraded mobile cards with `View` (`<RecordDetailsModal />`), `Edit`, `Suspend/Activate`, and `Delete`, plus a sleek Create/Edit modal (sticky `[X]` close only, non-sticky header, scroll-end footer, `<PKDropdown />` Role & Plant selectors restricting `'ALL'` to Super Admin/Director, show/generate password, and cleaned module toggles).
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.09s`).
   - Status: Verified with `npm run lint` (`tsc --noEmit`).
