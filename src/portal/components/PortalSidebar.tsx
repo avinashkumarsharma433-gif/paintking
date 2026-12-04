@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { canAccessPortalTab } from '../utils/portalAuth';
+import { canAccessPortalTab, canAccessQaGate, QaGateKey } from '../utils/portalAuth';
+import { PlantLocation } from '../types/portalTypes';
 import { supabase } from '../lib/supabaseClient';
 import {
   LayoutDashboard,
@@ -88,8 +89,7 @@ interface PortalSidebarProps {
   onBackToWebsite: () => void;
 }
 
-const PLANT_SWITCH_OPTIONS: Array<{ value: 'ALL' | 'Haridwar' | 'Vasai' | 'Vapi' | 'Mumbai'; label: string }> = [
-  { value: 'ALL', label: 'All Plants' },
+const PLANT_SWITCH_OPTIONS: Array<{ value: PlantLocation; label: string }> = [
   { value: 'Mumbai', label: 'Mumbai Unit' },
   { value: 'Haridwar', label: 'Haridwar Unit' },
   { value: 'Vasai', label: 'Vasai Unit' },
@@ -106,14 +106,14 @@ interface SidebarBodyProps {
   toggleSection: (id: string) => void;
   handleTabClick: (item: NavModuleItem) => void;
   handleSubItemClick: (id: PortalTab, subTabKey: string) => void;
-  filterSubItemsByRole: (items: SubMenuItem[]) => SubMenuItem[];
+  filterSubItemsByRole: (items: SubMenuItem[], parentTabId?: PortalTab) => SubMenuItem[];
   onBackToWebsite: () => void;
   onOpenPasswordModal: () => void;
   showCloseButton?: boolean;
   onCloseMobile?: () => void;
 }
 
-const SidebarBody: React.FC<SidebarBodyProps> = ({
+const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   activeTab,
   visibleItems,
   visibleDevItems,
@@ -170,7 +170,8 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
   }, [plantMenuOpen, accountMenuOpen]);
 
   const activePlantLabel =
-    PLANT_SWITCH_OPTIONS.find(p => p.value === activePlant)?.label || `${activePlant} Unit`;
+    PLANT_SWITCH_OPTIONS.find(p => p.value === activePlant)?.label ||
+    (activePlant && activePlant !== 'ALL' ? `${activePlant} Unit` : 'Mumbai Unit');
 
   return (
     <>
@@ -252,7 +253,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
         {visibleItems.map(item => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
-          const allowedSubItems = filterSubItemsByRole(item.subItems);
+          const allowedSubItems = filterSubItemsByRole(item.subItems, item.id);
           const hasSubMenu = allowedSubItems.length > 1;
           const isExpanded = hasSubMenu && !!expandedSections[item.id];
 
@@ -260,7 +261,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
             <div key={item.id}>
               <div
                 onClick={() => handleTabClick(item)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] transition select-none cursor-pointer border ${
+                className={`w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-full transition select-none cursor-pointer border ${
                   isActive
                     ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521] shadow-2xs'
                     : 'bg-transparent border-transparent text-[#17191c] hover:bg-[#fafafb]'
@@ -297,7 +298,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                       e.stopPropagation();
                       toggleSection(item.id);
                     }}
-                    className="p-1 rounded-full hover:bg-black/5 text-[#777b86] hover:text-[#17191c] transition shrink-0 cursor-pointer"
+                    className="lg:hidden p-1 rounded-full hover:bg-black/5 text-[#777b86] hover:text-[#17191c] transition shrink-0 cursor-pointer"
                     aria-label="Toggle sub-options"
                   >
                     <ChevronRight
@@ -316,7 +317,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
                     transition={{ duration: 0.18, ease: 'easeInOut' }}
-                    className="overflow-hidden"
+                    className="lg:hidden overflow-hidden"
                   >
                     <div className="ml-4 pl-2.5 my-1 border-l border-[#ececec] space-y-0.5">
                       {allowedSubItems.map((sub, sIdx) => {
@@ -334,7 +335,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                             key={sub.subTab}
                             type="button"
                             onClick={() => handleSubItemClick(item.id, sub.subTab)}
-                            className={`w-full text-left py-1.5 px-2.5 rounded-[10px] text-[11.5px] flex items-center gap-2 transition cursor-pointer ${
+                            className={`w-full text-left py-1.5 px-3 rounded-full text-[11.5px] flex items-center gap-2 transition cursor-pointer ${
                               isSubActive
                                 ? 'bg-[#faf7ed] text-[#8a6521] font-semibold'
                                 : 'text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb]'
@@ -363,7 +364,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
             <button
               type="button"
               onClick={() => toggleSection('__development__')}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] transition cursor-pointer border ${
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2 rounded-full transition cursor-pointer border ${
                 isDevSectionActive
                   ? 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
                   : 'border-transparent text-[#777b86] hover:bg-[#fafafb] hover:text-[#17191c]'
@@ -403,7 +404,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                           <button
                             type="button"
                             onClick={() => handleSubItemClick(dev.id, dev.defaultSubTab || '')}
-                            className={`w-full text-left px-2.5 py-1.5 rounded-[10px] flex items-center justify-between gap-2 transition cursor-pointer text-[11.5px] ${
+                            className={`w-full text-left px-3 py-1.5 rounded-full flex items-center justify-between gap-2 transition cursor-pointer text-[11.5px] ${
                               isDevItemActive
                                 ? 'bg-[#faf3e0] text-[#8a6521] font-bold border border-[#f4e5be]'
                                 : 'text-[#17191c] hover:bg-[#fafafb] border border-transparent font-medium'
@@ -427,7 +428,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
                                     key={sub.subTab}
                                     type="button"
                                     onClick={() => handleSubItemClick(dev.id, sub.subTab)}
-                                    className={`w-full text-left py-1 px-2 rounded-lg text-[11px] transition cursor-pointer truncate ${
+                                    className={`w-full text-left py-1 px-2.5 rounded-full text-[11px] transition cursor-pointer truncate ${
                                       isSubActive
                                         ? 'bg-[#faf7ed] text-[#8a6521] font-semibold'
                                         : 'text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb]'
@@ -576,7 +577,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = ({
       </div>
     </>
   );
-};
+});
 
 export const PortalSidebar: React.FC<PortalSidebarProps> = ({
   activeTab,
@@ -602,18 +603,8 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
   const [pwStatus, setPwStatus] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [isUpdatingPw, setIsUpdatingPw] = useState(false);
 
-  useEffect(() => {
-    setExpandedSections(prev => ({
-      ...prev,
-      [activeTab]: true
-    }));
-  }, [activeTab]);
-
   const toggleSection = (id: string) => {
-    setExpandedSections(prev => ({
-      ...prev,
-      [id]: !prev[id]
-    }));
+    setExpandedSections(prev => (prev[id] ? {} : { [id]: true }));
   };
 
   const navItems: NavModuleItem[] = [
@@ -753,37 +744,41 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
 
   const visibleDevItems = devItems.filter(item => canAccessPortalTab(currentUser, item.id));
   const isDevSectionActive = visibleDevItems.some(d => d.id === activeTab);
-  const isDevExpanded = expandedSections['__development__'] ?? isDevSectionActive;
+  const isDevExpanded = Boolean(expandedSections['__development__']);
 
-  const filterSubItemsByRole = (items: SubMenuItem[]) =>
-    items.filter(
-      sub =>
+  useEffect(() => {
+    setExpandedSections(isDevSectionActive ? { __development__: true } : { [activeTab]: true });
+  }, [activeTab, isDevSectionActive]);
+
+  const filterSubItemsByRole = (items: SubMenuItem[], parentTabId?: PortalTab) =>
+    items.filter(sub => {
+      if (parentTabId === 'qa') {
+        return canAccessQaGate(currentUser, sub.subTab as QaGateKey);
+      }
+      return (
         !sub.allowedRoles ||
         currentUser.role === 'SUPER_ADMIN' ||
         currentUser.role === 'DIRECTOR' ||
         currentUser.role === 'PLANT_HEAD' ||
         sub.allowedRoles.includes(currentUser.role)
-    );
+      );
+    });
 
   const handleTabClick = (item: NavModuleItem) => {
     onSelectTab(item.id);
-    if (item.subItems.length > 0) {
-      setActiveSubTab(item.subItems[0].subTab);
+    const allowedSubs = filterSubItemsByRole(item.subItems, item.id);
+    if (allowedSubs.length > 0) {
+      setActiveSubTab(allowedSubs[0].subTab);
     }
-    setExpandedSections(prev => ({
-      ...prev,
-      [item.id]: true
-    }));
+    setExpandedSections({ [item.id]: true });
     onCloseMobile?.();
   };
 
   const handleSubItemClick = (id: PortalTab, subTabKey: string) => {
     onSelectTab(id);
     setActiveSubTab(subTabKey);
-    setExpandedSections(prev => ({
-      ...prev,
-      [id]: true
-    }));
+    const isDevTarget = devItems.some(d => d.id === id);
+    setExpandedSections(isDevTarget ? { __development__: true } : { [id]: true });
     onCloseMobile?.();
   };
 
@@ -841,31 +836,24 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         <SidebarBody {...sharedBodyProps} />
       </aside>
 
-      {/* Mobile Slide-out Drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              onClick={onCloseMobile}
-              className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 lg:hidden cursor-pointer"
-            />
+      {/* Mobile Slide-out Drawer (Always-mounted GPU layer for instant 60fps slide-in/out animation) */}
+      <div
+        onClick={onCloseMobile}
+        aria-hidden={!mobileOpen}
+        className={`fixed inset-0 bg-black/45 z-50 lg:hidden transition-[opacity,visibility] duration-300 ease-out ${
+          mobileOpen ? 'opacity-100 visible pointer-events-auto cursor-pointer' : 'opacity-0 invisible pointer-events-none'
+        }`}
+      />
 
-            <motion.aside
-              initial={{ x: '-100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '-100%' }}
-              transition={{ type: 'spring', damping: 26, stiffness: 280 }}
-              className="fixed inset-y-0 left-0 w-[280px] sm:w-[300px] max-w-[85vw] bg-white border-r border-[#ececec] flex flex-col z-50 shadow-2xl lg:hidden overflow-hidden"
-            >
-              <SidebarBody {...sharedBodyProps} showCloseButton />
-            </motion.aside>
-          </>
-        )}
-      </AnimatePresence>
+      <aside
+        aria-hidden={!mobileOpen}
+        style={{ transform: mobileOpen ? 'translate3d(0, 0, 0)' : 'translate3d(-100%, 0, 0)' }}
+        className={`fixed inset-y-0 left-0 w-[280px] sm:w-[300px] max-w-[85vw] bg-white border-r border-[#ececec] flex flex-col z-50 shadow-2xl lg:hidden overflow-hidden will-change-transform transition-[transform,visibility] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          mobileOpen ? 'visible pointer-events-auto' : 'invisible pointer-events-none'
+        }`}
+      >
+        <SidebarBody {...sharedBodyProps} showCloseButton />
+      </aside>
 
       {/* Change Password Modal */}
       {showPasswordModal &&

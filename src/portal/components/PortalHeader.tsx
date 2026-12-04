@@ -8,8 +8,7 @@ interface PortalHeaderProps {
   activeTabLabel: string;
 }
 
-const MOBILE_PLANT_OPTIONS: Array<{ id: PlantLocation | 'ALL'; label: string }> = [
-  { id: 'ALL', label: 'All Plants' },
+const MOBILE_PLANT_OPTIONS: Array<{ id: PlantLocation; label: string }> = [
   { id: 'Mumbai', label: 'Mumbai' },
   { id: 'Haridwar', label: 'Haridwar' },
   { id: 'Vasai', label: 'Vasai' },
@@ -50,7 +49,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
     };
   }, [plantMenuOpen]);
 
-  const activePlantLabel = activePlant === 'ALL' ? 'All Plants' : activePlant;
+  const activePlantLabel = activePlant === 'ALL' ? 'Mumbai' : activePlant;
 
   return (
     <header className="lg:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-[#17191c] border-b border-[#ececec] px-3 py-2 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">

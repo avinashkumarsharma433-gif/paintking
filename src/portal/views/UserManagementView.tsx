@@ -1,9 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Check,
   CheckCircle2,
+  Copy,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   Plus,
@@ -11,6 +14,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   UserX,
@@ -21,48 +25,127 @@ import { usePortalStore } from '../context/PortalStoreContext';
 import { PlantLocation, PortalUserAccount, UserRole } from '../types/portalTypes';
 import { fetchAllPortalUsers, invokeAdminUsersFunction } from '../lib/supabaseClient';
 import {
+  ALL_QA_GATE_IDS,
   ALL_STANDARD_MODULE_IDS,
   ERP_MODULE_CATALOG,
+  getAllowedQaGates,
+  getDefaultQaGateIdsForRole,
   normalizePortalEmail,
+  PRODUCTION_QA_GATE_IDS,
+  QA_GATE_CATALOG,
   ROLE_PRESETS,
+  STORE_QA_GATE_IDS,
 } from '../utils/portalAuth';
+import { PKDropdown, PKDropdownOption } from '../components/PKDropdown';
+import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow } from '../components/RecordDetailsModal';
 
-const PLANT_OPTIONS: Array<{ value: PlantLocation | 'ALL'; label: string }> = [
-  { value: 'Haridwar', label: 'Haridwar Plant' },
-  { value: 'Vasai', label: 'Vasai Plant' },
-  { value: 'Vapi', label: 'Vapi Plant' },
-  { value: 'Mumbai', label: 'Mumbai Head Office' },
-  { value: 'ALL', label: 'All Plants (Multi-Unit)' },
+const CONCRETE_PLANTS: Array<{ value: PlantLocation; label: string; sublabel: string }> = [
+  { value: 'Mumbai', label: 'Mumbai Unit', sublabel: 'Head Office & Spray Unit' },
+  { value: 'Haridwar', label: 'Haridwar Unit', sublabel: 'Northern OEM Facility' },
+  { value: 'Vasai', label: 'Vasai Unit', sublabel: 'Surface Coating Plant' },
+  { value: 'Vapi', label: 'Vapi Unit', sublabel: 'Industrial Finishing Plant' },
 ];
 
 const ROLE_OPTIONS = Object.entries(ROLE_PRESETS) as Array<
   [UserRole, { label: string; defaultTitle: string; defaultModules: string[] }]
 >;
 
+const VALID_CATALOG_IDS = new Set(ERP_MODULE_CATALOG.map(m => m.id));
+const VALID_QA_GATE_SET = new Set(ALL_QA_GATE_IDS);
+const MODULE_LABEL_MAP = new Map(ERP_MODULE_CATALOG.map(m => [m.id, m.label]));
+
+const cleanModuleIds = (modules: string[]): string[] =>
+  Array.from(new Set(modules.filter(id => VALID_CATALOG_IDS.has(id))));
+
+const cleanPermissionsForState = (modules: string[], role: UserRole): string[] => {
+  const topLevel = cleanModuleIds(modules);
+  const qaGates = Array.from(new Set(modules.filter(id => VALID_QA_GATE_SET.has(id))));
+
+  if (qaGates.length > 0 && !topLevel.includes('qa')) {
+    topLevel.push('qa');
+  }
+  if (topLevel.includes('qa') && qaGates.length === 0) {
+    return Array.from(new Set([...topLevel, ...getDefaultQaGateIdsForRole(role)]));
+  }
+  return Array.from(new Set([...topLevel, ...qaGates]));
+};
+
+const getPlantDisplayLabel = (plant: PlantLocation | 'ALL'): string => {
+  if (plant === 'ALL') return 'Multi-Unit Access';
+  return CONCRETE_PLANTS.find(p => p.value === plant)?.label ?? `${plant} Unit`;
+};
+
+const generateSecurePassword = (): string => {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '@#$%';
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) => {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return pool[arr[0] % pool.length];
+  };
+  const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)];
+  for (let i = 0; i < 6; i += 1) {
+    chars.push(pick(all));
+  }
+  return chars
+    .map(value => {
+      const arr = new Uint32Array(1);
+      window.crypto.getRandomValues(arr);
+      return { value, sort: arr[0] };
+    })
+    .sort((a, b) => a.sort - b.sort)
+    .map(item => item.value)
+    .join('');
+};
+
+type StatusFilter = 'ALL' | 'ACTIVE' | 'SUSPENDED';
+
+const VIEW_MODULE_COLUMNS: RecordDetailTableColumn[] = [
+  { key: 'sr', label: 'SR NO.', widthClass: 'w-16', mono: true },
+  { key: 'docCode', label: 'DOC CODE', widthClass: 'w-28', mono: true, emphasis: 'gold' },
+  { key: 'module', label: 'ERP MODULE' },
+  { key: 'scope', label: 'ACCESS SCOPE', emphasis: 'muted' },
+];
+
 export const UserManagementView: React.FC = () => {
-  const { currentUser } = usePortalStore();
+  const { currentUser, activePlant } = usePortalStore();
 
   const [users, setUsers] = useState<PortalUserAccount[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [plantFilter, setPlantFilter] = useState<string>('ALL_FILTER');
+  const [roleFilter, setRoleFilter] = useState<string>('ALL_ROLES');
   const [searchQuery, setSearchQuery] = useState('');
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<{ text: string; tone: 'gold' | 'rose' } | null>(null);
   const [showDeployHint, setShowDeployHint] = useState(false);
+  const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
+  const [busyActionUserId, setBusyActionUserId] = useState<string | null>(null);
 
-  // Modal State
+  // Read-only details modal
+  const [selectedUserForView, setSelectedUserForView] = useState<PortalUserAccount | null>(null);
+
+  // Create / Edit modal state
   const [showUserModal, setShowUserModal] = useState(false);
   const [editingUser, setEditingUser] = useState<PortalUserAccount | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  const modalScrollRef = useRef<HTMLFormElement | null>(null);
 
   // Form Fields
   const [fullName, setFullName] = useState('');
   const [loginEmailInput, setLoginEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [roleInput, setRoleInput] = useState<UserRole>('STORES');
   const [roleTitleInput, setRoleTitleInput] = useState(ROLE_PRESETS.STORES.defaultTitle);
-  const [plantInput, setPlantInput] = useState<PlantLocation | 'ALL'>('Haridwar');
-  const [allowedModulesInput, setAllowedModulesInput] = useState<string[]>(ROLE_PRESETS.STORES.defaultModules);
+  const [plantInput, setPlantInput] = useState<PlantLocation | 'ALL'>(activePlant || 'Mumbai');
+  const [allowedModulesInput, setAllowedModulesInput] = useState<string[]>(
+    cleanModuleIds(ROLE_PRESETS.STORES.defaultModules)
+  );
   const [isActiveInput, setIsActiveInput] = useState(true);
 
   const loadUsers = async () => {
@@ -81,9 +164,25 @@ export const UserManagementView: React.FC = () => {
     loadUsers();
   }, []);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 4500);
+  useEffect(() => {
+    if (modalError && modalScrollRef.current) {
+      modalScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [modalError]);
+
+  const showToast = (text: string, tone: 'gold' | 'rose' = 'gold') => {
+    setToastMsg({ text, tone });
+    window.setTimeout(() => setToastMsg(null), 4500);
+  };
+
+  const handleCopyEmail = async (account: PortalUserAccount) => {
+    try {
+      await navigator.clipboard.writeText(account.email);
+      setCopiedUserId(account.id);
+      window.setTimeout(() => setCopiedUserId(prev => (prev === account.id ? null : prev)), 1800);
+    } catch {
+      showToast(`Login ID: ${account.email}`);
+    }
   };
 
   const openCreateModal = () => {
@@ -92,10 +191,13 @@ export const UserManagementView: React.FC = () => {
     setFullName('');
     setLoginEmailInput('');
     setPasswordInput('');
+    setShowPassword(false);
     setRoleInput('STORES');
     setRoleTitleInput(ROLE_PRESETS.STORES.defaultTitle);
-    setPlantInput('Haridwar');
-    setAllowedModulesInput([...ROLE_PRESETS.STORES.defaultModules]);
+    setPlantInput(activePlant || 'Mumbai');
+    setAllowedModulesInput(
+      cleanPermissionsForState(ROLE_PRESETS.STORES.defaultModules, 'STORES')
+    );
     setIsActiveInput(true);
     setShowUserModal(true);
   };
@@ -106,10 +208,17 @@ export const UserManagementView: React.FC = () => {
     setFullName(account.fullName);
     setLoginEmailInput(account.email);
     setPasswordInput('');
+    setShowPassword(false);
     setRoleInput(account.role);
     setRoleTitleInput(account.roleTitle);
-    setPlantInput(account.plant);
-    setAllowedModulesInput([...account.allowedModules]);
+    setPlantInput(
+      account.plant === 'ALL' && account.role !== 'SUPER_ADMIN' && account.role !== 'DIRECTOR'
+        ? activePlant || 'Mumbai'
+        : account.plant
+    );
+    setAllowedModulesInput(
+      cleanPermissionsForState(account.allowedModules, account.role)
+    );
     setIsActiveInput(account.isActive);
     setShowUserModal(true);
   };
@@ -119,9 +228,11 @@ export const UserManagementView: React.FC = () => {
     const preset = ROLE_PRESETS[newRole];
     if (preset) {
       setRoleTitleInput(preset.defaultTitle);
-      setAllowedModulesInput([...preset.defaultModules]);
+      setAllowedModulesInput(cleanPermissionsForState(preset.defaultModules, newRole));
       if (newRole === 'SUPER_ADMIN' || newRole === 'DIRECTOR') {
         setPlantInput('ALL');
+      } else if (plantInput === 'ALL') {
+        setPlantInput(activePlant || 'Mumbai');
       }
     }
   };
@@ -130,9 +241,37 @@ export const UserManagementView: React.FC = () => {
     if (moduleId === 'user_management' && roleInput !== 'SUPER_ADMIN') {
       return;
     }
+    if (moduleId === 'qa') {
+      setAllowedModulesInput(prev => {
+        if (prev.includes('qa')) {
+          return prev.filter(m => m !== 'qa' && !VALID_QA_GATE_SET.has(m));
+        }
+        return Array.from(new Set([...prev, 'qa', ...getDefaultQaGateIdsForRole(roleInput)]));
+      });
+      return;
+    }
     setAllowedModulesInput(prev =>
       prev.includes(moduleId) ? prev.filter(m => m !== moduleId) : [...prev, moduleId]
     );
+  };
+
+  const toggleQaGatePermission = (gateId: string) => {
+    if (roleInput === 'SUPER_ADMIN') return;
+    setAllowedModulesInput(prev => {
+      const hasGate = prev.includes(gateId);
+      const next = hasGate ? prev.filter(m => m !== gateId) : [...prev, gateId];
+      const remainingGates = next.filter(m => VALID_QA_GATE_SET.has(m));
+      const withoutQa = next.filter(m => m !== 'qa');
+      return remainingGates.length > 0 ? Array.from(new Set([...withoutQa, 'qa'])) : withoutQa;
+    });
+  };
+
+  const applyQaGatePreset = (gateIds: string[]) => {
+    if (roleInput === 'SUPER_ADMIN') return;
+    setAllowedModulesInput(prev => {
+      const withoutQa = prev.filter(m => m !== 'qa' && !VALID_QA_GATE_SET.has(m));
+      return gateIds.length > 0 ? Array.from(new Set([...withoutQa, 'qa', ...gateIds])) : withoutQa;
+    });
   };
 
   const handleSaveUser = async (e: React.FormEvent) => {
@@ -156,15 +295,26 @@ export const UserManagementView: React.FC = () => {
       setModalError('New password must be at least 8 characters.');
       return;
     }
-    if (allowedModulesInput.length === 0) {
+    const topLevelSelected = cleanModuleIds(allowedModulesInput);
+    if (topLevelSelected.length === 0) {
       setModalError('Select at least 1 ERP module for this account.');
       return;
     }
 
-    const finalModules =
+    const effectivePlant: PlantLocation | 'ALL' =
+      plantInput === 'ALL' && roleInput !== 'SUPER_ADMIN' && roleInput !== 'DIRECTOR'
+        ? activePlant || 'Mumbai'
+        : plantInput;
+
+    const selectedQaGates = allowedModulesInput.filter(m => VALID_QA_GATE_SET.has(m));
+    const baseModules =
       roleInput === 'SUPER_ADMIN'
-        ? Array.from(new Set([...allowedModulesInput, 'user_management']))
-        : allowedModulesInput.filter(m => m !== 'user_management');
+        ? Array.from(new Set([...topLevelSelected, ...ALL_QA_GATE_IDS, 'user_management']))
+        : Array.from(new Set([
+            ...topLevelSelected.filter(m => m !== 'user_management' && (m !== 'qa' || selectedQaGates.length > 0)),
+            ...selectedQaGates,
+          ]));
+    const finalModules = baseModules;
 
     setIsSaving(true);
     try {
@@ -176,7 +326,7 @@ export const UserManagementView: React.FC = () => {
               fullName: fullName.trim(),
               role: roleInput,
               roleTitle: roleTitleInput.trim() || ROLE_PRESETS[roleInput].defaultTitle,
-              plant: plantInput,
+              plant: effectivePlant,
               allowedModules: finalModules,
               isActive: isActiveInput,
               password: passwordInput.trim() || undefined,
@@ -188,7 +338,7 @@ export const UserManagementView: React.FC = () => {
               fullName: fullName.trim(),
               role: roleInput,
               roleTitle: roleTitleInput.trim() || ROLE_PRESETS[roleInput].defaultTitle,
-              plant: plantInput,
+              plant: effectivePlant,
               allowedModules: finalModules,
               isActive: isActiveInput,
             }
@@ -216,95 +366,250 @@ export const UserManagementView: React.FC = () => {
 
   const handleToggleActive = async (account: PortalUserAccount) => {
     if (account.id === currentUser.id) {
-      showToast('You cannot deactivate your own active Super Admin session.');
+      showToast('You cannot suspend your own active Super Admin session.', 'rose');
       return;
     }
-    const res = await invokeAdminUsersFunction({
-      action: 'update_user',
-      userId: account.id,
-      isActive: !account.isActive,
-    });
-    if (!res.success) {
-      if (res.edgeFunctionMissing) setShowDeployHint(true);
-      showToast(res.error || 'Unable to update status.');
-      return;
+    setBusyActionUserId(account.id);
+    try {
+      const res = await invokeAdminUsersFunction({
+        action: 'update_user',
+        userId: account.id,
+        isActive: !account.isActive,
+      });
+      if (!res.success) {
+        if (res.edgeFunctionMissing) setShowDeployHint(true);
+        showToast(res.error || 'Unable to update status.', 'rose');
+        return;
+      }
+      showToast(`${account.fullName} marked ${!account.isActive ? 'Active' : 'Suspended'}.`);
+      await loadUsers();
+      setSelectedUserForView(prev =>
+        prev && prev.id === account.id ? { ...prev, isActive: !account.isActive } : prev
+      );
+    } finally {
+      setBusyActionUserId(null);
     }
-    showToast(`${account.fullName} marked ${!account.isActive ? 'Active' : 'Suspended'}.`);
-    await loadUsers();
   };
 
   const handleDeleteUser = async (account: PortalUserAccount) => {
     if (account.id === currentUser.id) {
-      showToast('You cannot delete your own active Super Admin account.');
+      showToast('You cannot delete your own active Super Admin account.', 'rose');
       return;
     }
     if (!window.confirm(`Permanently delete login account "${account.email}" (${account.fullName})?`)) {
       return;
     }
-    const res = await invokeAdminUsersFunction({
-      action: 'delete_user',
-      userId: account.id,
-    });
-    if (!res.success) {
-      if (res.edgeFunctionMissing) setShowDeployHint(true);
-      showToast(res.error || 'Unable to delete account.');
-      return;
+    setBusyActionUserId(account.id);
+    try {
+      const res = await invokeAdminUsersFunction({
+        action: 'delete_user',
+        userId: account.id,
+      });
+      if (!res.success) {
+        if (res.edgeFunctionMissing) setShowDeployHint(true);
+        showToast(res.error || 'Unable to delete account.', 'rose');
+        return;
+      }
+      showToast(`Deleted account ${account.email}.`);
+      setSelectedUserForView(prev => (prev && prev.id === account.id ? null : prev));
+      await loadUsers();
+    } finally {
+      setBusyActionUserId(null);
     }
-    showToast(`Deleted account ${account.email}.`);
-    await loadUsers();
   };
+
+  const statusCounts = useMemo(() => {
+    let active = 0;
+    let suspended = 0;
+    for (const u of users) {
+      if (u.isActive) active += 1;
+      else suspended += 1;
+    }
+    return { all: users.length, active, suspended };
+  }, [users]);
+
+  const plantFilterOptions: PKDropdownOption[] = useMemo(
+    () => [
+      { value: 'ALL_FILTER', label: 'All Units' },
+      ...CONCRETE_PLANTS.map(p => ({ value: p.value, label: p.label })),
+      { value: 'ALL', label: 'Multi-Unit Access' },
+    ],
+    []
+  );
+
+  const roleFilterOptions: PKDropdownOption[] = useMemo(
+    () => [
+      { value: 'ALL_ROLES', label: 'All Roles' },
+      ...ROLE_OPTIONS.map(([key, cfg]) => ({
+        value: key,
+        label: cfg.label,
+      })),
+    ],
+    []
+  );
+
+  const modalRoleOptions: PKDropdownOption[] = useMemo(
+    () =>
+      ROLE_OPTIONS.map(([key, cfg]) => ({
+        value: key,
+        label: cfg.label,
+        sublabel: cfg.defaultTitle,
+      })),
+    []
+  );
+
+  const modalPlantOptions: PKDropdownOption[] = useMemo(() => {
+    const base: PKDropdownOption[] = CONCRETE_PLANTS.map(p => ({
+      value: p.value,
+      label: p.label,
+      sublabel: p.sublabel,
+    }));
+    if (roleInput === 'SUPER_ADMIN' || roleInput === 'DIRECTOR') {
+      base.push({
+        value: 'ALL',
+        label: 'Multi-Unit Switch Access',
+        sublabel: 'Director / Super Admin across all plants',
+        badge: 'MULTI-UNIT',
+      });
+    }
+    return base;
+  }, [roleInput]);
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
-      u =>
+    return users.filter(u => {
+      if (statusFilter === 'ACTIVE' && !u.isActive) return false;
+      if (statusFilter === 'SUSPENDED' && u.isActive) return false;
+      if (plantFilter !== 'ALL_FILTER' && u.plant !== plantFilter) return false;
+      if (roleFilter !== 'ALL_ROLES' && u.role !== roleFilter) return false;
+      if (!q) return true;
+      return (
         u.fullName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
         u.role.toLowerCase().includes(q) ||
+        u.roleTitle.toLowerCase().includes(q) ||
         u.plant.toLowerCase().includes(q)
-    );
-  }, [users, searchQuery]);
+      );
+    });
+  }, [users, statusFilter, plantFilter, roleFilter, searchQuery]);
 
-  const activeCount = users.filter(u => u.isActive).length;
-  const suspendedCount = users.filter(u => !u.isActive).length;
-  const coveredPlantsCount = new Set(users.map(u => u.plant)).size;
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    statusFilter !== 'ALL' ||
+    plantFilter !== 'ALL_FILTER' ||
+    roleFilter !== 'ALL_ROLES';
+
+  const resetAllFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('ALL');
+    setPlantFilter('ALL_FILTER');
+    setRoleFilter('ALL_ROLES');
+  };
+
+  const viewModalRows: RecordDetailTableRow[] = useMemo(() => {
+    if (!selectedUserForView) return [];
+    const qaGates = getAllowedQaGates(selectedUserForView);
+    const activeCatalog =
+      selectedUserForView.role === 'SUPER_ADMIN'
+        ? ERP_MODULE_CATALOG
+        : ERP_MODULE_CATALOG.filter(m =>
+            cleanModuleIds(selectedUserForView.allowedModules).includes(m.id)
+          );
+    return activeCatalog.map((mod, idx) => ({
+      id: mod.id,
+      cells: {
+        sr: String(idx + 1).padStart(2, '0'),
+        docCode: mod.docCode,
+        module: mod.label,
+        scope:
+          mod.id === 'qa'
+            ? `QC Gates: ${qaGates.length > 0 ? qaGates.join(', ') : 'None'}`
+            : mod.description,
+      },
+    }));
+  }, [selectedUserForView]);
+
+  const summarizeModules = (account: PortalUserAccount): { headline: string; detail: string } => {
+    if (account.role === 'SUPER_ADMIN') {
+      return {
+        headline: `Full Root Access (${ERP_MODULE_CATALOG.length} Modules)`,
+        detail: 'Unrestricted access across all plant units & user console',
+      };
+    }
+    const validIds = cleanModuleIds(account.allowedModules);
+    if (validIds.length === 0) {
+      return { headline: 'No Modules Assigned', detail: 'Click Edit to enable workspace access' };
+    }
+    const qaGates = getAllowedQaGates(account);
+    const names = validIds.map(id => {
+      if (id === 'qa') {
+        return qaGates.length > 0 ? `QA (${qaGates.join(', ')})` : 'QA Hub';
+      }
+      return MODULE_LABEL_MAP.get(id) || id;
+    });
+    const preview = names.slice(0, 3).join(', ');
+    const remaining = names.length > 3 ? ` +${names.length - 3} more` : '';
+    return {
+      headline: `${validIds.length} Module${validIds.length === 1 ? '' : 's'} Enabled`,
+      detail: `${preview}${remaining}`,
+    };
+  };
+
+  if (currentUser.role !== 'SUPER_ADMIN') {
+    return (
+      <div className="bg-white rounded-[20px] border border-[#ececec] p-8 text-center shadow-2xs">
+        <ShieldAlert className="w-9 h-9 text-rose-600 mx-auto mb-3" />
+        <h2 className="font-serif text-xl text-[#17191c]">Super Admin Access Required</h2>
+        <p className="text-sm text-[#777b86] mt-1">
+          Only Root Super Admin accounts can manage staff credentials, plant assignments, and module permissions.
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-5">
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div className="fixed top-5 right-5 z-50 bg-[#faf3e0] text-[#8a6521] px-4 py-2.5 rounded-full shadow-lg border border-[#f4e5be] text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#c09748]" />
-          <span>{toastMsg}</span>
+    <div className="space-y-4">
+      {/* Top Pill Strip: Status Switchers & Primary Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          {(
+            [
+              { id: 'ALL' as const, label: 'All Staff', count: statusCounts.all },
+              { id: 'ACTIVE' as const, label: 'Active', count: statusCounts.active },
+              { id: 'SUSPENDED' as const, label: 'Suspended', count: statusCounts.suspended },
+            ]
+          ).map(tab => {
+            const isSelected = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
+                  isSelected
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                    : 'bg-white text-[#777b86] border-[#ececec] hover:text-[#17191c] hover:bg-[#fafafb]'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                    isSelected ? 'bg-white/90 text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
 
-      {/* Top Header Banner */}
-      <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono uppercase tracking-widest font-bold">
-              PK-SYS-USR-001 • SUPER ADMIN CONSOLE
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-semibold flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-emerald-600" />
-              @paintking.in Access Control
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-normal text-[#17191c] tracking-tight">
-            Users, Plant Assignment &amp; Module Permissions
-          </h1>
-          <p className="text-xs text-[#777b86] mt-0.5">
-            Create staff login accounts, assign their operating plant, and choose exact ERP modules each person can access.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={loadUsers}
-            className="px-3.5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+            disabled={isLoading}
+            className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -313,438 +618,951 @@ export const UserManagementView: React.FC = () => {
           <button
             type="button"
             onClick={openCreateModal}
-            className="px-4 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shadow-xs active:scale-95"
+            className="px-4 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Create Staff Account</span>
           </button>
         </div>
       </div>
 
-      {/* Edge Function Deploy Hint (Shown only if admin-users edge function is not yet deployed) */}
+      {/* Edge Function Deploy Hint (shown only when backend function is unreachable) */}
       {showDeployHint && (
-        <div className="bg-amber-50 border border-amber-200 rounded-[20px] p-4 text-xs text-amber-950 space-y-1.5">
-          <div className="flex items-center justify-between">
-            <div className="font-bold flex items-center gap-1.5">
-              <ShieldAlert className="w-4 h-4 text-amber-700" />
-              <span>Supabase Edge Function &quot;admin-users&quot; Not Deployed Yet</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowDeployHint(false)}
-              className="text-amber-800 hover:text-amber-950 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+        <div className="bg-[#faf7ed] border border-[#f4e5be] rounded-[20px] p-4 flex items-start gap-3">
+          <ShieldAlert className="w-5 h-5 text-[#8a6521] shrink-0 mt-0.5" />
+          <div className="flex-1 text-xs text-[#6d4f16] space-y-1">
+            <p className="font-semibold text-[#17191c]">
+              Deploy the Supabase <code className="bg-white/80 px-1.5 py-0.5 rounded">admin-users</code> Edge Function once to save changes
+            </p>
+            <p className="font-mono text-[11px] bg-white border border-[#f4e5be] px-2.5 py-1 rounded-xl text-[#17191c] inline-block">
+              npx supabase functions deploy admin-users --no-verify-jwt
+            </p>
           </div>
-          <p className="text-amber-900">
-            To create/reset staff accounts securely without exposing admin keys in the browser, deploy{' '}
-            <code className="bg-white px-1.5 py-0.5 rounded border border-amber-200 font-mono">supabase/functions/admin-users/index.ts</code>{' '}
-            by running: <code className="bg-white px-1.5 py-0.5 rounded border border-amber-200 font-mono">npx supabase functions deploy admin-users</code>
-          </p>
+          <button
+            type="button"
+            onClick={() => setShowDeployHint(false)}
+            className="p-1 rounded-full hover:bg-[#f4e5be]/60 text-[#8a6521] cursor-pointer"
+            aria-label="Dismiss hint"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* 3 Metric Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-[20px] border border-[#ececec] shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#777b86]">Total Portal Accounts</div>
-            <div className="text-2xl font-serif font-normal text-[#17191c] mt-1">{users.length}</div>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center">
-            <Users className="w-5 h-5 text-[#c09748]" />
-          </div>
+      {/* Feedback Toast */}
+      {toastMsg && (
+        <div
+          className={`rounded-[16px] px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-medium border shadow-2xs ${
+            toastMsg.tone === 'rose'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-[#faf3e0] border-[#f4e5be] text-[#8a6521]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            {toastMsg.text}
+          </span>
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            className="p-0.5 rounded-full hover:bg-black/5 cursor-pointer"
+            aria-label="Close alert"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
+      )}
 
-        <div className="bg-white p-4 rounded-[20px] border border-[#ececec] shadow-xs flex items-center justify-between">
+      {/* Main Directory Container */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs">
+        {/* Filter & Search Toolbar */}
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#ececec] bg-[#fafafb]/70 rounded-t-[20px] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#777b86]">Active / Locked</div>
-            <div className="text-2xl font-serif font-normal text-emerald-700 mt-1">
-              {activeCount} <span className="text-sm text-[#777b86]">/ {suspendedCount} locked</span>
-            </div>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-            <UserCheck className="w-5 h-5 text-emerald-600" />
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-[20px] border border-[#ececec] shadow-xs flex items-center justify-between">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#777b86]">Assigned Plants</div>
-            <div className="text-2xl font-serif font-normal text-[#17191c] mt-1">{coveredPlantsCount} Units</div>
-          </div>
-          <div className="w-10 h-10 rounded-full bg-[#f2f2f3] border border-[#ececec] flex items-center justify-center">
-            <Building2 className="w-5 h-5 text-[#17191c]" />
-          </div>
-        </div>
-      </div>
-
-      {/* Main Directory Card (4-Column Rule on Desktop + Mobile Cards) */}
-      <div className="bg-white rounded-[24px] border border-[#ececec] shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-serif font-medium text-[#17191c]">
-              Authorized Staff Directory ({filteredUsers.length})
+            <h2 className="font-serif text-lg sm:text-xl text-[#17191c] leading-tight">
+              {filteredUsers.length} Staff Account{filteredUsers.length === 1 ? '' : 's'}
             </h2>
-            <p className="text-xs text-[#777b86]">
-              Only active accounts listed here can access ERP data under Supabase Row-Level Security.
+            <p className="text-[11px] text-[#777b86] mt-0.5">
+              @paintking.in Supabase Auth • Plant assignment & ERP module access control
             </p>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search name, @paintking.in, plant..."
-              className="w-full h-9 pl-9 pr-3 rounded-full border border-[#dcdfe4] bg-[#fafafb] text-xs text-[#17191c] focus:bg-white focus:border-[#c09748] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {loadError && (
-          <div className="p-4 m-4 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-            Error loading users: {loadError}
-          </div>
-        )}
-
-        {/* Desktop 4-Column Summary Table */}
-        <div className="hidden lg:block overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#fafafb] border-b border-[#ececec] text-[10px] font-mono uppercase tracking-wider text-[#777b86]">
-                <th className="py-3 px-5 font-bold">1. Staff &amp; Login ID</th>
-                <th className="py-3 px-4 font-bold">2. Role &amp; Plant</th>
-                <th className="py-3 px-4 font-bold">3. Module Access</th>
-                <th className="py-3 px-5 font-bold text-right">4. Status &amp; Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#f2f2f3] text-xs">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={4} className="py-10 text-center text-[#777b86]">
-                    <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#c09748]" />
-                    Loading authorized staff directory...
-                  </td>
-                </tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-10 text-center text-[#777b86]">
-                    No matching staff accounts found. Click &quot;Create Staff Account&quot; to add your team.
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map(account => (
-                  <tr key={account.id} className="hover:bg-[#fafafb] transition">
-                    <td className="py-3.5 px-5">
-                      <div className="font-semibold text-[#17191c]">{account.fullName}</div>
-                      <div className="text-[11px] font-mono text-[#777b86] mt-0.5">{account.email}</div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold">
-                          {account.role}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-[#f2f2f3] text-[#17191c] text-[10px] font-semibold">
-                          {account.plant === 'ALL' ? 'All Plants' : account.plant}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[#777b86] mt-1">{account.roleTitle}</div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="text-xs font-semibold text-[#17191c]">
-                        {account.role === 'SUPER_ADMIN'
-                          ? 'Full Root Access (All Modules)'
-                          : `${account.allowedModules.length} Modules Enabled`}
-                      </div>
-                      <div className="text-[10px] text-[#777b86] truncate max-w-[240px] mt-0.5">
-                        {account.allowedModules
-                          .map(mId => ERP_MODULE_CATALOG.find(m => m.id === mId)?.label || mId)
-                          .join(', ')}
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
-                            account.isActive
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : 'bg-rose-50 text-rose-800 border-rose-200'
-                          }`}
-                        >
-                          {account.isActive ? 'Active' : 'Suspended'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(account)}
-                          className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                        >
-                          <Edit3 className="w-3 h-3" />
-                          <span>Edit</span>
-                        </button>
-                        {account.id !== currentUser.id && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleToggleActive(account)}
-                              className="p-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer"
-                              title={account.isActive ? 'Suspend access' : 'Reactivate access'}
-                            >
-                              {account.isActive ? <UserX className="w-3.5 h-3.5 text-amber-700" /> : <UserCheck className="w-3.5 h-3.5 text-emerald-700" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteUser(account)}
-                              className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition cursor-pointer"
-                              title="Delete account"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile & Tablet Cards (<1024px) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 lg:hidden">
-          {filteredUsers.map(account => (
-            <div key={account.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-semibold text-sm text-[#17191c] truncate">{account.fullName}</div>
-                  <div className="text-[11px] font-mono text-[#777b86] truncate">{account.email}</div>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
-                    account.isActive
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-rose-50 text-rose-800 border-rose-200'
-                  }`}
-                >
-                  {account.isActive ? 'Active' : 'Suspended'}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5 text-[10px]">
-                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] font-mono font-bold">
-                  {account.role}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white border border-[#ececec] text-[#17191c] font-semibold">
-                  {account.plant === 'ALL' ? 'All Plants' : account.plant}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white border border-[#ececec] text-[#777b86]">
-                  {account.allowedModules.length} Modules
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-1 border-t border-[#ececec]">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Compact Search */}
+            <div className="relative flex-1 min-w-[200px] sm:flex-none sm:w-56">
+              <Search className="w-3.5 h-3.5 text-[#979799] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search name, ID, role..."
+                className="w-full h-9 pl-8 pr-7 bg-white border border-[#dcdfe4] rounded-full text-xs text-[#17191c] placeholder-[#979799] focus:outline-none focus:border-[#c09748] transition"
+              />
+              {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => openEditModal(account)}
-                  className="px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer flex items-center gap-1"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#979799] hover:text-[#17191c] cursor-pointer"
+                  aria-label="Clear search"
                 >
-                  <Edit3 className="w-3 h-3" />
-                  <span>Edit Access</span>
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              )}
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* Create / Edit Staff Account Modal */}
-      {showUserModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-[24px] border border-[#ececec] shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
-            <div className="p-5 sm:p-6 border-b border-[#ececec] flex items-center justify-between bg-[#fafafb]">
-              <div>
-                <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#c09748]">
-                  {editingUser ? 'MODIFY ACCOUNT & PERMISSIONS' : 'PROVISION NEW @PAINTKING.IN LOGIN'}
-                </div>
-                <h2 className="text-xl font-serif font-normal text-[#17191c] mt-0.5">
-                  {editingUser ? `Edit ${editingUser.fullName}` : 'Create Staff Account'}
-                </h2>
-              </div>
+            <div className="w-[155px]">
+              <PKDropdown
+                compact
+                value={plantFilter}
+                onChange={setPlantFilter}
+                options={plantFilterOptions}
+                placeholder="All Units"
+              />
+            </div>
+
+            <div className="w-[165px]">
+              <PKDropdown
+                compact
+                value={roleFilter}
+                onChange={setRoleFilter}
+                options={roleFilterOptions}
+                placeholder="All Roles"
+              />
+            </div>
+
+            {hasActiveFilters && (
               <button
                 type="button"
-                onClick={() => setShowUserModal(false)}
-                className="p-2 rounded-full hover:bg-[#f2f2f3] text-[#777b86] cursor-pointer"
+                onClick={resetAllFilters}
+                className="px-3 h-9 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer active:scale-95"
               >
-                <X className="w-5 h-5" />
+                Reset
               </button>
+            )}
+          </div>
+        </div>
+
+        {/* Loading / Error / Empty / Table States */}
+        {isLoading ? (
+          <div className="py-14 flex flex-col items-center justify-center text-[#777b86] gap-2">
+            <Loader2 className="w-6 h-6 animate-spin text-[#c09748]" />
+            <p className="text-xs font-medium">Loading authorized accounts from Supabase...</p>
+          </div>
+        ) : loadError ? (
+          <div className="p-8 text-center">
+            <p className="text-xs text-rose-700 font-medium">{loadError}</p>
+            <button
+              type="button"
+              onClick={loadUsers}
+              className="mt-3 px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : filteredUsers.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <Users className="w-8 h-8 text-[#c09748]/70 mx-auto" />
+            <p className="font-serif text-base text-[#17191c]">No matching staff accounts</p>
+            <p className="text-xs text-[#777b86]">
+              {hasActiveFilters
+                ? 'Try clearing your search or changing the plant/role filter.'
+                : 'Create your first @paintking.in staff login account above.'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="mt-2 px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Desktop 4-Column Summary Table */}
+            <div className="hidden md:block overflow-x-auto rounded-b-[20px]">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#ececec] bg-[#fafafb]/90 text-[10px] font-bold uppercase tracking-[0.14em] text-[#777b86]">
+                    <th className="py-3 px-5">1. Staff & Login ID</th>
+                    <th className="py-3 px-4">2. Role & Designation</th>
+                    <th className="py-3 px-4">3. Plant & Module Access</th>
+                    <th className="py-3 px-5 text-right">4. Status & Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ececec] text-xs">
+                  {filteredUsers.map(account => {
+                    const isSelf = account.id === currentUser.id;
+                    const isBusy = busyActionUserId === account.id;
+                    const modSummary = summarizeModules(account);
+                    const isAdminTier = account.role === 'SUPER_ADMIN' || account.role === 'DIRECTOR';
+
+                    return (
+                      <tr key={account.id} className="hover:bg-[#fafafb]/75 transition">
+                        {/* Col 1: Staff & Login ID */}
+                        <td className="py-3.5 px-5 align-middle">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-[#17191c] text-[13px]">
+                              {account.fullName}
+                            </span>
+                            {isSelf && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
+                                You
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="text-[11px] text-[#777b86] font-mono">{account.email}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyEmail(account)}
+                              title="Copy login email"
+                              className="p-0.5 rounded text-[#979799] hover:text-[#8a6521] transition cursor-pointer"
+                            >
+                              {copiedUserId === account.id ? (
+                                <Check className="w-3 h-3 text-[#8a6521]" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+
+                        {/* Col 2: Role & Designation */}
+                        <td className="py-3.5 px-4 align-middle">
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                              isAdminTier
+                                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                                : 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]'
+                            }`}
+                          >
+                            {ROLE_PRESETS[account.role]?.label || account.role}
+                          </span>
+                          <p className="text-[11px] text-[#777b86] mt-1 truncate max-w-[230px]">
+                            {account.roleTitle}
+                          </p>
+                        </td>
+
+                        {/* Col 3: Plant & Module Access */}
+                        <td className="py-3.5 px-4 align-middle">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#fafafb] text-[#17191c] border border-[#ececec] text-[10px] font-semibold">
+                              <Building2 className="w-3 h-3 text-[#c09748]" />
+                              {getPlantDisplayLabel(account.plant)}
+                            </span>
+                            <span className="text-[11px] font-semibold text-[#17191c]">
+                              {modSummary.headline}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#777b86] mt-1 truncate max-w-[280px]">
+                            {modSummary.detail}
+                          </p>
+                        </td>
+
+                        {/* Col 4: Status & Action */}
+                        <td className="py-3.5 px-5 align-middle text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                                account.isActive
+                                  ? 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  account.isActive ? 'bg-[#c09748]' : 'bg-rose-500'
+                                }`}
+                              />
+                              {account.isActive ? 'Active' : 'Suspended'}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedUserForView(account)}
+                              title="View Access Summary"
+                              className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-[#777b86]" />
+                              <span>View</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(account)}
+                              title="Edit Permissions & Profile"
+                              className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                            >
+                              <Edit3 className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>Edit</span>
+                            </button>
+
+                            {!isSelf && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleToggleActive(account)}
+                                  title={account.isActive ? 'Suspend Login Access' : 'Reactivate Login Access'}
+                                  className="p-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 disabled:opacity-50"
+                                >
+                                  {account.isActive ? (
+                                    <UserX className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <UserCheck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleDeleteUser(account)}
+                                  title="Delete Account"
+                                  className="p-1.5 rounded-full bg-[#f2f2f3] hover:bg-rose-50 text-[#777b86] hover:text-rose-700 border border-[#dcdfe4] hover:border-rose-200 transition cursor-pointer active:scale-95 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
 
-            <form onSubmit={handleSaveUser} className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
+            {/* Mobile & Compact Tablet 3-Row Cards */}
+            <div className="md:hidden p-3 space-y-2.5">
+              {filteredUsers.map(account => {
+                const isSelf = account.id === currentUser.id;
+                const isBusy = busyActionUserId === account.id;
+                const modSummary = summarizeModules(account);
+                const isAdminTier = account.role === 'SUPER_ADMIN' || account.role === 'DIRECTOR';
+
+                return (
+                  <div
+                    key={account.id}
+                    className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5"
+                  >
+                    {/* Row 1: Identity & Status */}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-sm text-[#17191c] truncate">
+                            {account.fullName}
+                          </span>
+                          {isSelf && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
+                              You
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] font-mono text-[#777b86] truncate mt-0.5">
+                          {account.email}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                          account.isActive
+                            ? 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            account.isActive ? 'bg-[#c09748]' : 'bg-rose-500'
+                          }`}
+                        />
+                        {account.isActive ? 'Active' : 'Suspended'}
+                      </span>
+                    </div>
+
+                    {/* Row 2: Role, Plant & Modules */}
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            isAdminTier
+                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              : 'bg-white text-[#17191c] border-[#dcdfe4]'
+                          }`}
+                        >
+                          {ROLE_PRESETS[account.role]?.label || account.role}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white text-[#17191c] border border-[#ececec] text-[10px] font-semibold">
+                          <Building2 className="w-3 h-3 text-[#c09748]" />
+                          {getPlantDisplayLabel(account.plant)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#777b86]">
+                        <span className="font-semibold text-[#17191c]">{modSummary.headline}</span>
+                        {' — '}
+                        {modSummary.detail}
+                      </p>
+                    </div>
+
+                    {/* Row 3: Actions */}
+                    <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedUserForView(account)}
+                        className="px-3 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                      >
+                        <Eye className="w-3.5 h-3.5 text-[#777b86]" />
+                        <span>View</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(account)}
+                        className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+
+                      {!isSelf && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleActive(account)}
+                            className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95 disabled:opacity-50"
+                          >
+                            {account.isActive ? (
+                              <>
+                                <UserX className="w-3.5 h-3.5 text-[#777b86]" />
+                                <span>Suspend</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                <span>Activate</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleDeleteUser(account)}
+                            className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-rose-50 text-rose-700 border border-[#dcdfe4] hover:border-rose-200 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95 disabled:opacity-50 ml-auto"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Read-Only Access Profile Modal */}
+      {selectedUserForView && (
+        <RecordDetailsModal
+          isOpen={Boolean(selectedUserForView)}
+          onClose={() => setSelectedUserForView(null)}
+          title="Staff Access Profile"
+          refNo={selectedUserForView.email}
+          statusBadge={{
+            label: selectedUserForView.isActive ? 'Active Account' : 'Suspended',
+            tone: selectedUserForView.isActive ? 'gold' : 'rose',
+          }}
+          badges={[
+            {
+              label: ROLE_PRESETS[selectedUserForView.role]?.label || selectedUserForView.role,
+              tone: 'neutral',
+            },
+          ]}
+          heroSlots={[
+            { label: 'Staff Member', value: selectedUserForView.fullName },
+            { label: 'Login Email ID', value: selectedUserForView.email, mono: true },
+            {
+              label: 'Assigned Plant',
+              value: getPlantDisplayLabel(selectedUserForView.plant),
+              tone: 'gold',
+            },
+            {
+              label: 'Account Status',
+              value: selectedUserForView.isActive ? 'Active Login' : 'Suspended',
+              tone: selectedUserForView.isActive ? 'gold' : 'rose',
+            },
+          ]}
+          metadataFields={[
+            {
+              label: 'Role Preset',
+              value: ROLE_PRESETS[selectedUserForView.role]?.label || selectedUserForView.role,
+            },
+            { label: 'Designation Title', value: selectedUserForView.roleTitle },
+            {
+              label: 'Modules Permitted',
+              value:
+                selectedUserForView.role === 'SUPER_ADMIN'
+                  ? `All ${ERP_MODULE_CATALOG.length} Modules (Root)`
+                  : `${cleanModuleIds(selectedUserForView.allowedModules).length} of ${ALL_STANDARD_MODULE_IDS.length} Standard Modules`,
+              tone: 'gold',
+            },
+            {
+              label: 'Plant Scope',
+              value:
+                selectedUserForView.plant === 'ALL'
+                  ? 'Director / Super Admin Multi-Unit Switcher'
+                  : `${selectedUserForView.plant} Operations Only`,
+            },
+          ]}
+          tableTitle="Authorized ERP Modules"
+          tableTotalLabel={`${viewModalRows.length} Module(s)`}
+          columns={VIEW_MODULE_COLUMNS}
+          rows={viewModalRows}
+          actions={[
+            {
+              label: 'Edit Access',
+              icon: <Edit3 className="w-3.5 h-3.5" />,
+              variant: 'gold',
+              onClick: () => {
+                const target = selectedUserForView;
+                setSelectedUserForView(null);
+                openEditModal(target);
+              },
+            },
+            ...(selectedUserForView.id !== currentUser.id
+              ? [
+                  {
+                    label: selectedUserForView.isActive ? 'Suspend Login' : 'Reactivate Login',
+                    icon: selectedUserForView.isActive ? (
+                      <UserX className="w-3.5 h-3.5" />
+                    ) : (
+                      <UserCheck className="w-3.5 h-3.5" />
+                    ),
+                    variant: 'secondary' as const,
+                    onClick: () => handleToggleActive(selectedUserForView),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      )}
+
+      {/* Create / Edit Staff Modal (Sticky [X] Close Only + Non-Sticky Header & Scroll Footer) */}
+      {showUserModal && (
+        <div
+          className="fixed inset-0 bg-[#17191c]/45 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="staff-modal-title"
+        >
+          <div className="relative bg-white rounded-[24px] border border-[#ececec] shadow-2xl w-full max-w-2xl max-h-[92vh] overflow-hidden flex flex-col">
+            {/* Sticky Floating Close Button Only */}
+            <button
+              type="button"
+              onClick={() => setShowUserModal(false)}
+              aria-label="Close staff account modal"
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 p-2 rounded-full bg-white/95 hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <form
+              ref={modalScrollRef}
+              onSubmit={handleSaveUser}
+              className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-5"
+            >
+              {/* Non-Sticky Modal Header */}
+              <div className="pr-10 pb-3 border-b border-[#ececec]">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#c09748]">
+                  PK-SYS-USR • STAFF ACCESS & CREDENTIALS
+                </p>
+                <h2 id="staff-modal-title" className="font-serif text-xl sm:text-2xl text-[#17191c] mt-0.5">
+                  {editingUser ? `Edit Access — ${editingUser.fullName}` : 'Create New Staff Account'}
+                </h2>
+              </div>
+
               {modalError && (
-                <div className="p-3 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-                  {modalError}
+                <div className="bg-rose-50 border border-rose-200 rounded-[16px] p-3 text-xs font-medium text-rose-700 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>{modalError}</span>
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                    Staff Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={e => setFullName(e.target.value)}
-                    placeholder="e.g. Manoj Tiwari"
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                  />
-                </div>
+              {/* Block 1: Account Credentials */}
+              <div className="bg-[#fafafb]/75 rounded-[18px] border border-[#ececec] p-4 space-y-3.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#777b86]">
+                  1. Login Identity & Password
+                </p>
 
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                    Login ID (@paintking.in) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    disabled={Boolean(editingUser)}
-                    value={loginEmailInput}
-                    onChange={e => setLoginEmailInput(e.target.value)}
-                    placeholder="e.g. manoj.stores"
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] disabled:opacity-60 focus:bg-white text-xs text-[#17191c] font-mono focus:border-[#c09748] focus:outline-none"
-                  />
-                  {!editingUser && loginEmailInput.trim() && (
-                    <div className="text-[10px] font-mono text-[#8a6521]">
-                      Email ID: <strong>{normalizePortalEmail(loginEmailInput)}</strong>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                    Role Preset *
-                  </label>
-                  <select
-                    value={roleInput}
-                    onChange={e => handleRoleChange(e.target.value as UserRole)}
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                  >
-                    {ROLE_OPTIONS.map(([key, cfg]) => (
-                      <option key={key} value={key}>
-                        {cfg.label} ({key})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                    Assigned Plant *
-                  </label>
-                  <select
-                    value={plantInput}
-                    onChange={e => setPlantInput(e.target.value as PlantLocation | 'ALL')}
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                  >
-                    {PLANT_OPTIONS.map(opt => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                    Profile Title / Designation
-                  </label>
-                  <input
-                    type="text"
-                    value={roleTitleInput}
-                    onChange={e => setRoleTitleInput(e.target.value)}
-                    placeholder="e.g. Stores & Material Inward Incharge"
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                    {editingUser ? 'Reset Password (Optional, min 8 chars)' : 'Initial Password (min 8 chars) *'}
-                  </label>
-                  <div className="relative">
-                    <KeyRound className="w-3.5 h-3.5 text-[#777b86] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <div className="grid sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
+                      Full Name <span className="text-rose-500">*</span>
+                    </label>
                     <input
                       type="text"
+                      required
+                      value={fullName}
+                      onChange={e => setFullName(e.target.value)}
+                      placeholder="e.g. Rajesh Verma"
+                      className="w-full h-10 px-3.5 bg-white border border-[#dcdfe4] rounded-[14px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748] transition"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
+                      Login ID (@paintking.in) <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      disabled={Boolean(editingUser)}
+                      value={loginEmailInput}
+                      onChange={e => setLoginEmailInput(e.target.value)}
+                      placeholder="e.g. rajesh.stores or full @paintking.in"
+                      className="w-full h-10 px-3.5 bg-white border border-[#dcdfe4] rounded-[14px] text-xs font-mono text-[#17191c] disabled:bg-[#f2f2f3] disabled:text-[#777b86] focus:outline-none focus:border-[#c09748] transition"
+                    />
+                    {!editingUser && loginEmailInput.trim() && !loginEmailInput.includes('@') && (
+                      <p className="text-[10px] text-[#8a6521] mt-1 font-mono">
+                        Will save as: {normalizePortalEmail(loginEmailInput)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-[11px] font-semibold text-[#17191c]">
+                      <KeyRound className="w-3 h-3 inline mr-1 text-[#c09748]" />
+                      {editingUser ? 'Reset Password (optional)' : 'Initial Password (min 8 chars)'}
+                      {!editingUser && <span className="text-rose-500"> *</span>}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPasswordInput(generateSecurePassword());
+                        setShowPassword(true);
+                      }}
+                      className="text-[11px] font-semibold text-[#8a6521] bg-[#faf3e0] hover:bg-[#f4e5be]/80 border border-[#f4e5be] px-2.5 py-0.5 rounded-full inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>Generate</span>
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
                       required={!editingUser}
+                      minLength={8}
                       value={passwordInput}
                       onChange={e => setPasswordInput(e.target.value)}
-                      placeholder={editingUser ? 'Leave blank to keep existing' : 'Min 8 characters'}
-                      className="w-full h-10 pl-9 pr-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] font-mono focus:border-[#c09748] focus:outline-none"
+                      placeholder={editingUser ? 'Leave blank to keep existing password' : 'Minimum 8 characters'}
+                      className="w-full h-10 pl-3.5 pr-10 bg-white border border-[#dcdfe4] rounded-[14px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748] transition"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(prev => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#979799] hover:text-[#17191c] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
               </div>
 
-              {/* ERP Module Access Selector */}
-              <div className="space-y-2.5 pt-2 border-t border-[#ececec]">
+              {/* Block 2: Role Preset & Plant Assignment */}
+              <div className="bg-[#fafafb]/75 rounded-[18px] border border-[#ececec] p-4 space-y-3.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#777b86]">
+                  2. Role Preset & Operating Plant
+                </p>
+
+                <div className="grid sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
+                      Role Preset
+                    </label>
+                    <PKDropdown
+                      value={roleInput}
+                      onChange={val => handleRoleChange(val as UserRole)}
+                      options={modalRoleOptions}
+                      placeholder="Select Role Preset"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
+                      Assigned Operating Plant
+                    </label>
+                    <PKDropdown
+                      value={plantInput}
+                      onChange={val => setPlantInput(val as PlantLocation | 'ALL')}
+                      options={modalPlantOptions}
+                      placeholder="Select Operating Plant"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3.5 items-end">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
+                      Designation Title
+                    </label>
+                    <input
+                      type="text"
+                      value={roleTitleInput}
+                      onChange={e => setRoleTitleInput(e.target.value)}
+                      placeholder="e.g. Stores & Dispatch Head"
+                      className="w-full h-10 px-3.5 bg-white border border-[#dcdfe4] rounded-[14px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748] transition"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
+                      Login Status
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsActiveInput(true)}
+                        className={`h-10 rounded-[14px] text-xs font-semibold border transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                          isActiveInput
+                            ? 'bg-[#faf3e0] border-[#c09748] text-[#8a6521]'
+                            : 'bg-white border-[#dcdfe4] text-[#777b86] hover:text-[#17191c]'
+                        }`}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        <span>Active</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsActiveInput(false)}
+                        className={`h-10 rounded-[14px] text-xs font-semibold border transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                          !isActiveInput
+                            ? 'bg-rose-50 border-rose-300 text-rose-700'
+                            : 'bg-white border-[#dcdfe4] text-[#777b86] hover:text-[#17191c]'
+                        }`}
+                      >
+                        <UserX className="w-3.5 h-3.5" />
+                        <span>Suspended</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Block 3: Granular ERP Module Access */}
+              <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#17191c] font-mono">
-                      ERP Module Access Permissions *
-                    </div>
-                    <p className="text-[11px] text-[#777b86]">
-                      Select exactly which ERP modules will appear in this user&apos;s workspace.
+                    <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#777b86]">
+                      3. ERP Module Access Permissions
+                    </p>
+                    <p className="text-[11px] text-[#777b86] mt-0.5">
+                      Choose exact sidebar modules visible to this user.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setAllowedModulesInput([...ALL_STANDARD_MODULE_IDS])}
-                      className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[10px] font-semibold text-[#17191c] cursor-pointer"
+                      onClick={() =>
+                        setAllowedModulesInput(
+                          cleanPermissionsForState(ROLE_PRESETS[roleInput].defaultModules, roleInput)
+                        )
+                      }
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer"
                     >
-                      Select All Standard
+                      Preset
                     </button>
                     <button
                       type="button"
-                      onClick={() => setAllowedModulesInput([])}
-                      className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[10px] font-semibold text-[#777b86] cursor-pointer"
+                      onClick={() =>
+                        setAllowedModulesInput([...ALL_STANDARD_MODULE_IDS, ...ALL_QA_GATE_IDS])
+                      }
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
                     >
-                      Clear
+                      Select All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAllowedModulesInput(['dashboard'])}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white hover:bg-[#fafafb] text-[#777b86] border border-[#dcdfe4] transition cursor-pointer"
+                    >
+                      Minimal
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {ERP_MODULE_CATALOG.filter(m => !m.superAdminOnly || roleInput === 'SUPER_ADMIN').map(mod => {
-                    const checked =
-                      roleInput === 'SUPER_ADMIN' || allowedModulesInput.includes(mod.id);
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {ERP_MODULE_CATALOG.map(mod => {
+                    const isChecked =
+                      roleInput === 'SUPER_ADMIN' ? true : allowedModulesInput.includes(mod.id);
+                    const isLocked =
+                      (mod.superAdminOnly && roleInput !== 'SUPER_ADMIN') || roleInput === 'SUPER_ADMIN';
+
+                    if (mod.id === 'qa') {
+                      const activeGateCount =
+                        roleInput === 'SUPER_ADMIN'
+                          ? QA_GATE_CATALOG.length
+                          : QA_GATE_CATALOG.filter(g => allowedModulesInput.includes(g.id)).length;
+
+                      return (
+                        <div
+                          key={mod.id}
+                          className={`sm:col-span-2 rounded-[16px] border p-3 space-y-2.5 transition ${
+                            isChecked
+                              ? 'bg-[#faf7ed] border-[#c09748]/60 shadow-2xs'
+                              : 'bg-white border-[#ececec]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={isLocked}
+                              onClick={() => toggleModulePermission(mod.id)}
+                              className={`text-left flex items-start gap-2.5 flex-1 min-w-[200px] ${
+                                isLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
+                              }`}
+                            >
+                              <div
+                                className={`mt-0.5 w-4 h-4 rounded-[5px] flex items-center justify-center border shrink-0 transition ${
+                                  isChecked
+                                    ? 'bg-[#c09748] border-[#c09748] text-white'
+                                    : 'bg-white border-[#dcdfe4]'
+                                }`}
+                              >
+                                {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-semibold text-[#17191c]">{mod.label}</span>
+                                  <span className="text-[9px] font-mono text-[#979799]">{mod.docCode}</span>
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] font-semibold">
+                                    {activeGateCount} / {QA_GATE_CATALOG.length} QC Gates
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-[#777b86] mt-0.5 leading-snug">
+                                  Choose which individual QC stages ({QA_GATE_CATALOG.map(q => q.shortLabel).join(', ')}) this role can inspect & view.
+                                </p>
+                              </div>
+                            </button>
+
+                            {roleInput !== 'SUPER_ADMIN' && (
+                              <div className="flex flex-wrap items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => applyQaGatePreset(STORE_QA_GATE_IDS)}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
+                                >
+                                  Store (IQC+PDI)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => applyQaGatePreset(PRODUCTION_QA_GATE_IDS)}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] transition cursor-pointer"
+                                >
+                                  Prod (FPA+IPQC+OQC)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => applyQaGatePreset(ALL_QA_GATE_IDS)}
+                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer"
+                                >
+                                  All 5
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 5 Selectable Dedicated QC Gate Pills */}
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 pt-1 border-t border-[#f4e5be]/70">
+                            {QA_GATE_CATALOG.map(gateOpt => {
+                              const gateChecked =
+                                roleInput === 'SUPER_ADMIN' || allowedModulesInput.includes(gateOpt.id);
+                              return (
+                                <button
+                                  key={gateOpt.id}
+                                  type="button"
+                                  disabled={roleInput === 'SUPER_ADMIN'}
+                                  onClick={() => toggleQaGatePermission(gateOpt.id)}
+                                  title={gateOpt.description}
+                                  className={`px-2.5 py-2 rounded-[12px] border text-left transition flex items-center gap-2 ${
+                                    gateChecked
+                                      ? 'bg-white border-[#c09748] text-[#17191c] shadow-2xs'
+                                      : 'bg-white/60 border-[#ececec] text-[#777b86] hover:border-[#dcdfe4]'
+                                  } ${roleInput === 'SUPER_ADMIN' ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer active:scale-95'}`}
+                                >
+                                  <span
+                                    className={`w-3.5 h-3.5 rounded-[4px] flex items-center justify-center border shrink-0 transition ${
+                                      gateChecked
+                                        ? 'bg-[#c09748] border-[#c09748] text-white'
+                                        : 'bg-white border-[#dcdfe4]'
+                                    }`}
+                                  >
+                                    {gateChecked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                  </span>
+                                  <div className="min-w-0 leading-tight">
+                                    <div className="text-[11px] font-bold text-[#17191c] truncate">
+                                      {gateOpt.shortLabel}
+                                    </div>
+                                    <div className="text-[9.5px] text-[#777b86] truncate">
+                                      {gateOpt.gate === 'IQC'
+                                        ? 'Inward'
+                                        : gateOpt.gate === 'FPA'
+                                        ? 'Golden'
+                                        : gateOpt.gate === 'IPQC'
+                                        ? 'In-Process'
+                                        : gateOpt.gate === 'OQC'
+                                        ? 'Outward'
+                                        : 'Dispatch'}
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
                       <button
                         key={mod.id}
                         type="button"
+                        disabled={isLocked}
                         onClick={() => toggleModulePermission(mod.id)}
-                        className={`p-3 rounded-[16px] border text-left transition flex items-start gap-2.5 cursor-pointer ${
-                          checked
-                            ? 'bg-[#faf7ed] border-[#c09748] ring-1 ring-[#c09748]/25'
-                            : 'bg-[#fafafb] border-[#ececec] hover:border-[#dcdfe4]'
-                        }`}
+                        className={`text-left p-3 rounded-[16px] border transition flex items-start gap-2.5 ${
+                          isChecked
+                            ? 'bg-[#faf7ed] border-[#c09748]/60 shadow-2xs'
+                            : 'bg-white border-[#ececec] hover:border-[#dcdfe4]'
+                        } ${isLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'}`}
                       >
                         <div
-                          className={`w-4 h-4 rounded-md mt-0.5 flex items-center justify-center shrink-0 border ${
-                            checked
-                              ? 'bg-[#c09748] border-[#c09748] text-[#17191c]'
+                          className={`mt-0.5 w-4 h-4 rounded-[5px] flex items-center justify-center border shrink-0 transition ${
+                            isChecked
+                              ? 'bg-[#c09748] border-[#c09748] text-white'
                               : 'bg-white border-[#dcdfe4]'
                           }`}
                         >
-                          {checked && <Check className="w-3 h-3 stroke-[3]" />}
+                          {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#17191c]">{mod.label}</div>
-                          <div className="text-[10px] text-[#777b86] leading-snug mt-0.5">{mod.description}</div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-semibold text-[#17191c]">{mod.label}</span>
+                            <span className="text-[9px] font-mono text-[#979799]">{mod.docCode}</span>
+                            {mod.superAdminOnly && (
+                              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] font-semibold">
+                                Root Only
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#777b86] mt-0.5 leading-snug">
+                            {mod.description}
+                          </p>
                         </div>
                       </button>
                     );
@@ -752,42 +1570,31 @@ export const UserManagementView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Active Account Toggle */}
-              <div className="flex items-center justify-between p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                <div>
-                  <div className="text-xs font-semibold text-[#17191c]">Account Status</div>
-                  <div className="text-[11px] text-[#777b86]">
-                    Suspended accounts are immediately blocked from login and database access.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsActiveInput(prev => !prev)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition ${
-                    isActiveInput
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-rose-50 text-rose-800 border-rose-200'
-                  }`}
-                >
-                  {isActiveInput ? 'Active' : 'Suspended'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#ececec]">
+              {/* Scroll-End Action Footer */}
+              <div className="pt-4 border-t border-[#ececec] flex flex-wrap items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setShowUserModal(false)}
-                  className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer active:scale-95"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] disabled:opacity-60 text-[#17191c] text-xs font-semibold cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
                 >
-                  {isSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{editingUser ? 'Save Account Changes' : 'Create Account'}</span>
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving Account...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>{editingUser ? 'Save Account Changes' : 'Create Staff Account'}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>

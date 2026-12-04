@@ -738,6 +738,49 @@ function sanitizePriorityLinks(
   });
 }
 
+function normalizeConcretePlant(raw?: string | null, fallback: PlantLocation = 'Mumbai'): PlantLocation {
+  const s = (raw || '').trim().toLowerCase();
+  if (s === 'haridwar') return 'Haridwar';
+  if (s === 'vasai') return 'Vasai';
+  if (s === 'vapi') return 'Vapi';
+  if (s === 'mumbai') return 'Mumbai';
+  return fallback;
+}
+
+function inferPlantFromVehicleOrFallback(vehicleNo?: string, fallback: PlantLocation = 'Mumbai'): PlantLocation {
+  const v = (vehicleNo || '').trim().toUpperCase();
+  if (v.startsWith('MH')) return 'Mumbai';
+  if (v.startsWith('GJ')) return 'Vapi';
+  if (v.startsWith('UK') || v.startsWith('UA')) return 'Haridwar';
+  return fallback;
+}
+
+function repairOrphanInwardPlants(
+  list: MaterialInwardRecord[],
+  fallback: PlantLocation = 'Mumbai'
+): MaterialInwardRecord[] {
+  return list.map(rec => {
+    const raw = rec?.plant ? String(rec.plant).trim().toLowerCase() : '';
+    if (raw === 'haridwar' || raw === 'vasai' || raw === 'vapi' || raw === 'mumbai') {
+      return rec;
+    }
+    return { ...rec, plant: inferPlantFromVehicleOrFallback(rec?.vehicleNo, fallback) };
+  });
+}
+
+function repairOrphanGenericPlant<T extends { plant?: string }>(
+  list: T[],
+  fallback: PlantLocation = 'Mumbai'
+): T[] {
+  return list.map(item => {
+    const raw = item?.plant ? String(item.plant).trim().toLowerCase() : '';
+    if (raw === 'haridwar' || raw === 'vasai' || raw === 'vapi' || raw === 'mumbai') {
+      return item;
+    }
+    return { ...item, plant: fallback };
+  });
+}
+
 const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
 export const PortalProvider: React.FC<{
@@ -760,22 +803,32 @@ export const PortalProvider: React.FC<{
     setCurrentUser(authenticatedUser);
   }, [authenticatedUser]);
 
+  const defaultConcretePlant: PlantLocation =
+    authenticatedUser.assignedPlant && authenticatedUser.assignedPlant !== 'ALL'
+      ? normalizeConcretePlant(authenticatedUser.assignedPlant)
+      : authenticatedUser.plant && String(authenticatedUser.plant) !== 'ALL'
+        ? normalizeConcretePlant(authenticatedUser.plant)
+        : 'Mumbai';
+
   const [activePlant, setActivePlantState] = useState<PlantLocation | 'ALL'>(() => {
     if (authenticatedUser.assignedPlant && authenticatedUser.assignedPlant !== 'ALL') {
-      return authenticatedUser.assignedPlant;
+      return normalizeConcretePlant(authenticatedUser.assignedPlant);
     }
     const s = localStorage.getItem('pk_active_plant');
-    if (s === 'ALL' || s === 'Haridwar' || s === 'Vasai' || s === 'Vapi' || s === 'Mumbai') {
-      return s as PlantLocation | 'ALL';
+    if (s === 'Haridwar' || s === 'Vasai' || s === 'Vapi' || s === 'Mumbai') {
+      return s as PlantLocation;
     }
-    return authenticatedUser.role === 'SUPER_ADMIN' || authenticatedUser.role === 'DIRECTOR'
-      ? 'ALL'
-      : (authenticatedUser.plant || 'Haridwar');
+    try {
+      localStorage.setItem('pk_active_plant', defaultConcretePlant);
+    } catch {
+      // ignore
+    }
+    return defaultConcretePlant;
   });
 
   useEffect(() => {
     if (authenticatedUser.assignedPlant && authenticatedUser.assignedPlant !== 'ALL') {
-      setActivePlantState(authenticatedUser.assignedPlant);
+      setActivePlantState(normalizeConcretePlant(authenticatedUser.assignedPlant));
     }
   }, [authenticatedUser.assignedPlant]);
 
@@ -783,9 +836,13 @@ export const PortalProvider: React.FC<{
     if (!canSwitchPlant && authenticatedUser.assignedPlant && authenticatedUser.assignedPlant !== 'ALL') {
       return;
     }
-    setActivePlantState(plant);
+    const nextPlant = normalizeConcretePlant(
+      plant === 'ALL' ? defaultConcretePlant : plant,
+      defaultConcretePlant
+    );
+    setActivePlantState(nextPlant);
     try {
-      localStorage.setItem('pk_active_plant', plant);
+      localStorage.setItem('pk_active_plant', nextPlant);
     } catch {
       // ignore
     }
@@ -992,7 +1049,7 @@ export const PortalProvider: React.FC<{
             setGrnList(deduped.uniqueGrns);
           }
           if (Array.isArray(remote.pk_stock_batches)) {
-            const rawBatches = remote.pk_stock_batches as StockBatch[];
+            const rawBatches = repairOrphanGenericPlant(remote.pk_stock_batches as StockBatch[], defaultConcretePlant);
             setStockBatches(
               removedDupGrnNos.size > 0
                 ? rawBatches.filter(b => !b.grnNo || !removedDupGrnNos.has(b.grnNo))
@@ -1000,7 +1057,7 @@ export const PortalProvider: React.FC<{
             );
           }
           if (Array.isArray(remote.pk_material_requisitions)) setMaterialRequisitions(remote.pk_material_requisitions as MaterialRequisitionNote[]);
-          if (Array.isArray(remote.pk_iqc_data)) setIqcRecords(remote.pk_iqc_data as IQCInspectionRecord[]);
+          if (Array.isArray(remote.pk_iqc_data)) setIqcRecords(repairOrphanGenericPlant(remote.pk_iqc_data as IQCInspectionRecord[], defaultConcretePlant));
           if (typeof remote.pk_jobcard_seq_counter === 'number' && !isNaN(remote.pk_jobcard_seq_counter)) {
             setJobCardSeqCounter(prev => {
               const merged = Math.max(prev, remote.pk_jobcard_seq_counter as number);
@@ -1027,9 +1084,9 @@ export const PortalProvider: React.FC<{
           if (Array.isArray(remote.pk_packing_data)) setPackingSlips(remote.pk_packing_data as PackingSlipRecord[]);
           if (Array.isArray(remote.pk_quality_releases)) setQualityReleases(remote.pk_quality_releases as FinalQualityRelease[]);
           if (Array.isArray(remote.pk_billing_invoices)) setBillingInvoices(remote.pk_billing_invoices as BillingInvoice[]);
-          if (Array.isArray(remote.pk_gate_passes)) setGatePasses(remote.pk_gate_passes as GatePassRecord[]);
-          if (Array.isArray(remote.pk_material_inward)) setMaterialInwardLogs(remote.pk_material_inward as MaterialInwardRecord[]);
-          if (Array.isArray(remote.pk_material_outward)) setMaterialOutwardLogs(remote.pk_material_outward as MaterialOutwardRecord[]);
+          if (Array.isArray(remote.pk_gate_passes)) setGatePasses(repairOrphanGenericPlant(remote.pk_gate_passes as GatePassRecord[], defaultConcretePlant));
+          if (Array.isArray(remote.pk_material_inward)) setMaterialInwardLogs(repairOrphanInwardPlants(remote.pk_material_inward as MaterialInwardRecord[], defaultConcretePlant));
+          if (Array.isArray(remote.pk_material_outward)) setMaterialOutwardLogs(repairOrphanGenericPlant(remote.pk_material_outward as MaterialOutwardRecord[], defaultConcretePlant));
           if (Array.isArray(remote.pk_finalised_vendors)) setFinalisedVendors(remote.pk_finalised_vendors as FinalisedVendor[]);
           if (Array.isArray(remote.pk_learned_parties)) setLearnedParties(remote.pk_learned_parties as LearnedPartyDirectoryEntry[]);
           if (Array.isArray(remote.pk_calibration_list)) setCalibrationList(remote.pk_calibration_list as CalibrationRecord[]);
@@ -1927,7 +1984,10 @@ export const PortalProvider: React.FC<{
   };
 
   const [iqcRecords, setIqcRecords] = useState<IQCInspectionRecord[]>(() => {
-    return mergeByUniqueKey(localStorage.getItem('pk_iqc_data'), INITIAL_IQC_RECORDS, 'reportNo');
+    return repairOrphanGenericPlant(
+      mergeByUniqueKey(localStorage.getItem('pk_iqc_data'), INITIAL_IQC_RECORDS, 'reportNo'),
+      defaultConcretePlant
+    );
   });
 
   const [jobCardSeqCounter, setJobCardSeqCounter] = useState<number>(() => {
@@ -2434,15 +2494,24 @@ export const PortalProvider: React.FC<{
   });
 
   const [gatePasses, setGatePasses] = useState<GatePassRecord[]>(() => {
-    return mergeByUniqueKey(localStorage.getItem('pk_gate_passes'), INITIAL_GATE_PASSES, 'gatePassNo');
+    return repairOrphanGenericPlant(
+      mergeByUniqueKey(localStorage.getItem('pk_gate_passes'), INITIAL_GATE_PASSES, 'gatePassNo'),
+      defaultConcretePlant
+    );
   });
 
   const [materialInwardLogs, setMaterialInwardLogs] = useState<MaterialInwardRecord[]>(() => {
-    return mergeByUniqueKey(localStorage.getItem('pk_material_inward'), INITIAL_MATERIAL_INWARD, 'srNo');
+    return repairOrphanInwardPlants(
+      mergeByUniqueKey(localStorage.getItem('pk_material_inward'), INITIAL_MATERIAL_INWARD, 'srNo'),
+      defaultConcretePlant
+    );
   });
 
   const [materialOutwardLogs, setMaterialOutwardLogs] = useState<MaterialOutwardRecord[]>(() => {
-    return mergeByUniqueKey(localStorage.getItem('pk_material_outward'), INITIAL_MATERIAL_OUTWARD, 'gatePassNo');
+    return repairOrphanGenericPlant(
+      mergeByUniqueKey(localStorage.getItem('pk_material_outward'), INITIAL_MATERIAL_OUTWARD, 'gatePassNo'),
+      defaultConcretePlant
+    );
   });
 
   const [finalisedVendors, setFinalisedVendors] = useState<FinalisedVendor[]>(() => {
@@ -3080,8 +3149,8 @@ export const PortalProvider: React.FC<{
   };
 
   const addMaterialInwardRecord = (record: MaterialInwardRecord) => {
-    const fallbackPlant: PlantLocation = activePlant === 'ALL' ? 'Haridwar' : activePlant;
-    const resolvedPlant: PlantLocation = record.plant && String(record.plant) !== 'ALL' ? record.plant : fallbackPlant;
+    const fallbackPlant: PlantLocation = activePlant === 'ALL' ? defaultConcretePlant : activePlant;
+    const resolvedPlant: PlantLocation = normalizeConcretePlant(record.plant, inferPlantFromVehicleOrFallback(record.vehicleNo, fallbackPlant));
     const monthKey = record.monthlyLotMonth || extractYearMonthKey(record.receivingDate || record.challanDate || record.date);
     const normalizedParty = (record.partyName || '').trim().toLowerCase();
 

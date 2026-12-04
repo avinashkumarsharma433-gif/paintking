@@ -1,5 +1,77 @@
 import { PlantLocation, PortalUserAccount, UserProfile, UserRole } from '../types/portalTypes';
 
+export type QaGateKey = 'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI';
+
+export interface QaGateOption {
+  id: string;
+  gate: QaGateKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const QA_GATE_CATALOG: QaGateOption[] = [
+  {
+    id: 'qa:iqc',
+    gate: 'IQC',
+    label: 'Inward Quality (IQC)',
+    shortLabel: 'IQC',
+    description: 'Raw & substrate inward checks (Stores / IQC)',
+  },
+  {
+    id: 'qa:fpa',
+    gate: 'FPA',
+    label: 'Golden Part (FPA)',
+    shortLabel: 'FPA',
+    description: 'First piece approval before bulk run (Production / QA)',
+  },
+  {
+    id: 'qa:ipqc',
+    gate: 'IPQC',
+    label: 'In-Process (IPQC)',
+    shortLabel: 'IPQC',
+    description: 'Shift booth film, bake & ΔE patrols (Production / QA)',
+  },
+  {
+    id: 'qa:oqc',
+    gate: 'OQC',
+    label: 'Outgoing Quality (OQC)',
+    shortLabel: 'OQC',
+    description: 'Final paint release before packing (Production / QA)',
+  },
+  {
+    id: 'qa:pdi',
+    gate: 'PDI',
+    label: 'Pre-Dispatch (PDI)',
+    shortLabel: 'PDI',
+    description: 'Carton & dispatch clearance (Stores / QA)',
+  },
+];
+
+export const ALL_QA_GATE_IDS = QA_GATE_CATALOG.map(q => q.id);
+export const ALL_QA_GATES: QaGateKey[] = QA_GATE_CATALOG.map(q => q.gate);
+export const STORE_QA_GATE_IDS = ['qa:iqc', 'qa:pdi'];
+export const PRODUCTION_QA_GATE_IDS = ['qa:fpa', 'qa:ipqc', 'qa:oqc'];
+
+export const getDefaultQaGateIdsForRole = (role: UserRole): string[] => {
+  switch (role) {
+    case 'STORES':
+      return [...STORE_QA_GATE_IDS];
+    case 'PRODUCTION':
+    case 'OPERATOR':
+    case 'DEPT_INCHARGE':
+      return [...PRODUCTION_QA_GATE_IDS];
+    case 'IQC_INSPECTOR':
+      return ['qa:iqc'];
+    case 'FPA_IPQC_INSPECTOR':
+      return ['qa:fpa', 'qa:ipqc'];
+    case 'OQC_PDI_INSPECTOR':
+      return ['qa:oqc', 'qa:pdi'];
+    default:
+      return [...ALL_QA_GATE_IDS];
+  }
+};
+
 export interface ErpModuleOption {
   id: string;
   label: string;
@@ -82,52 +154,52 @@ export const ROLE_PRESETS: Record<UserRole, { label: string; defaultTitle: strin
   SUPER_ADMIN: {
     label: 'Super Admin (Root Access)',
     defaultTitle: 'System Super Admin & Root Controller',
-    defaultModules: ALL_MODULE_IDS,
+    defaultModules: [...ALL_MODULE_IDS, ...ALL_QA_GATE_IDS],
   },
   DIRECTOR: {
     label: 'Director',
     defaultTitle: 'Managing / Executive Director',
-    defaultModules: ALL_STANDARD_MODULE_IDS,
+    defaultModules: [...ALL_STANDARD_MODULE_IDS, ...ALL_QA_GATE_IDS],
   },
   PLANT_HEAD: {
     label: 'Plant Head',
     defaultTitle: 'Plant Head Operations',
-    defaultModules: ALL_STANDARD_MODULE_IDS,
+    defaultModules: [...ALL_STANDARD_MODULE_IDS, ...ALL_QA_GATE_IDS],
   },
   STORES: {
     label: 'Stores Incharge',
     defaultTitle: 'Stores & Material Inward Incharge',
-    defaultModules: ['stores', 'gatepass', 'packing', 'calibration', 'hr_leave'],
+    defaultModules: ['stores', 'gatepass', 'packing', 'qa', ...STORE_QA_GATE_IDS, 'hr_leave'],
   },
   PRODUCTION: {
     label: 'Production Supervisor',
     defaultTitle: 'Senior Production Supervisor',
-    defaultModules: ['jobcards', 'painter_desk', 'packing', 'calibration', 'hr_leave'],
+    defaultModules: ['jobcards', 'painter_desk', 'packing', 'qa', ...PRODUCTION_QA_GATE_IDS, 'hr_leave'],
   },
   MANAGER_QA: {
     label: 'Manager QA',
     defaultTitle: 'Head of Quality Assurance & Compliance',
-    defaultModules: ['qa', 'calibration', 'jobcards', 'packing', 'hr_leave'],
+    defaultModules: ['qa', ...ALL_QA_GATE_IDS, 'jobcards', 'packing', 'hr_leave'],
   },
   QA_QC: {
     label: 'QA / QC Inspector',
     defaultTitle: 'Quality Control Inspector',
-    defaultModules: ['qa', 'calibration', 'jobcards', 'packing', 'hr_leave'],
+    defaultModules: ['qa', ...ALL_QA_GATE_IDS, 'jobcards', 'packing', 'hr_leave'],
   },
   IQC_INSPECTOR: {
     label: 'IQC Inspector',
     defaultTitle: 'Incoming Quality Inspector',
-    defaultModules: ['qa', 'hr_leave'],
+    defaultModules: ['qa', 'qa:iqc', 'hr_leave'],
   },
   FPA_IPQC_INSPECTOR: {
     label: 'FPA / IPQC Inspector',
     defaultTitle: 'In-Process Quality Inspector',
-    defaultModules: ['qa', 'jobcards', 'hr_leave'],
+    defaultModules: ['qa', 'qa:fpa', 'qa:ipqc', 'jobcards', 'hr_leave'],
   },
   OQC_PDI_INSPECTOR: {
     label: 'OQC / PDI Inspector',
     defaultTitle: 'Final Release Quality Inspector',
-    defaultModules: ['qa', 'packing', 'hr_leave'],
+    defaultModules: ['qa', 'qa:oqc', 'qa:pdi', 'packing', 'hr_leave'],
   },
   BILLING: {
     label: 'Billing & Accounts',
@@ -181,6 +253,37 @@ export function normalizePortalEmail(rawInput: string): string {
   return `${cleaned}@paintking.in`;
 }
 
+export function getAllowedQaGates(user: { role: UserRole; allowedModules?: string[] }): QaGateKey[] {
+  if (user.role === 'SUPER_ADMIN') {
+    return [...ALL_QA_GATES];
+  }
+
+  const modules =
+    Array.isArray(user.allowedModules) && user.allowedModules.length > 0
+      ? user.allowedModules
+      : ROLE_PRESETS[user.role]?.defaultModules || [];
+
+  const explicitGateIds = modules.filter(m => ALL_QA_GATE_IDS.includes(m));
+  if (explicitGateIds.length > 0) {
+    return QA_GATE_CATALOG.filter(q => explicitGateIds.includes(q.id)).map(q => q.gate);
+  }
+
+  if (!modules.includes('qa')) {
+    return [];
+  }
+
+  // Legacy account fallback (has 'qa' without granular 'qa:*' tokens)
+  const defaultIds = getDefaultQaGateIdsForRole(user.role);
+  return QA_GATE_CATALOG.filter(q => defaultIds.includes(q.id)).map(q => q.gate);
+}
+
+export function canAccessQaGate(
+  user: { role: UserRole; allowedModules?: string[] },
+  gate: QaGateKey
+): boolean {
+  return getAllowedQaGates(user).includes(gate);
+}
+
 export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
   if (user.role === 'SUPER_ADMIN') return true;
   if (tab === 'user_management') return false;
@@ -188,10 +291,25 @@ export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
   if (tab === 'calibration') {
     if (user.role === 'DIRECTOR' || user.role === 'PLANT_HEAD') return true;
     if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
-      return user.allowedModules.includes('calibration') || user.allowedModules.includes('qa');
+      return (
+        user.allowedModules.includes('calibration') ||
+        user.allowedModules.includes('qa') ||
+        user.allowedModules.some(m => ALL_QA_GATE_IDS.includes(m))
+      );
     }
     const preset = ROLE_PRESETS[user.role];
     return preset ? preset.defaultModules.includes('calibration') || preset.defaultModules.includes('qa') : false;
+  }
+
+  if (tab === 'qa') {
+    if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
+      return (
+        user.allowedModules.includes('qa') ||
+        user.allowedModules.some(m => ALL_QA_GATE_IDS.includes(m))
+      );
+    }
+    const preset = ROLE_PRESETS[user.role];
+    return preset ? preset.defaultModules.includes('qa') : false;
   }
 
   if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {

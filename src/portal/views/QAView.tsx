@@ -49,7 +49,7 @@ import { FPAModal } from '../components/FPAModal';
 import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { matchesPlant } from '../utils/portalAuth';
+import { getAllowedQaGates, matchesPlant } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -98,32 +98,63 @@ export const QAView: React.FC = () => {
     setActiveSubTab: setGlobalSubTab
   } = usePortalStore();
 
+  const allowedQaGates = useMemo(() => getAllowedQaGates(currentUser), [currentUser]);
+  const firstAllowedQaGate = allowedQaGates[0] || 'IQC';
+
+  const isQaSubTabPermitted = (tab: string): boolean => {
+    if (tab === 'UNIVERSAL_IQC') return allowedQaGates.includes('IQC');
+    if (tab === 'UNIVERSAL_QA') return allowedQaGates.includes('OQC') || allowedQaGates.includes('PDI');
+    return (allowedQaGates as string[]).includes(tab);
+  };
+
   const [activeSubTab, setActiveSubTab] = useState<'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI' | 'UNIVERSAL_IQC' | 'UNIVERSAL_QA'>(() => {
-    if (globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
+    const initialGates = getAllowedQaGates(currentUser);
+    const defaultGate = initialGates[0] || 'IQC';
+    if (
+      (globalSubTab === 'FPA' ||
+        globalSubTab === 'IPQC' ||
+        globalSubTab === 'OQC' ||
+        globalSubTab === 'PDI') &&
+      initialGates.includes(globalSubTab)
+    ) {
       return globalSubTab;
     }
-    if (globalSubTab === 'IQC' || globalSubTab === 'PENDING' || globalSubTab === 'COMPLETED') {
+    if (globalSubTab === 'UNIVERSAL_IQC' && initialGates.includes('IQC')) return 'UNIVERSAL_IQC';
+    if (globalSubTab === 'UNIVERSAL_QA' && (initialGates.includes('OQC') || initialGates.includes('PDI'))) {
+      return 'UNIVERSAL_QA';
+    }
+    if ((globalSubTab === 'IQC' || globalSubTab === 'PENDING' || globalSubTab === 'COMPLETED') && initialGates.includes('IQC')) {
       return 'IQC';
     }
-    if (currentUser.role === 'FPA_IPQC_INSPECTOR') return 'FPA';
-    if (currentUser.role === 'OQC_PDI_INSPECTOR') return 'OQC';
-    return 'IQC';
+    if (currentUser.role === 'FPA_IPQC_INSPECTOR' && initialGates.includes('FPA')) return 'FPA';
+    if (currentUser.role === 'OQC_PDI_INSPECTOR' && initialGates.includes('OQC')) return 'OQC';
+    return defaultGate;
   });
   const [iqcViewTab, setIqcViewTab] = useState<'PENDING' | 'COMPLETED'>(() =>
     globalSubTab === 'COMPLETED' ? 'COMPLETED' : 'PENDING'
   );
 
   useEffect(() => {
-    if (globalSubTab === 'PENDING' || globalSubTab === 'COMPLETED') {
+    if ((globalSubTab === 'PENDING' || globalSubTab === 'COMPLETED') && allowedQaGates.includes('IQC')) {
       setIqcViewTab(globalSubTab);
       setActiveSubTab('IQC');
-    } else if (globalSubTab === 'IQC') {
+    } else if (globalSubTab === 'IQC' && allowedQaGates.includes('IQC')) {
       setIqcViewTab('PENDING');
       setActiveSubTab('IQC');
-    } else if (globalSubTab === 'FPA' || globalSubTab === 'IPQC' || globalSubTab === 'OQC' || globalSubTab === 'PDI' || globalSubTab === 'UNIVERSAL_IQC' || globalSubTab === 'UNIVERSAL_QA') {
-      setActiveSubTab(globalSubTab as any);
+    } else if (
+      (globalSubTab === 'FPA' ||
+        globalSubTab === 'IPQC' ||
+        globalSubTab === 'OQC' ||
+        globalSubTab === 'PDI' ||
+        globalSubTab === 'UNIVERSAL_IQC' ||
+        globalSubTab === 'UNIVERSAL_QA') &&
+      isQaSubTabPermitted(globalSubTab)
+    ) {
+      setActiveSubTab(globalSubTab);
+    } else if (allowedQaGates.length > 0 && !isQaSubTabPermitted(activeSubTab)) {
+      setActiveSubTab(firstAllowedQaGate);
     }
-  }, [globalSubTab]);
+  }, [globalSubTab, allowedQaGates, firstAllowedQaGate]);
 
   type QaTabKey = 'IQC' | 'FPA' | 'IPQC' | 'OQC' | 'PDI';
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -228,11 +259,10 @@ export const QAView: React.FC = () => {
     .filter(rec => matchesIqcRecordFilters(rec, filtersByTab.IQC, searchQuery));
 
   useEffect(() => {
-    if (!globalSubTab) {
-      if (currentUser.role === 'FPA_IPQC_INSPECTOR') setActiveSubTab('FPA');
-      else if (currentUser.role === 'OQC_PDI_INSPECTOR') setActiveSubTab('OQC');
+    if (!globalSubTab && !isQaSubTabPermitted(activeSubTab)) {
+      setActiveSubTab(firstAllowedQaGate);
     }
-  }, [currentUser.role, globalSubTab]);
+  }, [globalSubTab, allowedQaGates, firstAllowedQaGate, activeSubTab]);
 
   // Modal Visibility States
   const [showUniversalIqcModal, setShowUniversalIqcModal] = useState<boolean>(false);
@@ -1886,6 +1916,7 @@ export const QAView: React.FC = () => {
   })();
 
   const handleSelectQaTab = (tab: QaTabKey) => {
+    if (!allowedQaGates.includes(tab)) return;
     setActiveSubTab(tab);
     setGlobalSubTab(tab);
     setSearchQuery('');
@@ -2049,8 +2080,9 @@ export const QAView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Master Quality Gates Canvas Tabs — PaintKing Business Theme */}
+      {/* Master Quality Gates Canvas Tabs — Filtered by Granular QC Gate Permissions */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {allowedQaGates.includes('IQC') && (
         <button
           type="button"
           onClick={() => handleSelectQaTab('IQC')}
@@ -2070,7 +2102,9 @@ export const QAView: React.FC = () => {
             {pendingInwards.length > 0 ? `${pendingInwards.length} Due` : iqcRecords.filter(r => matchesPlant(r.plant, activePlant)).length}
           </span>
         </button>
+        )}
 
+        {allowedQaGates.includes('FPA') && (
         <button
           type="button"
           onClick={() => handleSelectQaTab('FPA')}
@@ -2090,7 +2124,9 @@ export const QAView: React.FC = () => {
             {fpaPendingCount > 0 ? `${fpaPendingCount} Due` : fpaRecords.filter(r => matchesPlant(r.plant, activePlant)).length}
           </span>
         </button>
+        )}
 
+        {allowedQaGates.includes('IPQC') && (
         <button
           type="button"
           onClick={() => handleSelectQaTab('IPQC')}
@@ -2108,7 +2144,9 @@ export const QAView: React.FC = () => {
             {ipqcRecords.filter(r => matchesPlant(r.plant, activePlant)).length}
           </span>
         </button>
+        )}
 
+        {allowedQaGates.includes('OQC') && (
         <button
           type="button"
           onClick={() => handleSelectQaTab('OQC')}
@@ -2135,7 +2173,9 @@ export const QAView: React.FC = () => {
             );
           })()}
         </button>
+        )}
 
+        {allowedQaGates.includes('PDI') && (
         <button
           type="button"
           onClick={() => handleSelectQaTab('PDI')}
@@ -2155,10 +2195,20 @@ export const QAView: React.FC = () => {
             {pdiPendingCount > 0 ? `${pdiPendingCount} Due` : clearedPdiReleases.length}
           </span>
         </button>
+        )}
       </div>
 
-      {/* Unified QA Gate Container (IQC, FPA, IPQC, OQC, PDI) */}
+      {allowedQaGates.length === 0 ? (
+        <div className="bg-white rounded-[20px] border border-[#ececec] p-8 text-center shadow-2xs">
+          <ShieldAlert className="w-8 h-8 text-[#c09748] mx-auto mb-2" />
+          <h3 className="font-serif text-lg text-[#17191c]">No QC Gates Assigned</h3>
+          <p className="text-xs text-[#777b86] mt-1">
+            Contact Super Admin to enable IQC, FPA, IPQC, OQC, or PDI gate access for your account.
+          </p>
+        </div>
+      ) : (
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+          {/* Unified QA Gate Container (IQC, FPA, IPQC, OQC, PDI) */}
           {/* Unified Toolbar: Inline Gate Switcher (or Serif Summary fallback) + Compact Search + Filter Trigger */}
           <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
             <div className="order-1 flex items-center gap-2 min-w-0 w-full lg:w-auto overflow-x-auto no-scrollbar shrink-0">
@@ -4758,6 +4808,7 @@ export const QAView: React.FC = () => {
         </div>
       )}
       </div>
+      )}
 
       {/* MODAL 1: NEW IQC INCOMING SUBSTRATE FORM (WITH SMART PARTY SEARCH & 1-TAP ALL PASS) */}
       {showIqcModal && (

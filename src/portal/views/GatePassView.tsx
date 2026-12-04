@@ -594,6 +594,10 @@ export const GatePassView: React.FC = () => {
 
   const handleInwardSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activePlant || String(activePlant) === 'ALL') {
+      setFormError('Kripya Material Inward entry karne se pehle ek specific Plant (Mumbai / Haridwar / Vasai / Vapi) select karein!');
+      return;
+    }
     if (!inwardHeader.partyName.trim()) {
       setFormError('Kripya Party Name bharein!');
       return;
@@ -687,7 +691,7 @@ export const GatePassView: React.FC = () => {
       receivedBy: inwardHeader.receivedBy,
       securitySignature: inwardHeader.securitySignature,
       remarks: inwardHeader.remarks || 'Gate entry logged by Security. Awaiting Store receipt.',
-      plant: (activePlant === 'ALL' ? 'Haridwar' : activePlant) as PlantLocation,
+      plant: activePlant as PlantLocation,
       status: 'Received at Gate'
     };
 
@@ -1262,7 +1266,7 @@ export const GatePassView: React.FC = () => {
         {activeTab === 'INWARD' && (
           <div className="p-3 sm:p-4 space-y-3">
             <div className="relative">
-              <div ref={inwardTableRef} className="hidden lg:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+              <div ref={inwardTableRef} className="hidden lg:block max-h-[calc(100dvh-210px)] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
                     <tr>
@@ -1624,8 +1628,8 @@ export const GatePassView: React.FC = () => {
           </div>
           <div className="space-y-3">
             <div className="relative">
-              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
-              <div ref={outwardTableRef} className="hidden lg:block max-h-[520px] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+              {/* DESKTOP VIEW (>=1024px): Dynamic viewport height down to bottom edge + View Details */}
+              <div ref={outwardTableRef} className="hidden lg:block max-h-[calc(100dvh-225px)] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
                     <tr>

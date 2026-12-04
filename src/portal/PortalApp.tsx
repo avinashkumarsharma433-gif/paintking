@@ -1,4 +1,4 @@
-import React, { Component, useState, useEffect, useRef } from 'react';
+import React, { Component, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Loader2 } from 'lucide-react';
 import { PortalProvider, usePortalStore, clearLocalPortalCache } from './context/PortalStoreContext';
 import { PortalHeader } from './components/PortalHeader';
@@ -164,10 +164,18 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     }
   }, [currentUser, activeTab]);
 
-  const renderTabById = (tab: PortalTab) => {
-    switch (tab) {
+  const handleNavigateTab = useCallback((t: PortalTab) => {
+    setActiveTab(t);
+    setMobileNavOpen(false);
+  }, []);
+
+  const activeTabContent = useMemo(() => {
+    const resolvedTab = canAccessPortalTab(currentUser, activeTab)
+      ? activeTab
+      : (getDefaultTabForUser(currentUser) as PortalTab);
+    switch (resolvedTab) {
       case 'dashboard':
-        return <DashboardView onNavigateTab={(t) => { setActiveTab(t); setMobileNavOpen(false); }} />;
+        return <DashboardView onNavigateTab={handleNavigateTab} />;
       case 'jobcards':
         return <JobCardsView />;
       case 'painter_desk':
@@ -189,16 +197,9 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
       case 'user_management':
         return <UserManagementView />;
       default:
-        return <DashboardView onNavigateTab={(t) => { setActiveTab(t); setMobileNavOpen(false); }} />;
+        return <DashboardView onNavigateTab={handleNavigateTab} />;
     }
-  };
-
-  const renderActiveTabContent = () => {
-    if (!canAccessPortalTab(currentUser, activeTab)) {
-      return renderTabById(getDefaultTabForUser(currentUser) as PortalTab);
-    }
-    return renderTabById(activeTab);
-  };
+  }, [activeTab, currentUser, handleNavigateTab]);
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">
@@ -226,7 +227,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
             activeKey={activeTab}
             onReset={() => setActiveTab(getDefaultTabForUser(currentUser) as PortalTab)}
           >
-            {renderActiveTabContent()}
+            {activeTabContent}
           </PortalErrorBoundary>
         </main>
       </div>
