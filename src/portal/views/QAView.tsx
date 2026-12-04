@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { 
   CheckCircle2, 
@@ -41,7 +41,7 @@ import {
 } from '../types/portalTypes';
 import { CustomSelect } from '../components/CustomSelect';
 import { PKDropdown } from '../components/PKDropdown';
-import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
+import { downloadStandardIQCPdf, downloadStandardIPQCPdf, downloadStandardFPAPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY, formatUnitBreakdown, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from '../components/QCBusinessDetailsCard';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
 import { IPQCModal, getDefaultActiveSlotKey, TIME_SLOTS } from '../components/IPQCModal';
@@ -63,7 +63,8 @@ import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
 import {
   RecordDetailsModal,
   RecordDetailTableColumn,
-  RecordDetailTableRow
+  RecordDetailTableRow,
+  RecordDetailFooterRow
 } from '../components/RecordDetailsModal';
 
 export const QAView: React.FC = () => {
@@ -955,7 +956,13 @@ export const QAView: React.FC = () => {
   const [selectedInwardForIqc, setSelectedInwardForIqc] = useState<MaterialInwardRecord | null>(null);
   const [selectedIqcReportForView, setSelectedIqcReportForView] = useState<IQCInspectionRecord | null>(null);
   const [showMasterIqcModal, setShowMasterIqcModal] = useState<boolean>(false);
+  const iqcScrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const batchOqcScrollBodyRef = useRef<HTMLDivElement | null>(null);
   const [iqcToast, setIqcToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    batchOqcScrollBodyRef.current?.scrollTo({ top: 0 });
+  }, [oqcBatchStep]);
   const [emailModalPayload, setEmailModalPayload] = useState<EmailDispatchPayload | null>(null);
 
   // Lock background page & <main> scroll whenever Master IQC or OQC Batch modal is open
@@ -1050,6 +1057,12 @@ export const QAView: React.FC = () => {
   // Wizard Step for Master IQC Modal (1: Quality Aspects & Date, 2: Manual Sampling, Exact Qty & CAPA)
   const [iqcModalStep, setIqcModalStep] = useState<1 | 2>(1);
   const [iqcFormError, setIqcFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (iqcFormError) {
+      iqcScrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [iqcFormError]);
   const [editingAspectKey, setEditingAspectKey] = useState<{ srNo: number; field: 'aspect' | 'method' } | null>(null);
   const [showCapaFields, setShowCapaFields] = useState(false);
 
@@ -1109,7 +1122,14 @@ export const QAView: React.FC = () => {
     const invQty = inward.totalQuantity || inward.quantity || 1000;
 
     const desc = cleanMaterialName(inward.descriptionOfMaterial || inward.items?.[0]?.materialName || 'Raw Substrates');
-    const compName = cleanMaterialName(inward.items?.[0]?.materialName || inward.descriptionOfMaterial || 'SUBSTRATE-01');
+    const itemCodesSummary = Array.from(
+      new Set((inward.items || []).map(it => (it.itemCode || '').trim()).filter(Boolean))
+    ).join(', ');
+    const compName =
+      itemCodesSummary ||
+      (inward.items && inward.items.length > 1
+        ? `${inward.items.length} Line Items`
+        : cleanMaterialName(inward.items?.[0]?.materialName || inward.descriptionOfMaterial || 'SUBSTRATE-01'));
     const cleanChallan = inward.challanNo ? inward.challanNo.replace(/[^a-zA-Z0-9]/g, '').slice(-6) : '99824';
 
     // Populate verified items list directly from Security Inward Line Items (manual sample entry)
@@ -1117,6 +1137,7 @@ export const QAView: React.FC = () => {
       ? inward.items
       : [{
           id: '1',
+          itemCode: '',
           materialName: cleanMaterialName(inward.descriptionOfMaterial || 'Raw Substrates'),
           quantity: invQty,
           unit: inward.unit || 'Pcs'
@@ -1126,6 +1147,7 @@ export const QAView: React.FC = () => {
       const itQty = Number(item.quantity) || 1;
       return {
         id: item.id || String(idx + 1),
+        itemCode: (item.itemCode || '').trim() || undefined,
         materialName: cleanMaterialName(item.materialName),
         challanQty: itQty,
         actualQty: itQty,
@@ -1868,6 +1890,161 @@ export const QAView: React.FC = () => {
     setGlobalSubTab(tab);
     setSearchQuery('');
     setIsFilterOpen(false);
+  };
+
+  const renderIqcMaterialLineItemsTable = (
+    items: Array<{
+      id?: string;
+      itemCode?: string;
+      materialName: string;
+      challanQty: number;
+      actualQty?: number;
+      unit: string;
+      condition?: string;
+      isReceived?: boolean;
+      shortageQty?: number;
+    }>,
+    options?: { showVerification?: boolean; title?: string; totalLabel?: string }
+  ) => {
+    if (!items || items.length === 0) return null;
+    const showVerification = Boolean(options?.showVerification);
+    const headingText =
+      options?.title ||
+      `Material Line Items (${items.length} ${items.length === 1 ? 'Item' : 'Items'})`;
+    const totalSummaryText = options?.totalLabel || 'Total Quantity Received';
+    const breakdown = formatUnitBreakdown(
+      items.map(it => ({
+        quantity: Number(showVerification ? (it.actualQty ?? it.challanQty) : it.challanQty) || 0,
+        unit: it.unit || 'Pcs'
+      }))
+    );
+
+    return (
+      <div className="space-y-2">
+        <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
+          {headingText}
+        </span>
+
+        {/* Unified Desktop & Mobile Table (Horizontal scroll on compact screens) */}
+        <div className="border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+          <div className="overflow-x-auto">
+            <table className={`w-full text-left text-xs border-collapse ${showVerification ? 'min-w-[660px]' : 'min-w-[560px]'}`}>
+              <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
+                <tr className="divide-x divide-[#ececec]">
+                  <th className="py-2.5 px-3 text-center w-14 whitespace-nowrap">SR NO.</th>
+                  <th className="py-2.5 px-3 text-left w-32 whitespace-nowrap">ITEM / PART CODE</th>
+                  <th className="py-2.5 px-3 text-left whitespace-nowrap">MATERIAL DESCRIPTION</th>
+                  {showVerification && (
+                    <th className="py-2.5 px-3 text-center w-24 whitespace-nowrap">CHALLAN</th>
+                  )}
+                  <th className="py-2.5 px-3 text-center w-28 whitespace-nowrap">
+                    {showVerification ? 'RECEIVED' : 'QUANTITY'}
+                  </th>
+                  <th className="py-2.5 px-3 text-center w-20 whitespace-nowrap">UNIT</th>
+                  {showVerification && (
+                    <th className="py-2.5 px-3 text-center w-28 whitespace-nowrap">STATUS</th>
+                  )}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                {items.map((it, idx) => {
+                  const qtyVal = Number(showVerification ? (it.actualQty ?? it.challanQty) : it.challanQty) || 0;
+                  const statusLabel = (it.shortageQty || 0) > 0
+                    ? `-${it.shortageQty} Short`
+                    : it.isReceived === false
+                      ? 'Not Recv'
+                      : 'Verified';
+                  const isShort = (it.shortageQty || 0) > 0 || it.isReceived === false;
+                  return (
+                    <tr key={it.id || idx} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition">
+                      <td className="py-2.5 px-3 text-center font-mono text-[#777b86] whitespace-nowrap">{idx + 1}</td>
+                      <td className="py-2.5 px-3 text-left font-mono font-semibold text-[#17191c] whitespace-nowrap">
+                        {(it.itemCode || '').trim() || '-'}
+                      </td>
+                      <td className="py-2.5 px-3 text-left font-medium text-[#17191c]">
+                        {it.materialName}
+                      </td>
+                      {showVerification && (
+                        <td className="py-2.5 px-3 text-center font-mono text-[#777b86] whitespace-nowrap">
+                          {Number(it.challanQty || 0).toLocaleString('en-IN')}
+                        </td>
+                      )}
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-[#8a6521] whitespace-nowrap">
+                        {qtyVal.toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-2.5 px-3 text-center text-[#777b86] whitespace-nowrap">
+                        {it.unit || 'Pcs'}
+                      </td>
+                      {showVerification && (
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            isShort
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                          }`}>
+                            {statusLabel}
+                          </span>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot className="border-t border-[#dcdfe4] bg-[#fafafb]">
+                {breakdown.isSingleUnit ? (
+                  <tr className="divide-x divide-[#ececec] bg-[#f2f2f3] font-bold">
+                    <td
+                      colSpan={showVerification ? 4 : 3}
+                      className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c] whitespace-nowrap"
+                    >
+                      {totalSummaryText}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-xs text-[#17191c] whitespace-nowrap">
+                      {breakdown.totalQty.toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-2.5 px-3 text-center text-xs text-[#777b86] whitespace-nowrap">
+                      {breakdown.primaryUnit}
+                    </td>
+                    {showVerification && <td className="py-2.5 px-3" />}
+                  </tr>
+                ) : (
+                  <>
+                    {breakdown.multiItemUnitTotals.map(u => (
+                      <tr key={u.unit} className="divide-x divide-[#ececec] font-semibold">
+                        <td
+                          colSpan={showVerification ? 4 : 3}
+                          className="py-2 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c] whitespace-nowrap"
+                        >
+                          Sub-Total ({u.unit} • {u.itemCount} items)
+                        </td>
+                        <td className="py-2 px-3 text-center font-mono text-xs text-[#17191c] whitespace-nowrap">
+                          {u.quantity.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2 px-3 text-center text-xs text-[#777b86] whitespace-nowrap">{u.unit}</td>
+                        {showVerification && <td className="py-2 px-3" />}
+                      </tr>
+                    ))}
+                    <tr className="divide-x divide-[#ececec] bg-[#f2f2f3] font-bold">
+                      <td
+                        colSpan={showVerification ? 4 : 3}
+                        className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c] whitespace-nowrap"
+                      >
+                        Consolidated Total ({items.length} Line Items)
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-xs text-[#17191c] whitespace-nowrap">
+                        {items.length} Items
+                      </td>
+                      <td className="py-2.5 px-3 text-center text-xs text-[#777b86] whitespace-nowrap">Various</td>
+                      {showVerification && <td className="py-2.5 px-3" />}
+                    </tr>
+                  </>
+                )}
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -3537,75 +3714,65 @@ export const QAView: React.FC = () => {
                 return (
                   <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden overscroll-none">
                     <div className="bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] shadow-2xl border-0 sm:border sm:border-[#ececec] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 relative text-xs">
-                      <form onSubmit={handleBatchOqcSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                        {/* Sticky Editorial Header & Connected 2-Pill Stepper */}
-                        <div className="shrink-0 bg-white border-b border-[#ececec] px-4 sm:px-6 pt-4 pb-3 space-y-3">
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                                  GATE 3 • OQC INSPECTION
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[10px] font-mono font-semibold">
-                                  {group.jobCardNo}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono">
-                                  {group.rows.length} {group.rows.length === 1 ? 'Model' : 'Models'}
-                                </span>
-                              </div>
+                      <form onSubmit={handleBatchOqcSubmit} className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
+                        {/* Sticky Floating Close Button Only */}
+                        <button
+                          type="button"
+                          onClick={() => setActiveOqcGroupJcNo(null)}
+                          className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+                          title="Close"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+
+                        {/* Full-Height Scrollable Form Body */}
+                        <div
+                          ref={batchOqcScrollBodyRef}
+                          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4"
+                        >
+                          {/* Non-Sticky Header & Connected 2-Pill Stepper */}
+                          <div className="pb-3 border-b border-[#ececec] space-y-2.5 pr-10">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <h2 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
                                 Outgoing Quality Control (OQC)
                               </h2>
-                              <p className="text-[11px] text-[#777b86] truncate mt-0.5">
-                                {group.customer} • {group.woNo || 'Active WO'} • {group.totalReady.toLocaleString('en-IN')} Pcs Ready
-                              </p>
+                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
+                                {group.jobCardNo}
+                              </span>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => setActiveOqcGroupJcNo(null)}
-                              className="w-8 h-8 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                              title="Close"
-                            >
-                              <X className="w-4 h-4" />
-                            </button>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
-                            {[
-                              { num: 1 as const, label: 'Visual & ΔE' },
-                              { num: 2 as const, label: 'Lot Qty & Release' }
-                            ].map(s => {
-                              const isActive = oqcBatchStep === s.num;
-                              return (
-                                <button
-                                  key={s.num}
-                                  type="button"
-                                  onClick={() => setOqcBatchStep(s.num)}
-                                  className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
-                                    isActive
-                                      ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
-                                      : 'text-[#777b86] hover:text-[#17191c]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
+                              {[
+                                { num: 1 as const, label: 'Visual & ΔE' },
+                                { num: 2 as const, label: 'Lot Qty & Release' }
+                              ].map(s => {
+                                const isActive = oqcBatchStep === s.num;
+                                return (
+                                  <button
+                                    key={s.num}
+                                    type="button"
+                                    onClick={() => setOqcBatchStep(s.num)}
+                                    className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
                                       isActive
-                                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                                        : 'bg-[#f2f2f3] text-[#777b86]'
+                                        ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
+                                        : 'text-[#777b86] hover:text-[#17191c]'
                                     }`}
                                   >
-                                    {s.num}
-                                  </span>
-                                  <span className="truncate">{s.label}</span>
-                                </button>
-                              );
-                            })}
+                                    <span
+                                      className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                        isActive
+                                          ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                                          : 'bg-[#f2f2f3] text-[#777b86]'
+                                      }`}
+                                    >
+                                      {s.num}
+                                    </span>
+                                    <span className="truncate">{s.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
-                        </div>
-
-                        {/* Dedicated Internal Scroll Body */}
-                        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
                           {oqcBatchStep === 1 && (() => {
                             const groupJc = jobCards.find(j => j.jobCardNo === group.jobCardNo);
                             const groupTrace = resolveJobCardTraceability(groupJc, {
@@ -3628,6 +3795,17 @@ export const QAView: React.FC = () => {
                               )
                             ).join(', ');
                             const rowBatches = Array.from(new Set(group.rows.map(r => r.paintBatch).filter(Boolean))).join(', ');
+                            const isMultiModelBatch = group.rows.length > 1;
+                            const batchLineItems = group.rows.map((r, idx) => {
+                              const editVals = getOqcRowEdit(r);
+                              return {
+                                id: r.rowKey || String(idx + 1),
+                                itemCode: r.partCode || '-',
+                                materialName: r.partDescription || r.partCode || 'Coated Part',
+                                challanQty: editVals.okQty + editVals.reworkQty + editVals.scrapQty,
+                                unit: 'Pcs'
+                              };
+                            });
 
                             return (
                             <div className="space-y-4 animate-in fade-in duration-150">
@@ -3638,8 +3816,10 @@ export const QAView: React.FC = () => {
                                   painter: rowPainters || groupTrace.painter || fpaMatch?.painter || ipqcMatch?.painter,
                                   booth: groupTrace.booth || groupJc?.boothNo || fpaMatch?.booth || ipqcMatch?.paintingBooth,
                                   customer: group.customer,
-                                  partCode: rowParts || groupJc?.partCode,
-                                  partDescription: rowPartDescs || groupJc?.partDescription,
+                                  partCode: isMultiModelBatch ? `${group.rows.length} Line Models` : (rowParts || groupJc?.partCode),
+                                  partDescription: isMultiModelBatch
+                                    ? `${group.totalReady.toLocaleString('en-IN')} Pcs Total`
+                                    : (rowPartDescs || groupJc?.partDescription),
                                   family: groupJc?.family || fpaMatch?.family || ipqcMatch?.family,
                                   paintDescription:
                                     groupTrace.paintDescription ||
@@ -3659,6 +3839,12 @@ export const QAView: React.FC = () => {
                                     fpaMatch?.thinnerBatch
                                 })}
                               />
+
+                              {isMultiModelBatch &&
+                                renderIqcMaterialLineItemsTable(batchLineItems, {
+                                  title: `Batch Line Models (${batchLineItems.length} Models)`,
+                                  totalLabel: 'Total Lot Quantity'
+                                })}
 
                               {/* Unified 11-Point Visual Checklist */}
                               <div className="rounded-[18px] bg-white border border-[#ececec] overflow-hidden">
@@ -4069,59 +4255,58 @@ export const QAView: React.FC = () => {
                               })}
                             </div>
                           )}
-                        </div>
+                          {/* Inline Bottom Action Row (Visible once scrolled to end of section) */}
+                          <div className="pt-3 border-t border-[#ececec] flex items-center justify-between gap-2">
+                            <div>
+                              {oqcBatchStep === 2 ? (
+                                <button
+                                  key="oqc-batch-back"
+                                  type="button"
+                                  onClick={() => setOqcBatchStep(1)}
+                                  className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                >
+                                  <ArrowLeft className="w-3.5 h-3.5" />
+                                  <span>Back: Visual</span>
+                                </button>
+                              ) : (
+                                <button
+                                  key="oqc-batch-cancel"
+                                  type="button"
+                                  onClick={() => setActiveOqcGroupJcNo(null)}
+                                  className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
 
-                        {/* Sticky 1-Row Modal Footer */}
-                        <div className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
-                          <div>
-                            {oqcBatchStep === 2 ? (
-                              <button
-                                key="oqc-batch-back"
-                                type="button"
-                                onClick={() => setOqcBatchStep(1)}
-                                className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                              >
-                                <ArrowLeft className="w-3.5 h-3.5" />
-                                <span>Back: Visual</span>
-                              </button>
-                            ) : (
-                              <button
-                                key="oqc-batch-cancel"
-                                type="button"
-                                onClick={() => setActiveOqcGroupJcNo(null)}
-                                className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            )}
-                          </div>
-
-                          <div>
-                            {oqcBatchStep === 1 ? (
-                              <button
-                                key="oqc-batch-next"
-                                type="button"
-                                onClick={() => setOqcBatchStep(2)}
-                                className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                              >
-                                <span>Next: Lot Qty</span>
-                                <ArrowRight className="w-3.5 h-3.5" />
-                              </button>
-                            ) : (
-                              <button
-                                key="oqc-batch-submit"
-                                type="submit"
-                                disabled={selectedRows.length === 0}
-                                className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-45 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>
-                                  {group.rows.length > 1
-                                    ? `Create OQC Report (${selectedRows.length} Selected)`
-                                    : 'Create OQC Report'}
-                                </span>
-                              </button>
-                            )}
+                            <div>
+                              {oqcBatchStep === 1 ? (
+                                <button
+                                  key="oqc-batch-next"
+                                  type="button"
+                                  onClick={() => setOqcBatchStep(2)}
+                                  className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                >
+                                  <span>Next: Lot Qty</span>
+                                  <ArrowRight className="w-3.5 h-3.5" />
+                                </button>
+                              ) : (
+                                <button
+                                  key="oqc-batch-submit"
+                                  type="submit"
+                                  disabled={selectedRows.length === 0}
+                                  className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-45 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>
+                                    {group.rows.length > 1
+                                      ? `Create OQC Report (${selectedRows.length} Selected)`
+                                      : 'Create OQC Report'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         </div>
                       </form>
@@ -4751,18 +4936,22 @@ export const QAView: React.FC = () => {
       {/* MODAL 5: UNIVERSAL PRE-SPRAY SUBSTRATE IQC MODAL */}
       {showUniversalIqcModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-[20px] sm:rounded-[24px] max-w-xl w-full p-4 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 text-xs max-h-[92vh] overflow-y-auto no-scrollbar">
-            <div className="flex justify-between items-center pb-3 border-b border-[#ececec]">
-              <div>
-                <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">Pre-Spray Substrate IQC Inspection</h3>
-                <p className="text-[11px] sm:text-[11px] text-[#777b86]">Inspect raw substrate before releasing to spray booth</p>
-              </div>
-              <button onClick={() => setShowUniversalIqcModal(false)} className="text-[#979799] hover:text-[#17191c] cursor-pointer p-1">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+          <div className="relative bg-white rounded-[20px] sm:rounded-[24px] max-w-xl w-full shadow-2xl border border-[#ececec] text-xs max-h-[92vh] flex flex-col overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowUniversalIqcModal(false)}
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
 
-            <form onSubmit={handleUniIqcSubmit} className="space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-4 sm:p-6 space-y-4">
+              <div className="pb-3 border-b border-[#ececec] pr-10">
+                <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">Pre-Spray Substrate IQC Inspection</h3>
+              </div>
+
+              <form onSubmit={handleUniIqcSubmit} className="space-y-4">
               <div>
                 <label className="block text-[#8a6521] font-bold text-xs mb-1.5 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#c09748]" />
@@ -4850,6 +5039,7 @@ export const QAView: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -4857,18 +5047,22 @@ export const QAView: React.FC = () => {
       {/* MODAL 6: UNIVERSAL FINAL QA GATEKEEPER MODAL */}
       {showUniversalQaModal && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-[20px] sm:rounded-[24px] max-w-xl w-full p-4 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 text-xs max-h-[92vh] overflow-y-auto no-scrollbar">
-            <div className="flex justify-between items-center pb-3 border-b border-[#ececec]">
-              <div>
-                <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">Final QA Gatekeeper Sign-Off</h3>
-                <p className="text-[11px] sm:text-[11px] text-[#777b86]">Mandatory stage gate before releasing job for Invoicing & Dispatch</p>
-              </div>
-              <button onClick={() => setShowUniversalQaModal(false)} className="text-[#979799] hover:text-[#17191c] cursor-pointer p-1">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+          <div className="relative bg-white rounded-[20px] sm:rounded-[24px] max-w-xl w-full shadow-2xl border border-[#ececec] text-xs max-h-[92vh] flex flex-col overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowUniversalQaModal(false)}
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
 
-            <form onSubmit={handleUniQaSubmit} className="space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar p-4 sm:p-6 space-y-4">
+              <div className="pb-3 border-b border-[#ececec] pr-10">
+                <h3 className="text-sm sm:text-base font-serif font-normal text-[#17191c]">Final QA Gatekeeper Sign-Off</h3>
+              </div>
+
+              <form onSubmit={handleUniQaSubmit} className="space-y-4">
               <div>
                 <label className="block text-[#8a6521] font-bold text-xs mb-1.5 flex items-center gap-1.5">
                   <Gauge className="w-3.5 h-3.5 text-[#c09748]" />
@@ -4985,6 +5179,7 @@ export const QAView: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -4992,12 +5187,26 @@ export const QAView: React.FC = () => {
       {/* MODAL 7: MASTER IQC INSPECTION & VERIFICATION MODAL (INWARD PK-OS STYLE) */}
       {showMasterIqcModal && (
         <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none">
-          <div className="bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
+          <div className="relative bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
             
-            {/* 1. COMPACT POPUP HEADER + CONNECTED 2-PILL STEPPER (Inward Reference) */}
-            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3 bg-white space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+            {/* Sticky Floating Close Button Only */}
+            <button
+              type="button"
+              onClick={() => setShowMasterIqcModal(false)}
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+              title="Close Form"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Full-Height Scrollable Form Body (Header + Content + Footer flow together for maximum workspace) */}
+            <form onSubmit={handleMasterIqcSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div
+                ref={iqcScrollBodyRef}
+                className="flex-1 min-h-0 px-4 sm:px-6 py-3.5 sm:py-4 text-xs overflow-y-auto overscroll-contain space-y-4"
+              >
+                {/* Non-Sticky Title & Connected 2-Pill Stepper */}
+                <div className="pb-3 border-b border-[#ececec] space-y-2.5 pr-10">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
                       Incoming Quality Control (IQC)
@@ -5008,69 +5217,51 @@ export const QAView: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#777b86] truncate mt-0.5">
-                    {masterIqcForm.vendorCustomer} • Challan <span className="font-mono font-semibold text-[#17191c]">#{masterIqcForm.invoiceChallanNo}</span>
-                    <span className="hidden sm:inline"> • <span className="font-mono">{masterIqcForm.reportNo}</span></span>
-                  </p>
+
+                  <div className="flex items-center gap-2">
+                    {[
+                      { num: 1 as const, label: `1. Aspects (${masterIqcForm.aspects.length})` },
+                      { num: 2 as const, label: `2. Sampling (${masterIqcForm.verifiedItems.length})` }
+                    ].map((st, idx, arr) => {
+                      const isActive = iqcModalStep === st.num;
+                      const isDone = iqcModalStep > st.num;
+                      return (
+                        <React.Fragment key={st.num}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIqcFormError(null);
+                              setIqcModalStep(st.num);
+                              iqcScrollBodyRef.current?.scrollTo({ top: 0 });
+                            }}
+                            className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
+                              isActive
+                                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                                : isDone
+                                ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
+                                : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                            }`}
+                          >
+                            <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
+                              isActive
+                                ? 'bg-[#c09748] text-white'
+                                : isDone
+                                ? 'bg-[#8a6521] text-white'
+                                : 'bg-gray-200 text-[#777b86]'
+                            }`}>
+                              {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
+                            </span>
+                            <span className="truncate">{st.label}</span>
+                          </button>
+                          {idx < arr.length - 1 && (
+                            <div className="w-4 sm:w-8 h-px bg-[#dcdfe4] shrink-0" />
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowMasterIqcModal(false)}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                  title="Close Form"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Connected 2-Pill Stepper */}
-              <div className="flex items-center gap-2">
-                {[
-                  { num: 1 as const, label: `1. Aspects (${masterIqcForm.aspects.length})` },
-                  { num: 2 as const, label: `2. Sampling (${masterIqcForm.verifiedItems.length})` }
-                ].map((st, idx, arr) => {
-                  const isActive = iqcModalStep === st.num;
-                  const isDone = iqcModalStep > st.num;
-                  return (
-                    <React.Fragment key={st.num}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIqcFormError(null);
-                          setIqcModalStep(st.num);
-                        }}
-                        className={`flex-1 sm:flex-initial px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
-                          isActive
-                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                            : isDone
-                            ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
-                            : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
-                        }`}
-                      >
-                        <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
-                          isActive
-                            ? 'bg-[#c09748] text-white'
-                            : isDone
-                            ? 'bg-[#8a6521] text-white'
-                            : 'bg-gray-200 text-[#777b86]'
-                        }`}>
-                          {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
-                        </span>
-                        <span className="truncate">{st.label}</span>
-                      </button>
-                      {idx < arr.length - 1 && (
-                        <div className="w-4 sm:w-8 h-px bg-[#dcdfe4] shrink-0" />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
-            <form onSubmit={handleMasterIqcSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <div className="flex-1 min-h-0 px-4 sm:px-6 py-3.5 sm:py-4 text-xs overflow-y-auto overscroll-contain space-y-4">
                 {iqcFormError && (
                   <div className="shrink-0 p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2.5 animate-in fade-in duration-150">
                     <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
@@ -5087,20 +5278,30 @@ export const QAView: React.FC = () => {
                       heroFields={[
                         { label: 'Inspection Date', value: masterIqcForm.inspectionDate ? formatDateDDMMYYYY(masterIqcForm.inspectionDate) : 'N/A', mono: true, tone: 'gold' },
                         { label: 'Challan / Invoice No', value: masterIqcForm.invoiceChallanNo, mono: true },
-                        { label: 'Party / Vendor Name', value: masterIqcForm.vendorCustomer },
+                        { label: masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name', value: masterIqcForm.vendorCustomer },
                         { label: 'Vehicle / Plant', value: selectedInwardForIqc?.vehicleNo || (activePlant === 'ALL' ? selectedInwardForIqc?.plant : activePlant), mono: true, tone: 'gold' }
                       ]}
                       detailFields={[
-                        { label: 'Material Name', value: masterIqcForm.partDescription },
-                        { label: 'Item / Part Code', value: masterIqcForm.partComponent, mono: true },
-                        { label: 'Vendor Batch / Lot', value: masterIqcForm.batchNo, mono: true, gold: Boolean(masterIqcForm.batchNo) },
+                        { label: 'IQC Report No', value: masterIqcForm.reportNo, mono: true, gold: true },
+                        { label: 'Inward Ref', value: masterIqcForm.inwardSrNo, mono: true },
+                        { label: masterIqcForm.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Party Batch / Lot', value: masterIqcForm.batchNo, mono: true, gold: Boolean(masterIqcForm.batchNo) },
                         { label: 'Ownership', value: masterIqcForm.materialCategory, gold: masterIqcForm.materialCategory === 'Party Material' },
+                        {
+                          label: 'Total Boxes',
+                          value: selectedInwardForIqc?.totalBoxes
+                            ? (/box|carton|pkt|bag/i.test(selectedInwardForIqc.totalBoxes)
+                                ? selectedInwardForIqc.totalBoxes
+                                : `${selectedInwardForIqc.totalBoxes} Boxes`)
+                            : `${masterIqcForm.verifiedItems.length} Line Item(s)`,
+                          mono: true
+                        },
                         { label: 'Challan Date', value: masterIqcForm.invoiceChallanDate ? formatDateDDMMYYYY(masterIqcForm.invoiceChallanDate) : 'N/A', mono: true },
                         { label: 'Challan Quantity', value: `${masterIqcForm.invQuantity.toLocaleString('en-IN')} ${masterIqcForm.uom}`, mono: true, gold: true },
-                        { label: 'Transporter', value: selectedInwardForIqc?.transporter },
-                        { label: 'PO / E-Way Ref', value: selectedInwardForIqc?.poNumber || selectedInwardForIqc?.ewayBillNo, mono: true }
+                        { label: 'Transporter', value: selectedInwardForIqc?.transporter }
                       ]}
                     />
+
+                    {renderIqcMaterialLineItemsTable(masterIqcForm.verifiedItems)}
 
                     {/* Unified Editorial Checklist Card (Toolbar + Quick Presets + Checklist Rows) */}
                     {(() => {
@@ -5437,9 +5638,16 @@ export const QAView: React.FC = () => {
                                   {idx + 1}
                                 </span>
                                 <div className="min-w-0">
-                                  <h5 className="font-semibold text-[13px] text-[#17191c] truncate leading-tight">
-                                    {item.materialName}
-                                  </h5>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    {item.itemCode && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#f2f2f3] text-[#17191c] font-mono text-[10px] font-bold border border-[#dcdfe4] shrink-0">
+                                        {item.itemCode}
+                                      </span>
+                                    )}
+                                    <h5 className="font-semibold text-[13px] text-[#17191c] truncate leading-tight">
+                                      {item.materialName}
+                                    </h5>
+                                  </div>
                                   <span className="text-[11px] text-[#777b86]">
                                     Challan Qty: <strong className="font-mono text-[#17191c]">{item.challanQty} {item.unit}</strong>
                                   </span>
@@ -5702,56 +5910,59 @@ export const QAView: React.FC = () => {
                   </div>
                   );
                 })()}
-              </div>
-
-              {/* 3. CLEAN 1-ROW STICKY POPUP FOOTER (Exact Inward Reference) */}
-              <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                {iqcModalStep === 1 ? (
-                  <>
-                    <button
-                      key="iqc-cancel-btn"
-                      type="button"
-                      onClick={() => setShowMasterIqcModal(false)}
-                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      key="iqc-next-btn"
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setIqcFormError(null);
-                        setIqcModalStep(2);
-                      }}
-                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                    >
-                      <span>Next: Sampling</span>
-                      <ChevronRight className="w-4 h-4 text-[#c09748]" />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      key="iqc-back-btn"
-                      type="button"
-                      onClick={() => setIqcModalStep(1)}
-                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back</span>
-                    </button>
-                    <button
-                      key="iqc-submit-btn"
-                      type="submit"
-                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                    >
-                      <Check className="w-4 h-4 text-[#c09748]" />
-                      <span>Submit IQC Report</span>
-                    </button>
-                  </>
-                )}
+                {/* Inline Bottom Action Row (Visible once scrolled to end of section) */}
+                <div className="pt-3 border-t border-[#ececec] flex items-center justify-between gap-2.5">
+                  {iqcModalStep === 1 ? (
+                    <>
+                      <button
+                        key="iqc-cancel-btn"
+                        type="button"
+                        onClick={() => setShowMasterIqcModal(false)}
+                        className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        key="iqc-next-btn"
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIqcFormError(null);
+                          setIqcModalStep(2);
+                          iqcScrollBodyRef.current?.scrollTo({ top: 0 });
+                        }}
+                        className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                      >
+                        <span>Next: Sampling</span>
+                        <ChevronRight className="w-4 h-4 text-[#c09748]" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        key="iqc-back-btn"
+                        type="button"
+                        onClick={() => {
+                          setIqcModalStep(1);
+                          iqcScrollBodyRef.current?.scrollTo({ top: 0 });
+                        }}
+                        className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back</span>
+                      </button>
+                      <button
+                        key="iqc-submit-btn"
+                        type="submit"
+                        className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                      >
+                        <Check className="w-4 h-4 text-[#c09748]" />
+                        <span>Submit IQC Report</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </form>
           </div>
@@ -5832,9 +6043,9 @@ export const QAView: React.FC = () => {
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Vendor / Customer', value: rep.vendorCustomer || rep.supplierCustomer || '-' },
+              { label: rep.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name', value: rep.vendorCustomer || rep.supplierCustomer || '-' },
               { label: 'Challan No.', value: rep.invoiceChallanNo || rep.challanNo || 'N/A', mono: true },
-              { label: 'Material & Batch', value: `${rep.partComponent || rep.partDescription || '-'} (Lot: ${rep.batchNo || 'N/A'})` },
+              { label: rep.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Party Batch / Lot', value: rep.batchNo || 'N/A', mono: true, gold: Boolean(rep.batchNo) },
               { label: 'Box Condition', value: rep.boxCondition || 'Intact & Clean', tone: rep.boxCondition === 'Intact & Clean' ? 'gold' : 'amber' },
               { label: 'Adhesion & Colorimetry', value: `ΔE ${rep.deltaEValue || 0.42} • ASTM 5B Pass`, mono: true, tone: 'gold' },
               { label: 'Shortage / Rejects', value: (rep.shortageQty || 0) > 0 ? `-${rep.shortageQty} Short • ${rep.rejectQty || 0} Rej` : `0 Short • ${rep.rejectQty || 0} Rej`, mono: true, tone: (rep.shortageQty || 0) > 0 || (rep.rejectQty || 0) > 0 ? 'rose' : 'gold' }
@@ -5883,33 +6094,39 @@ export const QAView: React.FC = () => {
             ]}
           >
             <div className="space-y-3">
-              {rep.items && rep.items.length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
-                    Consignment Items Physical Verification ({rep.items.length})
-                  </span>
-                  <div className="border border-[#ececec] rounded-[16px] bg-white divide-y divide-[#ececec]">
-                    {rep.items.map((it, idx) => (
-                      <div key={it.id || idx} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-[#17191c]">{it.materialName}</div>
-                          <div className="text-[11px] text-[#777b86] font-mono">
-                            Challan: {it.challanQty} {it.unit} • Condition: {it.condition}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="font-mono font-bold text-[#8a6521]">{it.actualQty} {it.unit} Recv</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                            it.isReceived ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]' : 'bg-rose-50 text-rose-800 border-rose-200'
-                          }`}>
-                            {it.shortageQty > 0 ? `-${it.shortageQty} Short` : it.isReceived ? 'Verified' : 'Not Recv'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {(() => {
+                const linkedInward = materialInwardLogs.find(
+                  inw =>
+                    (rep.inwardSrNo && inw.srNo === rep.inwardSrNo) ||
+                    (inw.partyName === rep.vendorCustomer && inw.challanNo === (rep.invoiceChallanNo || rep.challanNo))
+                );
+                const reportItems =
+                  rep.items && rep.items.length > 0
+                    ? rep.items.map((it, idx) => ({
+                        id: it.id || String(idx + 1),
+                        itemCode: it.itemCode || linkedInward?.items?.[idx]?.itemCode || '',
+                        materialName: it.materialName,
+                        challanQty: it.challanQty,
+                        actualQty: it.actualQty,
+                        unit: it.unit || unit,
+                        condition: it.condition,
+                        isReceived: it.isReceived,
+                        shortageQty: it.shortageQty
+                      }))
+                    : [
+                        {
+                          id: '1',
+                          itemCode: rep.partCode || linkedInward?.items?.[0]?.itemCode || '',
+                          materialName: rep.partDescription || rep.partComponent || 'Inward Material',
+                          challanQty: invQty,
+                          actualQty: actualQty,
+                          unit,
+                          isReceived: true,
+                          shortageQty: rep.shortageQty || 0
+                        }
+                      ];
+                return renderIqcMaterialLineItemsTable(reportItems, { showVerification: true });
+              })()}
 
               <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <div>
@@ -5943,27 +6160,47 @@ export const QAView: React.FC = () => {
       {/* MODAL: PENDING INWARD SHIPMENT DETAILS */}
       {selectedPendingInwardForView && (() => {
         const inw = selectedPendingInwardForView;
-        const unit = inw.unit || 'Pcs';
-        const qty = Number(inw.quantity || inw.totalQuantity || 0);
-        const cols: RecordDetailTableColumn[] =
+        const unit = inw.unit || inw.items?.[0]?.unit || 'Pcs';
+        const rawItems =
           inw.items && inw.items.length > 0
-            ? [
-                { key: 'sr', label: '#', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
-                { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
-                { key: 'qty', label: 'CHALLAN QTY', align: 'right', widthClass: 'w-32', mono: true, emphasis: 'gold' }
-              ]
-            : [];
-        const rows: RecordDetailTableRow[] = (inw.items || []).map((it, idx) => ({
-          id: `${idx}`,
+            ? inw.items
+            : [{ id: '1', itemCode: '', materialName: inw.descriptionOfMaterial || 'Inward Material', quantity: inw.totalQuantity || inw.quantity || 1, unit }];
+        const breakdown = formatUnitBreakdown(rawItems.map(it => ({ quantity: Number(it.quantity || 0), unit: it.unit || unit })));
+        const cols: RecordDetailTableColumn[] = [
+          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
+          { key: 'code', label: 'ITEM / PART CODE', align: 'left', widthClass: 'w-32', mono: true },
+          { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
+          { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'gold' },
+          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
+        ];
+        const rows: RecordDetailTableRow[] = rawItems.map((it, idx) => ({
+          id: it.id || String(idx + 1),
           cells: {
             sr: idx + 1,
-            desc: it.description || it.materialName || 'Inward Material',
-            qty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit || unit}`
+            code: (it.itemCode || '').trim() || '-',
+            desc: it.materialName || 'Inward Material',
+            qty: Number(it.quantity || 0).toLocaleString('en-IN'),
+            unit: it.unit || unit
           },
-          mobileTitle: it.description || it.materialName || 'Inward Material',
-          mobileSubcode: inw.materialCategory || 'Substrate',
+          mobileTitle: it.materialName || 'Inward Material',
+          mobileSubcode: (it.itemCode || '').trim() || inw.materialCategory || 'Substrate',
           mobileQty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit || unit}`
         }));
+        const footerSummaryRows: RecordDetailFooterRow[] = breakdown.isSingleUnit
+          ? [{ label: 'Total Quantity Received', qty: breakdown.totalQty.toLocaleString('en-IN'), unit: breakdown.primaryUnit, highlighted: true }]
+          : [
+              ...breakdown.multiItemUnitTotals.map(u => ({
+                label: `Sub-Total (${u.unit} • ${u.itemCount} items)`,
+                qty: u.quantity.toLocaleString('en-IN'),
+                unit: u.unit
+              })),
+              {
+                label: `Consolidated Total (${rawItems.length} Line Items)`,
+                qty: `${rawItems.length} Items`,
+                unit: 'Various',
+                highlighted: true
+              }
+            ];
 
         return (
           <RecordDetailsModal
@@ -5977,20 +6214,30 @@ export const QAView: React.FC = () => {
               { label: inw.materialCategory || 'Party Material', tone: 'neutral' }
             ]}
             heroSlots={[
-              { label: 'Arrival Date', value: inw.date ? formatDateDDMMYYYY(inw.date) : '-', mono: true },
-              { label: 'Challan No.', value: inw.challanNo || '-', mono: true },
+              { label: 'Arrival Date', value: inw.receivingDate || inw.date ? formatDateDDMMYYYY(inw.receivingDate || inw.date) : '-', mono: true },
+              { label: 'Challan No.', value: inw.challanNo || '-', mono: true, tone: 'gold' },
               { label: 'Vehicle No.', value: inw.vehicleNo || '-', mono: true },
-              { label: 'Challan Qty', value: `${qty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: 'gold' }
+              { label: 'Challan Qty', value: breakdown.displayTotal, mono: true, tone: 'gold' }
             ]}
             metadataColsClass="grid-cols-2 sm:grid-cols-3"
             metadataFields={[
-              { label: 'Party / Supplier', value: inw.partyName },
-              { label: 'Material Summary', value: inw.descriptionOfMaterial || '-' },
-              { label: 'Gate Entry Time', value: inw.inTime || '-', mono: true }
+              { label: inw.materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name', value: inw.partyName },
+              { label: 'Monthly Lot', value: inw.monthlyLotNo ? `${inw.monthlyLotNo} Lot` : '-', mono: true, tone: inw.monthlyLotNo ? 'gold' : 'default' },
+              { label: 'Transporter', value: inw.transporter || 'Direct' },
+              {
+                label: 'Total Boxes',
+                value: inw.totalBoxes
+                  ? (/box|carton|pkt|bag/i.test(inw.totalBoxes) ? inw.totalBoxes : `${inw.totalBoxes} Boxes`)
+                  : `${rawItems.length} Item(s)`,
+                mono: true
+              },
+              { label: 'Gate Entry Time', value: inw.inTime || '-', mono: true },
+              { label: 'Ownership', value: inw.materialCategory || 'Party Material', tone: inw.materialCategory === 'Party Material' ? 'gold' : 'default' }
             ]}
-            tableTitle={rows.length > 0 ? `Inward Items (${rows.length})` : undefined}
+            tableTitle={`Material Line Items (${rawItems.length} ${rawItems.length === 1 ? 'Item' : 'Items'})`}
             columns={cols}
             rows={rows}
+            footerSummaryRows={footerSummaryRows}
             actions={[
               {
                 label: 'Inspect Substrate',

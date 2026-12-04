@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { JobCard, FPARecord, FPAVisualCheckRow, FPADeltaValueRow, FPAMasterLab } from '../types/portalTypes';
 import { 
@@ -76,6 +76,13 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   // Wizard Step State (1: Line & Visual 5-Samples, 2: Adhesion, Delta-E & Sign-Off)
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (uploadError) {
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [uploadError]);
 
   // Lock background page & <main> scroll whenever FPA modal is open
   useEffect(() => {
@@ -542,7 +549,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none">
-      <div className="bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
+      <div className="relative bg-white w-full h-[100dvh] sm:h-[85dvh] sm:max-h-[85dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
 
         {/* ================================================================= */}
         {/* VIEW 1: SUCCESS CONFIRMATION & OFFICIAL FPA PRINTABLE READY       */}
@@ -745,13 +752,27 @@ export const FPAModal: React.FC<FPAModalProps> = ({
           </>
         ) : (
           /* ================================================================= */
-          /* VIEW 2: PK-OS 2-STEP WIZARD (IDENTICAL TO MASTER IQC SHELL)       */
+          /* VIEW 2: PK-OS 2-STEP WIZARD (STICKY [X] ONLY + SCROLL-END FOOTER) */
           /* ================================================================= */
           <>
-            {/* 1. COMPACT POPUP HEADER + CONNECTED 2-PILL STEPPER */}
-            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3 bg-white space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+            {/* Sticky Floating Close Button Only */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+              title="Close Form"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Full-Height Scrollable Form Body */}
+            <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div
+                ref={scrollBodyRef}
+                className="flex-1 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 py-4 space-y-3.5 text-xs"
+              >
+                {/* Non-Sticky Title & Connected 2-Pill Stepper */}
+                <div className="pb-3 border-b border-[#ececec] space-y-2.5 pr-10">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-base sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
                       First Part Approval (FPA)
@@ -778,89 +799,73 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                         : 'Hold Flagged'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#777b86] truncate mt-0.5">
-                    {customer || 'Customer'} • <span className="font-mono font-semibold text-[#17191c]">{jobCardNo || '-'}</span>
-                    {woNo && <span className="hidden sm:inline"> • WO <span className="font-mono">#{woNo}</span></span>}
-                  </p>
+
+                  {/* Connected 1–2 Software Stepper + Independent Unlinked Photo Upload Pill */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
+                      {[
+                        { num: 1 as const, label: `1. Line & Visual (${passedVisualChecksCount}/${totalVisualChecksCount})` },
+                        { num: 2 as const, label: '2. Adhesion, ΔE & Release' }
+                      ].map((st, idx, arr) => {
+                        const isActive = submissionMode === 'SOFTWARE_FORM' && currentStep === st.num;
+                        const isDone = submissionMode === 'SOFTWARE_FORM' && currentStep > st.num;
+                        return (
+                          <React.Fragment key={st.num}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSubmissionMode('SOFTWARE_FORM');
+                                setCurrentStep(st.num);
+                                setUploadError(null);
+                                scrollBodyRef.current?.scrollTo({ top: 0 });
+                              }}
+                              className={`flex-1 sm:flex-initial px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
+                                isActive
+                                  ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                                  : isDone
+                                  ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
+                                  : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
+                              }`}
+                            >
+                              <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
+                                isActive
+                                  ? 'bg-[#c09748] text-white'
+                                  : isDone
+                                  ? 'bg-[#8a6521] text-white'
+                                  : 'bg-gray-200 text-[#777b86]'
+                              }`}>
+                                {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
+                              </span>
+                              <span className="truncate">{st.label}</span>
+                            </button>
+                            {idx < arr.length - 1 && (
+                              <div className="w-3 sm:w-6 h-px bg-[#dcdfe4] shrink-0" />
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+
+                    {/* Unlinked Direct Photo Upload Pill */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmissionMode('PHOTO_UPLOAD');
+                        setUploadError(null);
+                        scrollBodyRef.current?.scrollTo({ top: 0 });
+                      }}
+                      className={`w-full sm:w-auto sm:ml-auto px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 active:scale-95 ${
+                        submissionMode === 'PHOTO_UPLOAD'
+                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                          : 'bg-[#fafafb] text-[#17191c] border-[#dcdfe4] hover:bg-[#f2f2f3]'
+                      }`}
+                    >
+                      <Camera className={`w-3.5 h-3.5 shrink-0 ${submissionMode === 'PHOTO_UPLOAD' ? 'text-[#c09748]' : 'text-[#777b86]'}`} />
+                      <span>Upload Manual Photo</span>
+                    </button>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                  title="Close Form"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Connected 1–2 Software Stepper + Independent Unlinked Photo Upload Pill */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 min-w-0 flex-1 sm:flex-initial">
-                  {[
-                    { num: 1 as const, label: `1. Line & Visual (${passedVisualChecksCount}/${totalVisualChecksCount})` },
-                    { num: 2 as const, label: '2. Adhesion, ΔE & Release' }
-                  ].map((st, idx, arr) => {
-                    const isActive = submissionMode === 'SOFTWARE_FORM' && currentStep === st.num;
-                    const isDone = submissionMode === 'SOFTWARE_FORM' && currentStep > st.num;
-                    return (
-                      <React.Fragment key={st.num}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSubmissionMode('SOFTWARE_FORM');
-                            setCurrentStep(st.num);
-                            setUploadError(null);
-                          }}
-                          className={`flex-1 sm:flex-initial px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 ${
-                            isActive
-                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                              : isDone
-                              ? 'bg-[#faf7ed] text-[#17191c] border-[#f4e5be]'
-                              : 'bg-[#fafafb] text-[#777b86] border-[#ececec] hover:border-[#dcdfe4]'
-                          }`}
-                        >
-                          <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
-                            isActive
-                              ? 'bg-[#c09748] text-white'
-                              : isDone
-                              ? 'bg-[#8a6521] text-white'
-                              : 'bg-gray-200 text-[#777b86]'
-                          }`}>
-                            {isDone ? <Check className="w-2.5 h-2.5" /> : st.num}
-                          </span>
-                          <span className="truncate">{st.label}</span>
-                        </button>
-                        {idx < arr.length - 1 && (
-                          <div className="w-3 sm:w-6 h-px bg-[#dcdfe4] shrink-0" />
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-
-                {/* Unlinked Direct Photo Upload Pill */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubmissionMode('PHOTO_UPLOAD');
-                    setUploadError(null);
-                  }}
-                  className={`w-full sm:w-auto sm:ml-auto px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 border shrink-0 active:scale-95 ${
-                    submissionMode === 'PHOTO_UPLOAD'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                      : 'bg-[#fafafb] text-[#17191c] border-[#dcdfe4] hover:bg-[#f2f2f3]'
-                  }`}
-                >
-                  <Camera className={`w-3.5 h-3.5 shrink-0 ${submissionMode === 'PHOTO_UPLOAD' ? 'text-[#c09748]' : 'text-[#777b86]'}`} />
-                  <span>Upload Manual Photo</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 2. SCROLLABLE FORM BODY + STICKY FOOTER */}
-            <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 overflow-hidden">
-              <div className="flex-1 overflow-y-auto overscroll-contain no-scrollbar px-4 sm:px-6 py-4 space-y-3.5 text-xs">
                 {uploadError && (
                   <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1445,88 +1450,91 @@ export const FPAModal: React.FC<FPAModalProps> = ({
                 )}
                   </>
                 )}
-              </div>
-
-              {/* 3. STICKY 1-ROW POPUP FOOTER */}
-              <div className="shrink-0 border-t border-[#ececec] bg-white px-4 sm:px-6 py-3 flex items-center justify-between gap-2.5">
-                {submissionMode === 'PHOTO_UPLOAD' ? (
-                  <>
-                    <button
-                      key="fpa-photo-cancel-btn"
-                      type="button"
-                      onClick={onClose}
-                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      key="fpa-photo-submit-btn"
-                      type="submit"
-                      disabled={uploadingPhotoSlot !== null || !manualReportPhotoUrl}
-                      className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 ${
-                        uploadingPhotoSlot !== null || !manualReportPhotoUrl
-                          ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
-                          : manualDecision === 'Approved'
-                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
-                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
-                      }`}
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>{manualDecision === 'Approved' ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
-                    </button>
-                  </>
-                ) : currentStep === 1 ? (
-                  <>
-                    <button
-                      key="fpa-cancel-btn"
-                      type="button"
-                      onClick={onClose}
-                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      key="fpa-next-btn"
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setCurrentStep(2);
-                      }}
-                      className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
-                    >
-                      <span>Next: Lab &amp; Sign-Off</span>
-                      <ChevronRight className="w-4 h-4 text-[#c09748]" />
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      key="fpa-back-btn"
-                      type="button"
-                      onClick={() => setCurrentStep(1)}
-                      className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back</span>
-                    </button>
-                    <button
-                      key="fpa-submit-btn"
-                      type="submit"
-                      disabled={uploadingPhotoSlot !== null || !hasSoftwareProofPhotos}
-                      className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 ${
-                        uploadingPhotoSlot !== null || !hasSoftwareProofPhotos
-                          ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
-                          : isEligibleForApproval
-                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
-                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
-                      }`}
-                    >
-                      <Check className={`w-4 h-4 ${!hasSoftwareProofPhotos ? 'text-[#979799]' : isEligibleForApproval ? 'text-[#c09748]' : 'text-amber-700'}`} />
-                      <span>{isEligibleForApproval ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
-                    </button>
-                  </>
-                )}
+                {/* Inline Bottom Action Row (Visible once scrolled to end of section) */}
+                <div className="pt-3 border-t border-[#ececec] flex items-center justify-between gap-2.5">
+                  {submissionMode === 'PHOTO_UPLOAD' ? (
+                    <>
+                      <button
+                        key="fpa-photo-cancel-btn"
+                        type="button"
+                        onClick={onClose}
+                        className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        key="fpa-photo-submit-btn"
+                        type="submit"
+                        disabled={uploadingPhotoSlot !== null || !manualReportPhotoUrl}
+                        className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 ${
+                          uploadingPhotoSlot !== null || !manualReportPhotoUrl
+                            ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
+                            : manualDecision === 'Approved'
+                            ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
+                            : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>{manualDecision === 'Approved' ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
+                      </button>
+                    </>
+                  ) : currentStep === 1 ? (
+                    <>
+                      <button
+                        key="fpa-cancel-btn"
+                        type="button"
+                        onClick={onClose}
+                        className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        key="fpa-next-btn"
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setCurrentStep(2);
+                          scrollBodyRef.current?.scrollTo({ top: 0 });
+                        }}
+                        className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                      >
+                        <span>Next: Lab &amp; Sign-Off</span>
+                        <ChevronRight className="w-4 h-4 text-[#c09748]" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        key="fpa-back-btn"
+                        type="button"
+                        onClick={() => {
+                          setCurrentStep(1);
+                          scrollBodyRef.current?.scrollTo({ top: 0 });
+                        }}
+                        className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back</span>
+                      </button>
+                      <button
+                        key="fpa-submit-btn"
+                        type="submit"
+                        disabled={uploadingPhotoSlot !== null || !hasSoftwareProofPhotos}
+                        className={`px-5 py-2.5 rounded-full border text-xs font-semibold shadow-2xs transition flex items-center gap-1.5 ${
+                          uploadingPhotoSlot !== null || !hasSoftwareProofPhotos
+                            ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
+                            : isEligibleForApproval
+                            ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
+                            : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        <Check className={`w-4 h-4 ${!hasSoftwareProofPhotos ? 'text-[#979799]' : isEligibleForApproval ? 'text-[#c09748]' : 'text-amber-700'}`} />
+                        <span>{isEligibleForApproval ? 'Approve & Release FPA' : 'Submit FPA as Hold'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </form>
           </>

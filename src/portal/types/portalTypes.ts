@@ -1057,6 +1057,7 @@ export interface IQCAspectItem {
 
 export interface IQCVerifiedItem {
   id: string;
+  itemCode?: string;
   materialName: string;
   challanQty: number;
   actualQty: number;

@@ -712,6 +712,7 @@ export interface BatchLedgerProps {
   onClearFilters: () => void;
   isUnreadKey?: (key: string) => boolean;
   onMarkSeenKey?: (key: string) => void;
+  emptyMessage?: string;
 }
 
 /**
@@ -724,7 +725,8 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
   hasActiveSearchOrFilter,
   onClearFilters,
   isUnreadKey,
-  onMarkSeenKey
+  onMarkSeenKey,
+  emptyMessage
 }) => {
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
 
@@ -765,7 +767,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             </button>
           ) : (
             <p className="text-xs text-[#777b86]">
-              Store GRN verify hone ke baad stock batches aur party material lots yahan automatically appear honge.
+              {emptyMessage || 'Store GRN verify hone ke baad stock batches aur party material lots yahan automatically appear honge.'}
             </p>
           )}
         </div>

@@ -1,5 +1,45 @@
 # WORKING SET
 
+- 2026-12-04: Standardize All QC Forms (`FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/components/FPAModal.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx` (`scrollBodyRef`, search `Sticky Floating Close Button Only`): Applied Master IQC modal layout across all 4 gate forms — pinned only the `[X]` close button top-right (`absolute z-20`), moved title/stepper header and bottom action footer inside the scrollable body (`overflow-y-auto`) with auto-scroll to top on step transitions/errors, and stripped redundant subtitle & duplicate badge clutter.
+    - `src/portal/views/QAView.tsx` (`batchOqcScrollBodyRef`, `showUniversalIqcModal`, `showUniversalQaModal`, `renderIqcMaterialLineItemsTable`, search `Batch Line Models`): Applied the same sticky `[X]` + scrollable header/footer rule to Batch OQC and Universal IQC/QA modals, and replaced comma-joined multi-model strings in Batch OQC Step 1 with the horizontally scrollable `Batch Line Models` table.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.95s`).
+
+- 2026-12-04: Maximize Master IQC Scroll Space (Sticky Close Button Only, Non-Sticky Header & Scroll-End Footer) (`QAView.tsx`)
+  - Files touched:
+    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `iqcScrollBodyRef`, search `Sticky Floating Close Button Only`): Pinned only the `[X]` close button top-right (`absolute`), moved both the title/stepper header and the bottom `Cancel`/`Next: Sampling`/`Back`/`Submit IQC Report` action bar inside the scrollable `<form>` container so they scroll naturally for maximum workspace, and reset scroll to top on step change or validation error.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
+- 2026-12-04: Clean Up IQC Modal Header, Ownership-Aware Labels & Move IQC Report No Before Inward Ref (`QAView.tsx`)
+  - Files touched:
+    - `src/portal/views/QAView.tsx` (`showMasterIqcModal`, `selectedIqcReportForView`, `selectedPendingInwardForView`, search `materialCategory === 'Internal Company' ? 'Vendor Name' : 'Party Name'`): Removed redundant top subtitle under `Incoming Quality Control (IQC)`, placed `IQC Report No` before `Inward Ref`, removed unused `PO / E-Way Ref`, fixed `Total Boxes` double suffix, and dynamically labeled `Party Name` / `Party Batch / Lot` vs `Vendor Name` / `Vendor Batch / Lot` based on `materialCategory` ownership across IQC Inspect, Pending Details, and Report Details modals.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
+- 2026-12-04: Render Desktop-Identical Horizontally Scrollable Table on Mobile (`QAView.tsx`, `RecordDetailsModal.tsx`)
+  - Files touched:
+    - `src/portal/views/QAView.tsx` (`renderIqcMaterialLineItemsTable`, search `Unified Desktop & Mobile Table`): Removed the separate mobile card layout and enabled the desktop table on all screen sizes (`min-w-[560px]` / `min-w-[660px]` + `overflow-x-auto`) with `whitespace-nowrap` cells for crisp horizontal scrolling on mobile.
+    - `src/portal/components/RecordDetailsModal.tsx` (`RecordDetailsModal`, search `Unified Desktop & Mobile Standardized Table`): Replaced mobile card breakdown with the desktop table (`min-w-[560px]` + `overflow-x-auto`) so mobile renders identically to desktop.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
+- 2026-12-04: Show Multi-Item Material Table & Exact Item Codes Across IQC Details & Inspect Modals (`QAView.tsx`, `portalTypes.ts`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`IQCVerifiedItem`, search `itemCode?: string`): Added optional `itemCode` field on IQC verified line items so Security Inward item/part codes persist through inspection into saved IQC reports.
+    - `src/portal/views/QAView.tsx` (`openMasterIqcForInward`, `renderIqcMaterialLineItemsTable`, `selectedIqcReportForView`, `selectedPendingInwardForView`, search `renderIqcMaterialLineItemsTable`): Fixed `partComponent` item-code bug, removed `Material Name` / `Item / Part Code` / `Material & Batch` / `Material Summary` from top party metadata cards across IQC Inspect Step 1, Pending Inward Queue Details, and IQC Report Details, and added a unified `Material Line Items` table (`SR NO. | ITEM / PART CODE | MATERIAL DESCRIPTION | QUANTITY | UNIT` + `Total Quantity Received` footer & mobile cards) plus `itemCode` badges in Step 2 sampling.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
+- 2026-12-04: Separate Stores Stock Ledger (In Stock vs Exhausted) & Stock & Issues (Floor Demands vs Issue Slips) (`StoresView.tsx`, `BatchLedger.tsx`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`ledgerViewMode`, `issuesViewMode`, `activeStockGroups`, `exhaustedStockGroups`, `handleSelectStoreTab`, search `STOCK_EXHAUSTED`): Split Stores into 4 dedicated tabs (`Inward (GRN)`, `Stock Ledger` with `In Stock | Exhausted`, `Stock & Issues` with `Floor Demands | Issue Slips`, `FG Dispatch`), partitioned groups cleanly at `totalBalance > 0` vs `<= 0`, wired independent filters & search placeholders, and preserved refresh persistence via `activeSubTab`.
+    - `src/portal/components/BatchLedger.tsx` (`BatchLedgerProps`, `emptyMessage`, search `emptyMessage`): Added optional `emptyMessage` prop for tailored In-Stock vs Exhausted empty states while retaining full MIN trace modals for exhausted lots.
+    - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, `isSubActive`, search `Stock Ledger`): Updated Stores sidebar links to 4 matching items (`Inward GRN`, `Stock Ledger`, `Stock & Issues`, `FG Dispatch`) and synced `STOCK_EXHAUSTED` / `ISSUED_SLIPS` active highlights.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.97s`).
+
+- 2026-12-04: Hide Completed Floor Demands From Store Demands Tab (`StoresView.tsx`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`isPendingFloorDemand`, `pendingFloorDemands`, `filteredRequisitions`, `tabFilterConfig`, search `pendingFloorDemands`): Filtered Stores `Floor Demands` list, pill count, empty state, and filter options to strictly pending/actionable statuses (`Pending Store Issue`, `Partially Issued`, `DEMAND_RAISED_TO_STORE`), so completed MRNs (`Dispatched by Store`, `Received by Production`, `Discrepancy Flagged`, `Cancelled`) automatically clear from `Floor Demands` and live in `Issue Slips`.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-03: Move QA Pending/Reports 2-Pill Switcher Into Card Toolbar (`QAView.tsx`)
   - Files touched:
     - `src/portal/views/QAView.tsx` (`activeGateSubInfo`, `getQaTabTitleSummary`, search `Unified Toolbar: Inline Gate Switcher`): Moved the `activeGateSubInfo` 2-pill switcher (`Pending Inward | IQC Reports`, `Pending Golden | FPA Reports`, `Active Lines | Audit Logs`, `Ready Lots | OQC Reports`, `Ready for PDI | Cleared Certs`) onto the left side of the unified card toolbar beside Search & Filter (matching `StoresView`), replacing the redundant `1 Pending IQC Lot` serif heading whenever `activeGateSubInfo` is active and keeping `getQaTabTitleSummary()` as fallback when `!activeGateSubInfo`.
@@ -17,44 +57,4 @@
     - `src/portal/PortalApp.tsx` (`setActiveSubTab`): Cleared stale `activeSubTab` on user switch.
     - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, `packing.subItems`, `isSubActive`): Aligned default first sub-item of Stores (`Inward GRN & Register` -> `PENDING`) & Packing (`Packing Queue` -> `oqc_queue`) to match each view's Tab #1 and kept `GRN_REGISTER` / `fg_labels` highlights in sync.
     - `src/portal/views/StoresView.tsx`, `PackingView.tsx`, `QAView.tsx`, `JobCardsView.tsx`, `GatePassView.tsx`, `PainterWorkspaceView.tsx`: Initialized tab state lazily from persisted `activeSubTab` and wired `StoresView` & `PackingView` top/inner pill clicks to `setActiveSubTab` so any chosen tab stays selected across browser refreshes while module entry always defaults to Tab #1.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Link Store Pending GRN & Completed GRN Register Under One Tab (`StoresView.tsx`, `PortalSidebar.tsx`)
-  - Files touched:
-    - `src/portal/views/StoresView.tsx` (`grnViewMode`, `filteredGrnList`, `pendingJobs`, `activeTab === 'PENDING'`, search `GRN Register`): Renamed `Pending IQC` to `Pending GRN` and unified it with `GRN Register` inside a single `Inward (GRN)` tab (`{pendingJobs.length}` count badge) using the `Pending GRN` / `GRN Register` 2-segment switcher, added direct `+ Create GRN` row action, fixed `filtersByTab.PENDING` lookup in `filteredGrnList`, fixed `receivedReportNos.has(repNo)` check in `inwardPassedJobs`, and preserved `activeSubTab === 'GRN_REGISTER'` navigation.
-    - `src/portal/components/PortalSidebar.tsx` (`stores.subItems`, search `Inward GRN & Register`): Updated sidebar label from `Pending Inwards` to `Inward GRN & Register`.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Full-Height Sidebar Layout (Desktop Header Removed, Slim Mobile Top Bar & Plant Dropdown) (`PortalApp.tsx`, `PortalSidebar.tsx`, `PortalHeader.tsx`)
-  - Files touched:
-    - `src/portal/PortalApp.tsx` (`lg:h-screen lg:overflow-hidden`, `onBackToWebsite`): Switched Desktop shell to fixed full-height flex workspace with independent `<main>` scrolling and passed `onBackToWebsite` into `PortalSidebar`.
-    - `src/portal/components/PortalSidebar.tsx` (`SidebarBody`, `PLANT_SWITCH_OPTIONS`, search `Back to Public Website Link`): Placed PaintKing Logo at top, replaced 2-line Plant pills with a clean single-line `36px` Plant dropdown selector, pinned User Profile (with upward popover for Role/Email/Assigned Plant/Change Password/Sign Out) and `← Main Website` link at bottom, plus isolated refs cleanly across desktop aside & mobile drawer.
-    - `src/portal/components/PortalHeader.tsx` (`lg:hidden`): Converted into a slim `48px` mobile-only top bar with `[☰]` drawer trigger, active module label, compact Plant dropdown, exception pills (`EOD` / Over-run), and profile avatar drawer shortcut.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Declutter ERP Top Header (`PortalHeader.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalHeader.tsx` (`PortalHeader`, search `Live Exceptions Only`): Removed redundant `OPERATIONS OS` pill, duplicate desktop Plant Scope switcher, static `Single Day Shift (08:30–18:30)` and pulsing `Plant Active` pills, mobile shift toggle clutter, and header bar `role`/email subtext (kept in user dropdown); retains alert badges only when `isPlantDayClosed` (`EOD Locked`) or `openOverrunCount > 0` and uses champagne `#faf3e0` PK-OS styling on mobile plant selector & password submit button.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Streamline & Declutter ERP Left Sidebar (`PortalSidebar.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`PortalSidebar`, `PLANT_SWITCH_OPTIONS`, search `Quiet Single-Line Status Footer`): Removed noisy doc codes (`PK-*`), subtitles, oversized boxed cards, redundant single-item accordions/badges (`QA Gates`, `Super Admin`), and verbose QMS/ISO footer copy; replaced with compact role + pill plant switcher (`All Plants`, `Mumbai`, `Haridwar`, `Vasai`, `Vapi`), clean hairline-indented navigation rows, concise labels, `LucideIcon` strict typing, and single-line shift/plant footer while preserving `Development` (`Draft • 4`) and all subtab/role permissions.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Align Executive Cockpit (`DashboardView.tsx`) & Remove Dead Sidebar Sub-Tabs (`PortalSidebar.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`dashboard.subItems`, search `Plant Operations & Throughput`): Removed unimplemented `LOSS_KPI`, `REVENUE`, and `EOD_STATUS` links under **Executive Cockpit**, keeping strictly `Plant Operations & Throughput` (`OPERATIONS`).
-    - `src/portal/views/DashboardView.tsx` (`DashboardStoreLotItem`, `ListFilterModal`, `RecordDetailsModal`, `QCBusinessDetailsCard`, search `Store Priority Lots`): Removed redundant top header box & KPI pill tabs (keeping only conditional EOD Closed banner and moving `Production Queue` action beside `Filters`), streamlined desktop rows to zero-wrap 5-column layout matching `JobCardsView`/`QAView`, added `ListFilterBar` + `RecordDetailsModal` Details view, fixed `plant: grn.plant` & `any` type, stripped legacy strings, and rebuilt Priority Assignment modal with sticky header/footer & `<QCBusinessDetailsCard />`.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
-
-- 2026-12-03: Move Human Resources & Admin Into Development Card as Draft (`PortalSidebar.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`devItems`, search `Human Resources & Admin`): Moved **Human Resources & Admin (`PK-HR-LV-01`)** into the **Development (`Draft • 4`)** drawer with `badge: 'Draft'` and role-filtered `subItems` (`TERMINAL`, `REGISTER`, `DIRECTORY`, `LEAVE`, `LAB`, `PAYROLL`, `SHIFTS`) without modifying `HRSuiteView.tsx` or any underlying HR data models.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-03: Remove Equipment Calibration From Sidebar & QA Tabs (`PortalSidebar.tsx`, `PortalApp.tsx`, `QAView.tsx`, `portalAuth.ts`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx`, `src/portal/PortalApp.tsx`, `src/portal/utils/portalAuth.ts`: Removed Equipment Calibration menu entry, `CalibrationView` route, and `ALL_PORTAL_MODULES` toggle while keeping `PortalTab` backwards-compatible for stored state.
-    - `src/portal/views/QAView.tsx` (`activeSubTab`, `CALIBRATION`): Removed Calibration tab button, `CalibrationView` section, and unused imports cleanly while preserving `CalibrationView.tsx` & store data for future re-enabling.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.

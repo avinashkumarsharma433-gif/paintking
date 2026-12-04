@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { JobCard, FinalQualityRelease, IPQCSlotObservation } from '../types/portalTypes';
 import {
@@ -131,6 +131,11 @@ export const OQCModal: React.FC<OQCModalProps> = ({
   );
 
   const [createdRelease, setCreatedRelease] = useState<FinalQualityRelease | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    scrollBodyRef.current?.scrollTo({ top: 0 });
+  }, [currentStep]);
 
   // Lock background scroll while modal is open
   useEffect(() => {
@@ -433,79 +438,68 @@ export const OQCModal: React.FC<OQCModalProps> = ({
             </div>
           </>
         ) : (
-          /* VIEW 2: FORM */
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            {/* Sticky Editorial Modal Header & Connected 2-Pill Stepper */}
-            <div className="shrink-0 bg-white border-b border-[#ececec] px-4 sm:px-6 pt-4 pb-3 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                      GATE 3 • PK-QA-OQC-001
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[10px] font-mono font-semibold">
-                      {woNo || jobCard?.jobCardNo || reportNo}
-                    </span>
-                    {partCode && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono">
-                        {partCode}
-                      </span>
-                    )}
-                  </div>
+          /* VIEW 2: FORM (STICKY [X] ONLY + SCROLLABLE HEADER & SCROLL-END FOOTER) */
+          <form onSubmit={handleSubmit} className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
+            {/* Sticky Floating Close Button Only */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Full-Height Scrollable Form Body */}
+            <div
+              ref={scrollBodyRef}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4"
+            >
+              {/* Non-Sticky Title & Connected 2-Pill Stepper */}
+              <div className="pb-3 border-b border-[#ececec] space-y-2.5 pr-10">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
                     Outgoing Quality Control (OQC)
                   </h2>
-                  <p className="text-[11px] text-[#777b86] truncate mt-0.5">
-                    {customer || 'Production Lot'} • {model || partDescription || 'Standard Finish'} • {color || activePlant}
-                  </p>
+                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
+                    {reportNo}
+                  </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-8 h-8 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                  title="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Connected 2-Pill Stepper */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
-                {[
-                  { num: 1 as const, label: 'Visual & ΔE' },
-                  { num: 2 as const, label: 'Lot & Sign-Off' }
-                ].map(s => {
-                  const isActive = currentStep === s.num;
-                  return (
-                    <button
-                      key={s.num}
-                      type="button"
-                      onClick={() => setCurrentStep(s.num)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
-                        isActive
-                          ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
-                          : 'text-[#777b86] hover:text-[#17191c]'
-                      }`}
-                    >
-                      <span
-                        className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                {/* Connected 2-Pill Stepper */}
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
+                  {[
+                    { num: 1 as const, label: 'Visual & ΔE' },
+                    { num: 2 as const, label: 'Lot & Sign-Off' }
+                  ].map(s => {
+                    const isActive = currentStep === s.num;
+                    return (
+                      <button
+                        key={s.num}
+                        type="button"
+                        onClick={() => setCurrentStep(s.num)}
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
                           isActive
-                            ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                            : 'bg-[#f2f2f3] text-[#777b86]'
+                            ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
+                            : 'text-[#777b86] hover:text-[#17191c]'
                         }`}
                       >
-                        {s.num}
-                      </span>
-                      <span className="truncate">{s.label}</span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                            isActive
+                              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                              : 'bg-[#f2f2f3] text-[#777b86]'
+                          }`}
+                        >
+                          {s.num}
+                        </span>
+                        <span className="truncate">{s.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {/* Dedicated Internal Scroll Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
               {/* STEP 1: VISUAL INSPECTION CHECKPOINTS & SPECTROMETER */}
               {currentStep === 1 && (
                 <div className="space-y-4 animate-in fade-in duration-150">
@@ -986,54 +980,53 @@ export const OQCModal: React.FC<OQCModalProps> = ({
                   </div>
                 </div>
               )}
-            </div>
+              {/* Inline Bottom Action Row (Visible once scrolled to end of section) */}
+              <div className="pt-3 border-t border-[#ececec] flex items-center justify-between gap-2">
+                <div>
+                  {currentStep === 2 ? (
+                    <button
+                      key="oqc-back-btn"
+                      type="button"
+                      onClick={() => setCurrentStep(1)}
+                      className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Back: Visual</span>
+                    </button>
+                  ) : (
+                    <button
+                      key="oqc-cancel-btn"
+                      type="button"
+                      onClick={onClose}
+                      className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
 
-            {/* Sticky 1-Row Modal Footer */}
-            <div className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
-              <div>
-                {currentStep === 2 ? (
-                  <button
-                    key="oqc-back-btn"
-                    type="button"
-                    onClick={() => setCurrentStep(1)}
-                    className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back: Visual</span>
-                  </button>
-                ) : (
-                  <button
-                    key="oqc-cancel-btn"
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                )}
-              </div>
-
-              <div>
-                {currentStep === 1 ? (
-                  <button
-                    key="oqc-next-btn"
-                    type="button"
-                    onClick={() => setCurrentStep(2)}
-                    className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                  >
-                    <span>Next: Lot &amp; Sign-Off</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    key="oqc-submit-btn"
-                    type="submit"
-                    className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span>Generate OQC Report</span>
-                  </button>
-                )}
+                <div>
+                  {currentStep === 1 ? (
+                    <button
+                      key="oqc-next-btn"
+                      type="button"
+                      onClick={() => setCurrentStep(2)}
+                      className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                    >
+                      <span>Next: Lot &amp; Sign-Off</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      key="oqc-submit-btn"
+                      type="submit"
+                      className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
+                      <span>Generate OQC Report</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </form>

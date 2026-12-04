@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { JobCard, IPQCRecord, IPQCTimeSlotKey, IPQCSlotObservation } from '../types/portalTypes';
 import {
@@ -205,6 +205,17 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   const [manualSlotLabel, setManualSlotLabel] = useState<string>('');
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    scrollBodyRef.current?.scrollTo({ top: 0 });
+  }, [currentStep]);
+
+  useEffect(() => {
+    if (uploadError) {
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [uploadError]);
 
   // Determine linked FPA across Job Card, WO, or Customer + Part lot family
   const activeFpa = React.useMemo(() => {
@@ -659,88 +670,77 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
             </div>
           </>
         ) : (
-          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-            {/* Sticky Editorial Modal Header & Connected 2-Pill Stepper */}
-            <div className="shrink-0 bg-white border-b border-[#ececec] px-4 sm:px-6 pt-4 pb-3 space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider">
-                      GATE 2 • {docNo}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] text-[10px] font-mono font-semibold">
-                      {woNo || jobCard?.jobCardNo}
-                    </span>
-                    {partCode && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono">
-                        {partCode}
-                      </span>
-                    )}
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border inline-flex items-center gap-1 ${
-                      enforcedSubmissionMode === 'PHOTO_UPLOAD'
-                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        : 'bg-[#fafafb] text-[#17191c] border-[#dcdfe4]'
-                    }`}>
-                      <Lock className="w-2.5 h-2.5 text-[#c09748]" />
-                      {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? 'Photo Mode (From FPA)' : 'Software Mode Enforced'}
-                    </span>
-                  </div>
+          <form onSubmit={handleSubmit} className="relative flex flex-col flex-1 min-h-0 overflow-hidden">
+            {/* Sticky Floating Close Button Only */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="absolute top-3 right-3 sm:top-4 sm:right-5 z-20 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] shadow-xs flex items-center justify-center cursor-pointer transition active:scale-95"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Full-Height Scrollable Form Body */}
+            <div
+              ref={scrollBodyRef}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4"
+            >
+              {/* Non-Sticky Title & Connected 2-Pill Stepper */}
+              <div className="pb-3 border-b border-[#ececec] space-y-2.5 pr-10">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-lg sm:text-xl font-serif text-[#17191c] font-normal tracking-tight truncate">
                     In-Process Quality Control (IPQC)
                   </h2>
-                  <p className="text-[11px] text-[#777b86] truncate mt-0.5">
-                    {customer || 'Production Batch'} • {color || 'Standard Finish'} • {activePlant}
-                  </p>
+                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-wider shrink-0">
+                    {docNo}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border inline-flex items-center gap-1 shrink-0 ${
+                    enforcedSubmissionMode === 'PHOTO_UPLOAD'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                      : 'bg-[#fafafb] text-[#17191c] border-[#dcdfe4]'
+                  }`}>
+                    <Lock className="w-2.5 h-2.5 text-[#c09748]" />
+                    {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? 'Photo Mode' : 'Software Mode'}
+                  </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="w-8 h-8 rounded-full bg-[#f4f4f6] hover:bg-[#ececee] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                  title="Close"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                {/* Connected 2-Pill Stepper (Software IPQC Mode Only) */}
+                {enforcedSubmissionMode === 'SOFTWARE_FORM' && (
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
+                    {[
+                      { num: 1 as const, label: 'Quality Checklist' },
+                      { num: 2 as const, label: 'QA Sign-Off' }
+                    ].map(s => {
+                      const isActive = currentStep === s.num;
+                      return (
+                        <button
+                          key={s.num}
+                          type="button"
+                          onClick={() => setCurrentStep(s.num)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
+                            isActive
+                              ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
+                              : 'text-[#777b86] hover:text-[#17191c]'
+                          }`}
+                        >
+                          <span
+                            className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                              isActive
+                                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                                : 'bg-[#f2f2f3] text-[#777b86]'
+                            }`}
+                          >
+                            {s.num}
+                          </span>
+                          <span className="truncate">{s.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* Connected 2-Pill Stepper (Software IPQC Mode Only) */}
-              {enforcedSubmissionMode === 'SOFTWARE_FORM' && (
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
-                {[
-                  { num: 1 as const, label: 'Quality Checklist' },
-                  { num: 2 as const, label: 'QA Sign-Off' }
-                ].map(s => {
-                  const isActive = currentStep === s.num;
-                  return (
-                    <button
-                      key={s.num}
-                      type="button"
-                      onClick={() => setCurrentStep(s.num)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-2 ${
-                        isActive
-                          ? 'bg-white text-[#17191c] border border-[#ececec] shadow-2xs'
-                          : 'text-[#777b86] hover:text-[#17191c]'
-                      }`}
-                    >
-                      <span
-                        className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
-                          isActive
-                            ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                            : 'bg-[#f2f2f3] text-[#777b86]'
-                        }`}
-                      >
-                        {s.num}
-                      </span>
-                      <span className="truncate">{s.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              )}
-            </div>
-
-            {/* Dedicated Internal Scroll Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
               {uploadError && (
                 <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1182,85 +1182,84 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
               )}
                 </>
               )}
-            </div>
+              {/* Inline Bottom Action Row (Visible once scrolled to end of section) */}
+              <div className="pt-3 border-t border-[#ececec] flex items-center justify-between gap-2">
+                {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? (
+                  <>
+                    <button
+                      key="ipqc-photo-cancel-btn"
+                      type="button"
+                      onClick={onClose}
+                      className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      key="ipqc-photo-submit-btn"
+                      type="submit"
+                      disabled={isCompressingPhoto || !ipqcPhotoUrl}
+                      className={`px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 ${
+                        isCompressingPhoto || !ipqcPhotoUrl
+                          ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
+                          : manualIpqcResult === 'Pass'
+                          ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
+                          : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{manualIpqcResult === 'Pass' ? 'Save Photo IPQC (Pass)' : 'Save Photo IPQC (Hold)'}</span>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      {currentStep === 2 ? (
+                        <button
+                          key="ipqc-back-btn"
+                          type="button"
+                          onClick={() => setCurrentStep(1)}
+                          className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>Back: Checklist</span>
+                        </button>
+                      ) : (
+                        <button
+                          key="ipqc-cancel-btn"
+                          type="button"
+                          onClick={onClose}
+                          className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
 
-            {/* Sticky 1-Row Modal Footer */}
-            <div className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
-              {enforcedSubmissionMode === 'PHOTO_UPLOAD' ? (
-                <>
-                  <button
-                    key="ipqc-photo-cancel-btn"
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    key="ipqc-photo-submit-btn"
-                    type="submit"
-                    disabled={isCompressingPhoto || !ipqcPhotoUrl}
-                    className={`px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 ${
-                      isCompressingPhoto || !ipqcPhotoUrl
-                        ? 'bg-[#f2f2f3] text-[#979799] border-[#ececec] cursor-not-allowed'
-                        : manualIpqcResult === 'Pass'
-                        ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95'
-                        : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-200 cursor-pointer active:scale-95'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{manualIpqcResult === 'Pass' ? 'Save Photo IPQC (Pass)' : 'Save Photo IPQC (Hold)'}</span>
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div>
-                    {currentStep === 2 ? (
-                      <button
-                        key="ipqc-back-btn"
-                        type="button"
-                        onClick={() => setCurrentStep(1)}
-                        className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Back: Checklist</span>
-                      </button>
-                    ) : (
-                      <button
-                        key="ipqc-cancel-btn"
-                        type="button"
-                        onClick={onClose}
-                        className="px-4 py-2 rounded-full bg-white hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    )}
-                  </div>
-
-                  <div>
-                    {currentStep === 1 ? (
-                      <button
-                        key="ipqc-next-btn"
-                        type="button"
-                        onClick={() => setCurrentStep(2)}
-                        className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                      >
-                        <span>Next: QA Sign-Off</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <button
-                        key="ipqc-submit-btn"
-                        type="submit"
-                        className="px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Save IPQC Report</span>
-                      </button>
-                    )}
-                  </div>
-                </>
-              )}
+                    <div>
+                      {currentStep === 1 ? (
+                        <button
+                          key="ipqc-next-btn"
+                          type="button"
+                          onClick={() => setCurrentStep(2)}
+                          className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                        >
+                          <span>Next: QA Sign-Off</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          key="ipqc-submit-btn"
+                          type="submit"
+                          className="px-5 py-2 rounded-full font-semibold text-xs border shadow-2xs transition inline-flex items-center gap-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer active:scale-95"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Save IPQC Report</span>
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </form>
         )}

@@ -300,16 +300,16 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                 </div>
               )}
 
-              {/* Tablet & Desktop Standardized Table */}
-              <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+              {/* Unified Desktop & Mobile Standardized Table (Horizontal Scroll on Compact Screens) */}
+              <div className="border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
+                  <table className="w-full min-w-[560px] text-left text-xs border-collapse">
                     <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
                       <tr className="divide-x divide-[#ececec]">
                         {columns.map(col => (
                           <th
                             key={col.key}
-                            className={`py-2.5 px-3 ${ALIGN_CLASSES[col.align || 'left']} ${col.widthClass || ''}`}
+                            className={`py-2.5 px-3 whitespace-nowrap ${ALIGN_CLASSES[col.align || 'left']} ${col.widthClass || ''}`}
                           >
                             {col.label}
                           </th>
@@ -322,7 +322,7 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                           {columns.map(col => (
                             <td
                               key={col.key}
-                              className={`py-2.5 px-3 ${ALIGN_CLASSES[col.align || 'left']} ${col.mono ? 'font-mono' : ''} ${CELL_EMPHASIS_CLASSES[col.emphasis || 'default']}`}
+                              className={`py-2.5 px-3 ${col.widthClass ? 'whitespace-nowrap' : ''} ${ALIGN_CLASSES[col.align || 'left']} ${col.mono ? 'font-mono' : ''} ${CELL_EMPHASIS_CLASSES[col.emphasis || 'default']}`}
                             >
                               {row.cells[col.key] ?? '-'}
                             </td>
@@ -337,15 +337,15 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                             key={idx}
                             className={`divide-x divide-[#ececec] ${fr.highlighted ? 'bg-[#f2f2f3] font-bold' : 'font-semibold'}`}
                           >
-                            <td colSpan={summaryColSpan} className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
+                            <td colSpan={summaryColSpan} className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c] whitespace-nowrap">
                               {fr.label}
                             </td>
                             {columns.length >= 2 && (
-                              <td className="py-2.5 px-3 text-center font-mono text-xs text-[#17191c]">
+                              <td className="py-2.5 px-3 text-center font-mono text-xs text-[#17191c] whitespace-nowrap">
                                 {fr.qty ?? ''}
                               </td>
                             )}
-                            <td className="py-2.5 px-3 text-center text-xs text-[#777b86]">
+                            <td className="py-2.5 px-3 text-center text-xs text-[#777b86] whitespace-nowrap">
                               {fr.unit ?? ''}
                             </td>
                           </tr>
@@ -354,52 +354,6 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                     )}
                   </table>
                 </div>
-              </div>
-
-              {/* Mobile Unified Card Breakdown */}
-              <div className="sm:hidden border border-[#ececec] rounded-[16px] overflow-hidden bg-white divide-y divide-[#ececec]">
-                {rows.map((row, idx) => (
-                  <div
-                    key={row.id}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-semibold text-[#17191c] break-words">
-                        {row.mobileTitle ?? String(Object.values(row.cells)[1] ?? '')}
-                      </div>
-                      <div className="text-[10.5px] font-mono text-[#777b86]">
-                        #{idx + 1}{row.mobileSubcode ? ` • ${row.mobileSubcode}` : ''}
-                      </div>
-                    </div>
-                    {(row.mobileQty || row.mobileSubQty) && (
-                      <div className="shrink-0 text-right space-y-0.5 whitespace-nowrap">
-                        {row.mobileQty && (
-                          <div className="font-mono font-bold text-xs text-[#8a6521]">
-                            {row.mobileQty}
-                          </div>
-                        )}
-                        {row.mobileSubQty && (
-                          <div className="font-mono text-[10.5px] font-semibold text-[#17191c]">
-                            {row.mobileSubQty}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-                {footerSummaryRows.map((fr, idx) => (
-                  <div
-                    key={idx}
-                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-bold text-[#17191c] ${
-                      fr.highlighted ? 'bg-[#f2f2f3]' : 'bg-[#fafafb]'
-                    }`}
-                  >
-                    <span className="uppercase tracking-wider text-[10px]">{fr.label}</span>
-                    <span className="font-mono">
-                      {fr.qty ?? ''} {fr.unit ?? ''}
-                    </span>
-                  </div>
-                ))}
               </div>
             </div>
           )}
