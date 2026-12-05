@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Clock,
   Eye,
   Flag,
   Layers,
@@ -41,6 +42,8 @@ interface DashboardViewProps {
   onNavigateTab: (tab: PortalTab) => void;
 }
 
+type CockpitSubTab = 'PENDING_PRIORITY' | 'WORKING' | 'COMPLETED';
+
 interface DashboardStoreLotItem {
   grnNo: string;
   challanNo?: string;
@@ -53,6 +56,12 @@ interface DashboardStoreLotItem {
   totalInward: number;
   totalIssuedToFloor: number;
   balanceAvailable: number;
+  finishedQty: number;
+  oqcPassedQty: number;
+  packedQty: number;
+  dispatchedQty: number;
+  bucket: CockpitSubTab;
+  stageLabel: string;
   linkedJobCardNo?: string;
   priorityRecord?: PlantHeadPriorityAssignment;
   vehicleNo?: string;
@@ -100,12 +109,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     grnList = [],
     stockBatches = [],
     painterAssignments = [],
+    qualityReleases = [],
+    packingSlips = [],
     plantHeadPriorities = [],
     assignProductionPriority,
     currentUser,
     activePlant,
     isPlantDayClosed
   } = usePortalStore();
+
+  // Plant Head Cockpit Sub-Dashboard Tab (Pending Priority | Working | Completed)
+  const [activeSubTab, setActiveSubTab] = useState<CockpitSubTab>('PENDING_PRIORITY');
 
   // Plant Head Store Priority Scheduling State
   const [showPriorityModal, setShowPriorityModal] = useState<boolean>(false);
@@ -222,6 +236,85 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
               p.partCode.toLowerCase().trim() === partCode.toLowerCase().trim())
         );
 
+        const masterJcNo = priority?.linkedJobCardNo || linkedMasterCard?.jobCardNo;
+        const openChildCardsCount = masterJcNo
+          ? plantJobCards.filter(
+              jc =>
+                jc.parentJobCardId === masterJcNo &&
+                jc.status !== 'Completed' &&
+                jc.status !== 'Closed'
+            ).length
+          : 0;
+
+        const jcOqcReleases = masterJcNo
+          ? qualityReleases.filter(r => r.jobCardNo === masterJcNo)
+          : [];
+        const oqcPassedQty = jcOqcReleases.reduce((sum, r) => sum + Number(r.passedQty || 0), 0);
+
+        const jcPackingSlips = masterJcNo
+          ? packingSlips.filter(s => s.jobCardNo === masterJcNo)
+          : [];
+        const packedQty = jcPackingSlips.reduce(
+          (sum, s) => sum + Number(s.packedOkQty ?? s.packedQty ?? 0),
+          0
+        );
+        const dispatchedQty = jcPackingSlips.reduce(
+          (sum, s) => sum + Number(s.dispatchedQty || 0),
+          0
+        );
+
+        const jcGoodQty = Number(linkedMasterCard?.goodQty || 0);
+        const jcRejRetQty =
+          Number(linkedMasterCard?.rejectQty || 0) +
+          Number(linkedMasterCard?.returnRejectionQty || 0);
+        const finishedQty = Math.min(
+          totalInward,
+          Math.max(oqcPassedQty, packedQty, jcGoodQty) + jcRejRetQty
+        );
+
+        const hasPriorityOrJc = Boolean(priority || linkedMasterCard);
+        const hasFullInwardFinished =
+          totalInward > 0 &&
+          balanceAvailable <= 0 &&
+          finishedQty >= totalInward &&
+          openChildCardsCount === 0;
+        const isCompletionMarked =
+          priority?.status === 'Completed' ||
+          linkedMasterCard?.status === 'Completed' ||
+          linkedMasterCard?.status === 'Closed' ||
+          oqcPassedQty + jcRejRetQty >= totalInward ||
+          packedQty + jcRejRetQty >= totalInward;
+
+        const bucket: CockpitSubTab = !hasPriorityOrJc
+          ? 'PENDING_PRIORITY'
+          : hasFullInwardFinished && isCompletionMarked
+            ? 'COMPLETED'
+            : 'WORKING';
+
+        let stageLabel = 'Awaiting Priority';
+        if (bucket === 'COMPLETED') {
+          stageLabel =
+            dispatchedQty >= totalInward && totalInward > 0
+              ? 'Fully Dispatched'
+              : packedQty > 0
+                ? 'Packed & Cleared'
+                : 'Production Complete';
+        } else if (bucket === 'WORKING') {
+          if (priority?.priorityLevel === 'HOLD') {
+            stageLabel = 'On Hold';
+          } else if (balanceAvailable > 0 && finishedQty > 0) {
+            stageLabel = 'Partial Running';
+          } else if (packedQty > 0 || oqcPassedQty > 0) {
+            stageLabel = 'QA / Packing';
+          } else if (linkedMasterCard && (linkedMasterCard.sprayedQty > 0 || linkedMasterCard.goodQty > 0)) {
+            stageLabel = 'In Production';
+          } else if (linkedMasterCard) {
+            stageLabel = 'Job Card Active';
+          } else {
+            stageLabel = 'Priority Assigned';
+          }
+        }
+
         return {
           grnNo: grn.grnNo,
           challanNo: grn.invoiceChallanNo,
@@ -234,13 +327,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           totalInward,
           totalIssuedToFloor,
           balanceAvailable,
-          linkedJobCardNo: priority?.linkedJobCardNo || linkedMasterCard?.jobCardNo,
+          finishedQty,
+          oqcPassedQty,
+          packedQty,
+          dispatchedQty,
+          bucket,
+          stageLabel,
+          linkedJobCardNo: masterJcNo,
           priorityRecord: priority,
           vehicleNo: grn.vehicleNo,
           plant: grn.plant
         };
       });
-  }, [plantGrnList, plantJobCards, stockBatches, painterAssignments, plantPriorities]);
+  }, [
+    plantGrnList,
+    plantJobCards,
+    stockBatches,
+    painterAssignments,
+    qualityReleases,
+    packingSlips,
+    plantPriorities
+  ]);
+
+  const bucketCounts = useMemo(() => {
+    return storeStockItems.reduce(
+      (acc, item) => {
+        acc[item.bucket] += 1;
+        return acc;
+      },
+      { PENDING_PRIORITY: 0, WORKING: 0, COMPLETED: 0 }
+    );
+  }, [storeStockItems]);
 
   const partyOptions = useMemo(() => {
     return Array.from(new Set(storeStockItems.map(item => item.customer).filter(Boolean))).sort();
@@ -269,8 +386,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
   };
 
   const filteredStoreStockItems = useMemo(() => {
-    return storeStockItems.filter(item => matchesLotFilters(item, listFilters, prioritySearch));
-  }, [storeStockItems, listFilters, prioritySearch]);
+    return storeStockItems.filter(
+      item => item.bucket === activeSubTab && matchesLotFilters(item, listFilters, prioritySearch)
+    );
+  }, [storeStockItems, activeSubTab, listFilters, prioritySearch]);
+
+  const activeTabTotalCount = bucketCounts[activeSubTab];
 
   const activeFilterCount = countActiveFilters(listFilters);
 
@@ -369,15 +490,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
       {/* 2. Unified Store Material Priority Container */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+        {/* Sub-Dashboard Pill Tabs: Pending Priority | Working | Completed */}
+        <div className="px-3 sm:px-4 pt-3 pb-2.5 border-b border-[#ececec] bg-[#fafafb] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
+          {(
+            [
+              {
+                id: 'PENDING_PRIORITY' as CockpitSubTab,
+                label: 'Pending Priority',
+                count: bucketCounts.PENDING_PRIORITY,
+                icon: Clock
+              },
+              {
+                id: 'WORKING' as CockpitSubTab,
+                label: 'Working',
+                count: bucketCounts.WORKING,
+                icon: Zap
+              },
+              {
+                id: 'COMPLETED' as CockpitSubTab,
+                label: 'Completed',
+                count: bucketCounts.COMPLETED,
+                icon: CheckCircle2
+              }
+            ] as const
+          ).map(tab => {
+            const Icon = tab.icon;
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 border active:scale-95 ${
+                  isActive
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                    : 'bg-white text-[#777b86] hover:text-[#17191c] border-[#ececec]'
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#c09748]' : 'text-[#979799]'}`} />
+                <span>{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                    isActive ? 'bg-white text-[#8a6521] border border-[#f4e5be]' : 'bg-[#f2f2f3] text-[#777b86]'
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Toolbar: Serif Count + Search + Filters */}
         <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
           <div className="hidden md:flex items-center gap-2 shrink-0">
             <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
-              {filteredStoreStockItems.length} Store Priority Lots
+              {filteredStoreStockItems.length}{' '}
+              {activeSubTab === 'PENDING_PRIORITY'
+                ? 'Pending Priority Lots'
+                : activeSubTab === 'WORKING'
+                  ? 'Working Lots'
+                  : 'Completed Lots'}
             </span>
             {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
               <span className="text-[11px] font-mono text-[#777b86]">
-                of {storeStockItems.length}
+                of {activeTabTotalCount}
               </span>
             )}
           </div>
@@ -435,7 +612,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           {filteredStoreStockItems.length === 0 ? (
             <div className="p-8 text-center space-y-2">
               <p className="text-xs text-[#777b86]">
-                No IQC-cleared Customer lots match the current filter.
+                {activeFilterCount > 0 || prioritySearch.trim() !== ''
+                  ? 'No Store lots match the current filter in this tab.'
+                  : activeSubTab === 'PENDING_PRIORITY'
+                    ? 'All IQC-cleared lots already have Production Priority set.'
+                    : activeSubTab === 'WORKING'
+                      ? 'No lots are currently running in Working stage.'
+                      : 'No fully completed lots yet (partial lots stay in Working until 100% finish).'}
               </p>
               {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
                 <button
@@ -460,8 +643,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                       <th className="py-2.5 px-3 w-[24%]">GRN &amp; PRIORITY</th>
                       <th className="py-2.5 px-2.5 w-[12%]">REC. DATE</th>
                       <th className="py-2.5 px-3 w-[26%]">CUSTOMER</th>
-                      <th className="py-2.5 px-2.5 w-[13%] text-right">BALANCE QTY</th>
-                      <th className="py-2.5 px-3 w-[25%] text-right">ACTION</th>
+                      <th className="py-2.5 px-2.5 w-[15%] text-right">
+                        {activeSubTab === 'PENDING_PRIORITY'
+                          ? 'STORE QTY'
+                          : activeSubTab === 'WORKING'
+                            ? 'PROGRESS / BAL'
+                            : 'COMPLETED QTY'}
+                      </th>
+                      <th className="py-2.5 px-3 w-[23%] text-right">ACTION</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -503,7 +692,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                             {item.customer}
                           </td>
                           <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
-                            {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
+                            {activeSubTab === 'WORKING' ? (
+                              <div className="leading-tight">
+                                <div>
+                                  <span className="text-[#8a6521]">{item.finishedQty.toLocaleString('en-IN')}</span> /{' '}
+                                  {item.totalInward.toLocaleString('en-IN')} {item.uom}
+                                </div>
+                                <div className="text-[10px] font-normal text-[#777b86]">
+                                  Bal: {item.balanceAvailable.toLocaleString('en-IN')} • {item.stageLabel}
+                                </div>
+                              </div>
+                            ) : activeSubTab === 'COMPLETED' ? (
+                              <div className="leading-tight">
+                                <div className="text-[#8a6521]">
+                                  {item.totalInward.toLocaleString('en-IN')} / {item.totalInward.toLocaleString('en-IN')} {item.uom}
+                                </div>
+                                <div className="text-[10px] font-normal text-[#777b86]">{item.stageLabel}</div>
+                              </div>
+                            ) : (
+                              <span>
+                                {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-1.5">
@@ -516,18 +726,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                                 <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                 <span className="hidden xl:inline">Details</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPriorityModal(item)}
-                                className={`px-2.5 lg:px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 border ${
-                                  prio
-                                    ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                                    : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                                }`}
-                              >
-                                <Flag className="w-3 h-3 text-[#c09748]" />
-                                <span>{prio ? 'Edit Priority' : 'Set Priority'}</span>
-                              </button>
+                              {activeSubTab !== 'COMPLETED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenPriorityModal(item)}
+                                  className={`px-2.5 lg:px-3 py-1.5 rounded-full text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 border ${
+                                    prio
+                                      ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                                      : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                                  }`}
+                                >
+                                  <Flag className="w-3 h-3 text-[#c09748]" />
+                                  <span>{prio ? 'Edit Priority' : 'Set Priority'}</span>
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -575,13 +787,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-[#17191c] truncate">{item.customer}</span>
                         <span className="font-mono font-bold text-[#17191c] shrink-0">
-                          {item.balanceAvailable.toLocaleString('en-IN')} {item.uom}
+                          {activeSubTab === 'PENDING_PRIORITY'
+                            ? `${item.balanceAvailable.toLocaleString('en-IN')} ${item.uom}`
+                            : `${item.finishedQty.toLocaleString('en-IN')} / ${item.totalInward.toLocaleString('en-IN')} ${item.uom}`}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ececec]">
                         <span className="text-[11px] font-mono text-[#8a6521] truncate">
-                          {item.partCode}
+                          {activeSubTab === 'PENDING_PRIORITY'
+                            ? item.partCode
+                            : `${item.partCode} • ${item.stageLabel}`}
                         </span>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
@@ -592,18 +808,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                             <Eye className="w-3 h-3 text-[#c09748]" />
                             <span>Details</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPriorityModal(item)}
-                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 border active:scale-95 transition ${
-                              prio
-                                ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                                : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                            }`}
-                          >
-                            <Flag className="w-3 h-3 text-[#c09748]" />
-                            <span>{prio ? 'Edit' : 'Set'}</span>
-                          </button>
+                          {activeSubTab !== 'COMPLETED' && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPriorityModal(item)}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 border active:scale-95 transition ${
+                                prio
+                                  ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+                                  : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                              }`}
+                            >
+                              <Flag className="w-3 h-3 text-[#c09748]" />
+                              <span>{prio ? 'Edit' : 'Set'}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -628,7 +846,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         dateLabel="GRN Received Date"
         statusLabel="Priority Queue"
         statusOptions={PRIORITY_FILTER_OPTIONS}
-        getMatchCount={draft => storeStockItems.filter(item => matchesLotFilters(item, draft, prioritySearch)).length}
+        getMatchCount={draft =>
+          storeStockItems.filter(
+            item => item.bucket === activeSubTab && matchesLotFilters(item, draft, prioritySearch)
+          ).length
+        }
       />
 
       {/* Lot Details Inspection Modal (Canonical RecordDetailsModal) */}
@@ -676,6 +898,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
               mono: true,
               tone: inspectingLot.balanceAvailable > 0 ? 'emerald' : 'default'
             },
+            {
+              label: 'Finished Progress',
+              value: `${inspectingLot.finishedQty.toLocaleString('en-IN')} / ${inspectingLot.totalInward.toLocaleString('en-IN')} ${inspectingLot.uom}`,
+              mono: true,
+              tone: inspectingLot.bucket === 'COMPLETED' ? 'emerald' : 'gold'
+            },
+            { label: 'Current Stage', value: inspectingLot.stageLabel },
             { label: 'Linked Master Job Card', value: inspectingLot.linkedJobCardNo || 'Unlaunched', mono: true },
             ...(inspectingLot.priorityRecord
               ? [
@@ -700,18 +929,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
             inspectingLot.priorityRecord?.plantHeadRemarks ||
             'No production floor directive recorded for this store lot yet.'
           }
-          actions={[
-            {
-              label: inspectingLot.priorityRecord ? 'Edit Priority' : 'Set Priority',
-              icon: <Flag className="w-3.5 h-3.5" />,
-              variant: 'gold',
-              onClick: () => {
-                const targetLot = inspectingLot;
-                setInspectingLot(null);
-                handleOpenPriorityModal(targetLot);
-              }
-            }
-          ]}
+          actions={
+            inspectingLot.bucket === 'COMPLETED'
+              ? []
+              : [
+                  {
+                    label: inspectingLot.priorityRecord ? 'Edit Priority' : 'Set Priority',
+                    icon: <Flag className="w-3.5 h-3.5" />,
+                    variant: 'gold',
+                    onClick: () => {
+                      const targetLot = inspectingLot;
+                      setInspectingLot(null);
+                      handleOpenPriorityModal(targetLot);
+                    }
+                  }
+                ]
+          }
         />
       )}
 

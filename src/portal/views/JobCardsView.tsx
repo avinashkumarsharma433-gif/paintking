@@ -78,6 +78,8 @@ export const JobCardsView: React.FC = () => {
     universalJobs, 
     grnList,
     stockBatches,
+    qualityReleases = [],
+    packingSlips = [],
     fpaRecords,
     ipqcRecords,
     updateJobCardSprayed, 
@@ -200,6 +202,8 @@ export const JobCardsView: React.FC = () => {
     setActiveSubTab(tab);
   };
   const [fleetSubTab, setFleetSubTab] = useState<'BOOTHS' | 'PAINTERS'>('BOOTHS');
+  const [prioritySubTab, setPrioritySubTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
+  const [requisitionSubTab, setRequisitionSubTab] = useState<'REQUESTED' | 'FULFILLED'>('REQUESTED');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<JobCardsTabKey, ListFilterState>>({
@@ -929,20 +933,6 @@ export const JobCardsView: React.FC = () => {
     );
   };
 
-  const filteredPriorityOrders = useMemo(() => {
-    return plantHeadPriorities
-      .filter(prio => matchesPriorityFilters(prio, filtersByTab.PRIORITY_QUEUE, searchQuery))
-      .sort((a, b) => {
-        const weight: Record<string, number> = { P1_URGENT: 1, P2_HIGH: 2, P3_NORMAL: 3, HOLD: 4 };
-        return (weight[a.priorityLevel] || 9) - (weight[b.priorityLevel] || 9);
-      });
-  }, [plantHeadPriorities, filtersByTab.PRIORITY_QUEUE, searchQuery, activePlant]);
-
-  const filteredMaterialRequisitions = useMemo(
-    () => materialRequisitions.filter(req => matchesRequisitionFilters(req, filtersByTab.REQUISITIONS, searchQuery)),
-    [materialRequisitions, filtersByTab.REQUISITIONS, searchQuery, activePlant]
-  );
-
   const displayedBooths = useMemo(
     () => filteredBooths.filter(b => matchesBoothFilters(b, filtersByTab.BOOTH_FLEET, searchQuery)),
     [filteredBooths, filtersByTab.BOOTH_FLEET, searchQuery, activePlant]
@@ -1062,12 +1052,125 @@ export const JobCardsView: React.FC = () => {
     };
   };
 
+  const isPriorityOrderCompleted = (prio: PlantHeadPriorityAssignment): boolean => {
+    const { masterCard, totalLotQty, completedOkQty } = resolvePriorityMeta(prio);
+    if (totalLotQty <= 0) return false;
+
+    const prioGrnNo = (prio.grnNo || masterCard?.sourceGrnNo || '').trim();
+    const grnBatches = prioGrnNo
+      ? stockBatches.filter(b => b.grnNo === prioGrnNo && b.category === 'PARTY_MATERIAL')
+      : [];
+    const storeBalance = grnBatches.reduce((sum, b) => sum + Number(b.balanceQty || 0), 0);
+    if (grnBatches.length > 0 && storeBalance > 0) return false;
+
+    const masterJcNo = masterCard?.jobCardNo;
+    const openChildrenCount = masterJcNo
+      ? jobCards.filter(
+          jc =>
+            jc.parentJobCardId === masterJcNo &&
+            jc.status !== 'Completed' &&
+            jc.status !== 'Closed'
+        ).length
+      : 0;
+    if (openChildrenCount > 0) return false;
+
+    const oqcPassed = masterJcNo
+      ? qualityReleases.filter(r => r.jobCardNo === masterJcNo).reduce((s, r) => s + Number(r.passedQty || 0), 0)
+      : 0;
+    const packedOk = masterJcNo
+      ? packingSlips.filter(s => s.jobCardNo === masterJcNo).reduce((s, x) => s + Number(x.packedOkQty ?? x.packedQty ?? 0), 0)
+      : 0;
+    const rejRet = Number(masterCard?.rejectQty || 0) + Number(masterCard?.returnRejectionQty || 0);
+    const accountedQty = Math.max(oqcPassed, packedOk, completedOkQty) + rejRet;
+    if (accountedQty < totalLotQty) return false;
+
+    return Boolean(
+      prio.status === 'Completed' ||
+        masterCard?.status === 'Completed' ||
+        masterCard?.status === 'Closed' ||
+        oqcPassed + rejRet >= totalLotQty ||
+        packedOk + rejRet >= totalLotQty
+    );
+  };
+
+  const isRequisitionFulfilled = (req: MaterialRequisitionNote): boolean => {
+    return req.status === 'Received by Production';
+  };
+
+  const prioritySubTabCounts = useMemo(() => {
+    return plantPriorityOrders.reduce(
+      (acc, prio) => {
+        if (isPriorityOrderCompleted(prio)) acc.COMPLETED += 1;
+        else acc.PENDING += 1;
+        return acc;
+      },
+      { PENDING: 0, COMPLETED: 0 }
+    );
+  }, [plantPriorityOrders, jobCards, stockBatches, painterAssignments, qualityReleases, packingSlips, grnList]);
+
+  const requisitionSubTabCounts = useMemo(() => {
+    return plantMaterialRequisitions.reduce(
+      (acc, req) => {
+        if (req.status === 'Cancelled') return acc;
+        if (isRequisitionFulfilled(req)) acc.FULFILLED += 1;
+        else acc.REQUESTED += 1;
+        return acc;
+      },
+      { REQUESTED: 0, FULFILLED: 0 }
+    );
+  }, [plantMaterialRequisitions]);
+
+  const filteredPriorityOrders = useMemo(() => {
+    return plantPriorityOrders
+      .filter(prio => {
+        const done = isPriorityOrderCompleted(prio);
+        if (prioritySubTab === 'COMPLETED' ? !done : done) return false;
+        return matchesPriorityFilters(prio, filtersByTab.PRIORITY_QUEUE, searchQuery);
+      })
+      .sort((a, b) => {
+        const weight: Record<string, number> = { P1_URGENT: 1, P2_HIGH: 2, P3_NORMAL: 3, HOLD: 4 };
+        return (weight[a.priorityLevel] || 9) - (weight[b.priorityLevel] || 9);
+      });
+  }, [
+    plantPriorityOrders,
+    prioritySubTab,
+    filtersByTab.PRIORITY_QUEUE,
+    searchQuery,
+    activePlant,
+    jobCards,
+    stockBatches,
+    painterAssignments,
+    qualityReleases,
+    packingSlips,
+    grnList
+  ]);
+
+  const filteredMaterialRequisitions = useMemo(
+    () =>
+      plantMaterialRequisitions.filter(req => {
+        if (req.status === 'Cancelled') return false;
+        const done = isRequisitionFulfilled(req);
+        if (requisitionSubTab === 'FULFILLED' ? !done : done) return false;
+        return matchesRequisitionFilters(req, filtersByTab.REQUISITIONS, searchQuery);
+      }),
+    [plantMaterialRequisitions, requisitionSubTab, filtersByTab.REQUISITIONS, searchQuery, activePlant]
+  );
+
   const getDraftMatchCount = (draft: ListFilterState): number => {
     if (activeTab === 'PRIORITY_QUEUE') {
-      return plantHeadPriorities.filter(p => matchesPriorityFilters(p, draft, searchQuery)).length;
+      return plantPriorityOrders.filter(p => {
+        const done = isPriorityOrderCompleted(p);
+        if (prioritySubTab === 'COMPLETED' ? !done : done) return false;
+        return matchesPriorityFilters(p, draft, searchQuery);
+      }).length;
     }
     if (activeTab === 'REQUISITIONS') {
-      return materialRequisitions.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
+      return plantMaterialRequisitions.filter(r => {
+        if (r.status === 'Cancelled') return false;
+        const done = isRequisitionFulfilled(r);
+        if (requisitionSubTab === 'FULFILLED' ? !done : done) return false;
+        return matchesRequisitionFilters(r, draft, searchQuery);
+      }).length;
     }
     if (fleetSubTab === 'PAINTERS') {
       return filteredPainters.filter(p => matchesPainterFilters(p, draft, searchQuery)).length;
@@ -1150,14 +1253,18 @@ export const JobCardsView: React.FC = () => {
 
   const getTabTitleSummary = () => {
     if (activeTab === 'PRIORITY_QUEUE') {
-      return filteredPriorityOrders.length === plantPriorityOrders.length
-        ? `${plantPriorityOrders.length} Priority Order${plantPriorityOrders.length === 1 ? '' : 's'}`
-        : `${filteredPriorityOrders.length} of ${plantPriorityOrders.length} Orders`;
+      const subTotal = prioritySubTabCounts[prioritySubTab];
+      const subLabel = prioritySubTab === 'PENDING' ? 'Pending Job' : 'Completed Job';
+      return filteredPriorityOrders.length === subTotal
+        ? `${subTotal} ${subLabel}${subTotal === 1 ? '' : 's'}`
+        : `${filteredPriorityOrders.length} of ${subTotal} ${subLabel}s`;
     }
     if (activeTab === 'REQUISITIONS') {
-      return filteredMaterialRequisitions.length === plantMaterialRequisitions.length
-        ? `${plantMaterialRequisitions.length} Floor Demand${plantMaterialRequisitions.length === 1 ? '' : 's'}`
-        : `${filteredMaterialRequisitions.length} of ${plantMaterialRequisitions.length} Demands`;
+      const subTotal = requisitionSubTabCounts[requisitionSubTab];
+      const subLabel = requisitionSubTab === 'REQUESTED' ? 'Requested Demand' : 'Fulfilled Demand';
+      return filteredMaterialRequisitions.length === subTotal
+        ? `${subTotal} ${subLabel}${subTotal === 1 ? '' : 's'}`
+        : `${filteredMaterialRequisitions.length} of ${subTotal} ${subLabel}s`;
     }
     if (fleetSubTab === 'PAINTERS') {
       return displayedPainters.length === filteredPainters.length
@@ -1505,11 +1612,65 @@ export const JobCardsView: React.FC = () => {
       {/* ====================================================================== */}
       {activeTab === 'PRIORITY_QUEUE' ? (
         <div className="p-3 sm:p-4 space-y-3">
+          {/* Inner Switcher: Pending vs Completed Master Job Cards */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
+            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setPrioritySubTab('PENDING')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  prioritySubTab === 'PENDING'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <Clock className={`w-3.5 h-3.5 ${prioritySubTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Pending</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  prioritySubTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                }`}>
+                  {prioritySubTabCounts.PENDING}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrioritySubTab('COMPLETED')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  prioritySubTab === 'COMPLETED'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <CheckCircle2 className={`w-3.5 h-3.5 ${prioritySubTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Completed</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  prioritySubTab === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                }`}>
+                  {prioritySubTabCounts.COMPLETED}
+                </span>
+              </button>
+            </div>
+
+            <span className="text-[11px] font-mono text-[#777b86]">
+              {prioritySubTab === 'PENDING'
+                ? `${prioritySubTabCounts.PENDING} active • ${prioritySubTabCounts.COMPLETED} completed`
+                : `${prioritySubTabCounts.COMPLETED} 100% finished lots`}
+            </span>
+          </div>
+
           {filteredPriorityOrders.length === 0 ? (
             <div className="p-8 text-center text-[#777b86] space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
               <Flag className="w-8 h-8 text-[#979799] mx-auto" />
-              <p className="font-serif text-base text-[#17191c]">No Priority Orders Found</p>
-              <p className="text-xs">No orders matching the current filter or search criteria.</p>
+              <p className="font-serif text-base text-[#17191c]">
+                {prioritySubTab === 'PENDING' ? 'No Pending Job Cards' : 'No Completed Job Cards Yet'}
+              </p>
+              <p className="text-xs">
+                {searchQuery.trim() || activeFilterCount > 0
+                  ? 'No orders matching the current filter or search criteria.'
+                  : prioritySubTab === 'PENDING'
+                    ? 'All prioritized jobs are finished or awaiting new Plant Head priorities.'
+                    : 'Partial runs stay in Pending until 100% of inward quantity completes.'}
+              </p>
               {(searchQuery.trim() || activeFilterCount > 0) && (
                 <button
                   type="button"
@@ -1749,11 +1910,65 @@ export const JobCardsView: React.FC = () => {
         </div>
       ) : activeTab === 'REQUISITIONS' ? (
         <div className="p-3 sm:p-4 space-y-3">
+          {/* Inner Switcher: Requested vs Fulfilled Store Demands */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
+            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setRequisitionSubTab('REQUESTED')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  requisitionSubTab === 'REQUESTED'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <Clock className={`w-3.5 h-3.5 ${requisitionSubTab === 'REQUESTED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Requested</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  requisitionSubTab === 'REQUESTED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                }`}>
+                  {requisitionSubTabCounts.REQUESTED}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRequisitionSubTab('FULFILLED')}
+                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  requisitionSubTab === 'FULFILLED'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                }`}
+              >
+                <PackageCheck className={`w-3.5 h-3.5 ${requisitionSubTab === 'FULFILLED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                <span>Fulfilled</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                  requisitionSubTab === 'FULFILLED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                }`}>
+                  {requisitionSubTabCounts.FULFILLED}
+                </span>
+              </button>
+            </div>
+
+            <span className="text-[11px] font-mono text-[#777b86]">
+              {requisitionSubTab === 'REQUESTED'
+                ? `${requisitionSubTabCounts.REQUESTED} pending issue / receipt • ${requisitionSubTabCounts.FULFILLED} fulfilled`
+                : `${requisitionSubTabCounts.FULFILLED} received by production`}
+            </span>
+          </div>
+
           {filteredMaterialRequisitions.length === 0 ? (
             <div className="p-8 text-center text-[#777b86] space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
               <ArrowRightLeft className="w-8 h-8 text-[#979799] mx-auto" />
-              <p className="font-serif text-base text-[#17191c]">No Store Demands Found</p>
-              <p className="text-xs">No material requisitions matching the current filter or search criteria.</p>
+              <p className="font-serif text-base text-[#17191c]">
+                {requisitionSubTab === 'REQUESTED' ? 'No Requested Store Demands' : 'No Fulfilled Store Demands Yet'}
+              </p>
+              <p className="text-xs">
+                {searchQuery.trim() || activeFilterCount > 0
+                  ? 'No material requisitions matching the current filter or search criteria.'
+                  : requisitionSubTab === 'REQUESTED'
+                    ? 'All active floor material demands have been issued and received.'
+                    : 'Completed Store MIN handshakes appear here once accepted by Production.'}
+              </p>
               {(searchQuery.trim() || activeFilterCount > 0) && (
                 <button
                   type="button"

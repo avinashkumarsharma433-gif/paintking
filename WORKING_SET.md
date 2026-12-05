@@ -1,5 +1,20 @@
 # WORKING SET
 
+- 2026-12-05: StoresView FG Dispatch Pending FG vs Completed Sub-Tabs (`StoresView.tsx`)
+  - Files touched:
+    - `src/portal/views/StoresView.tsx` (`fgViewMode`, `pendingFgSlips`, `completedFgSlips`, `currentFgPool`, search `Pending FG`): Added `Pending FG` (default, any slip with `fgBal > 0`, including partial dispatches) vs `Completed` (`fgBal <= 0`) pill switcher matching `Pending GRN | GRN Register` / `In Stock | Exhausted` / `Floor Demands | Issue Slips`, updated filter options, match counts, title summary, and empty states.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.51s`).
+
+- 2026-12-05: Job Cards & Batches Sub-Dashboards (`Pending`/`Completed` & `Requested`/`Fulfilled`) (`JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/views/JobCardsView.tsx` (`prioritySubTab`, `requisitionSubTab`, `isPriorityOrderCompleted`, `isRequisitionFulfilled`, search `Requested`): Added inner pill sub-tabs inside `Master Job Cards` (`Pending` vs `Completed` with strict partial-lot & open-rework protection so partial runs stay in `Pending` until 100% finished) and inside `Store Demands` (`Requested` vs `Fulfilled`), updating counts, empty states, title summary, and filter draft match counts per sub-tab.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.13s`).
+
+- 2026-12-05: Executive Cockpit 3-Stage Sub-Dashboard Tabs (`Pending Priority`, `Working`, `Completed`) With Partial-Lot Guard (`DashboardView.tsx`)
+  - Files touched:
+    - `src/portal/views/DashboardView.tsx` (`CockpitSubTab`, `activeSubTab`, `bucketCounts`, `hasFullInwardFinished`, search `Pending Priority`): Split Executive Cockpit Store Priority Lots cleanly into 3 pill sub-tabs (`Pending Priority` default, `Working`, `Completed`) with live counts; enforced strict `Completed` guard (`balanceAvailable <= 0 && finishedQty >= totalInward && openChildCardsCount === 0`) so partial runs like `5,000 / 10,000 Pcs` remain in `Working` (`Partial Running`) until 100% of inward qty finishes, updated table/mobile progress & stage labels, and surfaced `Finished Progress` & `Current Stage` inside `Details` modal (`inspectingLot`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.76s`).
+
 - 2026-12-04: Universal Fail Reason + Cloudinary Defect Photo Capture Across All QC Gates (`DefectPhotoReasonRow.tsx`, `imageCompression.ts`, `portalTypes.ts`, `PortalStoreContext.tsx`, `IPQCModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `QAView.tsx`)
   - Files touched:
     - `src/portal/components/DefectPhotoReasonRow.tsx` (`DefectPhotoReasonRow`, `DefectEvidenceGallery`, search `DefectPhotoReasonRow`): Extracted shared inline Fail/Defect reason input + Mobile rear Camera (`capture="environment"`), Mobile Gallery picker, and Desktop `Upload Photo` picker (`uploadCompressedProofToCloudinary`), plus reusable `DefectEvidenceGallery` for View Details modals.
@@ -59,17 +74,3 @@
     - `src/portal/lib/supabaseClient.ts`, `supabase/functions/admin-users/index.ts`, `supabase_schema.sql` (`resolveAvatarForPersistence`, `avatar_url`, search `staff-avatars`): Added `avatarUrl?: string | null` payload support, auto-provisioned `staff-avatars` public Storage bucket upload with compressed fallback in `admin-users`, and added `avatar_url TEXT` to `pk_portal_users`.
     - `src/portal/views/UserManagementView.tsx` (`compressStaffAvatar`, `handleAvatarFileSelect`, `avatarInput`, search `Optional Staff Avatar Uploader`): Added center-cropped 200x200 WebP/JPEG client compression, optional `Attach Photo` / `Change Photo` / `Remove` uploader inside Create & Edit modals, and directory/mobile avatar thumbnails.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.38s`).
-
-- 2026-12-04: Hide Development Sidebar Section From All Non-Super-Admin Roles (`PortalSidebar.tsx`)
-  - Files touched:
-    - `src/portal/components/PortalSidebar.tsx` (`visibleDevItems`, search `currentUser.role === 'SUPER_ADMIN'`): Restricted `Development` draft modules drawer strictly to `SUPER_ADMIN`; non-Super-Admin roles see only promoted main `navItems` enabled in their permissions.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).
-
-- 2026-12-04: Granular QC Hub Gate Permissions (`IQC`, `FPA`, `IPQC`, `OQC`, `PDI`) in Users & Access, Sidebar & QAView (`portalAuth.ts`, `UserManagementView.tsx`, `PortalSidebar.tsx`, `QAView.tsx`)
-  - Files touched:
-    - `src/portal/utils/portalAuth.ts` (`QA_GATE_CATALOG`, `STORE_QA_GATE_IDS`, `PRODUCTION_QA_GATE_IDS`, `getAllowedQaGates`, `canAccessQaGate`, `ROLE_PRESETS`, search `QA_GATE_CATALOG`): Added granular `qa:iqc`, `qa:fpa`, `qa:ipqc`, `qa:oqc`, `qa:pdi` tokens stored in `allowedModules` (with backwards-compatible fallback for legacy `qa` accounts), updated `STORES` preset (`IQC` + `PDI`) and `PRODUCTION` preset (`FPA` + `IPQC` + `OQC`), and allowed `canAccessPortalTab(user, 'qa')` when `'qa'` or any `qa:*` token is active.
-    - `src/portal/views/UserManagementView.tsx` (`toggleQaGatePermission`, `applyQaGatePreset`, `cleanPermissionsForState`, `summarizeModules`, search `QA_GATE_CATALOG`): Added selectable 5-gate QC toggle strip + quick preset buttons (`Store (IQC+PDI)`, `Prod (FPA+IPQC+OQC)`, `All 5`) directly inside `Quality Assurance (QA Hub)` in the Create/Edit modal, plus per-gate summaries (`QA (IQC, PDI)`) in directory rows & View modal.
-    - `src/portal/components/PortalSidebar.tsx` (`filterSubItemsByRole`, `handleTabClick`, search `canAccessQaGate`): Filtered QA sidebar sub-items by `canAccessQaGate` and defaulted click navigation to the first permitted QC gate.
-    - `src/portal/views/QAView.tsx` (`allowedQaGates`, `handleSelectQaTab`, search `getAllowedQaGates`): Clamped active QA tab and conditionally rendered only allowed top gate tabs (`IQC`, `FPA`, `IPQC`, `OQC`, `PDI`).
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.65s`).
-  - Status: Verified with `npm run lint` (`tsc --noEmit`).

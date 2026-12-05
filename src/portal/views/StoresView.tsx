@@ -120,6 +120,7 @@ export const StoresView: React.FC = () => {
   const [issuesViewMode, setIssuesViewMode] = useState<'DEMANDS' | 'ISSUE_SLIPS'>(() =>
     activeSubTab === 'ISSUED_SLIPS' ? 'ISSUE_SLIPS' : 'DEMANDS'
   );
+  const [fgViewMode, setFgViewMode] = useState<'PENDING_FG' | 'COMPLETED'>('PENDING_FG');
 
   // Role Permissions
   const isStoreIncharge = currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'STORES' || currentUser.role === 'PLANT_HEAD' || currentUser.role === 'DIRECTOR';
@@ -842,9 +843,33 @@ export const StoresView: React.FC = () => {
     [currentStockPool, filtersByTab.TRACKER, searchQuery]
   );
 
+  const pendingFgSlips = useMemo(
+    () =>
+      plantFgSlips.filter(s => {
+        const okQty = s.packedOkQty ?? s.packedQty ?? 0;
+        const dispQty = s.dispatchedQty || 0;
+        const bal = Math.max(0, okQty - dispQty);
+        return bal > 0;
+      }),
+    [plantFgSlips]
+  );
+
+  const completedFgSlips = useMemo(
+    () =>
+      plantFgSlips.filter(s => {
+        const okQty = s.packedOkQty ?? s.packedQty ?? 0;
+        const dispQty = s.dispatchedQty || 0;
+        const bal = Math.max(0, okQty - dispQty);
+        return bal <= 0;
+      }),
+    [plantFgSlips]
+  );
+
+  const currentFgPool = fgViewMode === 'COMPLETED' ? completedFgSlips : pendingFgSlips;
+
   const filteredFgSlips = useMemo(
-    () => plantFgSlips.filter(s => matchesFgFilters(s, filtersByTab.FG_DISPATCH, searchQuery)),
-    [plantFgSlips, filtersByTab.FG_DISPATCH, searchQuery]
+    () => currentFgPool.filter(s => matchesFgFilters(s, filtersByTab.FG_DISPATCH, searchQuery)),
+    [currentFgPool, filtersByTab.FG_DISPATCH, searchQuery]
   );
 
   const selectedFgSlipsList = useMemo(
@@ -892,7 +917,7 @@ export const StoresView: React.FC = () => {
         ? pendingJobs.filter(j => matchesPendingFilters(j, draft, searchQuery)).length
         : plantGrnList.filter(g => matchesGrnFilters(g, draft, searchQuery)).length;
     }
-    if (activeTab === 'FG_DISPATCH') return plantFgSlips.filter(s => matchesFgFilters(s, draft, searchQuery)).length;
+    if (activeTab === 'FG_DISPATCH') return currentFgPool.filter(s => matchesFgFilters(s, draft, searchQuery)).length;
     return 0;
   };
 
@@ -983,19 +1008,22 @@ export const StoresView: React.FC = () => {
       };
     }
     return {
-      title: 'Filter FG Store Lots',
-      partyOptions: collectParties(plantFgSlips.map(s => s.customer)),
+      title: fgViewMode === 'COMPLETED' ? 'Filter Completed FG Dispatches' : 'Filter Pending FG Store Lots',
+      partyOptions: collectParties(currentFgPool.map(s => s.customer)),
       partyLabel: 'Customer',
       dateLabel: 'Packing Date Range',
       categoryLabel: 'Type',
       categoryOptions: [],
       statusLabel: 'Dispatch Status',
-      statusOptions: [
-        { value: 'IN_FG', label: 'In FG Store' },
-        { value: 'DISPATCHED', label: 'Dispatched' }
-      ]
+      statusOptions:
+        fgViewMode === 'COMPLETED'
+          ? [{ value: 'DISPATCHED', label: 'Dispatched' }]
+          : [
+              { value: 'IN_FG', label: 'In FG Store' },
+              { value: 'DISPATCHED', label: 'Partially Dispatched' }
+            ]
     };
-  }, [activeTab, grnViewMode, ledgerViewMode, issuesViewMode, currentStockPool, pendingJobs, plantGrnList, pendingFloorDemands, allIssuedSlips, plantFgSlips]);
+  }, [activeTab, grnViewMode, ledgerViewMode, issuesViewMode, fgViewMode, currentStockPool, currentFgPool, pendingJobs, plantGrnList, pendingFloorDemands, allIssuedSlips]);
 
   // Handlers for Material Issue Slip (MIN) and Return to Store
   const handleOpenIssueModal = (item: any) => {
@@ -1038,9 +1066,10 @@ export const StoresView: React.FC = () => {
 
   const getTabTitleSummary = (): string => {
     if (activeTab === 'FG_DISPATCH') {
-      return filteredFgSlips.length === plantFgSlips.length
-        ? `${plantFgSlips.length} FG Lots`
-        : `${filteredFgSlips.length} of ${plantFgSlips.length} FG Lots`;
+      const label = fgViewMode === 'COMPLETED' ? 'Completed Lots' : 'Pending FG Lots';
+      return filteredFgSlips.length === currentFgPool.length
+        ? `${currentFgPool.length} ${label}`
+        : `${filteredFgSlips.length} of ${currentFgPool.length} ${label}`;
     }
     return '';
   };
@@ -1298,6 +1327,54 @@ export const StoresView: React.FC = () => {
                     }`}
                   >
                     {allIssuedSlips.length}
+                  </span>
+                </button>
+              </div>
+            ) : activeTab === 'FG_DISPATCH' ? (
+              <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFgViewMode('PENDING_FG');
+                    setFiltersByTab(prev => ({ ...prev, FG_DISPATCH: { ...prev.FG_DISPATCH, status: 'ALL' } }));
+                  }}
+                  className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    fgViewMode === 'PENDING_FG'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <Clock className={`w-3.5 h-3.5 ${fgViewMode === 'PENDING_FG' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Pending FG</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      fgViewMode === 'PENDING_FG' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                    }`}
+                  >
+                    {pendingFgSlips.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFgViewMode('COMPLETED');
+                    setFiltersByTab(prev => ({ ...prev, FG_DISPATCH: { ...prev.FG_DISPATCH, status: 'ALL' } }));
+                  }}
+                  className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    fgViewMode === 'COMPLETED'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <CheckCircle2 className={`w-3.5 h-3.5 ${fgViewMode === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Completed</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      fgViewMode === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                    }`}
+                  >
+                    {completedFgSlips.length}
                   </span>
                 </button>
               </div>
@@ -2283,11 +2360,13 @@ export const StoresView: React.FC = () => {
               <div className="p-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
                 <Boxes className="w-8 h-8 text-[#979799] mx-auto" />
                 <p className="font-serif text-base text-[#17191c]">
-                  {plantFgSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
+                  {currentFgPool.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
                     ? 'No Matching FG Lots'
-                    : 'Koi FG Boxes Record Nahi Hai'}
+                    : fgViewMode === 'COMPLETED'
+                      ? 'Abhi Koi Completed FG Dispatch Nahi Hai'
+                      : 'Koi Pending FG Lots Nahi Hain'}
                 </p>
-                {plantFgSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
+                {currentFgPool.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
                   <button
                     type="button"
                     onClick={clearCurrentSearchAndFilters}
@@ -2296,7 +2375,11 @@ export const StoresView: React.FC = () => {
                     Clear Search &amp; Filters
                   </button>
                 ) : (
-                  <p>Packing team jab OQC-passed pieces pack karegi, stock automatic yahan FG custody me aa jayega.</p>
+                  <p>
+                    {fgViewMode === 'COMPLETED'
+                      ? 'Jab FG boxes poori tarah dispatch ho jayenge, woh yahan Completed me dikhenge.'
+                      : 'Packing team jab OQC-passed pieces pack karegi, stock automatic yahan Pending FG custody me aa jayega.'}
+                  </p>
                 )}
               </div>
             ) : (
