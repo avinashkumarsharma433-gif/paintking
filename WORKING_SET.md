@@ -1,5 +1,18 @@
 # WORKING SET
 
+- 2026-12-07: Import Plant-Scoped Vendor Names from Purchase Register (`Purchase Kandivali` -> `Mumbai`, `Purchase Vasai` -> `Vasai`) (`mockInitialData.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/data/mockInitialData.ts` (`INITIAL_FINALISED_VENDORS`, search `INITIAL_FINALISED_VENDORS`): Seeded strictly the 11 Mumbai (`Purchase Kandivali`) + 7 Vasai (`Purchase Vasai`) vendor names with `materials: []`, ignoring other voucher types and columns.
+    - `src/portal/context/PortalStoreContext.tsx` (`VENDOR_SEED_KEY`, `mergeSeededVendorsByPlant`, `addFinalisedVendor`, search `VENDOR_SEED_KEY`): Added one-time local + cloud vendor merge inside `hydrateCloudState()` and `finalisedVendors` init, and scoped duplicate vendor checks to `(vendorName, plant)`.
+    - `src/portal/views/GatePassView.tsx` (`matchesVendorPlant`, `plantFinalisedVendors`, search `plantFinalisedVendors`): Scoped `Vendors & Customers` directory, counts, vendor card unit badges, and Vendor Inward dropdowns to active plant (`Mumbai` / `Vasai` / `ALL`).
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.81s`).
+
+- 2026-12-05: PackingView Partial-Lot FG Tabs & JobCards Pending-Only Top Badges (`PackingView.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/views/PackingView.tsx` (`fgSubTabCounts`, `fgFilterStatus`, `fgRecords`, search `In FG Store`): Replaced `'ALL'` default with strict 2-tab `In FG Store` (`bal > 0`, including partial dispatches) vs `Dispatched` (`bal <= 0` only) pill switcher, added live tab counts, and updated top tab `FG Stock & Box QR` badge to active `fgSubTabCounts.inFg`.
+    - `src/portal/views/JobCardsView.tsx` (`prioritySubTabCounts.PENDING`, `requisitionSubTabCounts.REQUESTED`, search `Master Job Cards`): Switched `Master Job Cards` and `Store Demands` top tab badges to active pending/requested counts instead of total historical counts.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.11s`).
+
 - 2026-12-05: StoresView FG Dispatch Pending FG vs Completed Sub-Tabs (`StoresView.tsx`)
   - Files touched:
     - `src/portal/views/StoresView.tsx` (`fgViewMode`, `pendingFgSlips`, `completedFgSlips`, `currentFgPool`, search `Pending FG`): Added `Pending FG` (default, any slip with `fgBal > 0`, including partial dispatches) vs `Completed` (`fgBal <= 0`) pill switcher matching `Pending GRN | GRN Register` / `In Stock | Exhausted` / `Floor Demands | Issue Slips`, updated filter options, match counts, title summary, and empty states.
@@ -67,10 +80,3 @@
     - `src/portal/views/UserManagementView.tsx` (`toggleSubPermission`, `applyModuleSubPreset`, `formatModuleSubSummary`, search `pick dedicated sections below`): Rendered selectable sub-role toggle chips + quick presets on every multi-tab module in Create/Edit Staff modal and displayed exact allowed sub-roles in directory summary & View modal.
     - `src/portal/components/PortalSidebar.tsx`, `src/portal/views/GatePassView.tsx`, `StoresView.tsx`, `JobCardsView.tsx`, `PackingView.tsx` (`getAllowedSubKeys`, search `getAllowedSubKeys`): Clamped initial/sidebar tab selection and filtered visible top tabs to only permitted sub-roles per user account.
   - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.47s`).
-
-- 2026-12-04: Add Optional Staff Profile Avatar Upload for Create & Edit Staff Accounts (`UserManagementView.tsx`, `portalTypes.ts`, `portalAuth.ts`, `supabaseClient.ts`, `admin-users/index.ts`, `supabase_schema.sql`)
-  - Files touched:
-    - `src/portal/types/portalTypes.ts`, `src/portal/utils/portalAuth.ts` (`PortalUserAccount.avatarUrl`, `mapDbRowToPortalAccount`, `mapAccountToUserProfile`, search `avatarUrl`): Added optional `avatarUrl` on staff accounts and prioritized uploaded avatar photo over initials fallback.
-    - `src/portal/lib/supabaseClient.ts`, `supabase/functions/admin-users/index.ts`, `supabase_schema.sql` (`resolveAvatarForPersistence`, `avatar_url`, search `staff-avatars`): Added `avatarUrl?: string | null` payload support, auto-provisioned `staff-avatars` public Storage bucket upload with compressed fallback in `admin-users`, and added `avatar_url TEXT` to `pk_portal_users`.
-    - `src/portal/views/UserManagementView.tsx` (`compressStaffAvatar`, `handleAvatarFileSelect`, `avatarInput`, search `Optional Staff Avatar Uploader`): Added center-cropped 200x200 WebP/JPEG client compression, optional `Attach Photo` / `Change Photo` / `Remove` uploader inside Create & Edit modals, and directory/mobile avatar thumbnails.
-  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.38s`).

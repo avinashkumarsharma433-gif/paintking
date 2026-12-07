@@ -1465,7 +1465,7 @@ export const JobCardsView: React.FC = () => {
           <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
             activeTab === 'PRIORITY_QUEUE' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {plantPriorityOrders.length}
+            {prioritySubTabCounts.PENDING}
           </span>
         </button>
         )}
@@ -1485,7 +1485,7 @@ export const JobCardsView: React.FC = () => {
           <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
             activeTab === 'REQUISITIONS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {plantMaterialRequisitions.length}
+            {requisitionSubTabCounts.REQUESTED}
           </span>
         </button>
         )}

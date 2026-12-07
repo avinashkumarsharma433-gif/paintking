@@ -287,6 +287,15 @@ export const GatePassView: React.FC = () => {
     inv => matchesPlant(inv.plant, activePlant) && inv.status !== 'Dispatched'
   );
 
+  // Unit-scoped Finalised Vendors (shows matching plant + legacy 'ALL' entries)
+  const matchesVendorPlant = (vendorPlant?: string | null, selectedPlant?: string | null) =>
+    !vendorPlant || vendorPlant === 'ALL' || matchesPlant(vendorPlant, selectedPlant);
+
+  const plantFinalisedVendors = React.useMemo(
+    () => finalisedVendors.filter(v => matchesVendorPlant(v.plant, activePlant)),
+    [finalisedVendors, activePlant]
+  );
+
   // Stores-Dispatched FG Lots awaiting Security Outward Gate Pass (No Billing Dependency — Works directly with Tally workflow)
   const pendingStoreDispatchedFgGroups = React.useMemo(() => {
     const dispatchedSlips = packingSlips.filter(
@@ -520,10 +529,10 @@ export const GatePassView: React.FC = () => {
       return;
     }
     if (inwardHeader.materialCategory === 'Internal Company') {
-      const vendorMatch = finalisedVendors.find(
+      const vendorMatch = plantFinalisedVendors.find(
         v => v.vendorName.trim().toLowerCase() === inwardHeader.partyName.trim().toLowerCase()
       );
-      if (finalisedVendors.length === 0) {
+      if (plantFinalisedVendors.length === 0) {
         setFormError('Pehle "Vendors & Parties" me Finalised Vendor aur uske materials add karein.');
         return;
       }
@@ -608,7 +617,7 @@ export const GatePassView: React.FC = () => {
         contactPerson: vendorFormContact.trim() || undefined,
         phone: vendorFormPhone.trim() || undefined,
         gstNo: vendorFormGst.trim() || undefined,
-        plant: 'ALL',
+        plant: activePlant && String(activePlant) !== 'ALL' ? (activePlant as PlantLocation) : 'ALL',
         materials: validMats
       });
       if (!res.success) {
@@ -625,7 +634,7 @@ export const GatePassView: React.FC = () => {
 
   const matchedFinalisedVendor =
     inwardHeader.materialCategory === 'Internal Company'
-      ? finalisedVendors.find(
+      ? plantFinalisedVendors.find(
           v => v.vendorName.trim().toLowerCase() === inwardHeader.partyName.trim().toLowerCase()
         )
       : undefined;
@@ -870,10 +879,10 @@ export const GatePassView: React.FC = () => {
   const directoryParties = React.useMemo(
     () =>
       collectUniqueParties([
-        ...finalisedVendors.map(v => v.vendorName),
+        ...plantFinalisedVendors.map(v => v.vendorName),
         ...learnedParties.map(p => p.partyName)
       ]),
-    [finalisedVendors, learnedParties]
+    [plantFinalisedVendors, learnedParties]
   );
 
   const matchesInwardFilters = (item: MaterialInwardRecord, f: ListFilterState, rawQ: string) => {
@@ -987,8 +996,8 @@ export const GatePassView: React.FC = () => {
   );
 
   const filteredFinalisedVendors = React.useMemo(
-    () => finalisedVendors.filter(v => matchesVendorFilters(v, filtersByTab.MASTER_DIRECTORY, searchQuery)),
-    [finalisedVendors, filtersByTab.MASTER_DIRECTORY, searchQuery]
+    () => plantFinalisedVendors.filter(v => matchesVendorFilters(v, filtersByTab.MASTER_DIRECTORY, searchQuery)),
+    [plantFinalisedVendors, filtersByTab.MASTER_DIRECTORY, searchQuery]
   );
 
   const filteredLearnedParties = React.useMemo(
@@ -1007,7 +1016,7 @@ export const GatePassView: React.FC = () => {
       return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
     }
     return (
-      finalisedVendors.filter(v => matchesVendorFilters(v, draft, searchQuery)).length +
+      plantFinalisedVendors.filter(v => matchesVendorFilters(v, draft, searchQuery)).length +
       learnedParties.filter(p => matchesLearnedPartyFilters(p, draft, searchQuery)).length
     );
   };
@@ -1182,7 +1191,7 @@ export const GatePassView: React.FC = () => {
           <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
             activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {finalisedVendors.length + learnedParties.length}
+            {plantFinalisedVendors.length + learnedParties.length}
           </span>
         </button>
         )}
@@ -1208,7 +1217,7 @@ export const GatePassView: React.FC = () => {
                   : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
               {activeTab === 'MASTER_DIRECTORY' &&
                 (() => {
-                  const totalDir = finalisedVendors.length + learnedParties.length;
+                  const totalDir = plantFinalisedVendors.length + learnedParties.length;
                   const visibleDir = filteredFinalisedVendors.length + filteredLearnedParties.length;
                   return visibleDir === totalDir
                     ? `${totalDir} Vendors & Parties`
@@ -2091,7 +2100,7 @@ export const GatePassView: React.FC = () => {
                     Vendor Material Master
                   </span>
                   <span className="text-xs font-mono text-[#777b86]">
-                    {finalisedVendors.length} Finalised Vendor{finalisedVendors.length === 1 ? '' : 's'}
+                    {plantFinalisedVendors.length} Finalised Vendor{plantFinalisedVendors.length === 1 ? '' : 's'}
                   </span>
                 </div>
                 <h2 className="text-lg font-serif font-normal text-[#17191c] mt-1">
@@ -2116,9 +2125,9 @@ export const GatePassView: React.FC = () => {
               <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
                 <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
                 <p className="font-serif text-base text-[#17191c]">
-                  {finalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found'}
+                  {plantFinalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found'}
                 </p>
-                {finalisedVendors.length === 0 ? (
+                {plantFinalisedVendors.length === 0 ? (
                   <p className="text-xs text-[#777b86]">
                     Click <strong>&quot;+ Add Finalised Vendor&quot;</strong> to register paint/chemical vendors and their exact approved material catalog.
                   </p>
@@ -2138,7 +2147,14 @@ export const GatePassView: React.FC = () => {
                   <div key={vendor.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 hover:border-[#c09748] transition">
                     <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#ececec]">
                       <div>
-                        <div className="font-serif text-base text-[#17191c]">{vendor.vendorName}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <div className="font-serif text-base text-[#17191c]">{vendor.vendorName}</div>
+                          {vendor.plant && vendor.plant !== 'ALL' && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
+                              {vendor.plant}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] font-mono text-[#777b86] flex flex-wrap gap-2 mt-0.5">
                           <span>{vendor.materials.length} Approved Material{vendor.materials.length === 1 ? '' : 's'}</span>
                           {vendor.contactPerson && <span>• {vendor.contactPerson}</span>}
@@ -3215,7 +3231,7 @@ export const GatePassView: React.FC = () => {
                                 if (formError) setFormError(null);
                               }}
                               onSelectOption={opt => {
-                                const vendor = finalisedVendors.find(v => v.id === opt.value);
+                                const vendor = plantFinalisedVendors.find(v => v.id === opt.value);
                                 setInwardHeader({ ...inwardHeader, partyName: vendor?.vendorName || opt.label });
                                 const firstMat = vendor?.materials[0];
                                 if (firstMat) {
@@ -3235,7 +3251,7 @@ export const GatePassView: React.FC = () => {
                                 }
                                 if (formError) setFormError(null);
                               }}
-                              options={finalisedVendors.map(v => ({
+                              options={plantFinalisedVendors.map(v => ({
                                 value: v.id,
                                 label: v.vendorName,
                                 sublabel: v.materials.map(m => m.materialName).slice(0, 3).join(', '),

@@ -26,7 +26,8 @@ import {
   PaintingBooth,
   StockBatch,
   FifoOverrideLog,
-  BalanceReturnSlip
+  BalanceReturnSlip,
+  FinalisedVendor
 } from '../types/portalTypes';
 import { INITIAL_MNC_AUDIT_QUESTIONS } from './mncAuditQuestionsData';
 export { INITIAL_MNC_AUDIT_QUESTIONS };
@@ -263,3 +264,29 @@ export const INITIAL_PLANT_HEAD_PRIORITIES: PlantHeadPriorityAssignment[] = [];
 export const INITIAL_STOCK_BATCHES: StockBatch[] = [];
 export const INITIAL_FIFO_OVERRIDE_LOGS: FifoOverrideLog[] = [];
 export const INITIAL_BALANCE_RETURN_SLIPS: BalanceReturnSlip[] = [];
+
+const VENDOR_SEED_TIMESTAMP = '2026-12-07T00:00:00.000Z';
+
+// Seeded strictly with vendor names + plant mapping (Purchase Kandivali -> Mumbai, Purchase Vasai -> Vasai)
+export const INITIAL_FINALISED_VENDORS: FinalisedVendor[] = [
+  // Mumbai Unit (Purchase Kandivali) — 11 Vendors
+  { id: 'VND-MUM-01', vendorName: 'ADITYA ENTERPRISES', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-02', vendorName: 'BAAHU CHEM', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-03', vendorName: 'H2O Graphix Private Limited', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-04', vendorName: 'Harlequin Paints Pvt.Ltd.', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-05', vendorName: 'J.P.PAINTS & HARDWARE STORES', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-06', vendorName: 'Metro Hardware Mart', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-07', vendorName: 'PRIME SURFACE COATINGS', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-08', vendorName: 'Protec Finish Innovators', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-09', vendorName: 'SBL SPECIALTY COATINGS PRIVATE LIMITED (UNIT - 3)', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-10', vendorName: 'SHAH PACKAGING', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-11', vendorName: 'VXpress 27AAACV1559Q2ZP', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  // Vasai Unit (Purchase Vasai) — 7 Vendors
+  { id: 'VND-VAS-01', vendorName: 'ADITYA ENTERPRISES', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-VAS-02', vendorName: 'BAAHU CHEM', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-VAS-03', vendorName: 'H2O Graphix Private Limited', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-VAS-04', vendorName: 'Harlequin Paints Pvt.Ltd.', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-VAS-05', vendorName: 'MARK COATINGS', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-VAS-06', vendorName: 'Metro Hardware Mart', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-VAS-07', vendorName: 'PRIME SURFACE COATINGS', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP }
+];

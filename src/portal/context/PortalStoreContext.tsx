@@ -116,7 +116,8 @@ import {
   INITIAL_PLANT_HEAD_PRIORITIES,
   INITIAL_STOCK_BATCHES,
   INITIAL_FIFO_OVERRIDE_LOGS,
-  INITIAL_BALANCE_RETURN_SLIPS
+  INITIAL_BALANCE_RETURN_SLIPS,
+  INITIAL_FINALISED_VENDORS
 } from '../data/mockInitialData';
 import {
   persistRemoteState,
@@ -856,6 +857,25 @@ function repairOrphanGenericPlant<T extends { plant?: string }>(
   });
 }
 
+const VENDOR_SEED_KEY = 'pk_vendor_seed_purchase_nov_26';
+const VENDOR_SEED_LOCAL_KEY = 'pk_vendor_seed_purchase_nov_26_local';
+
+function mergeSeededVendorsByPlant(
+  existing: FinalisedVendor[],
+  seed: FinalisedVendor[]
+): FinalisedVendor[] {
+  const seen = new Set(
+    existing.map(v => `${(v.vendorName || '').trim().toLowerCase()}::${v.plant || 'ALL'}`)
+  );
+  const additions = seed.filter(s => {
+    const key = `${s.vendorName.trim().toLowerCase()}::${s.plant || 'ALL'}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return additions.length > 0 ? [...existing, ...additions] : existing;
+}
+
 const PortalContext = createContext<PortalContextType | undefined>(undefined);
 
 export const PortalProvider: React.FC<{
@@ -869,6 +889,7 @@ export const PortalProvider: React.FC<{
   const lastSyncedSerializedRef = useRef<Map<string, string>>(new Map());
   const inFlightWritesRef = useRef<Map<string, number>>(new Map());
   const lastLocalWriteAtRef = useRef<Map<string, number>>(new Map());
+  const latestFinalisedVendorsRef = useRef<FinalisedVendor[]>([]);
   const applyRemoteDataRef = useRef<
     (
       remoteData: Record<string, unknown>,
@@ -1314,6 +1335,31 @@ export const PortalProvider: React.FC<{
 
           localStorage.setItem(SHRADDHA_RESET_KEY, 'done');
           await persistRemoteState(SHRADDHA_RESET_KEY, 'done', currentUser?.name);
+        }
+
+        // One-time plant-scoped seed of Purchase Register vendors (Purchase Kandivali -> Mumbai, Purchase Vasai -> Vasai)
+        if (remote && remote[VENDOR_SEED_KEY] !== 'done') {
+          const baseVendors: FinalisedVendor[] = Array.isArray(remote.pk_finalised_vendors)
+            ? (remote.pk_finalised_vendors as FinalisedVendor[])
+            : latestFinalisedVendorsRef.current;
+          const seededVendors = mergeSeededVendorsByPlant(baseVendors, INITIAL_FINALISED_VENDORS);
+          latestFinalisedVendorsRef.current = seededVendors;
+          setFinalisedVendors(seededVendors);
+          try {
+            const serializedVendors = JSON.stringify(seededVendors);
+            lastSyncedSerializedRef.current.set('pk_finalised_vendors', serializedVendors);
+            localStorage.setItem('pk_finalised_vendors', serializedVendors);
+            localStorage.setItem(VENDOR_SEED_LOCAL_KEY, 'done');
+          } catch {
+            // ignore storage errors
+          }
+          const saveVendorsRes = await persistRemoteState('pk_finalised_vendors', seededVendors, currentUser?.name);
+          if (saveVendorsRes.ok) {
+            if (saveVendorsRes.updatedAt) {
+              remoteUpdatedAtRef.current.pk_finalised_vendors = saveVendorsRes.updatedAt;
+            }
+            await persistRemoteState(VENDOR_SEED_KEY, 'done', currentUser?.name);
+          }
         }
       } catch (e) {
         console.warn('Hydration error:', e);
@@ -2560,11 +2606,19 @@ export const PortalProvider: React.FC<{
     try {
       const s = localStorage.getItem('pk_finalised_vendors');
       const parsed = s ? JSON.parse(s) : [];
-      return Array.isArray(parsed) ? parsed : [];
+      const valid = Array.isArray(parsed) ? (parsed as FinalisedVendor[]) : [];
+      if (localStorage.getItem(VENDOR_SEED_LOCAL_KEY) !== 'done') {
+        const merged = mergeSeededVendorsByPlant(valid, INITIAL_FINALISED_VENDORS);
+        localStorage.setItem('pk_finalised_vendors', JSON.stringify(merged));
+        localStorage.setItem(VENDOR_SEED_LOCAL_KEY, 'done');
+        return merged;
+      }
+      return valid;
     } catch {
-      return [];
+      return INITIAL_FINALISED_VENDORS;
     }
   });
+  latestFinalisedVendorsRef.current = finalisedVendors;
 
   const [learnedParties, setLearnedParties] = useState<LearnedPartyDirectoryEntry[]>(() => {
     try {
@@ -3431,9 +3485,15 @@ export const PortalProvider: React.FC<{
     if (!cleanName) {
       return { success: false, error: 'Vendor Name bharna zaroori hai.' };
     }
-    const exists = finalisedVendors.some(v => v.vendorName.trim().toLowerCase() === cleanName.toLowerCase());
+    const targetPlant = vendor.plant || 'ALL';
+    const exists = finalisedVendors.some(
+      v => v.vendorName.trim().toLowerCase() === cleanName.toLowerCase() && (v.plant || 'ALL') === targetPlant
+    );
     if (exists) {
-      return { success: false, error: `Vendor "${cleanName}" pehle se Finalised Vendor list me maujood hai.` };
+      return {
+        success: false,
+        error: `Vendor "${cleanName}" pehle se ${targetPlant === 'ALL' ? 'Finalised Vendor' : targetPlant} list me maujood hai.`
+      };
     }
     const cleanMats = (vendor.materials || [])
       .filter(m => m.materialName.trim())

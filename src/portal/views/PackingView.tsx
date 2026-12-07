@@ -198,7 +198,7 @@ export const PackingView: React.FC = () => {
     fg_labels: { ...DEFAULT_LIST_FILTERS }
   });
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
-  const [fgFilterStatus, setFgFilterStatus] = useState<'ALL' | 'IN_FG' | 'DISPATCHED'>('ALL');
+  const [fgFilterStatus, setFgFilterStatus] = useState<'IN_FG' | 'DISPATCHED'>('IN_FG');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Pack & Box QR Modal state (Tab 1)
@@ -375,6 +375,22 @@ export const PackingView: React.FC = () => {
     return Array.from(map.values());
   }, [filteredQueueRows]);
 
+  const fgSubTabCounts = useMemo(() => {
+    return packingSlips
+      .filter(s => matchesPlant(s.plant, activePlant))
+      .reduce(
+        (acc, s) => {
+          const okQty = s.packedOkQty ?? s.packedQty ?? 0;
+          const dispQty = s.dispatchedQty || 0;
+          const bal = Math.max(0, okQty - dispQty);
+          if (bal > 0) acc.inFg += 1;
+          else acc.dispatched += 1;
+          return acc;
+        },
+        { inFg: 0, dispatched: 0 }
+      );
+  }, [packingSlips, activePlant]);
+
   const fgRecords = useMemo(() => {
     const f = filtersByTab.fg_labels;
     const q = searchQuery.trim().toLowerCase();
@@ -389,7 +405,7 @@ export const PackingView: React.FC = () => {
         const computedStatus = bal <= 0 ? 'Dispatched' : dispQty > 0 ? 'Partial' : 'In FG Store';
         if (f.status !== 'ALL' && computedStatus !== f.status) return false;
         if (fgFilterStatus === 'IN_FG' && bal <= 0) return false;
-        if (fgFilterStatus === 'DISPATCHED' && dispQty <= 0) return false;
+        if (fgFilterStatus === 'DISPATCHED' && bal > 0) return false;
         if (!q) return true;
         return (
           s.customer.toLowerCase().includes(q) ||
@@ -414,9 +430,9 @@ export const PackingView: React.FC = () => {
     return {
       title: 'Filter FG Stock & Box QR',
       partyOptions: Array.from(new Set(plantSlips.map(s => s.customer).filter(Boolean))).sort(),
-      statusOptions: ['In FG Store', 'Partial', 'Dispatched']
+      statusOptions: fgFilterStatus === 'IN_FG' ? ['In FG Store', 'Partial'] : ['Dispatched']
     };
-  }, [activeSubTab, packableOqcRows, packingSlips, activePlant]);
+  }, [activeSubTab, packableOqcRows, packingSlips, activePlant, fgFilterStatus]);
 
   const getPackQty = (r: OqcPackableRow) => {
     const v = packQtyEdits[r.rowKey];
@@ -529,7 +545,6 @@ export const PackingView: React.FC = () => {
 
   const clearCurrentSearchAndFilters = () => {
     setSearchQuery('');
-    setFgFilterStatus('ALL');
     setActiveFilters({ ...DEFAULT_LIST_FILTERS });
   };
 
@@ -584,7 +599,7 @@ export const PackingView: React.FC = () => {
               activeSubTab === 'fg_labels' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
             }`}
           >
-            {fgRecords.length}
+            {fgSubTabCounts.inFg}
           </span>
         </button>
         )}
@@ -616,7 +631,7 @@ export const PackingView: React.FC = () => {
             <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
               {activeSubTab === 'oqc_queue'
                 ? `${groupedByOqcReport.length} ${groupedByOqcReport.length === 1 ? 'Ready Lot' : 'Ready Lots'}`
-                : `${fgRecords.length} Packed FG ${fgRecords.length === 1 ? 'Slip' : 'Slips'}`}
+                : `${fgRecords.length} ${fgFilterStatus === 'IN_FG' ? 'In FG Store' : 'Dispatched FG'} ${fgRecords.length === 1 ? 'Slip' : 'Slips'}`}
             </span>
           </div>
 
@@ -848,40 +863,55 @@ export const PackingView: React.FC = () => {
         ) : (
           /* TAB 2: FG STOCK & BOX QR REGISTER */
           <div className="p-3 sm:p-4 space-y-3">
-            {/* Compact Status Segmented Switcher */}
+            {/* Compact Status Segmented Switcher (Pending Balance vs Completed) */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec] w-full sm:w-auto">
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
                 {(
                   [
-                    { key: 'ALL', label: 'All FG' },
-                    { key: 'IN_FG', label: 'In FG Store' },
-                    { key: 'DISPATCHED', label: 'Dispatched' }
+                    { key: 'IN_FG', label: 'In FG Store', count: fgSubTabCounts.inFg },
+                    { key: 'DISPATCHED', label: 'Dispatched', count: fgSubTabCounts.dispatched }
                   ] as const
                 ).map(f => (
                   <button
                     key={f.key}
                     type="button"
                     onClick={() => setFgFilterStatus(f.key)}
-                    className={`px-3 py-1 rounded-full text-xs font-semibold transition cursor-pointer ${
+                    className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
                       fgFilterStatus === f.key
-                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
                         : 'text-[#777b86] hover:text-[#17191c]'
                     }`}
                   >
-                    {f.label}
+                    <span>{f.label}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                        fgFilterStatus === f.key ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                      }`}
+                    >
+                      {f.count}
+                    </span>
                   </button>
                 ))}
               </div>
+              <span className="text-[11px] text-[#777b86]">
+                {fgFilterStatus === 'IN_FG'
+                  ? 'Includes partial dispatches with FG balance remaining'
+                  : '100% dispatched slips (0 Pcs remaining)'}
+              </span>
             </div>
 
             {fgRecords.length === 0 ? (
               <div className="p-8 text-center space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
                 <Box className="w-8 h-8 text-[#979799] mx-auto" />
-                <h4 className="font-serif text-base text-[#17191c]">No Packed FG Lots Found</h4>
+                <h4 className="font-serif text-base text-[#17191c]">
+                  {fgFilterStatus === 'IN_FG' ? 'No Pending FG Stock in Store' : 'No Dispatched FG Slips Yet'}
+                </h4>
                 <p className="text-xs text-[#777b86]">
-                  Pack any OQC cleared lot in the Packing Queue tab to generate Box QR labels and record FG inventory.
+                  {fgFilterStatus === 'IN_FG'
+                    ? 'Pack any OQC cleared lot in the Packing Queue tab to generate Box QR labels and record FG inventory.'
+                    : 'Fully dispatched FG slips (0 Pcs balance) will move here automatically.'}
                 </p>
-                {(searchQuery.trim() || activeFilterCount > 0 || fgFilterStatus !== 'ALL') && (
+                {(searchQuery.trim() || activeFilterCount > 0) && (
                   <button
                     type="button"
                     onClick={clearCurrentSearchAndFilters}
