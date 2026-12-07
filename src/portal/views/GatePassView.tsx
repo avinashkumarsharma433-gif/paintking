@@ -77,6 +77,7 @@ interface SmartSuggestInputProps {
   required?: boolean;
   className?: string;
   emptyHint?: string;
+  focusTrigger?: number;
 }
 
 const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
@@ -87,10 +88,21 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
   placeholder,
   required,
   className = '',
-  emptyHint
+  emptyHint,
+  focusTrigger = 0
 }) => {
   const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const query = value.trim().toLowerCase();
+
+  useEffect(() => {
+    if (focusTrigger > 0) {
+      setOpen(true);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+      });
+    }
+  }, [focusTrigger]);
 
   const filtered = query
     ? options.filter(
@@ -103,6 +115,7 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
   return (
     <div className="relative">
       <input
+        ref={inputRef}
         type="text"
         required={required}
         value={value}
@@ -466,9 +479,12 @@ export const GatePassView: React.FC = () => {
     remarks: 'Outward verified at Gate. Dispatched to Customer.'
   });
 
+  const [categorySwitchTrigger, setCategorySwitchTrigger] = useState<number>(0);
+
   const openNewInwardModal = () => {
     setFormError(null);
     setInwardStep(1);
+    setCategorySwitchTrigger(0);
     setInwardHeader({
       challanNo: '',
       challanDate: new Date().toISOString().split('T')[0],
@@ -490,6 +506,30 @@ export const GatePassView: React.FC = () => {
       { id: `item_${Date.now()}`, itemCode: '', materialName: '', materialType: 'substrate', quantity: 100, unit: 'Pcs', batchNo: '', expiryDate: '', rawSubstrate: '' }
     ]);
     setShowInwardModal(true);
+  };
+
+  const handleSwitchInwardCategory = (nextCategory: 'Party Material' | 'Internal Company') => {
+    if (inwardHeader.materialCategory === nextCategory) return;
+    setFormError(null);
+    setInwardHeader(prev => ({
+      ...prev,
+      materialCategory: nextCategory,
+      partyName: ''
+    }));
+    setInwardItems([
+      {
+        id: `item_${Date.now()}`,
+        itemCode: '',
+        materialName: '',
+        materialType: nextCategory === 'Internal Company' ? 'paint' : 'substrate',
+        quantity: 100,
+        unit: nextCategory === 'Internal Company' ? 'Litres' : 'Pcs',
+        batchNo: '',
+        expiryDate: '',
+        rawSubstrate: ''
+      }
+    ]);
+    setCategorySwitchTrigger(c => c + 1);
   };
 
   const handleAddItemRow = () => {
@@ -2607,7 +2647,10 @@ export const GatePassView: React.FC = () => {
                                 key={opt.value}
                                 type="button"
                                 onClick={() =>
-                                  setEditInwardDraft(prev => (prev ? { ...prev, materialCategory: opt.value } : null))
+                                  setEditInwardDraft(prev => {
+                                    if (!prev || prev.materialCategory === opt.value) return prev;
+                                    return { ...prev, materialCategory: opt.value, partyName: '' };
+                                  })
                                 }
                                 className={`rounded-full text-[11px] font-semibold transition cursor-pointer ${
                                   active ? 'bg-white text-[#17191c] shadow-2xs' : 'text-[#777b86]'
@@ -2624,11 +2667,32 @@ export const GatePassView: React.FC = () => {
                         <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
                           {editInwardDraft.materialCategory === 'Internal Company' ? 'Vendor Name *' : 'Customer Name *'}
                         </label>
-                        <input
-                          type="text"
+                        <SmartSuggestInput
+                          key={`edit-inward-party-${editInwardDraft.materialCategory}`}
                           value={editInwardDraft.partyName}
-                          onChange={e =>
-                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: e.target.value } : null))
+                          onChange={val =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: val } : null))
+                          }
+                          onSelectOption={opt =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: opt.label } : null))
+                          }
+                          options={
+                            editInwardDraft.materialCategory === 'Internal Company'
+                              ? plantFinalisedVendors.map(v => ({
+                                  value: v.id,
+                                  label: v.vendorName,
+                                  badge: v.plant && v.plant !== 'ALL' ? v.plant : undefined
+                                }))
+                              : learnedParties.map(p => ({
+                                  value: p.id,
+                                  label: p.partyName,
+                                  badge: `${p.materials.length} Parts`
+                                }))
+                          }
+                          placeholder={
+                            editInwardDraft.materialCategory === 'Internal Company'
+                              ? 'Select approved vendor...'
+                              : 'Type or select Customer Name...'
                           }
                           className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
                         />
@@ -3160,14 +3224,7 @@ export const GatePassView: React.FC = () => {
                     <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#f2f2f3] border border-[#ececec]">
                       <button
                         type="button"
-                        onClick={() => {
-                          setInwardHeader({ ...inwardHeader, materialCategory: 'Party Material' });
-                          setInwardItems(prev => prev.map(item => ({
-                            ...item,
-                            materialType: 'substrate',
-                            unit: item.unit === 'Litres' ? 'Pcs' : item.unit
-                          })));
-                        }}
+                        onClick={() => handleSwitchInwardCategory('Party Material')}
                         className={`py-2 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                           inwardHeader.materialCategory === 'Party Material'
                             ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
@@ -3180,14 +3237,7 @@ export const GatePassView: React.FC = () => {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setInwardHeader({ ...inwardHeader, materialCategory: 'Internal Company' });
-                          setInwardItems(prev => prev.map(item => ({
-                            ...item,
-                            materialType: item.materialType === 'substrate' ? 'paint' : item.materialType,
-                            unit: item.unit === 'Pcs' ? 'Litres' : item.unit
-                          })));
-                        }}
+                        onClick={() => handleSwitchInwardCategory('Internal Company')}
                         className={`py-2 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 ${
                           inwardHeader.materialCategory === 'Internal Company'
                             ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
@@ -3224,7 +3274,9 @@ export const GatePassView: React.FC = () => {
                         {inwardHeader.materialCategory === 'Internal Company' ? (
                           <>
                             <SmartSuggestInput
+                              key="inward-vendor-party"
                               required
+                              focusTrigger={categorySwitchTrigger}
                               value={inwardHeader.partyName}
                               onChange={val => {
                                 setInwardHeader({ ...inwardHeader, partyName: val });
@@ -3274,7 +3326,9 @@ export const GatePassView: React.FC = () => {
                         ) : (
                           <>
                             <SmartSuggestInput
+                              key="inward-customer-party"
                               required
+                              focusTrigger={categorySwitchTrigger}
                               value={inwardHeader.partyName}
                               onChange={val => {
                                 setInwardHeader({ ...inwardHeader, partyName: val });
@@ -3291,6 +3345,7 @@ export const GatePassView: React.FC = () => {
                                 badge: `${p.materials.length} Parts`
                               }))}
                               placeholder="Type or select Customer Name..."
+                              emptyHint="Koi saved customer nahi mila — naya Customer Name type karein."
                               className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedLearnedParty && (

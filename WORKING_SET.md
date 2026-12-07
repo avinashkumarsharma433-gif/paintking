@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-07: Bidirectional Customer/Vendor Toggle Field Reset & Auto-Suggestions in Gate Inward (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`SmartSuggestInput`, `handleSwitchInwardCategory`, `editInwardDraft`, search `handleSwitchInwardCategory`): Clearing `partyName`, resetting stale item rows, and opening the matching suggestion dropdown (`learnedParties` vs `plantFinalisedVendors`) in both directions whenever switching Customer <-> Vendor in New Material Inward Entry and Edit Inward.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`).
+
 - 2026-12-07: Import Plant-Scoped Vendor Names from Purchase Register (`Purchase Kandivali` -> `Mumbai`, `Purchase Vasai` -> `Vasai`) (`mockInitialData.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`)
   - Files touched:
     - `src/portal/data/mockInitialData.ts` (`INITIAL_FINALISED_VENDORS`, search `INITIAL_FINALISED_VENDORS`): Seeded strictly the 11 Mumbai (`Purchase Kandivali`) + 7 Vasai (`Purchase Vasai`) vendor names with `materials: []`, ignoring other voucher types and columns.
