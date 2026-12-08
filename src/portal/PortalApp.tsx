@@ -237,9 +237,9 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
         style={{
           height: 'calc(2.5rem + env(safe-area-inset-bottom))',
           background:
-            'linear-gradient(to bottom, rgba(250, 250, 251, 0) 0%, rgba(250, 250, 251, 0.72) 58%, rgba(255, 255, 255, 0.96) 100%)'
+            'linear-gradient(to bottom, rgba(250, 250, 251, 0) 0%, rgba(250, 250, 251, 0.72) 55%, #ffffff 100%)'
         }}
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 lg:hidden"
+        className="pointer-events-none fixed inset-x-0 -bottom-px z-30 lg:hidden"
       />
       <SuperAdminDeleteModal />
     </div>
