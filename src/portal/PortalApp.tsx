@@ -222,7 +222,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           onBackToWebsite={onBackToWebsite}
         />
 
-        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
+        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
           <PortalErrorBoundary
             activeKey={activeTab}
             onReset={() => setActiveTab(getDefaultTabForUser(currentUser) as PortalTab)}
@@ -231,13 +231,13 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           </PortalErrorBoundary>
         </main>
       </div>
-      {/* Subtle bottom scroll feather gradient on mobile */}
+      {/* Smooth Spotify-style bottom feather fade ending in solid #ffffff cleanly before OS gesture area */}
       <div
         aria-hidden="true"
         style={{
-          height: 'calc(2.5rem + env(safe-area-inset-bottom))',
+          height: 'calc(4rem + env(safe-area-inset-bottom))',
           background:
-            'linear-gradient(to bottom, rgba(250, 250, 251, 0) 0%, rgba(250, 250, 251, 0.72) 55%, #ffffff 100%)'
+            'linear-gradient(to bottom, rgba(250, 250, 251, 0) 0%, rgba(250, 250, 251, 0.78) 44%, #ffffff 78%, #ffffff 100%)'
         }}
         className="pointer-events-none fixed inset-x-0 -bottom-px z-30 lg:hidden"
       />
