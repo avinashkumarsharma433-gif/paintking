@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BellRing,
   Building2,
   Camera,
   Check,
@@ -38,7 +39,12 @@ import {
   STORE_QA_GATE_IDS,
 } from '../utils/portalAuth';
 import { PKDropdown, PKDropdownOption } from '../components/PKDropdown';
+import { PushNotificationLab } from '../components/PushNotificationLab';
 import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow } from '../components/RecordDetailsModal';
+import {
+  fetchPushSubscriptionSummaries,
+  UserPushSubscriptionSummary,
+} from '../utils/pushNotifications';
 
 const CONCRETE_PLANTS: Array<{ value: PlantLocation; label: string; sublabel: string }> = [
   { value: 'Mumbai', label: 'Mumbai Unit', sublabel: 'Head Office & Spray Unit' },
@@ -175,6 +181,15 @@ export const UserManagementView: React.FC = () => {
   const [showDeployHint, setShowDeployHint] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
   const [busyActionUserId, setBusyActionUserId] = useState<string | null>(null);
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<'DIRECTORY' | 'PUSH_LAB'>('DIRECTORY');
+  const [pushTargetUserId, setPushTargetUserId] = useState<string>('');
+  const [subscriptionsByUser, setSubscriptionsByUser] = useState<
+    Record<string, UserPushSubscriptionSummary>
+  >({});
+  const [subSummaryLoading, setSubSummaryLoading] = useState(false);
+  const [subSummaryError, setSubSummaryError] = useState<string | null>(null);
+  const [pushNeedsDeploy, setPushNeedsDeploy] = useState(false);
+  const [pushVapidConfigured, setPushVapidConfigured] = useState(true);
 
   // Read-only details modal
   const [selectedUserForView, setSelectedUserForView] = useState<PortalUserAccount | null>(null);
@@ -202,6 +217,23 @@ export const UserManagementView: React.FC = () => {
   const [avatarDirty, setAvatarDirty] = useState(false);
   const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
+  const loadPushSubscriptions = async () => {
+    setSubSummaryLoading(true);
+    setSubSummaryError(null);
+    const res = await fetchPushSubscriptionSummaries();
+    if (res.ok) {
+      setSubscriptionsByUser(res.subscriptionsByUser);
+      setPushNeedsDeploy(false);
+      setPushVapidConfigured(res.vapidConfigured !== false);
+    } else {
+      setPushNeedsDeploy(Boolean(res.needsDeploy));
+      if (!res.needsDeploy && res.error) {
+        setSubSummaryError(res.error);
+      }
+    }
+    setSubSummaryLoading(false);
+  };
+
   const loadUsers = async () => {
     setIsLoading(true);
     setLoadError(null);
@@ -210,13 +242,31 @@ export const UserManagementView: React.FC = () => {
       setLoadError(res.error);
     } else {
       setUsers(res.users);
+      setPushTargetUserId(prev => {
+        if (prev && res.users.some(u => u.id === prev && u.isActive)) return prev;
+        const active = res.users.filter(u => u.isActive);
+        const preferred =
+          active.find(u => u.fullName.toLowerCase().includes('aradhna')) ||
+          active.find(u => u.role === 'STORES') ||
+          active[0];
+        return preferred?.id || '';
+      });
     }
     setIsLoading(false);
   };
 
   useEffect(() => {
     loadUsers();
+    loadPushSubscriptions();
   }, []);
+
+  const openPushLabForUser = (userId?: string) => {
+    if (userId) {
+      setPushTargetUserId(userId);
+    }
+    setActiveWorkspaceTab('PUSH_LAB');
+    void loadPushSubscriptions();
+  };
 
   useEffect(() => {
     if (modalError && modalScrollRef.current) {
@@ -677,42 +727,73 @@ export const UserManagementView: React.FC = () => {
       {/* Top Pill Strip: Status Switchers & Primary Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {(
-            [
-              { id: 'ALL' as const, label: 'All Staff', count: statusCounts.all },
-              { id: 'ACTIVE' as const, label: 'Active', count: statusCounts.active },
-              { id: 'SUSPENDED' as const, label: 'Suspended', count: statusCounts.suspended },
-            ]
-          ).map(tab => {
-            const isSelected = statusFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
-                  isSelected
-                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                    : 'bg-white text-[#777b86] border-[#ececec] hover:text-[#17191c] hover:bg-[#fafafb]'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                    isSelected ? 'bg-white/90 text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+          {activeWorkspaceTab === 'DIRECTORY' ? (
+            (
+              [
+                { id: 'ALL' as const, label: 'All Staff', count: statusCounts.all },
+                { id: 'ACTIVE' as const, label: 'Active', count: statusCounts.active },
+                { id: 'SUSPENDED' as const, label: 'Suspended', count: statusCounts.suspended },
+              ]
+            ).map(tab => {
+              const isSelected = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
+                    isSelected
+                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                      : 'bg-white text-[#777b86] border-[#ececec] hover:text-[#17191c] hover:bg-[#fafafb]'
                   }`}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                      isSelected ? 'bg-white/90 text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveWorkspaceTab('DIRECTORY')}
+              className="px-3.5 py-1.5 rounded-full text-xs font-semibold border bg-white text-[#777b86] border-[#ececec] hover:text-[#17191c] hover:bg-[#fafafb] transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Staff Directory ({statusCounts.all})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() =>
+              activeWorkspaceTab === 'PUSH_LAB'
+                ? setActiveWorkspaceTab('DIRECTORY')
+                : openPushLabForUser()
+            }
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
+              activeWorkspaceTab === 'PUSH_LAB'
+                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
+                : 'bg-white text-[#17191c] border-[#dcdfe4] hover:bg-[#faf7ed] hover:border-[#f4e5be]'
+            }`}
+          >
+            <BellRing className="w-3.5 h-3.5 text-[#c09748]" />
+            <span>Notification Test Lab</span>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={loadUsers}
+            onClick={() => {
+              void loadUsers();
+              void loadPushSubscriptions();
+            }}
             disabled={isLoading}
             className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
           >
@@ -778,8 +859,26 @@ export const UserManagementView: React.FC = () => {
         </div>
       )}
 
-      {/* Main Directory Container */}
-      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs">
+      {activeWorkspaceTab === 'PUSH_LAB' ? (
+        <PushNotificationLab
+          users={users}
+          selectedUserId={pushTargetUserId}
+          onSelectUserId={setPushTargetUserId}
+          activePlant={activePlant}
+          subscriptionsByUser={subscriptionsByUser}
+          subSummaryLoading={subSummaryLoading}
+          subSummaryError={subSummaryError}
+          needsDeploy={pushNeedsDeploy}
+          vapidConfigured={pushVapidConfigured}
+          onRefreshSubscriptions={() => {
+            void loadPushSubscriptions();
+          }}
+          onBackToDirectory={() => setActiveWorkspaceTab('DIRECTORY')}
+        />
+      ) : (
+        <>
+          {/* Main Directory Container */}
+          <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs">
         {/* Filter & Search Toolbar */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-[#ececec] bg-[#fafafb]/70 rounded-t-[20px] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
@@ -998,6 +1097,18 @@ export const UserManagementView: React.FC = () => {
                               {account.isActive ? 'Active' : 'Suspended'}
                             </span>
 
+                            {account.isActive && (
+                              <button
+                                type="button"
+                                onClick={() => openPushLabForUser(account.id)}
+                                title={`Test Push Alerts for ${account.fullName}`}
+                                className="px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                              >
+                                <BellRing className="w-3.5 h-3.5" />
+                                <span>Test Alerts</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => setSelectedUserForView(account)}
@@ -1139,6 +1250,17 @@ export const UserManagementView: React.FC = () => {
 
                     {/* Row 3: Actions */}
                     <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                      {account.isActive && (
+                        <button
+                          type="button"
+                          onClick={() => openPushLabForUser(account.id)}
+                          className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                        >
+                          <BellRing className="w-3.5 h-3.5" />
+                          <span>Test Alerts</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => setSelectedUserForView(account)}
@@ -1196,7 +1318,9 @@ export const UserManagementView: React.FC = () => {
             </div>
           </>
         )}
-      </div>
+          </div>
+        </>
+      )}
 
       {/* Read-Only Access Profile Modal */}
       {selectedUserForView && (

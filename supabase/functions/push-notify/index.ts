@@ -27,7 +27,7 @@ interface PushSubRow {
 }
 
 interface NotifyPayload {
-  action?: 'notify_workflow' | 'test_self';
+  action?: 'notify_workflow' | 'test_self' | 'list_subscription_summary' | 'admin_test_event';
   eventType?: string;
   plant?: string;
   title?: string;
@@ -40,6 +40,147 @@ interface NotifyPayload {
   currentSubTabId?: string;
   inwardToGrnGuard?: boolean;
   tag?: string;
+  targetUserId?: string;
+  deliveryMode?: 'direct_target' | 'simulate_workflow';
+}
+
+interface PushSubSummaryRow {
+  user_id: string;
+  user_agent: string | null;
+  updated_at: string | null;
+}
+
+interface RoutingExplanation {
+  wouldRoute: boolean;
+  reason: string;
+}
+
+function summarizeUserAgent(ua: string | null | undefined): string {
+  if (!ua) return 'Registered Browser';
+  const lower = ua.toLowerCase();
+  const os = lower.includes('android')
+    ? 'Android'
+    : lower.includes('iphone') || lower.includes('ipad')
+      ? 'iOS'
+      : lower.includes('windows')
+        ? 'Windows'
+        : lower.includes('mac os')
+          ? 'macOS'
+          : 'Device';
+  const browser = lower.includes('edg/')
+    ? 'Edge'
+    : lower.includes('chrome')
+      ? 'Chrome'
+      : lower.includes('safari')
+        ? 'Safari'
+        : lower.includes('firefox')
+          ? 'Firefox'
+          : 'Browser';
+  return `${os} • ${browser}`;
+}
+
+function computeWorkflowRecipients(
+  activeUsers: PortalUserRow[],
+  actor: PortalUserRow,
+  payload: NotifyPayload,
+  options?: { bypassActorSelfSuppress?: boolean }
+): Set<string> {
+  const recipientUserIds = new Set<string>();
+  const bypassSelf = Boolean(options?.bypassActorSelfSuppress);
+  const eventPlant = payload.plant || actor.plant || 'ALL';
+  const actorIsNonAdmin =
+    actor.role !== 'SUPER_ADMIN' &&
+    actor.role !== 'DIRECTOR' &&
+    actor.role !== 'PLANT_HEAD';
+
+  // Rule 1: Notify all active Plant Heads in this Plant (except actor themselves unless bypassed)
+  for (const u of activeUsers) {
+    if (!bypassSelf && u.id === actor.id) continue;
+    if (!matchesUnit(u.plant, eventPlant)) continue;
+    if (u.role === 'PLANT_HEAD') {
+      recipientUserIds.add(u.id);
+    }
+  }
+
+  // Rule 2: Notify Next-Stage Workers (skipping actor & same-owner Inward-to-GRN pipelines)
+  const nextModuleId = payload.nextModuleId;
+  const nextSubTabId = payload.nextSubTabId;
+
+  if (nextModuleId) {
+    const actorOwnsNext = Boolean(
+      !bypassSelf &&
+        actorIsNonAdmin &&
+        hasSubAccess(actor, nextModuleId, nextSubTabId)
+    );
+    const actorOwnsFullInwardToGrn = Boolean(
+      !bypassSelf &&
+        actorIsNonAdmin &&
+        payload.inwardToGrnGuard &&
+        handlesFullInwardToGrn(actor)
+    );
+
+    if (!actorOwnsNext && !actorOwnsFullInwardToGrn) {
+      for (const u of activeUsers) {
+        if (!bypassSelf && u.id === actor.id) continue;
+        if (!matchesUnit(u.plant, eventPlant)) continue;
+        if (u.role === 'SUPER_ADMIN' || u.role === 'DIRECTOR' || u.role === 'PLANT_HEAD') {
+          continue; // Plant Heads already notified above
+        }
+        if (hasSubAccess(u, nextModuleId, nextSubTabId)) {
+          recipientUserIds.add(u.id);
+        }
+      }
+    }
+  }
+
+  return recipientUserIds;
+}
+
+function explainTargetUserRouting(
+  targetUser: PortalUserRow | undefined,
+  payload: NotifyPayload
+): RoutingExplanation {
+  if (!targetUser) {
+    return { wouldRoute: false, reason: 'Target user not found or inactive.' };
+  }
+  const eventPlant = payload.plant || targetUser.plant || 'ALL';
+  if (!matchesUnit(targetUser.plant, eventPlant)) {
+    return {
+      wouldRoute: false,
+      reason: `Plant mismatch (User: ${targetUser.plant}, Event: ${eventPlant})`,
+    };
+  }
+  if (targetUser.role === 'PLANT_HEAD') {
+    return {
+      wouldRoute: true,
+      reason: `Plant Head receives all workflow alerts in ${eventPlant} Unit`,
+    };
+  }
+  if (targetUser.role === 'SUPER_ADMIN' || targetUser.role === 'DIRECTOR') {
+    return {
+      wouldRoute: false,
+      reason: `${targetUser.role} is excluded from floor stage auto-notifications`,
+    };
+  }
+  if (!payload.nextModuleId) {
+    return {
+      wouldRoute: false,
+      reason: 'Plant Head-only stage alert (no next-stage worker route)',
+    };
+  }
+  const scopeLabel = payload.nextSubTabId
+    ? `${payload.nextModuleId}:${payload.nextSubTabId}`
+    : payload.nextModuleId;
+  if (hasSubAccess(targetUser, payload.nextModuleId, payload.nextSubTabId)) {
+    return {
+      wouldRoute: true,
+      reason: `Matches live production route (${scopeLabel})`,
+    };
+  }
+  return {
+    wouldRoute: false,
+    reason: `Not in production route (requires ${scopeLabel})`,
+  };
 }
 
 const ROLE_DEFAULT_MODULES: Record<string, string[]> = {
@@ -154,12 +295,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (!vapidPublicKey || !vapidPrivateKey) {
-      return new Response(JSON.stringify({ skipped: true, reason: 'VAPID keys not configured yet' }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    const hasVapidKeys = Boolean(vapidPublicKey && vapidPrivateKey);
 
     const authHeader = req.headers.get('Authorization') || '';
     if (!authHeader.startsWith('Bearer ')) {
@@ -209,64 +345,135 @@ Deno.serve(async (req: Request) => {
     const bodyJson = (await req.json()) as NotifyPayload;
     const action = bodyJson.action || 'notify_workflow';
 
-    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
-
-    let recipientUserIds = new Set<string>();
-
-    if (action === 'test_self') {
-      recipientUserIds.add(actor.id);
-    } else {
-      const eventPlant = bodyJson.plant || actor.plant || 'ALL';
-      const actorIsNonAdmin =
-        actor.role !== 'SUPER_ADMIN' &&
-        actor.role !== 'DIRECTOR' &&
-        actor.role !== 'PLANT_HEAD';
-
-      // Rule 1: Notify all active Plant Heads in this Plant (except actor themselves)
-      for (const u of activeUsers) {
-        if (u.id === actor.id) continue;
-        if (!matchesUnit(u.plant, eventPlant)) continue;
-        if (u.role === 'PLANT_HEAD') {
-          recipientUserIds.add(u.id);
-        }
+    if (action === 'list_subscription_summary') {
+      if (actor.role !== 'SUPER_ADMIN') {
+        return new Response(JSON.stringify({ error: 'Super Admin access required' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
 
-      // Rule 2: Notify Next-Stage Workers (skipping actor & same-owner Inward-to-GRN pipelines)
-      const nextModuleId = bodyJson.nextModuleId;
-      const nextSubTabId = bodyJson.nextSubTabId;
+      const { data: subSummaryRows, error: subSummaryErr } = await adminClient
+        .from('pk_push_subscriptions')
+        .select('user_id, user_agent, updated_at')
+        .order('updated_at', { ascending: false });
 
-      if (nextModuleId) {
-        const actorOwnsNext = Boolean(
-          actorIsNonAdmin &&
-            nextModuleId &&
-            hasSubAccess(actor, nextModuleId, nextSubTabId)
-        );
-        const actorOwnsFullInwardToGrn = Boolean(
-          actorIsNonAdmin &&
-            bodyJson.inwardToGrnGuard &&
-            handlesFullInwardToGrn(actor)
-        );
-
-        if (!actorOwnsNext && !actorOwnsFullInwardToGrn) {
-          for (const u of activeUsers) {
-            if (u.id === actor.id) continue;
-            if (!matchesUnit(u.plant, eventPlant)) continue;
-            if (u.role === 'SUPER_ADMIN' || u.role === 'DIRECTOR' || u.role === 'PLANT_HEAD') {
-              continue; // Plant Heads already notified above
-            }
-            if (hasSubAccess(u, nextModuleId, nextSubTabId)) {
-              recipientUserIds.add(u.id);
-            }
-          }
-        }
+      if (subSummaryErr) {
+        return new Response(JSON.stringify({ error: subSummaryErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
+
+      const subscriptionsByUser: Record<
+        string,
+        { deviceCount: number; lastUpdatedAt: string | null; devices: string[] }
+      > = {};
+
+      for (const row of (subSummaryRows || []) as PushSubSummaryRow[]) {
+        const existing = subscriptionsByUser[row.user_id] || {
+          deviceCount: 0,
+          lastUpdatedAt: row.updated_at || null,
+          devices: [],
+        };
+        existing.deviceCount += 1;
+        if (row.updated_at && (!existing.lastUpdatedAt || row.updated_at > existing.lastUpdatedAt)) {
+          existing.lastUpdatedAt = row.updated_at;
+        }
+        const label = summarizeUserAgent(row.user_agent);
+        if (existing.devices.length < 5 && !existing.devices.includes(label)) {
+          existing.devices.push(label);
+        }
+        subscriptionsByUser[row.user_id] = existing;
+      }
+
+      return new Response(
+        JSON.stringify({
+          functionVersion: 2,
+          vapidConfigured: hasVapidKeys,
+          subscriptionsByUser,
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
     }
 
-    if (recipientUserIds.size === 0) {
-      return new Response(JSON.stringify({ sent: 0, recipients: 0 }), {
+    if (!hasVapidKeys) {
+      return new Response(JSON.stringify({ skipped: true, reason: 'VAPID keys not configured yet' }), {
         status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
+    }
+
+    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+
+    let recipientUserIds = new Set<string>();
+    let targetUser: PortalUserRow | undefined;
+    let routingCheck: RoutingExplanation | null = null;
+
+    if (action === 'test_self') {
+      recipientUserIds.add(actor.id);
+    } else if (action === 'admin_test_event') {
+      if (actor.role !== 'SUPER_ADMIN') {
+        return new Response(JSON.stringify({ error: 'Super Admin access required' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      if (bodyJson.targetUserId) {
+        targetUser = activeUsers.find((u) => u.id === bodyJson.targetUserId);
+        if (!targetUser) {
+          return new Response(JSON.stringify({ error: 'Target staff account not found or is suspended' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        routingCheck = explainTargetUserRouting(targetUser, bodyJson);
+      }
+
+      const mode = bodyJson.deliveryMode || 'direct_target';
+      if (mode === 'direct_target') {
+        if (!targetUser) {
+          return new Response(JSON.stringify({ error: 'targetUserId is required for direct test' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        recipientUserIds.add(targetUser.id);
+      } else {
+        recipientUserIds = computeWorkflowRecipients(activeUsers, actor, bodyJson, {
+          bypassActorSelfSuppress: true,
+        });
+      }
+    } else {
+      recipientUserIds = computeWorkflowRecipients(activeUsers, actor, bodyJson);
+    }
+
+    const recipientNames = Array.from(recipientUserIds)
+      .map((id) => activeUsers.find((u) => u.id === id)?.full_name)
+      .filter((name): name is string => Boolean(name));
+
+    if (recipientUserIds.size === 0) {
+      return new Response(
+        JSON.stringify({
+          functionVersion: 2,
+          sent: 0,
+          devices: 0,
+          recipients: 0,
+          recipientNames: [],
+          targetUserIncluded: false,
+          wouldRouteInProduction: routingCheck?.wouldRoute ?? false,
+          routingReason: routingCheck?.reason ?? 'No matching recipients for this event and unit.',
+          cleaned: 0,
+          failures: [],
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
     }
 
     const { data: subsData, error: subsErr } = await adminClient
@@ -275,10 +482,24 @@ Deno.serve(async (req: Request) => {
       .in('user_id', Array.from(recipientUserIds));
 
     if (subsErr || !subsData || subsData.length === 0) {
-      return new Response(JSON.stringify({ sent: 0, recipients: recipientUserIds.size }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return new Response(
+        JSON.stringify({
+          functionVersion: 2,
+          sent: 0,
+          devices: 0,
+          recipients: recipientUserIds.size,
+          recipientNames,
+          targetUserIncluded: targetUser ? recipientUserIds.has(targetUser.id) : false,
+          wouldRouteInProduction: routingCheck?.wouldRoute ?? false,
+          routingReason: routingCheck?.reason ?? null,
+          cleaned: 0,
+          failures: [],
+        }),
+        {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        }
+      );
     }
 
     const subscriptions = subsData as PushSubRow[];
@@ -295,6 +516,7 @@ Deno.serve(async (req: Request) => {
     });
 
     const staleEndpoints: string[] = [];
+    const failures: Array<{ statusCode: number; message: string }> = [];
     let sentCount = 0;
 
     await Promise.allSettled(
@@ -317,11 +539,13 @@ Deno.serve(async (req: Request) => {
             typeof err === 'object' && err !== null && 'statusCode' in err
               ? Number((err as { statusCode?: number }).statusCode)
               : 0;
+          const message = err instanceof Error ? err.message : 'Push delivery failed';
           if (statusCode === 404 || statusCode === 410) {
             staleEndpoints.push(sub.endpoint);
           } else {
             console.warn('[push-notify] send failed:', err);
           }
+          failures.push({ statusCode, message });
         }
       })
     );
@@ -332,9 +556,16 @@ Deno.serve(async (req: Request) => {
 
     return new Response(
       JSON.stringify({
+        functionVersion: 2,
         sent: sentCount,
+        devices: subscriptions.length,
         recipients: recipientUserIds.size,
+        recipientNames,
+        targetUserIncluded: targetUser ? recipientUserIds.has(targetUser.id) : false,
+        wouldRouteInProduction: routingCheck?.wouldRoute ?? false,
+        routingReason: routingCheck?.reason ?? null,
         cleaned: staleEndpoints.length,
+        failures,
       }),
       {
         status: 200,

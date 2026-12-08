@@ -3339,21 +3339,39 @@ export const JobCardsView: React.FC = () => {
             ]}
             remarks={req.productionRemarks}
             remarksLabel="Floor Notes & Remarks"
-            actions={
-              isDispatched
+            actions={[
+              ...(isDispatched
                 ? [
                     {
                       label: 'Accept Floor Custody',
                       icon: <PackageCheck className="w-3.5 h-3.5" />,
-                      variant: 'gold',
+                      variant: 'gold' as const,
                       onClick: () => {
                         setSelectedReqForView(null);
                         handleOpenAcceptModal(req);
                       }
                     }
                   ]
-                : []
-            }
+                : []),
+              ...(currentUser.role === 'SUPER_ADMIN' && req.mrnNo
+                ? [
+                    {
+                      label: 'Delete MRN',
+                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                      variant: 'danger' as const,
+                      onClick: () =>
+                        openSuperAdminDeleteConfirm({
+                          entityType: 'MRN',
+                          key: req.mrnNo,
+                          entityLabel: 'Material Requisition (MRN)',
+                          title: `Delete MRN ${req.mrnNo}`,
+                          cascadeItems: ['MRN Demand', 'Linked Store MIN Slip & Batch Deduction'],
+                          onAfterDelete: () => setSelectedReqForView(null)
+                        })
+                    }
+                  ]
+                : [])
+            ]}
           >
             {(groupedPainters.length > 0 || isReceived || req.status === 'Pending Store Issue') && (
               <div className="space-y-3">
