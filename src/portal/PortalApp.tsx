@@ -203,13 +203,13 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   }, [activeTab, currentUser, handleNavigateTab]);
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">
+    <div className="min-h-dvh lg:h-dvh lg:overflow-hidden flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">
       <PortalHeader
         onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
         activeTabLabel={TAB_LABELS[activeTab] || 'Operations OS'}
       />
 
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+      <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden relative">
         <PortalSidebar
           activeTab={activeTab}
           onSelectTab={(tab) => {
@@ -223,7 +223,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           onBackToWebsite={onBackToWebsite}
         />
 
-        <main className="flex-1 overflow-y-auto p-3.5 sm:p-6 max-w-7xl mx-auto w-full">
+        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
           <PortalErrorBoundary
             activeKey={activeTab}
             onReset={() => setActiveTab(getDefaultTabForUser(currentUser) as PortalTab)}

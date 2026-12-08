@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-08: Mobile Edge-to-Edge Document Scroll, Safe-Area Bottom Padding & Fresh Manifest Bypass (`PortalApp.tsx`, `PortalLoginView.tsx`, `sw.js`)
+  - Files touched:
+    - `src/portal/PortalApp.tsx`, `src/portal/views/PortalLoginView.tsx` (`min-h-dvh`, `safe-area-inset-bottom`, search `safe-area-inset-bottom`): Enabled native mobile document scrolling (`lg:overflow-hidden` / `lg:overflow-y-auto` on desktop only) + bottom gesture-pill clearance so Chrome Android edge-to-edge can draw scrolling content behind the bottom gesture bar.
+    - `public/sw.js` (`paintking-erp-v2`, `shouldBypassRequest`, search `paintking-erp-v2`): Bumped SW cache to purge v1 and excluded `/manifest.webmanifest` from SW caching.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.47s`).
+
 - 2026-12-08: White Theme Color, +20% Taller Mobile Header, Remove Locked Location Badges & Lock Staff Profile Footer (`manifest.webmanifest`, `index.html`, `PortalHeader.tsx`, `PortalSidebar.tsx`)
   - Files touched:
     - `public/manifest.webmanifest`, `index.html` (`theme_color`, search `theme-color`): Switched PWA title/status-bar `theme_color` from `#c09748` to `#ffffff` for crisp time/battery readability on mobile and white desktop window header.

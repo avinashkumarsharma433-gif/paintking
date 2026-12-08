@@ -1,10 +1,9 @@
-const CACHE_NAME = 'paintking-erp-v1';
+const CACHE_NAME = 'paintking-erp-v2';
 
-// Core navigation & icon shell paths (never cache API / Supabase / Cloudinary responses)
+// Core navigation & icon shell paths (never cache API / Supabase / Cloudinary / manifest responses)
 const CORE_SHELL_URLS = [
   '/',
   '/?page=portal',
-  '/manifest.webmanifest',
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
   '/icons/apple-touch-icon.png',
@@ -36,6 +35,7 @@ function shouldBypassRequest(request) {
 
   const path = url.pathname.toLowerCase();
   if (
+    path === '/manifest.webmanifest' ||
     path.startsWith('/auth/') ||
     path.startsWith('/functions/') ||
     path.startsWith('/rest/') ||

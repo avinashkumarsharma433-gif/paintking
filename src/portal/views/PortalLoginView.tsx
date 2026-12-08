@@ -54,7 +54,7 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#fafafb] text-[#17191c] flex flex-col justify-between p-4 sm:p-8 font-sans antialiased">
+    <div className="min-h-dvh bg-[#fafafb] text-[#17191c] flex flex-col justify-between p-4 sm:p-8 pb-[calc(1.25rem+env(safe-area-inset-bottom))] font-sans antialiased">
       {/* Top Bar */}
       <div
         className={`max-w-5xl w-full mx-auto flex items-center ${
