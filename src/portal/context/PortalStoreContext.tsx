@@ -133,6 +133,7 @@ import {
   getInwardCorrectionAccess,
   matchesPlant
 } from '../utils/portalAuth';
+import { dispatchWorkflowPushNotification } from '../utils/pushNotifications';
 
 
 export type SuperAdminEntityType =
@@ -1732,6 +1733,18 @@ export const PortalProvider: React.FC<{
       setFifoOverrideLogs(prev => [overrideLog, ...prev]);
     }
 
+    dispatchWorkflowPushNotification({
+      eventType: 'MRN_ISSUED',
+      plant: targetMrn?.plant || activePlant,
+      title: `Materials Issued (${minNo})`,
+      body: `${targetMrn?.customer || params.mrnNo} — Ready for Production Receipt`,
+      targetTab: 'jobcards',
+      targetSubTab: 'REQUISITIONS',
+      nextModuleId: 'jobcards',
+      nextSubTabId: 'REQUISITIONS',
+      tag: `mrn-issue-${params.mrnNo}`,
+    });
+
     return { success: true, minNo };
   };
 
@@ -1936,6 +1949,17 @@ export const PortalProvider: React.FC<{
     const next = [newReq, ...latestReqsRef.current];
     latestReqsRef.current = next;
     setMaterialRequisitions(next);
+    dispatchWorkflowPushNotification({
+      eventType: 'MRN_CREATED',
+      plant: newReq.plant || activePlant,
+      title: `New Store Demand (${mrnNo})`,
+      body: `${newReq.customer} • ${newReq.requestedQty} ${newReq.uom || 'Pcs'}`,
+      targetTab: 'stores',
+      targetSubTab: 'ISSUES',
+      nextModuleId: 'stores',
+      nextSubTabId: 'ISSUES',
+      tag: `mrn-create-${mrnNo}`,
+    });
   };
 
   const issueMaterialRequisition = (
@@ -1946,6 +1970,7 @@ export const PortalProvider: React.FC<{
     storeInchargeName: string,
     storeRemarks?: string
   ) => {
+    const matchedReq = latestReqsRef.current.find(r => r.mrnNo === mrnNo);
     setMaterialRequisitions(prev => prev.map(req => {
       if (req.mrnNo !== mrnNo) return req;
       return {
@@ -1959,6 +1984,17 @@ export const PortalProvider: React.FC<{
         storeRemarks
       };
     }));
+    dispatchWorkflowPushNotification({
+      eventType: 'MRN_ISSUED',
+      plant: matchedReq?.plant || activePlant,
+      title: `Materials Issued (${issuedSlipNo})`,
+      body: `${matchedReq?.customer || mrnNo} — Ready for Production Receipt`,
+      targetTab: 'jobcards',
+      targetSubTab: 'REQUISITIONS',
+      nextModuleId: 'jobcards',
+      nextSubTabId: 'REQUISITIONS',
+      tag: `mrn-issue-${mrnNo}`,
+    });
   };
 
   const acceptMaterialRequisition = (
@@ -1968,6 +2004,7 @@ export const PortalProvider: React.FC<{
     discrepancyReason?: MaterialRequisitionNote['discrepancyReason'],
     productionRemarks?: string
   ) => {
+    const matchedReq = latestReqsRef.current.find(r => r.mrnNo === mrnNo);
     setMaterialRequisitions(prev => prev.map(req => {
       if (req.mrnNo !== mrnNo) return req;
       const expected = req.issuedQty || req.requestedQty;
@@ -1985,6 +2022,15 @@ export const PortalProvider: React.FC<{
         productionRemarks
       };
     }));
+    dispatchWorkflowPushNotification({
+      eventType: 'MRN_ACCEPTED',
+      plant: matchedReq?.plant || activePlant,
+      title: `Floor Material Receipt (${mrnNo})`,
+      body: `${matchedReq?.customer || mrnNo} • ${receivedQty} Pcs received by ${receivedBy}`,
+      targetTab: 'jobcards',
+      targetSubTab: 'REQUISITIONS',
+      tag: `mrn-accept-${mrnNo}`,
+    });
   };
 
   useEffect(() => {
@@ -3577,6 +3623,18 @@ export const PortalProvider: React.FC<{
     };
     setMaterialInwardLogs(prev => [recordWithDefaults, ...prev]);
     setLearnedParties(prev => mergePartyEntryFromInward(prev, recordWithDefaults).next);
+    dispatchWorkflowPushNotification({
+      eventType: 'INWARD_CREATED',
+      plant: resolvedPlant,
+      title: `New Gate Inward — Ready for IQC`,
+      body: `${recordWithDefaults.partyName} (${recordWithDefaults.srNo}) • ${recordWithDefaults.totalQuantity || recordWithDefaults.quantity} ${recordWithDefaults.unit}`,
+      targetTab: 'qa',
+      targetSubTab: 'IQC',
+      nextModuleId: 'qa',
+      nextSubTabId: 'IQC',
+      inwardToGrnGuard: true,
+      tag: `inward-${recordWithDefaults.srNo}`,
+    });
   };
 
 
@@ -3629,6 +3687,15 @@ export const PortalProvider: React.FC<{
         );
       }
     }
+    dispatchWorkflowPushNotification({
+      eventType: 'OUTWARD_DISPATCHED',
+      plant: resolvedPlant,
+      title: `Outward Gate Pass Issued (${recordWithDefaults.gatePassNo})`,
+      body: `${recordWithDefaults.partyName} • ${recordWithDefaults.quantity} ${recordWithDefaults.unit}`,
+      targetTab: 'gatepass',
+      targetSubTab: 'OUTWARD',
+      tag: `outward-${recordWithDefaults.gatePassNo}`,
+    });
   };
 
 
@@ -3969,6 +4036,17 @@ export const PortalProvider: React.FC<{
       newRecord,
       ...prev.filter(p => !(p.grnNo === assignment.grnNo && p.partCode === assignment.partCode))
     ]);
+    dispatchWorkflowPushNotification({
+      eventType: 'PRIORITY_ASSIGNED',
+      plant: assignment.plant || activePlant,
+      title: `Priority ${assignment.priorityLevel} Job Card Launched`,
+      body: `${assignment.customer} (${savedCard.jobCardNo}) — Ready for Production`,
+      targetTab: 'jobcards',
+      targetSubTab: 'PRIORITY_QUEUE',
+      nextModuleId: 'jobcards',
+      nextSubTabId: 'PRIORITY_QUEUE',
+      tag: `prio-${savedCard.jobCardNo}`,
+    });
     return { priority: newRecord, jobCard: savedCard };
   };
 
@@ -3980,6 +4058,17 @@ export const PortalProvider: React.FC<{
     setPlantHeadPriorities(prev =>
       prev.map(p => (p.id === priorityId ? { ...p, status: 'Job Card Launched', linkedJobCardNo: savedCard.jobCardNo } : p))
     );
+    dispatchWorkflowPushNotification({
+      eventType: 'JOBCARD_CREATED',
+      plant: prio.plant || activePlant,
+      title: `Master Job Card Launched (${savedCard.jobCardNo})`,
+      body: `${prio.customer} — Ready for Production`,
+      targetTab: 'jobcards',
+      targetSubTab: 'PRIORITY_QUEUE',
+      nextModuleId: 'jobcards',
+      nextSubTabId: 'PRIORITY_QUEUE',
+      tag: `jc-${savedCard.jobCardNo}`,
+    });
     return savedCard;
   };
 
@@ -4363,6 +4452,17 @@ export const PortalProvider: React.FC<{
       }
       return rec;
     }));
+
+    dispatchWorkflowPushNotification({
+      eventType: 'GRN_CREATED',
+      plant: enrichedGrn.plant,
+      title: `Store GRN Created — Ready for Priority`,
+      body: `${enrichedGrn.supplierCustomer} (${enrichedGrn.grnNo})`,
+      targetTab: 'dashboard',
+      targetSubTab: 'OPERATIONS',
+      nextModuleId: 'dashboard',
+      tag: `grn-${enrichedGrn.grnNo}`,
+    });
 
     return { success: true, grn };
   };
@@ -5355,6 +5455,18 @@ export const PortalProvider: React.FC<{
       );
     }
 
+    dispatchWorkflowPushNotification({
+      eventType: 'OQC_RELEASED',
+      plant: newRelease.plant,
+      title: totalOk > 0 ? 'OQC Cleared — Ready for Packing' : 'OQC Hold / Rework Raised',
+      body: `${newRelease.customer} (${newRelease.jobCardNo}) • ${totalOk} OK Pcs`,
+      targetTab: totalOk > 0 ? 'packing' : 'qa',
+      targetSubTab: totalOk > 0 ? 'oqc_queue' : 'OQC',
+      nextModuleId: totalOk > 0 ? 'packing' : 'jobcards',
+      nextSubTabId: totalOk > 0 ? 'oqc_queue' : 'PRIORITY_QUEUE',
+      tag: `oqc-${newRelease.releaseId}`,
+    });
+
     return newRelease;
   };
 
@@ -5422,12 +5534,25 @@ export const PortalProvider: React.FC<{
       )
     );
 
+    dispatchWorkflowPushNotification({
+      eventType: 'PACKING_CREATED',
+      plant: newSlip.plant,
+      title: `Packing Done — Ready for PDI (${newSlip.slipNo})`,
+      body: `${newSlip.customer} (${newSlip.jobCardNo}) • ${newSlip.packedQty} Pcs`,
+      targetTab: 'qa',
+      targetSubTab: 'PDI',
+      nextModuleId: 'qa',
+      nextSubTabId: 'PDI',
+      tag: `pack-${newSlip.slipNo}`,
+    });
+
     return newSlip;
   };
 
   const dispatchFgStockFromPacking = (slipNo: string, dispatchQty: number) => {
     const qtyToDispatch = Math.max(0, Number(dispatchQty) || 0);
     if (qtyToDispatch <= 0) return;
+    const matchedSlip = packingSlips.find(s => s.slipNo === slipNo);
     setPackingSlips(prev =>
       prev.map(slip => {
         if (slip.slipNo !== slipNo) return slip;
@@ -5441,6 +5566,17 @@ export const PortalProvider: React.FC<{
         };
       })
     );
+    dispatchWorkflowPushNotification({
+      eventType: 'FG_DISPATCHED',
+      plant: matchedSlip?.plant || activePlant,
+      title: 'FG Dispatched — Ready for Gate Outward',
+      body: `${matchedSlip?.customer || slipNo} • ${qtyToDispatch} Pcs`,
+      targetTab: 'gatepass',
+      targetSubTab: 'OUTWARD',
+      nextModuleId: 'gatepass',
+      nextSubTabId: 'OUTWARD',
+      tag: `fg-${slipNo}`,
+    });
   };
 
   // ======================================================================
@@ -6567,6 +6703,7 @@ export const PortalProvider: React.FC<{
     reworkDelta: number,
     scrapDelta: number
   ) => {
+    const matchedAsg = painterAssignments.find(a => a.id === assignmentId || a.assignmentId === assignmentId);
     setPainterAssignments(prev => prev.map(a => {
       if (a.id !== assignmentId && a.assignmentId !== assignmentId) return a;
 
@@ -6588,6 +6725,22 @@ export const PortalProvider: React.FC<{
         efficiency: eff
       };
     }));
+    if (stage === 'stage_3_topcoat' || reworkDelta > 0 || scrapDelta > 0) {
+      dispatchWorkflowPushNotification({
+        eventType: 'PRODUCTION_STAGE_OUTPUT',
+        plant: matchedAsg?.plant || activePlant,
+        title:
+          reworkDelta > 0 || scrapDelta > 0
+            ? `Floor Rework/Scrap Logged (${matchedAsg?.masterJobCardNo || assignmentId})`
+            : `Topcoat Output Ready for OQC (${matchedAsg?.masterJobCardNo || assignmentId})`,
+        body: `${matchedAsg?.painterName || 'Painter'} • ${goodDelta} OK${reworkDelta > 0 ? `, ${reworkDelta} Rework` : ''}${scrapDelta > 0 ? `, ${scrapDelta} Scrap` : ''}`,
+        targetTab: 'qa',
+        targetSubTab: 'OQC',
+        nextModuleId: 'qa',
+        nextSubTabId: 'OQC',
+        tag: `stage-${assignmentId}`,
+      });
+    }
   };
 
   const getPainterConsumablesLedger = (painterIdOrName?: string) => {
@@ -6922,6 +7075,17 @@ export const PortalProvider: React.FC<{
       }
       return jc;
     }));
+    dispatchWorkflowPushNotification({
+      eventType: 'FPA_SUBMITTED',
+      plant: resolvedPlant,
+      title: `FPA ${overallResult}: ${fpaData.customer}`,
+      body: `${fpaData.jobCardNo} (${newFpa.reportNo})`,
+      targetTab: overallResult === 'Approved' ? 'qa' : 'jobcards',
+      targetSubTab: overallResult === 'Approved' ? 'IPQC' : 'PRIORITY_QUEUE',
+      nextModuleId: overallResult === 'Approved' ? 'qa' : 'jobcards',
+      nextSubTabId: overallResult === 'Approved' ? 'IPQC' : 'PRIORITY_QUEUE',
+      tag: `fpa-${newFpa.reportNo}`,
+    });
     return newFpa;
   };
 
@@ -7268,6 +7432,22 @@ export const PortalProvider: React.FC<{
       }
       return grn;
     }));
+
+    dispatchWorkflowPushNotification({
+      eventType: 'IQC_SUBMITTED',
+      plant: report.plant || activePlant,
+      title:
+        report.status === 'Rejected'
+          ? `IQC Rejected (${report.reportNo})`
+          : `IQC ${report.status} — Ready for Store GRN`,
+      body: `${report.vendorCustomer} (${report.reportNo})`,
+      targetTab: 'stores',
+      targetSubTab: 'PENDING',
+      nextModuleId: report.status === 'Rejected' ? undefined : 'stores',
+      nextSubTabId: 'PENDING',
+      inwardToGrnGuard: true,
+      tag: `iqc-${report.reportNo}`,
+    });
   };
 
   const correctMaterialInward: PortalContextType['correctMaterialInward'] = (payload) => {
@@ -7440,10 +7620,32 @@ export const PortalProvider: React.FC<{
 
   const addIPQCRecord = (ipqc: IPQCRecord) => {
     setIpqcRecords(prev => [ipqc, ...prev]);
+    dispatchWorkflowPushNotification({
+      eventType: 'IPQC_RECORDED',
+      plant: ipqc.plant || activePlant,
+      title: `IPQC ${ipqc.result || 'Logged'}: ${ipqc.customer || ipqc.woNo}`,
+      body: `${ipqc.jobCardNo || ipqc.reportNo} • ${ipqc.inspector || ipqc.verifiedBy || 'QA'}`,
+      targetTab: 'qa',
+      targetSubTab: 'OQC',
+      nextModuleId: 'qa',
+      nextSubTabId: 'OQC',
+      tag: `ipqc-${ipqc.reportNo}`,
+    });
   };
 
   const addOQCRelease = (release: FinalQualityRelease) => {
     setQualityReleases(prev => [release, ...prev]);
+    dispatchWorkflowPushNotification({
+      eventType: 'OQC_RELEASED',
+      plant: release.plant || activePlant,
+      title: 'OQC Cleared — Ready for Packing',
+      body: `${release.customer} (${release.jobCardNo}) • ${release.passedQty} OK Pcs`,
+      targetTab: 'packing',
+      targetSubTab: 'oqc_queue',
+      nextModuleId: 'packing',
+      nextSubTabId: 'oqc_queue',
+      tag: `oqc-${release.releaseId}`,
+    });
 
     // Automatically generate/update Tax Invoice for Billing Desk when OQC & PDI is cleared!
     if (release.pdiStatus === 'Cleared for Invoicing') {
@@ -7533,6 +7735,17 @@ export const PortalProvider: React.FC<{
       }
       return rel;
     }));
+    dispatchWorkflowPushNotification({
+      eventType: 'PDI_SUBMITTED',
+      plant: targetRel?.plant || activePlant,
+      title: `PDI ${nextStatus}: ${targetRel?.customer || releaseId}`,
+      body: `${targetRel?.jobCardNo || releaseId} — Ready for FG Dispatch`,
+      targetTab: 'stores',
+      targetSubTab: 'FG_DISPATCH',
+      nextModuleId: nextStatus === 'Hold' ? undefined : 'stores',
+      nextSubTabId: 'FG_DISPATCH',
+      tag: `pdi-${targetRel?.releaseId || releaseId}`,
+    });
   };
 
   // Module E: Audit Actions

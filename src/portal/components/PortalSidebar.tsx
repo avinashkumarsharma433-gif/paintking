@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { canAccessModuleSubTab, canAccessPortalTab, MODULE_SUB_OPTIONS } from '../utils/portalAuth';
 import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
+import { usePushNotifications, sendSelfTestPushNotification } from '../utils/pushNotifications';
 import { PlantLocation } from '../types/portalTypes';
 import {
   LayoutDashboard,
@@ -24,6 +25,7 @@ import {
   LogOut,
   ArrowLeft,
   Smartphone,
+  BellRing,
   type LucideIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -144,6 +146,14 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   const secretLogoutTapCountRef = useRef<number>(0);
   const secretLogoutTimerRef = useRef<number | null>(null);
   const { canInstall, isStandalone, showIosHint, triggerInstall } = usePwaInstallPrompt();
+  const {
+    supported: pushSupported,
+    isGranted: pushGranted,
+    isSubscribing: pushSubscribing,
+    pushMessage,
+    enableNotifications
+  } = usePushNotifications(currentUser);
+  const [testPushStatus, setTestPushStatus] = useState<string | null>(null);
   const canSignOutFromDevice = currentUser.role === 'SUPER_ADMIN';
 
   useEffect(() => {
@@ -510,20 +520,72 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
                 <div className="text-[11px] text-[#777b86] truncate">{currentUser.roleTitle}</div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setAccountMenuOpen(false);
-                  logoutUser();
-                }}
-                className="w-full px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out</span>
-              </button>
+              <div className="space-y-1.5">
+                {pushSupported && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setTestPushStatus('Sending...');
+                      if (!pushGranted) {
+                        const ok = await enableNotifications();
+                        if (!ok) {
+                          setTestPushStatus('Allow permission first');
+                          return;
+                        }
+                      }
+                      const res = await sendSelfTestPushNotification();
+                      setTestPushStatus(
+                        res.ok
+                          ? 'Sent! Check notification'
+                          : res.error || 'Deploy Edge Function + VAPID secrets first'
+                      );
+                    }}
+                    className="w-full px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <BellRing className="w-3.5 h-3.5 text-[#c09748]" />
+                    <span>{pushGranted ? 'Send Test Alert' : 'Enable Alerts'}</span>
+                  </button>
+                )}
+                {testPushStatus && (
+                  <div className="text-[10.5px] font-mono text-center text-[#8a6521] px-1">
+                    {testPushStatus}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    logoutUser();
+                  }}
+                  className="w-full px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Subtle One-Tap Alerts Enable Pill (auto-hides once allowed) */}
+        {pushSupported && !pushGranted && (
+          <div className="space-y-1">
+            <button
+              type="button"
+              disabled={pushSubscribing}
+              onClick={() => void enableNotifications()}
+              className="w-full px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-60"
+            >
+              <BellRing className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+              <span>{pushSubscribing ? 'Enabling...' : 'Enable Alerts'}</span>
+            </button>
+            {pushMessage && (
+              <div className="text-[10px] font-mono text-center text-[#8a6521] px-1">
+                {pushMessage}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* User Profile Row (Static Avatar + Name + Designation for Staff; Super Admin can open Sign Out) */}
         {canSignOutFromDevice ? (

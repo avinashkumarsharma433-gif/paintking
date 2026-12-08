@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
+import { usePushNotifications } from '../utils/pushNotifications';
 import { PlantLocation } from '../types/portalTypes';
-import { Building2, Check, ChevronDown, Menu } from 'lucide-react';
+import { Bell, Building2, Check, ChevronDown, Menu } from 'lucide-react';
 
 interface PortalHeaderProps {
   onToggleMobileNav: () => void;
@@ -30,6 +31,8 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
 
   const [plantMenuOpen, setPlantMenuOpen] = useState(false);
   const plantMenuRef = useRef<HTMLDivElement>(null);
+  const { supported: pushSupported, isGranted: pushGranted, isSubscribing, enableNotifications } =
+    usePushNotifications(currentUser);
 
   useEffect(() => {
     if (!plantMenuOpen) return;
@@ -59,6 +62,20 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
       <div className="flex items-center justify-between gap-2.5 w-full">
         {/* Left: Drawer Trigger + Current Module */}
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {pushSupported && !pushGranted && (
+            <button
+              type="button"
+              disabled={isSubscribing}
+              onClick={() => void enableNotifications()}
+              title="Enable WhatsApp-style ERP alerts"
+              aria-label="Enable notifications"
+              className="relative w-9 h-9 rounded-full border border-[#f4e5be] bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] flex items-center justify-center cursor-pointer shrink-0 active:scale-95 transition disabled:opacity-60"
+            >
+              <Bell className="w-4 h-4 text-[#c09748]" />
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#c09748] animate-pulse" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleMobileNav}
@@ -136,6 +153,20 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {pushSupported && !pushGranted && (
+            <button
+              type="button"
+              disabled={isSubscribing}
+              onClick={() => void enableNotifications()}
+              title="Enable WhatsApp-style ERP alerts"
+              aria-label="Enable notifications"
+              className="relative w-9 h-9 rounded-full border border-[#f4e5be] bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] flex items-center justify-center cursor-pointer shrink-0 active:scale-95 transition disabled:opacity-60"
+            >
+              <Bell className="w-4 h-4 text-[#c09748]" />
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#c09748] animate-pulse" />
+            </button>
           )}
 
           <button

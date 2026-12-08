@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-08: WhatsApp-Style Background Web Push Notifications (Plant Head + Next-Stage Smart Routing & Inward-to-GRN Guard) (`supabase_schema.sql`, `supabase/functions/push-notify/index.ts`, `public/sw.js`, `pushNotifications.ts`, `PortalHeader.tsx`, `PortalSidebar.tsx`, `PortalStoreContext.tsx`, `.env.example`)
+  - Files touched:
+    - `supabase_schema.sql`, `.env.example` (`pk_push_subscriptions`, `VITE_VAPID_PUBLIC_KEY`): Added authenticated device Web Push subscription storage table with strict per-user RLS.
+    - `supabase/functions/push-notify/index.ts` (`handlesFullInwardToGrn`, `hasSubAccess`, `web-push@3.6.7`, search `inwardToGrnGuard`): Routes background VAPID pushes to unit `PLANT_HEAD` + next-stage permitted staff while suppressing self-notifications and redundant Inward-to-GRN alerts when a single staff user holds the full Inward..GRN chain.
+    - `public/sw.js`, `src/portal/utils/pushNotifications.ts` (`usePushNotifications`, `dispatchWorkflowPushNotification`, `sendSelfTestPushNotification`, search `paintking-erp-v4`): Added `push` / `notificationclick` SW handlers (`v4`) and client subscription + non-blocking workflow dispatcher.
+    - `src/portal/components/PortalHeader.tsx`, `src/portal/components/PortalSidebar.tsx`, `src/portal/context/PortalStoreContext.tsx`: Added compact `Enable Alerts` / Bell trigger (auto-hides once granted) + Super Admin `Send Test Alert`, and wired workflow push triggers across Gate Inward, IQC, GRN, Priority/Job Card, Store Demands, Production Stage, FPA, IPQC, OQC, Packing, PDI, FG Dispatch, and Gate Outward.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.94s`).
+
 - 2026-12-08: Unified Animated Pure-White Loading Screen & Spotify-Style Mobile Bottom Fade Gradient (`manifest.webmanifest`, `sw.js`, `index.html`, `src/index.css`, `PortalApp.tsx`)
   - Files touched:
     - `public/manifest.webmanifest`, `public/sw.js` (`paintking-erp-v3`): Removed separate `maskable` icon purpose (keeping crisp `any` icons on `#ffffff` splash without adaptive circle framing) and bumped SW cache to `v3`.

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paintking-erp-v3';
+const CACHE_NAME = 'paintking-erp-v4';
 
 // Core navigation & icon shell paths (never cache API / Supabase / Cloudinary / manifest responses)
 const CORE_SHELL_URLS = [
@@ -116,5 +116,59 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(request);
         return cached || Response.error();
       })
+  );
+});
+
+// WhatsApp-style Background Web Push Notifications
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+
+  let data = {
+    title: 'PaintKing Operations ERP',
+    body: 'New update recorded on the shop floor.',
+    tag: 'paintking-erp-update',
+    url: '/?page=portal',
+  };
+
+  try {
+    const parsed = event.data.json();
+    data = { ...data, ...parsed };
+  } catch {
+    const text = event.data.text();
+    if (text) data.body = text;
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/pwa-192x192.png',
+      badge: '/icons/pwa-192x192.png',
+      tag: data.tag,
+      renotify: true,
+      vibrate: [180, 90, 180],
+      data: { url: data.url || '/?page=portal' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/?page=portal';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          if ('navigate' in client && typeof client.navigate === 'function') {
+            return client.navigate(targetUrl).then((navigated) => (navigated || client).focus());
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });

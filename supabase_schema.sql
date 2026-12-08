@@ -249,6 +249,32 @@ CREATE POLICY "Authenticated active users access pk_attendance_logs" ON public.p
   WITH CHECK (public.is_active_portal_user());
 
 -- =====================================================================
+-- 7. Web Push Subscriptions (WhatsApp-style PWA Background Notifications)
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS public.pk_push_subscriptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES public.pk_portal_users(id) ON DELETE CASCADE,
+  endpoint TEXT UNIQUE NOT NULL,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  plant TEXT NOT NULL DEFAULT 'ALL',
+  role TEXT NOT NULL DEFAULT 'OPERATOR',
+  user_agent TEXT,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pk_push_subscriptions_user_id ON public.pk_push_subscriptions(user_id);
+
+ALTER TABLE public.pk_push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users manage own push subscriptions" ON public.pk_push_subscriptions;
+CREATE POLICY "Users manage own push subscriptions" ON public.pk_push_subscriptions
+  FOR ALL
+  TO authenticated
+  USING (auth.uid() = user_id AND public.is_active_portal_user())
+  WITH CHECK (auth.uid() = user_id AND public.is_active_portal_user());
+
+-- =====================================================================
 -- FINAL GRANTS & DEFAULT PERMISSIONS
 -- =====================================================================
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
