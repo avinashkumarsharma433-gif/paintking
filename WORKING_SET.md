@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-08: Add GitHub Actions Vercel Deploy Hook Backup Workflow (`.github/workflows/deploy.yml`)
+  - Files touched:
+    - `.github/workflows/deploy.yml`: Safely invokes `secrets.VERCEL_DEPLOY_HOOK` on `main` push & manual dispatch (`if: env.VERCEL_DEPLOY_HOOK != ''` so missing secret skips cleanly).
+  - Status: Pushed to `main` and verified via GitHub Actions workflow trigger.
+
 - 2026-12-08: WhatsApp-Style Background Web Push Notifications (Plant Head + Next-Stage Smart Routing & Inward-to-GRN Guard) (`supabase_schema.sql`, `supabase/functions/push-notify/index.ts`, `public/sw.js`, `pushNotifications.ts`, `PortalHeader.tsx`, `PortalSidebar.tsx`, `PortalStoreContext.tsx`, `.env.example`)
   - Files touched:
     - `supabase_schema.sql`, `.env.example` (`pk_push_subscriptions`, `VITE_VAPID_PUBLIC_KEY`): Added authenticated device Web Push subscription storage table with strict per-user RLS.
