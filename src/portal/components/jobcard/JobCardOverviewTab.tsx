@@ -153,62 +153,62 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
     aggregatedMaterials.length > 0 ? aggregatedMaterials.length : companyMaterials.length;
 
   return (
-    <div className="space-y-4">
-      {/* 1. 4-KPI Summary + Progress & FPA Quick Link */}
-      <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3.5">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <div className="bg-[#fafafb] p-3 rounded-[16px] border border-[#ececec]">
+    <div className="space-y-3">
+      {/* 1. 4-KPI Summary + Progress & FPA Quick Link (ERP compact scale) */}
+      <div className="bg-white p-3 sm:p-4 rounded-[20px] border border-[#ececec] shadow-2xs space-y-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="bg-[#fafafb] p-2.5 rounded-[14px] border border-[#ececec]">
             <span className="text-[10px] font-mono uppercase text-[#777b86] font-bold flex items-center gap-1">
               <Layers className="w-3 h-3 text-[#c09748]" />
               <span>Target</span>
             </span>
-            <div className="font-mono text-lg sm:text-xl font-bold text-[#17191c] mt-0.5">
+            <div className="font-mono text-sm sm:text-base font-bold text-[#17191c] mt-0.5">
               {targetQty.toLocaleString('en-IN')}{' '}
-              <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
+              <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
             </div>
           </div>
 
-          <div className="bg-[#faf7ed] p-3 rounded-[16px] border border-[#f4e5be]">
+          <div className="bg-[#faf7ed] p-2.5 rounded-[14px] border border-[#f4e5be]">
             <span className="text-[10px] font-mono uppercase text-[#8a6521] font-bold flex items-center gap-1">
               <CheckCircle2 className="w-3 h-3 text-[#c09748]" />
               <span>OK</span>
             </span>
-            <div className="font-mono text-lg sm:text-xl font-bold text-[#8a6521] mt-0.5">
+            <div className="font-mono text-sm sm:text-base font-bold text-[#8a6521] mt-0.5">
               {masterMetrics.good.toLocaleString('en-IN')}{' '}
-              <span className="text-[11px] font-normal text-[#777b86]">
+              <span className="text-[10px] font-normal text-[#777b86]">
                 ({masterMetrics.progressPct}%)
               </span>
             </div>
           </div>
 
-          <div className="bg-amber-50/70 p-3 rounded-[16px] border border-amber-200">
+          <div className="bg-amber-50/70 p-2.5 rounded-[14px] border border-amber-200">
             <span className="text-[10px] font-mono uppercase text-amber-800 font-bold flex items-center gap-1">
               <RotateCcw className="w-3 h-3 text-amber-600" />
               <span>Rework</span>
             </span>
-            <div className="font-mono text-lg sm:text-xl font-bold text-amber-900 mt-0.5">
+            <div className="font-mono text-sm sm:text-base font-bold text-amber-900 mt-0.5">
               {masterMetrics.rework.toLocaleString('en-IN')}{' '}
-              <span className="text-[11px] font-normal text-amber-700">
+              <span className="text-[10px] font-normal text-amber-700">
                 ({masterMetrics.reworkPct}%)
               </span>
             </div>
           </div>
 
-          <div className="bg-rose-50/70 p-3 rounded-[16px] border border-rose-200">
+          <div className="bg-rose-50/70 p-2.5 rounded-[14px] border border-rose-200">
             <span className="text-[10px] font-mono uppercase text-rose-800 font-bold flex items-center gap-1">
               <AlertCircle className="w-3 h-3 text-rose-600" />
               <span>Scrap</span>
             </span>
-            <div className="font-mono text-lg sm:text-xl font-bold text-rose-900 mt-0.5">
+            <div className="font-mono text-sm sm:text-base font-bold text-rose-900 mt-0.5">
               {masterMetrics.scrap.toLocaleString('en-IN')}{' '}
-              <span className="text-[11px] font-normal text-rose-700">
+              <span className="text-[10px] font-normal text-rose-700">
                 ({masterMetrics.scrapPct}%)
               </span>
             </div>
           </div>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-1">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span className="text-[#777b86]">
               Balance:{' '}
@@ -221,7 +221,7 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
             <button
               type="button"
               onClick={onOpenQualityTab}
-              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1 cursor-pointer transition active:scale-95 ${
+              className={`h-6 px-2.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 cursor-pointer transition active:scale-95 ${
                 isFpaApproved
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-[#faf7ed] hover:bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
@@ -235,7 +235,7 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
               </span>
             </button>
           </div>
-          <div className="h-2 w-full bg-[#f2f2f3] rounded-full overflow-hidden flex border border-[#ececec]">
+          <div className="h-1.5 w-full bg-[#f2f2f3] rounded-full overflow-hidden flex border border-[#ececec]">
             <div
               className="bg-[#c09748] h-full transition-all duration-300"
               style={{
@@ -259,15 +259,15 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
       </div>
 
       {/* 2. Two-Column Core: Parts | Painters */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* Left: Parts */}
-        <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3">
+        <div className="bg-white p-3 sm:p-4 rounded-[20px] border border-[#ececec] shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
             <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider font-mono flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-[#c09748]" />
               <span>Parts ({resolvedInwardParts.length || 1})</span>
             </span>
-            <span className="text-[11px] font-mono text-[#777b86]">
+            <span className="text-[10.5px] font-mono text-[#777b86]">
               WO: {wNo || '-'} • {formatDateDDMMYYYY(issueDate)}
             </span>
           </div>
@@ -327,7 +327,7 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
         </div>
 
         {/* Right: Painters */}
-        <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3">
+        <div className="bg-white p-3 sm:p-4 rounded-[20px] border border-[#ececec] shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
             <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider font-mono flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-[#c09748]" />
@@ -336,7 +336,7 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
             <button
               type="button"
               onClick={onOpenAssignModal}
-              className="px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer flex items-center gap-1 active:scale-95"
+              className="h-7 px-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer flex items-center gap-1 active:scale-95"
             >
               <Plus className="w-3 h-3" />
               <span>Assign</span>
@@ -403,15 +403,15 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
         </div>
       </div>
 
-      {/* 3. Single Compact Collapsible Drawer: Materials & Shifts (Closed by default) */}
-      <div className="bg-white rounded-[24px] border border-[#ececec] shadow-2xs overflow-hidden">
+      {/* 3. Single Compact Collapsible Drawer: Materials & Shifts */}
+      <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
         <button
           type="button"
           onClick={() => setShowDetails(prev => !prev)}
-          className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#fafafb] transition cursor-pointer"
+          className="w-full px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#fafafb] transition cursor-pointer"
         >
-          <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-[#17191c]">
-            <PackageCheck className="w-4 h-4 text-[#c09748]" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#17191c]">
+            <PackageCheck className="w-3.5 h-3.5 text-[#c09748]" />
             <span>Materials &amp; Shift Log</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
               {materialCount} Chem • {sortedShifts.length} Shifts
@@ -423,12 +423,12 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
         </button>
 
         {showDetails && (
-          <div className="px-4 sm:px-5 pb-4 pt-2 border-t border-[#f2f2f3] space-y-3">
+          <div className="px-3.5 sm:px-4 pb-3.5 pt-2 border-t border-[#f2f2f3] space-y-2.5">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setDetailsView('MATERIALS')}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                className={`h-7 px-3 rounded-full text-xs font-semibold border cursor-pointer transition ${
                   detailsView === 'MATERIALS'
                     ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                     : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
@@ -439,7 +439,7 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
               <button
                 type="button"
                 onClick={() => setDetailsView('SHIFTS')}
-                className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                className={`h-7 px-3 rounded-full text-xs font-semibold border cursor-pointer transition ${
                   detailsView === 'SHIFTS'
                     ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                     : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'

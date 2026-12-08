@@ -2032,16 +2032,16 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       {/* ========================================================================= */}
       {/* COMPACT RESPONSIVE HEADER                                                 */}
       {/* ========================================================================= */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-3 sm:px-6 lg:px-8 py-2.5 shadow-2xs print:hidden">
-        <div className="max-w-[1440px] mx-auto w-full flex items-center justify-between gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-3 sm:px-5 py-2 shadow-2xs print:hidden">
+        <div className="max-w-[1360px] mx-auto w-full flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              className="h-8 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1 text-xs font-semibold shrink-0"
               title="Back to Job Cards"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Back</span>
             </button>
 
@@ -2050,32 +2050,32 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
                   {jobCardNo}
                 </span>
-                <span className="text-[11px] font-mono text-[#777b86] truncate hidden sm:inline">
+                <span className="text-[10.5px] font-mono text-[#777b86] truncate hidden sm:inline">
                   {activePlant}
                 </span>
               </div>
-              <h1 className="text-sm sm:text-base font-serif text-[#17191c] font-normal leading-tight truncate">
+              <h1 className="text-xs sm:text-sm font-serif text-[#17191c] font-normal leading-tight truncate">
                 {customer}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => handleDownloadPdf()}
-              className="h-9 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+              className="h-8 px-2.5 sm:px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1 cursor-pointer active:scale-95"
               title="Download Job Card PDF"
             >
               <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">PDF</span>
             </button>
 
-            <div className="flex items-center p-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[11px] sm:text-xs">
+            <div className="flex items-center p-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[11px]">
               <button
                 type="button"
                 onClick={() => setViewMode('PORTAL')}
-                className={`px-2.5 sm:px-3 py-1 rounded-full font-semibold transition cursor-pointer ${
+                className={`h-6 px-2.5 rounded-full font-semibold transition cursor-pointer ${
                   viewMode === 'PORTAL' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]' : 'text-[#777b86]'
                 }`}
               >
@@ -2084,7 +2084,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
               <button
                 type="button"
                 onClick={() => setViewMode('PRINT')}
-                className={`px-2.5 sm:px-3 py-1 rounded-full font-semibold transition cursor-pointer ${
+                className={`h-6 px-2.5 rounded-full font-semibold transition cursor-pointer ${
                   viewMode === 'PRINT' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]' : 'text-[#777b86]'
                 }`}
               >
@@ -2095,19 +2095,19 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             <button
               type="button"
               onClick={() => window.print()}
-              className="hidden sm:flex h-9 w-9 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] items-center justify-center cursor-pointer transition active:scale-95"
+              className="hidden sm:flex h-8 w-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] items-center justify-center cursor-pointer transition active:scale-95"
               title="Print Job Slip"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-3.5 h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95"
+              className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition active:scale-95"
               title="Close"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -2116,15 +2116,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       {/* ========================================================================= */}
       {/* MAIN CONTENT CANVAS                                                       */}
       {/* ========================================================================= */}
-      <main className="flex-1 max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-4 space-y-4">
+      <main className="flex-1 max-w-[1360px] mx-auto w-full px-3 sm:px-5 py-3 space-y-3">
         {/* ========================================================================= */}
         {/* VIEW MODE 1: REDESIGNED 3-TAB JOB CARD TRACKER                            */}
         {/* ========================================================================= */}
         {viewMode === 'PORTAL' && isExistingCard && (
-          <div className="space-y-4">
-            {/* Single Slim Context Strip (No duplicate heading/badges) */}
-            <div className="bg-white rounded-[20px] px-4 py-3 border border-[#ececec] shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#777b86] min-w-0">
+          <div className="space-y-3">
+            {/* Single Slim Context Strip */}
+            <div className="bg-white rounded-[16px] px-3.5 py-2.5 border border-[#ececec] shadow-2xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] sm:text-xs text-[#777b86] min-w-0">
                 <span className="font-mono font-semibold text-[#17191c]">{partCode}</span>
                 <span>•</span>
                 <span className="text-[#17191c]">{processType}</span>
@@ -2134,7 +2134,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 <span className="font-mono font-semibold text-[#17191c]">
                   {targetQty.toLocaleString('en-IN')} Pcs
                 </span>
-                <span className={`text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full border ${deadlineStatus.badgeColor}`}>
+                <span className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full border ${deadlineStatus.badgeColor}`}>
                   {deadlineStatus.label}
                 </span>
               </div>
@@ -2157,24 +2157,24 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       onAfterDelete: onClose
                     })
                   }
-                  className="h-8 px-3 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                  className="h-7 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
                   title="Delete Job Card"
                 >
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                  <Trash2 className="w-3 h-3 text-rose-600" />
                   <span>Delete</span>
                 </button>
               )}
             </div>
 
-            {/* Single-Row Responsive 3-Tab Switcher */}
-            <div className="overflow-x-auto pb-1 -mx-1 px-1">
-              <div className="inline-flex sm:flex items-center gap-2 min-w-max border-b border-[#ececec] pb-2.5 w-full">
+            {/* Single-Row Responsive 3-Tab Switcher (Matches ERP h-8 pills) */}
+            <div className="overflow-x-auto pb-0.5">
+              <div className="inline-flex sm:flex items-center gap-1.5 min-w-max border-b border-[#ececec] pb-2 w-full">
                 <button
                   type="button"
                   onClick={() => setExistingCardTab('EXECUTION')}
-                  className={`h-10 px-4 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     existingCardTab === 'EXECUTION'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs ring-1 ring-[#c09748]/20'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
                       : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
                   }`}
                 >
@@ -2185,9 +2185,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 <button
                   type="button"
                   onClick={() => setExistingCardTab('PAINTER_ASSIGNMENTS')}
-                  className={`h-10 px-4 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     existingCardTab === 'PAINTER_ASSIGNMENTS'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs ring-1 ring-[#c09748]/20'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
                       : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
                   }`}
                 >
@@ -2198,16 +2198,16 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 <button
                   type="button"
                   onClick={() => setExistingCardTab('QUALITY')}
-                  className={`h-10 px-4 rounded-full text-xs font-bold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`h-8 px-3.5 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
                     existingCardTab === 'QUALITY'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs ring-1 ring-[#c09748]/20'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
                       : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
                   }`}
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
                   <span>QA Gates</span>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold border ${
                       isFpaApproved
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
@@ -2396,31 +2396,31 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             )}
 
             {/* Compact Responsive Action Footer */}
-            <div className="bg-white rounded-[24px] p-3.5 sm:p-4 border border-[#ececec] shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+            <div className="bg-white rounded-[16px] px-3 py-2.5 border border-[#ececec] shadow-2xs flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setShowAuditLogsModal(true)}
-                className="h-9 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
               >
                 <History className="w-3.5 h-3.5 text-[#8a6521]" />
                 <span>Audit Trail ({liveProgressLogs.length})</span>
               </button>
 
-              <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
                 <button
                   type="button"
                   onClick={() => setShowReturnModal(true)}
-                  className="h-9 px-3.5 rounded-full bg-[#faf7ed] hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-2xs"
+                  className="h-8 px-3 rounded-full bg-[#faf7ed] hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                   title="Generate final Return to Store slip when Job Card is completed"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Return Leftover to Store</span>
+                  <span>Return Leftover</span>
                 </button>
                 {(currentGoodQty > 0 || (currentJcForModals.goodQty || 0) > 0) && (
                   <button
                     type="button"
                     onClick={() => downloadStandardProductionOfferingPdf(currentJcForModals)}
-                    className="h-9 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+                    className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                   >
                     <FileText className="w-3.5 h-3.5 text-[#777b86]" />
                     <span>Offering Slip</span>
@@ -2429,15 +2429,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 <button
                   type="button"
                   onClick={() => handleDownloadPdf()}
-                  className="h-9 px-4 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95 shadow-2xs"
+                  className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                 >
                   <Download className="w-3.5 h-3.5 text-[#8a6521]" />
-                  <span>Download PDF Slip</span>
+                  <span>PDF Slip</span>
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="h-9 px-4 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition active:scale-95"
+                  className="h-8 px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition active:scale-95"
                 >
                   Close
                 </button>

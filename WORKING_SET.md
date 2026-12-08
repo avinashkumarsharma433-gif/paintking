@@ -6,7 +6,7 @@
     - `src/portal/components/jobcard/JobCardOverviewTab.tsx` (`JobCardOverviewTab`, search `export const JobCardOverviewTab`): 4 symmetric KPIs + progress bar with inline `FPA` button, 2-col Parts & Painters cards, and single collapsed-by-default `Materials & Shift Log` toggle (`Chemicals` | `Shifts`).
     - `src/portal/components/jobcard/JobCardPaintersTab.tsx` (`JobCardPaintersTab`, search `export const JobCardPaintersTab`): Single-bar painter pills + `PKDropdown` task picker, 4 KPIs, inline EOD/Chemical/Add-Target drawers, and single tabbed `Chemicals` | `Activity` card.
     - `src/portal/components/jobcard/JobCardQualityTab.tsx` (`JobCardQualityTab`, search `export const JobCardQualityTab`): Direct Gate 1 (FPA) metrics + single metadata row and Gate 2 (IPQC) audits list with PDF export buttons.
-  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`15.35s`).
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`21.00s`); normalized to compact ERP sizing (`h-7`/`h-8` pills, `rounded-[20px] p-3 sm:p-4`, `text-sm sm:text-base` KPIs).
 
 - 2026-12-08: Super Admin MRN Delete Buttons in Stores Floor Demands & MRN Details Modals (`StoresView.tsx`, `JobCardsView.tsx`)
   - Files touched:
