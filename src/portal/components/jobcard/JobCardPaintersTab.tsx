@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -6,16 +6,12 @@ import {
   Download,
   Eye,
   FlaskConical,
-  History,
-  Layers,
   Lock,
-  Paintbrush,
   Plus,
   Save,
   ShieldCheck,
   Sparkles,
   Trash2,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -23,7 +19,6 @@ import {
   AssignmentMaterialLog,
   CoatingProcessStage,
   computeAssignmentBalance,
-  groupPainterDemandsByPainter,
   JobCard,
   JobCardOrderLineItem,
   JobCardProductionProgressLog,
@@ -241,101 +236,91 @@ export const JobCardPaintersTab: React.FC<JobCardPaintersTabProps> = ({
     onToggleAddTargetDrawer(false);
   };
 
+  const [ledgerTab, setLedgerTab] = useState<'CHEMICALS' | 'ACTIVITY'>('CHEMICALS');
+
   return (
     <div className="space-y-4">
-      {/* 1. Painter Selector Strip + Assign Button */}
-      <div className="p-4 sm:p-5 bg-white rounded-[24px] border border-[#ececec] shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#c09748]" />
-            <h3 className="font-serif text-base sm:text-lg text-[#17191c]">
-              Painter Shifts ({uniquePainterGroups.length})
-            </h3>
+      {/* 1. Single-Bar Painter Switcher + Assign CTA */}
+      <div className="p-3 sm:p-4 bg-white rounded-[20px] border border-[#ececec] shadow-2xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                onSelectAssignmentId('ALL');
+                closeAllDrawers();
+              }}
+              className={`h-8 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                selectedAssignmentId === 'ALL'
+                  ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold'
+                  : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4]'
+              }`}
+            >
+              <span>All ({uniquePainterGroups.length})</span>
+            </button>
+
+            {uniquePainterGroups.map(grp => {
+              const isSelected = selectedPainterGroup?.painterKey === grp.painterKey;
+              return (
+                <button
+                  key={grp.painterKey}
+                  type="button"
+                  onClick={() => {
+                    const targetAsg =
+                      isSelected && activeTab2Assignment ? activeTab2Assignment : grp.assignments[0];
+                    onSelectAssignmentId(targetAsg.id);
+                    closeAllDrawers();
+                  }}
+                  className={`h-8 px-3 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                    isSelected
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                      : 'bg-white hover:bg-[#fafafb] text-[#17191c] border border-[#ececec]'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      grp.hasActive ? 'bg-[#c09748]' : 'bg-emerald-500'
+                    }`}
+                  />
+                  <span>{grp.displayName}</span>
+                  {grp.assignments.length > 1 && (
+                    <span className="text-[10px] font-mono text-[#777b86]">({grp.assignments.length})</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
+
           <button
             type="button"
             onClick={onOpenAssignModal}
-            className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+            className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Assign Painter</span>
+            <span>Assign</span>
           </button>
         </div>
 
-        {currentJcAssignments.length > 0 && (
-          <div className="space-y-2.5 pt-2.5 border-t border-[#f2f2f3]">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectAssignmentId('ALL');
+        {selectedPainterGroup && selectedPainterGroup.assignments.length > 1 && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-[#f2f2f3]">
+            <span className="text-[10.5px] font-mono font-bold uppercase text-[#8a6521] shrink-0">
+              Task ({selectedPainterGroup.assignments.length}):
+            </span>
+            <div className="flex-1 max-w-xl">
+              <PKDropdown
+                value={activeTab2Assignment?.id || selectedPainterGroup.assignments[0]?.id || ''}
+                onChange={val => {
+                  onSelectAssignmentId(val);
                   closeAllDrawers();
                 }}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                  selectedAssignmentId === 'ALL'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs font-bold'
-                    : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4]'
-                }`}
-              >
-                <span>All ({uniquePainterGroups.length})</span>
-              </button>
-
-              {uniquePainterGroups.map(grp => {
-                const isSelected = selectedPainterGroup?.painterKey === grp.painterKey;
-                return (
-                  <button
-                    key={grp.painterKey}
-                    type="button"
-                    onClick={() => {
-                      const targetAsg =
-                        isSelected && activeTab2Assignment ? activeTab2Assignment : grp.assignments[0];
-                      onSelectAssignmentId(targetAsg.id);
-                      closeAllDrawers();
-                    }}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                      isSelected
-                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                        : 'bg-white hover:bg-[#fafafb] text-[#17191c] border border-[#ececec]'
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        grp.hasActive ? 'bg-[#c09748]' : 'bg-emerald-500'
-                      }`}
-                    />
-                    <span>{grp.displayName}</span>
-                    {grp.assignments.length > 1 && (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-[#f2f2f3] text-[#777b86]">
-                        {grp.assignments.length}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+                options={selectedPainterGroup.assignments.map(asg => ({
+                  value: asg.id,
+                  label: `${asg.partDescription || asg.partCode || 'Substrate'} (${asg.colorShade || 'Standard'})`,
+                  sublabel: `${asg.assignmentId || asg.id} • ${formatDateDDMMYYYY(asg.assignmentDate)} • ${asg.status}`,
+                  badge: `${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')} Pcs`,
+                }))}
+              />
             </div>
-
-            {selectedPainterGroup && selectedPainterGroup.assignments.length > 1 && (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-[#f2f2f3]">
-                <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#8a6521] shrink-0">
-                  Task ({selectedPainterGroup.assignments.length}):
-                </span>
-                <div className="flex-1 max-w-xl">
-                  <PKDropdown
-                    value={activeTab2Assignment?.id || selectedPainterGroup.assignments[0]?.id || ''}
-                    onChange={val => {
-                      onSelectAssignmentId(val);
-                      closeAllDrawers();
-                    }}
-                    options={selectedPainterGroup.assignments.map(asg => ({
-                      value: asg.id,
-                      label: `${asg.partDescription || asg.partCode || 'Substrate'} (${asg.colorShade || 'Standard'})`,
-                      sublabel: `${asg.assignmentId || asg.id} • ${formatDateDDMMYYYY(asg.assignmentDate)} • ${asg.status}`,
-                      badge: `${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')} Pcs`,
-                    }))}
-                  />
-                </div>
-              </div>
-            )}
           </div>
         )}
       </div>
@@ -450,75 +435,54 @@ export const JobCardPaintersTab: React.FC<JobCardPaintersTabProps> = ({
             <div className="space-y-4">
               {/* Painter Summary + Actions Card */}
               <div className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#ececec] shadow-2xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#f2f2f3]">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center text-[#8a6521] shrink-0">
-                      <User className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono text-[11px] font-bold text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be]">
-                          {activeTab2Assignment.assignmentId}
-                        </span>
-                        <span className="text-[11px] font-mono text-[#777b86]">
-                          {formatDateDDMMYYYY(activeTab2Assignment.assignmentDate)}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                            activeTab2Assignment.status.startsWith('Closed')
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : activeTab2Assignment.status === 'Expired'
-                                ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                : 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
-                          }`}
-                        >
-                          {activeTab2Assignment.status}
-                        </span>
-                      </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[#f2f2f3]">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="font-serif text-lg text-[#17191c] leading-tight">
                         {activeTab2Assignment.painterName} • {getBoothShortLabel(activeTab2Assignment)}
                       </h4>
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#777b86]">
-                        {(activeTab2Assignment.partDescription || activeTab2Assignment.partCode) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f2f2f3] text-[#17191c] font-medium">
-                            <Layers className="w-3 h-3 text-[#c09748]" />
-                            {activeTab2Assignment.partDescription || activeTab2Assignment.partCode}
-                          </span>
-                        )}
-                        {activeTab2Assignment.colorShade && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be] font-semibold">
-                            <Paintbrush className="w-3 h-3" />
-                            {activeTab2Assignment.colorShade}
-                          </span>
-                        )}
-                        {activeTab2Assignment.storeTransferStatus === 'Transferred to Floor' ||
-                        activeTab2Assignment.storeMinNo ? (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono text-[10px] font-bold">
-                            MIN: {activeTab2Assignment.storeMinNo || 'Issued'}
-                          </span>
-                        ) : activeTab2Assignment.storeDemandMrnNo ? (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-900 border border-amber-200 font-mono text-[10px] font-bold">
-                            {activeTab2Assignment.storeDemandMrnNo} (Pending)
-                          </span>
-                        ) : null}
-                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          activeTab2Assignment.status.startsWith('Closed')
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : activeTab2Assignment.status === 'Expired'
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
+                        }`}
+                      >
+                        {activeTab2Assignment.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-[#777b86] truncate">
+                      {[
+                        activeTab2Assignment.assignmentId,
+                        activeTab2Assignment.partDescription || activeTab2Assignment.partCode,
+                        activeTab2Assignment.colorShade,
+                        activeTab2Assignment.storeMinNo
+                          ? `MIN ${activeTab2Assignment.storeMinNo}`
+                          : activeTab2Assignment.storeDemandMrnNo
+                            ? `${activeTab2Assignment.storeDemandMrnNo}`
+                            : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => onDownloadPainterPdf(activeTab2Assignment.painterName)}
-                      className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                      className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Painter PDF</span>
+                      <span>PDF</span>
                     </button>
                     {canReassign && (
                       <button
                         type="button"
                         onClick={() => onReassignAssignment(activeTab2Assignment)}
-                        className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                        className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
                       >
                         <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
                         <span>Reassign</span>
@@ -527,40 +491,35 @@ export const JobCardPaintersTab: React.FC<JobCardPaintersTabProps> = ({
                   </div>
                 </div>
 
-                {/* 5 Compact KPI Tiles */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {/* 4 Clean KPI Tiles */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className="bg-[#fafafb] p-3 rounded-[16px] border border-[#ececec]">
                     <span className="text-[10px] font-mono uppercase text-[#777b86] font-bold block">Target</span>
-                    <span className="font-mono font-bold text-lg text-[#17191c]">
-                      {activeTab2Assignment.dailyTargetQty.toLocaleString('en-IN')}{' '}
-                      <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
-                    </span>
+                    <div className="font-mono font-bold text-lg text-[#17191c]">
+                      {activeTab2Assignment.dailyTargetQty.toLocaleString('en-IN')}
+                      <span className="text-[11px] font-normal text-[#8a6521] ml-1.5">
+                        ({metrics.pending.toLocaleString('en-IN')} bal)
+                      </span>
+                    </div>
                   </div>
                   <div className="bg-emerald-50/80 p-3 rounded-[16px] border border-emerald-200">
                     <span className="text-[10px] font-mono uppercase text-emerald-800 font-bold block">OK</span>
-                    <span className="font-mono font-bold text-lg text-emerald-700">
+                    <div className="font-mono font-bold text-lg text-emerald-700">
                       {metrics.completedGood.toLocaleString('en-IN')}{' '}
                       <span className="text-[11px] font-normal">({metrics.efficiency}%)</span>
-                    </span>
+                    </div>
                   </div>
                   <div className="bg-amber-50/80 p-3 rounded-[16px] border border-amber-200">
                     <span className="text-[10px] font-mono uppercase text-amber-800 font-bold block">Rework</span>
-                    <span className="font-mono font-bold text-lg text-amber-900">
+                    <div className="font-mono font-bold text-lg text-amber-900">
                       {metrics.rework.toLocaleString('en-IN')}
-                    </span>
+                    </div>
                   </div>
                   <div className="bg-rose-50/80 p-3 rounded-[16px] border border-rose-200">
                     <span className="text-[10px] font-mono uppercase text-rose-800 font-bold block">Scrap</span>
-                    <span className="font-mono font-bold text-lg text-rose-700">
+                    <div className="font-mono font-bold text-lg text-rose-700">
                       {metrics.scrap.toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                  <div className="bg-[#faf7ed] p-3 rounded-[16px] border border-[#f4e5be] col-span-2 sm:col-span-1">
-                    <span className="text-[10px] font-mono uppercase text-[#8a6521] font-bold block">Balance</span>
-                    <span className="font-mono font-bold text-lg text-[#17191c]">
-                      {metrics.pending.toLocaleString('en-IN')}{' '}
-                      <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
-                    </span>
+                    </div>
                   </div>
                 </div>
 
@@ -1182,142 +1141,116 @@ export const JobCardPaintersTab: React.FC<JobCardPaintersTabProps> = ({
                 )}
               </div>
 
-              {/* Chemicals & Store MRNs Card */}
+              {/* Single Tabbed Card: Chemicals & Store Slips | Activity Logs */}
               <div className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#ececec] shadow-2xs space-y-3">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#8a6521]">
-                    Chemicals &amp; Store Slips
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
-                    {painterChemLogs.length} Issued
-                  </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setLedgerTab('CHEMICALS')}
+                      className={`h-8 px-3.5 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                        ledgerTab === 'CHEMICALS'
+                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] font-bold'
+                          : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                      }`}
+                    >
+                      Chemicals ({painterChemLogs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLedgerTab('ACTIVITY')}
+                      className={`h-8 px-3.5 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                        ledgerTab === 'ACTIVITY'
+                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] font-bold'
+                          : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                      }`}
+                    >
+                      Activity ({painterActivityLogs.length})
+                    </button>
+                  </div>
                 </div>
 
-                {painterMrns.length > 0 && (
-                  <div className="space-y-1.5">
-                    {painterMrns.map(pmrn => {
-                      const matching = (pmrn.painterDemands || []).filter(
-                        pd =>
-                          pd.painterName.trim().toLowerCase() === activePainterKey ||
-                          samePainterAsgIds.has(pd.assignmentId)
-                      );
-                      const grouped = groupPainterDemandsByPainter(matching)[0];
-                      const isTransferred = pmrn.status !== 'Pending Store Issue';
-                      return (
-                        <div
-                          key={pmrn.mrnNo}
-                          className="p-2.5 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 text-[11px]"
-                        >
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-full bg-white text-[#8a6521] border border-[#f4e5be] font-mono font-bold">
-                              {pmrn.mrnNo}
-                            </span>
+                {ledgerTab === 'CHEMICALS' ? (
+                  <div className="space-y-3">
+                    {painterMrns.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {painterMrns.map(pmrn => {
+                          const isTransferred = pmrn.status !== 'Pending Store Issue';
+                          return (
                             <span
-                              className={`px-2 py-0.5 rounded-full font-mono font-bold border ${
+                              key={pmrn.mrnNo}
+                              className={`px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold border ${
                                 isTransferred
                                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : 'bg-amber-50 text-amber-900 border-amber-200'
+                                  : 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
                               }`}
                             >
-                              {isTransferred ? pmrn.issuedSlipNo || pmrn.minNo : 'Pending Store'}
+                              {pmrn.mrnNo} • {isTransferred ? pmrn.issuedSlipNo || pmrn.minNo : 'Pending Store'}
                             </span>
-                          </div>
-                          {grouped && grouped.companyMaterials.length > 0 && (
-                            <div className="flex flex-wrap gap-1">
-                              {grouped.companyMaterials.map((cm, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-0.5 rounded-full bg-white border border-[#ececec] font-mono text-[10px] text-[#17191c]"
-                                >
-                                  {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
-                                </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {painterChemLogs.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                        Waiting for Store MIN transfer.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
+                          <table className="w-full text-left text-xs bg-white border-collapse">
+                            <thead className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold border-b border-[#ececec]">
+                              <tr>
+                                <th className="p-2.5">Material</th>
+                                <th className="p-2.5">Batch / Slip</th>
+                                <th className="p-2.5 text-right text-[#8a6521]">Issued</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#ececec]">
+                              {painterChemLogs.map(log => (
+                                <tr key={log.id} className="hover:bg-[#fafafb]">
+                                  <td className="p-2.5 font-semibold text-[#17191c]">
+                                    {log.materialName}
+                                    <span className="text-[10px] font-mono text-[#777b86] ml-1.5">
+                                      ({log.materialType})
+                                    </span>
+                                  </td>
+                                  <td className="p-2.5 font-mono text-[11px] text-[#777b86]">
+                                    {log.batchNumber || '-'} • {log.minNo || log.mrnNo || '-'}
+                                  </td>
+                                  <td className="p-2.5 text-right font-mono font-bold text-[#8a6521]">
+                                    {log.issuedQty} {log.uom}
+                                  </td>
+                                </tr>
                               ))}
-                            </div>
-                          )}
+                            </tbody>
+                          </table>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
 
-                {painterChemLogs.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                    Waiting for Store MIN transfer.
-                  </div>
-                ) : (
-                  <>
-                    <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-                      <table className="w-full text-left text-xs bg-white border-collapse">
-                        <thead className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold border-b border-[#ececec]">
-                          <tr>
-                            <th className="p-3">Material &amp; Batch</th>
-                            <th className="p-3">MIN / MRN</th>
-                            <th className="p-3 text-right text-[#8a6521]">Issued</th>
-                            <th className="p-3 text-right">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#ececec]">
+                        <div className="md:hidden space-y-2">
                           {painterChemLogs.map(log => (
-                            <tr key={log.id} className="hover:bg-[#fafafb]">
-                              <td className="p-3">
-                                <div className="font-semibold text-[#17191c]">{log.materialName}</div>
-                                <span className="text-[10px] font-mono text-[#777b86]">
-                                  {log.materialType} • {log.batchNumber || 'N/A'}
+                            <div
+                              key={log.id}
+                              className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-1 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-bold text-[#17191c]">{log.materialName}</span>
+                                <span className="font-mono font-bold text-[#8a6521] shrink-0">
+                                  {log.issuedQty} {log.uom}
                                 </span>
-                              </td>
-                              <td className="p-3 font-mono text-[11px] text-[#17191c]">
-                                {log.minNo || log.mrnNo || '-'}
-                              </td>
-                              <td className="p-3 text-right font-mono font-bold text-[#8a6521]">
-                                {log.issuedQty} {log.uom}
-                              </td>
-                              <td className="p-3 text-right">
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-bold">
-                                  Issued
-                                </span>
-                              </td>
-                            </tr>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-mono text-[#777b86]">
+                                <span>{log.minNo || log.mrnNo || '-'}</span>
+                                <span>{log.batchNumber || 'N/A'}</span>
+                              </div>
+                            </div>
                           ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div className="md:hidden space-y-2">
-                      {painterChemLogs.map(log => (
-                        <div
-                          key={log.id}
-                          className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-1 text-xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="font-bold text-[#17191c]">{log.materialName}</span>
-                            <span className="font-mono font-bold text-[#8a6521] shrink-0">
-                              {log.issuedQty} {log.uom}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] font-mono text-[#777b86]">
-                            <span>{log.minNo || log.mrnNo || '-'}</span>
-                            <span>{log.batchNumber || 'N/A'}</span>
-                          </div>
                         </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Activity Logs Card */}
-              <div className="bg-white rounded-[24px] p-4 sm:p-5 border border-[#ececec] shadow-2xs space-y-3">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
-                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#8a6521] flex items-center gap-1.5">
-                    <History className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span>Activity Logs</span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                    {painterActivityLogs.length}
-                  </span>
-                </div>
-
-                {painterActivityLogs.length === 0 ? (
+                      </>
+                    )}
+                  </div>
+                ) : painterActivityLogs.length === 0 ? (
                   <div className="p-4 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
                     No EOD logs yet.
                   </div>
@@ -1330,14 +1263,9 @@ export const JobCardPaintersTab: React.FC<JobCardPaintersTabProps> = ({
                       >
                         <div className="space-y-0.5 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-[10.5px] font-bold text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be]">
+                            <span className="font-mono text-[10.5px] font-bold text-[#8a6521]">
                               {log.dateLabel} • {log.timeLabel}
                             </span>
-                            {log.stageName && (
-                              <span className="px-2 py-0.5 rounded-full bg-white border border-[#ececec] text-[10px] font-semibold text-[#17191c]">
-                                {log.stageName}
-                              </span>
-                            )}
                             <span className="font-semibold text-[#17191c] truncate">{log.actionTitle}</span>
                           </div>
                           {(log.defectReason || log.reworkAction || log.remarks) && (
@@ -1357,7 +1285,7 @@ export const JobCardPaintersTab: React.FC<JobCardPaintersTabProps> = ({
                           )}
                           {(log.scrapPieces || 0) > 0 && (
                             <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-bold">
-                              +{log.scrapPieces} Scrap
+                              +{log.scrapPieces} Sc
                             </span>
                           )}
                         </div>

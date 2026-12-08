@@ -2032,13 +2032,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       {/* ========================================================================= */}
       {/* COMPACT RESPONSIVE HEADER                                                 */}
       {/* ========================================================================= */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 shadow-2xs print:hidden">
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#ececec] px-3 sm:px-6 lg:px-8 py-2.5 shadow-2xs print:hidden">
         <div className="max-w-[1440px] mx-auto w-full flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-3 sm:px-3.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              className="h-9 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] transition cursor-pointer active:scale-95 flex items-center gap-1.5 text-xs font-semibold shrink-0"
               title="Back to Job Cards"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -2046,41 +2046,29 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             </button>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase shrink-0">
+              <div className="flex items-center gap-1.5">
+                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
                   {jobCardNo}
                 </span>
                 <span className="text-[11px] font-mono text-[#777b86] truncate hidden sm:inline">
-                  {docNo} • {activePlant}
+                  {activePlant}
                 </span>
               </div>
-              <h1 className="text-sm sm:text-base font-serif text-[#17191c] font-normal leading-tight truncate mt-0.5">
+              <h1 className="text-sm sm:text-base font-serif text-[#17191c] font-normal leading-tight truncate">
                 {customer}
               </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {(currentGoodQty > 0 || (currentJcForModals.goodQty || 0) > 0) && (
-              <button
-                type="button"
-                onClick={() => downloadStandardProductionOfferingPdf(currentJcForModals)}
-                className="h-9 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-                title="Offering Slip (PK-PRD-OFF-01)"
-              >
-                <FileText className="w-3.5 h-3.5 text-[#8a6521]" />
-                <span className="hidden lg:inline">Offering Slip</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => handleDownloadPdf()}
-              className="h-9 px-3 sm:px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
-              title="Download Job Card PDF Slip"
+              className="h-9 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+              title="Download Job Card PDF"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">PDF Slip</span>
+              <span className="hidden sm:inline">PDF</span>
             </button>
 
             <div className="flex items-center p-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[11px] sm:text-xs">
@@ -2128,77 +2116,54 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       {/* ========================================================================= */}
       {/* MAIN CONTENT CANVAS                                                       */}
       {/* ========================================================================= */}
-      <main className="flex-1 max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-5">
+      <main className="flex-1 max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-4 space-y-4">
         {/* ========================================================================= */}
         {/* VIEW MODE 1: REDESIGNED 3-TAB JOB CARD TRACKER                            */}
         {/* ========================================================================= */}
         {viewMode === 'PORTAL' && isExistingCard && (
-          <div className="space-y-4 sm:space-y-5">
-            {/* Compact Master Hero */}
-            <div className="bg-white rounded-[24px] p-4 sm:p-6 border border-[#ececec] shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                      {jobCardNo}
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#fafafb] text-[#17191c] border border-[#ececec]">
-                      GRN: {selectedGrn?.grnNo || selectedGrnNo || 'Stock'}
-                    </span>
-                    <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#fafafb] text-[#777b86] border border-[#ececec]">
-                      {activePlant}
-                    </span>
-                    <span className={`text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full border ${deadlineStatus.badgeColor}`}>
-                      {deadlineStatus.label}
-                    </span>
-                  </div>
-
-                  <h2 className="text-xl sm:text-2xl lg:text-3xl font-serif text-[#17191c] font-normal tracking-tight truncate">
-                    {customer}
-                  </h2>
-
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#777b86]">
-                    <span>
-                      Part: <strong className="font-mono text-[#17191c]">{partCode}</strong>
-                      {partDescription ? ` (${partDescription})` : ''}
-                    </span>
-                    <span>•</span>
-                    <span>
-                      Process: <strong className="text-[#17191c]">{processType}</strong>
-                    </span>
-                    <span>•</span>
-                    <span>
-                      Target: <strong className="font-mono text-[#17191c]">{targetQty.toLocaleString('en-IN')} Pcs</strong>
-                    </span>
-                  </div>
-                </div>
-
-                {currentUser.role === 'SUPER_ADMIN' && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openSuperAdminDeleteConfirm({
-                        entityType: 'JOB_CARD',
-                        key: jobCardNo,
-                        entityLabel: 'Master Job Card',
-                        title: `Delete Job Card ${jobCardNo}`,
-                        cascadeItems: [
-                          'Child Painter Cards & Assignments',
-                          'MRNs & Floor Issue Logs',
-                          'FPA, IPQC, OQC, PDI Reports',
-                          'Packing Slips, Invoices & Outwards'
-                        ],
-                        onAfterDelete: onClose
-                      })
-                    }
-                    className="h-9 px-3.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer self-start active:scale-95 shrink-0"
-                    title="Delete Job Card"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                    <span>Delete</span>
-                  </button>
-                )}
+          <div className="space-y-4">
+            {/* Single Slim Context Strip (No duplicate heading/badges) */}
+            <div className="bg-white rounded-[20px] px-4 py-3 border border-[#ececec] shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#777b86] min-w-0">
+                <span className="font-mono font-semibold text-[#17191c]">{partCode}</span>
+                <span>•</span>
+                <span className="text-[#17191c]">{processType}</span>
+                <span>•</span>
+                <span className="font-mono">GRN: {selectedGrn?.grnNo || selectedGrnNo || 'Stock'}</span>
+                <span>•</span>
+                <span className="font-mono font-semibold text-[#17191c]">
+                  {targetQty.toLocaleString('en-IN')} Pcs
+                </span>
+                <span className={`text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full border ${deadlineStatus.badgeColor}`}>
+                  {deadlineStatus.label}
+                </span>
               </div>
+
+              {currentUser.role === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openSuperAdminDeleteConfirm({
+                      entityType: 'JOB_CARD',
+                      key: jobCardNo,
+                      entityLabel: 'Master Job Card',
+                      title: `Delete Job Card ${jobCardNo}`,
+                      cascadeItems: [
+                        'Child Painter Cards & Assignments',
+                        'MRNs & Floor Issue Logs',
+                        'FPA, IPQC, OQC, PDI Reports',
+                        'Packing Slips, Invoices & Outwards'
+                      ],
+                      onAfterDelete: onClose
+                    })
+                  }
+                  className="h-8 px-3 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                  title="Delete Job Card"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
 
             {/* Single-Row Responsive 3-Tab Switcher */}

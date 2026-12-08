@@ -1,18 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Building2,
-  Calendar,
+  AlertCircle,
   CheckCircle2,
   ChevronDown,
-  Clock,
   Layers,
   PackageCheck,
   Plus,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Users,
-  AlertCircle,
 } from 'lucide-react';
 import {
   AssignmentMaterialLog,
@@ -81,10 +77,7 @@ const getBoothShortLabel = (asg: PainterAssignment): string => {
 
 export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
   jobCardNo,
-  customer,
   wNo,
-  processType,
-  selectedGrnNo,
   issueDate,
   deadlineDate,
   deadlineTime,
@@ -98,15 +91,13 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
   activeFpaRecord,
   isFpaApproved,
   masterMetrics,
-  deadlineStatus,
   getAssignmentLiveMetrics,
   onOpenQualityTab,
-  onOpenPaintersTab,
   onOpenPainterAssignment,
   onOpenAssignModal,
 }) => {
-  const [showMaterialsSection, setShowMaterialsSection] = useState(true);
-  const [showShiftsSection, setShowShiftsSection] = useState(true);
+  const [showDetails, setShowDetails] = useState(false);
+  const [detailsView, setDetailsView] = useState<'MATERIALS' | 'SHIFTS'>('MATERIALS');
 
   const aggregatedMaterials = useMemo(() => {
     if (currentJcAssignments.length === 0) return [];
@@ -158,56 +149,18 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
   );
 
   const todayIso = new Date().toISOString().split('T')[0];
+  const materialCount =
+    aggregatedMaterials.length > 0 ? aggregatedMaterials.length : companyMaterials.length;
 
   return (
     <div className="space-y-4">
-      {/* 1. Slim Quality Gate Banner */}
-      <div
-        className={`px-4 py-3 rounded-[20px] border shadow-2xs flex flex-wrap items-center justify-between gap-2.5 ${
-          isFpaApproved
-            ? 'bg-emerald-50/70 border-emerald-200'
-            : 'bg-[#faf7ed] border-[#f4e5be]'
-        }`}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          {isFpaApproved ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-          ) : (
-            <Sparkles className="w-4 h-4 text-[#c09748] shrink-0" />
-          )}
-          <div className="text-xs flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="font-bold text-[#17191c]">
-              {isFpaApproved
-                ? `FPA Approved (${activeFpaRecord?.reportNo || 'Golden Part'})`
-                : 'FPA (Gate 1) Pending'}
-            </span>
-            {isFpaApproved && activeFpaRecord && (
-              <span className="text-[#777b86] font-mono text-[11px]">
-                {activeFpaRecord.requiresDeltaE !== false && activeFpaRecord.deltaE !== undefined
-                  ? `ΔE ${activeFpaRecord.deltaE} • `
-                  : ''}
-                Adhesion {activeFpaRecord.crossHatchAdhesion ?? '5B'}
-              </span>
-            )}
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenQualityTab}
-          className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95 shrink-0"
-        >
-          <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />
-          <span>QA Gates</span>
-        </button>
-      </div>
-
-      {/* 2. Compact KPI Tiles + Progress Bar */}
+      {/* 1. 4-KPI Summary + Progress & FPA Quick Link */}
       <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3.5">
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <div className="bg-[#fafafb] p-3 rounded-[16px] border border-[#ececec]">
             <span className="text-[10px] font-mono uppercase text-[#777b86] font-bold flex items-center gap-1">
               <Layers className="w-3 h-3 text-[#c09748]" />
-              <span>Order</span>
+              <span>Target</span>
             </span>
             <div className="font-mono text-lg sm:text-xl font-bold text-[#17191c] mt-0.5">
               {targetQty.toLocaleString('en-IN')}{' '}
@@ -253,27 +206,34 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
               </span>
             </div>
           </div>
-
-          <div className="bg-[#fafafb] p-3 rounded-[16px] border border-[#ececec] col-span-2 sm:col-span-1">
-            <span className="text-[10px] font-mono uppercase text-[#777b86] font-bold flex items-center gap-1">
-              <Clock className="w-3 h-3 text-[#979799]" />
-              <span>Balance</span>
-            </span>
-            <div className="font-mono text-lg sm:text-xl font-bold text-[#17191c] mt-0.5">
-              {masterMetrics.remaining.toLocaleString('en-IN')}{' '}
-              <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
-            </div>
-          </div>
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span className="text-[#777b86]">
-              Progress: <strong className="text-[#8a6521]">{masterMetrics.progressPct}%</strong>
+              Balance:{' '}
+              <strong className="text-[#17191c]">
+                {masterMetrics.remaining.toLocaleString('en-IN')} Pcs
+              </strong>
+              {' • '}
+              Due {formatDateDDMMYYYY(deadlineDate)} {deadlineTime}
             </span>
-            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${deadlineStatus.badgeColor}`}>
-              Due {formatDateDDMMYYYY(deadlineDate)} • {deadlineTime}
-            </span>
+            <button
+              type="button"
+              onClick={onOpenQualityTab}
+              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border inline-flex items-center gap-1 cursor-pointer transition active:scale-95 ${
+                isFpaApproved
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-[#faf7ed] hover:bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+              }`}
+            >
+              <ShieldCheck className="w-3 h-3" />
+              <span>
+                {isFpaApproved
+                  ? `FPA OK (${activeFpaRecord?.reportNo || 'Pass'})`
+                  : 'FPA Due →'}
+              </span>
+            </button>
           </div>
           <div className="h-2 w-full bg-[#f2f2f3] rounded-full overflow-hidden flex border border-[#ececec]">
             <div
@@ -298,48 +258,20 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
         </div>
       </div>
 
-      {/* 3. Two-Column Core Cards: Order & Parts | Assigned Painters */}
+      {/* 2. Two-Column Core: Parts | Painters */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Left: Order & Parts */}
-        <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3.5">
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#f2f2f3]">
+        {/* Left: Parts */}
+        <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
             <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider font-mono flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-[#c09748]" />
-              <span>Order &amp; Parts</span>
+              <Layers className="w-3.5 h-3.5 text-[#c09748]" />
+              <span>Parts ({resolvedInwardParts.length || 1})</span>
             </span>
-            {resolvedInwardParts.length > 1 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                {resolvedInwardParts.length} Parts
-              </span>
-            )}
+            <span className="text-[11px] font-mono text-[#777b86]">
+              WO: {wNo || '-'} • {formatDateDDMMYYYY(issueDate)}
+            </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-              <span className="text-[10px] font-mono text-[#777b86] uppercase block">Customer</span>
-              <span className="font-bold text-[#17191c] truncate block mt-0.5" title={customer}>
-                {customer}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-              <span className="text-[10px] font-mono text-[#777b86] uppercase block">Challan / WO</span>
-              <span className="font-mono font-bold text-[#17191c] truncate block mt-0.5">{wNo || '-'}</span>
-            </div>
-            <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-              <span className="text-[10px] font-mono text-[#777b86] uppercase block">Process</span>
-              <span className="font-semibold text-[#17191c] truncate block mt-0.5" title={processType}>
-                {processType}
-              </span>
-            </div>
-            <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-              <span className="text-[10px] font-mono text-[#777b86] uppercase block">GRN • Issued</span>
-              <span className="font-mono font-semibold text-[#8a6521] truncate block mt-0.5">
-                {selectedGrnNo || 'Verified'} • {formatDateDDMMYYYY(issueDate)}
-              </span>
-            </div>
-          </div>
-
-          {/* Parts List */}
           <div className="space-y-1.5">
             {resolvedInwardParts.length > 0 ? (
               resolvedInwardParts.map((part, idx) => {
@@ -394,311 +326,232 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
           </div>
         </div>
 
-        {/* Right: Assigned Painters */}
-        <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3.5 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#f2f2f3]">
-              <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider font-mono flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>Painters ({currentJcAssignments.length})</span>
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onOpenAssignModal}
-                  className="px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer flex items-center gap-1 active:scale-95"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Assign</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenPaintersTab}
-                  className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer active:scale-95"
-                >
-                  Open Tab 2 →
-                </button>
-              </div>
-            </div>
-
-            {currentJcAssignments.length > 0 ? (
-              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
-                {currentJcAssignments.map(asg => {
-                  const metrics = getAssignmentLiveMetrics(asg);
-                  return (
-                    <button
-                      key={asg.id}
-                      type="button"
-                      onClick={() => onOpenPainterAssignment(asg.id)}
-                      className="w-full text-left p-3 rounded-[16px] bg-[#fafafb] hover:bg-[#faf7ed] border border-[#ececec] hover:border-[#f4e5be] transition flex items-center justify-between gap-2.5 cursor-pointer"
-                    >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-bold text-[#17191c] truncate">
-                            {asg.painterName}
-                          </span>
-                          <span className="text-[10px] font-mono text-[#777b86]">
-                            • {getBoothShortLabel(asg)}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-[#777b86] truncate">
-                          {asg.partDescription || asg.partCode || 'Substrate'}
-                          {asg.colorShade ? ` • ${asg.colorShade}` : ''}
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0">
-                        <span className="font-mono font-bold text-[11px] text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be] inline-block">
-                          {metrics.completedGood}/{asg.dailyTargetQty} Pcs
-                        </span>
-                        <span
-                          className={`block text-[10px] font-mono mt-0.5 ${
-                            asg.status.includes('Met')
-                              ? 'text-emerald-700 font-bold'
-                              : asg.status === 'Expired'
-                                ? 'text-rose-700 font-bold'
-                                : 'text-[#777b86]'
-                          }`}
-                        >
-                          {asg.status}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-6 rounded-[18px] bg-[#fafafb] border border-dashed border-[#ececec] text-center space-y-2">
-                <div className="text-xs font-semibold text-[#17191c]">No painters assigned yet</div>
-                <button
-                  type="button"
-                  onClick={onOpenAssignModal}
-                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Assign Painter</span>
-                </button>
-              </div>
-            )}
+        {/* Right: Painters */}
+        <div className="bg-white p-4 sm:p-5 rounded-[24px] border border-[#ececec] shadow-2xs space-y-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
+            <span className="text-[11px] font-bold text-[#8a6521] uppercase tracking-wider font-mono flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-[#c09748]" />
+              <span>Painters ({currentJcAssignments.length})</span>
+            </span>
+            <button
+              type="button"
+              onClick={onOpenAssignModal}
+              className="px-2.5 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer flex items-center gap-1 active:scale-95"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Assign</span>
+            </button>
           </div>
+
+          {currentJcAssignments.length > 0 ? (
+            <div className="space-y-2 max-h-[260px] overflow-y-auto pr-0.5">
+              {currentJcAssignments.map(asg => {
+                const metrics = getAssignmentLiveMetrics(asg);
+                return (
+                  <button
+                    key={asg.id}
+                    type="button"
+                    onClick={() => onOpenPainterAssignment(asg.id)}
+                    className="w-full text-left p-2.5 sm:p-3 rounded-[16px] bg-[#fafafb] hover:bg-[#faf7ed] border border-[#ececec] hover:border-[#f4e5be] transition flex items-center justify-between gap-2.5 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#17191c] truncate">
+                        {asg.painterName}{' '}
+                        <span className="font-mono font-normal text-[10.5px] text-[#777b86]">
+                          • {getBoothShortLabel(asg)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#777b86] truncate">
+                        {asg.partDescription || asg.partCode || 'Substrate'}
+                        {asg.colorShade ? ` • ${asg.colorShade}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <span className="font-mono font-bold text-[11px] text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be] inline-block">
+                        {metrics.completedGood}/{asg.dailyTargetQty}
+                      </span>
+                      <span
+                        className={`block text-[10px] font-mono mt-0.5 ${
+                          asg.status.includes('Met')
+                            ? 'text-emerald-700 font-bold'
+                            : asg.status === 'Expired'
+                              ? 'text-rose-700 font-bold'
+                              : 'text-[#777b86]'
+                        }`}
+                      >
+                        {asg.status}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-5 rounded-[18px] bg-[#fafafb] border border-dashed border-[#ececec] text-center space-y-2">
+              <div className="text-xs font-semibold text-[#17191c]">No painters assigned yet</div>
+              <button
+                type="button"
+                onClick={onOpenAssignModal}
+                className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Assign Painter</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 4. Materials Used (Collapsible • Responsive Table + Mobile Cards) */}
+      {/* 3. Single Compact Collapsible Drawer: Materials & Shifts (Closed by default) */}
       <div className="bg-white rounded-[24px] border border-[#ececec] shadow-2xs overflow-hidden">
         <button
           type="button"
-          onClick={() => setShowMaterialsSection(prev => !prev)}
-          className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#fafafb] transition cursor-pointer"
+          onClick={() => setShowDetails(prev => !prev)}
+          className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#fafafb] transition cursor-pointer"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-medium text-[#17191c]">
             <PackageCheck className="w-4 h-4 text-[#c09748]" />
-            <h3 className="font-serif text-base sm:text-lg text-[#17191c]">Materials Used</h3>
+            <span>Materials &amp; Shift Log</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-              {aggregatedMaterials.length > 0 ? aggregatedMaterials.length : companyMaterials.length}
+              {materialCount} Chem • {sortedShifts.length} Shifts
             </span>
           </div>
           <ChevronDown
-            className={`w-4 h-4 text-[#777b86] transition-transform ${showMaterialsSection ? 'rotate-180' : ''}`}
+            className={`w-4 h-4 text-[#777b86] transition-transform ${showDetails ? 'rotate-180' : ''}`}
           />
         </button>
 
-        {showMaterialsSection && (
-          <div className="px-4 sm:px-5 pb-4 pt-1 border-t border-[#f2f2f3]">
-            {aggregatedMaterials.length > 0 ? (
-              <>
-                <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-[#f2f2f3] text-[#17191c] font-mono border-b border-[#ececec]">
-                        <th className="py-2.5 px-3.5 font-bold">Material</th>
-                        <th className="py-2.5 px-3 font-bold text-right text-[#8a6521]">Issued</th>
-                        <th className="py-2.5 px-3 font-bold">Batches</th>
-                        <th className="py-2.5 px-3.5 font-bold">Painters</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec]">
-                      {aggregatedMaterials.map((mat, idx) => (
-                        <tr key={`${mat.materialName}-${idx}`} className={idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'}>
-                          <td className="py-2.5 px-3.5">
-                            <div className="font-semibold text-[#17191c]">{mat.materialName}</div>
-                            <span className="text-[10px] font-mono text-[#777b86]">{mat.materialType}</span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-[#8a6521] whitespace-nowrap">
-                            {mat.issued.toFixed(2)} {mat.uom}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-[11px] text-[#17191c]">
-                            {Array.from(mat.batches).join(', ') || '-'}
-                          </td>
-                          <td className="py-2.5 px-3.5 text-[11px] text-[#777b86]">
-                            {Array.from(mat.painters).join(', ') || '-'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+        {showDetails && (
+          <div className="px-4 sm:px-5 pb-4 pt-2 border-t border-[#f2f2f3] space-y-3">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDetailsView('MATERIALS')}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                  detailsView === 'MATERIALS'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                    : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                }`}
+              >
+                Chemicals ({materialCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailsView('SHIFTS')}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                  detailsView === 'SHIFTS'
+                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                    : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                }`}
+              >
+                Shifts ({sortedShifts.length})
+              </button>
+            </div>
 
-                <div className="md:hidden space-y-2">
-                  {aggregatedMaterials.map((mat, idx) => (
-                    <div
-                      key={`${mat.materialName}-${idx}`}
-                      className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="font-bold text-[#17191c]">{mat.materialName}</span>
-                        <span className="font-mono font-bold text-[#8a6521] shrink-0">
-                          {mat.issued.toFixed(2)} {mat.uom}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-[#777b86] font-mono">
-                        <span>{mat.materialType}</span>
-                        <span>Batch: {Array.from(mat.batches).join(', ') || '-'}</span>
-                      </div>
-                      <div className="text-[11px] text-[#777b86]">
-                        Painters: {Array.from(mat.painters).join(', ') || '-'}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : currentJcAssignments.length > 0 && companyMaterials.length > 0 ? (
-              <>
-                <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-[#f2f2f3] text-[#17191c] font-mono border-b border-[#ececec]">
-                        <th className="py-2.5 px-3.5 font-bold">Material</th>
-                        <th className="py-2.5 px-3 font-bold text-right text-[#8a6521]">Qty</th>
-                        <th className="py-2.5 px-3.5 font-bold">Shade / Batch</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec]">
-                      {companyMaterials.map((item, idx) => (
-                        <tr key={item.id || idx} className={idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'}>
-                          <td className="py-2.5 px-3.5 font-semibold text-[#17191c]">{item.itemDescription}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-[#8a6521]">
-                            {item.qty} {item.uom}
-                          </td>
-                          <td className="py-2.5 px-3.5 font-mono text-[11px] text-[#777b86]">
-                            {item.colour || item.batchNo || '-'}
-                          </td>
+            {detailsView === 'MATERIALS' ? (
+              aggregatedMaterials.length > 0 ? (
+                <>
+                  <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#f2f2f3] text-[#17191c] font-mono border-b border-[#ececec]">
+                          <th className="py-2 px-3 font-bold">Material</th>
+                          <th className="py-2 px-3 font-bold text-right text-[#8a6521]">Issued</th>
+                          <th className="py-2 px-3 font-bold">Batch</th>
+                          <th className="py-2 px-3 font-bold">Painters</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="md:hidden space-y-2">
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec]">
+                        {aggregatedMaterials.map((mat, idx) => (
+                          <tr key={`${mat.materialName}-${idx}`} className={idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'}>
+                            <td className="py-2 px-3 font-semibold text-[#17191c]">{mat.materialName}</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-[#8a6521]">
+                              {mat.issued.toFixed(2)} {mat.uom}
+                            </td>
+                            <td className="py-2 px-3 font-mono text-[11px] text-[#777b86]">
+                              {Array.from(mat.batches).join(', ') || '-'}
+                            </td>
+                            <td className="py-2 px-3 text-[11px] text-[#777b86]">
+                              {Array.from(mat.painters).join(', ') || '-'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="md:hidden space-y-2">
+                    {aggregatedMaterials.map((mat, idx) => (
+                      <div
+                        key={`${mat.materialName}-${idx}`}
+                        className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 text-xs space-y-1"
+                      >
+                        <div className="flex justify-between gap-2 font-bold text-[#17191c]">
+                          <span>{mat.materialName}</span>
+                          <span className="font-mono text-[#8a6521]">{mat.issued.toFixed(2)} {mat.uom}</span>
+                        </div>
+                        <div className="text-[11px] font-mono text-[#777b86]">
+                          Batch: {Array.from(mat.batches).join(', ') || '-'} • {Array.from(mat.painters).join(', ') || '-'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : companyMaterials.length > 0 ? (
+                <div className="space-y-1.5">
                   {companyMaterials.map((item, idx) => (
                     <div
                       key={item.id || idx}
-                      className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 flex items-center justify-between gap-2 text-xs"
+                      className="px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2 text-xs"
                     >
-                      <div className="min-w-0">
-                        <div className="font-bold text-[#17191c] truncate">{item.itemDescription}</div>
-                        <div className="text-[11px] font-mono text-[#777b86]">
-                          {item.colour || item.batchNo || '-'}
-                        </div>
-                      </div>
+                      <span className="font-semibold text-[#17191c] truncate">{item.itemDescription}</span>
                       <span className="font-mono font-bold text-[#8a6521] shrink-0">
                         {item.qty} {item.uom}
                       </span>
                     </div>
                   ))}
                 </div>
-              </>
-            ) : (
-              <div className="p-4 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                No chemicals issued yet. Assign a painter in Tab 2 to raise Store demands.
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 5. Shift History (Collapsible • Responsive Table + Mobile Cards) */}
-      <div className="bg-white rounded-[24px] border border-[#ececec] shadow-2xs overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowShiftsSection(prev => !prev)}
-          className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#fafafb] transition cursor-pointer"
-        >
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#c09748]" />
-            <h3 className="font-serif text-base sm:text-lg text-[#17191c]">Shift History</h3>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-              {sortedShifts.length}
-            </span>
-          </div>
-          <ChevronDown
-            className={`w-4 h-4 text-[#777b86] transition-transform ${showShiftsSection ? 'rotate-180' : ''}`}
-          />
-        </button>
-
-        {showShiftsSection && (
-          <div className="px-4 sm:px-5 pb-4 pt-1 border-t border-[#f2f2f3]">
-            {sortedShifts.length === 0 ? (
-              <div className="p-4 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                No shifts logged yet.
-              </div>
+              ) : (
+                <div className="p-3 text-center text-xs text-[#777b86]">No chemicals issued yet.</div>
+              )
+            ) : sortedShifts.length === 0 ? (
+              <div className="p-3 text-center text-xs text-[#777b86]">No shifts logged yet.</div>
             ) : (
               <>
                 <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[16px]">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-[#f2f2f3] text-[#17191c] font-mono border-b border-[#ececec]">
-                        <th className="py-2.5 px-3.5 font-bold">Date</th>
-                        <th className="py-2.5 px-3.5 font-bold">Painter &amp; Part</th>
-                        <th className="py-2.5 px-3 font-bold">Booth</th>
-                        <th className="py-2.5 px-3 font-bold text-right">Quota / OK / Scrap</th>
-                        <th className="py-2.5 px-3.5 font-bold text-center">Achieved</th>
+                        <th className="py-2 px-3 font-bold">Date</th>
+                        <th className="py-2 px-3 font-bold">Painter &amp; Part</th>
+                        <th className="py-2 px-3 font-bold text-right">Quota / OK / Scrap</th>
+                        <th className="py-2 px-3 font-bold text-center">%</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ececec]">
                       {sortedShifts.map((asg, idx) => {
-                        const metrics = getAssignmentLiveMetrics(asg);
+                        const m = getAssignmentLiveMetrics(asg);
                         return (
                           <tr key={asg.id || idx} className={idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'}>
-                            <td className="py-2.5 px-3.5 font-mono font-bold text-[#17191c] whitespace-nowrap">
-                              <div className="flex items-center gap-1.5">
-                                <span>{formatDateDDMMYYYY(asg.assignmentDate)}</span>
-                                {asg.assignmentDate === todayIso && (
-                                  <span className="px-1.5 py-0.2 rounded-full text-[9.5px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-sans">
-                                    Today
-                                  </span>
-                                )}
-                              </div>
+                            <td className="py-2 px-3 font-mono font-bold text-[#17191c] whitespace-nowrap">
+                              {formatDateDDMMYYYY(asg.assignmentDate)}
+                              {asg.assignmentDate === todayIso && (
+                                <span className="ml-1.5 px-1.5 rounded-full text-[9.5px] bg-emerald-50 text-emerald-700 border border-emerald-200 font-sans">
+                                  Today
+                                </span>
+                              )}
                             </td>
-                            <td className="py-2.5 px-3.5">
-                              <div className="font-semibold text-[#17191c]">{asg.painterName}</div>
-                              <div className="text-[10.5px] text-[#777b86]">
-                                {asg.partDescription || asg.partCode || '-'}
-                                {asg.colorShade ? ` • ${asg.colorShade}` : ''}
-                              </div>
+                            <td className="py-2 px-3">
+                              <span className="font-semibold text-[#17191c]">{asg.painterName}</span>
+                              <span className="text-[#777b86] text-[11px] ml-1.5">• {getBoothShortLabel(asg)}</span>
                             </td>
-                            <td className="py-2.5 px-3 font-mono text-[#777b86] whitespace-nowrap">
-                              {getBoothShortLabel(asg)}
+                            <td className="py-2 px-3 text-right font-mono">
+                              <span className="font-bold">{asg.dailyTargetQty}</span> /{' '}
+                              <span className="text-emerald-700 font-bold">{m.completedGood}</span> /{' '}
+                              <span className="text-rose-700 font-bold">{m.scrap}</span>
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
-                              <span className="font-bold text-[#17191c]">{asg.dailyTargetQty}</span>
-                              <span className="text-[#979799] mx-1">/</span>
-                              <span className="font-bold text-emerald-700">{metrics.completedGood}</span>
-                              <span className="text-[#979799] mx-1">/</span>
-                              <span className="font-bold text-rose-700">{metrics.scrap}</span>
-                            </td>
-                            <td className="py-2.5 px-3.5 text-center">
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
-                                  metrics.efficiency >= 100
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : metrics.efficiency > 0
-                                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                                      : 'bg-[#f2f2f3] text-[#777b86] border-[#ececec]'
-                                }`}
-                              >
-                                {metrics.efficiency}%
-                              </span>
+                            <td className="py-2 px-3 text-center font-mono font-bold text-[#8a6521]">
+                              {m.efficiency}%
                             </td>
                           </tr>
                         );
@@ -706,33 +559,21 @@ export const JobCardOverviewTab: React.FC<JobCardOverviewTabProps> = ({
                     </tbody>
                   </table>
                 </div>
-
                 <div className="md:hidden space-y-2">
                   {sortedShifts.map((asg, idx) => {
-                    const metrics = getAssignmentLiveMetrics(asg);
+                    const m = getAssignmentLiveMetrics(asg);
                     return (
                       <div
                         key={asg.id || idx}
-                        className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs"
+                        className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 text-xs space-y-1"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-[#17191c]">
-                            {formatDateDDMMYYYY(asg.assignmentDate)}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                            {metrics.efficiency}%
-                          </span>
+                        <div className="flex justify-between font-bold">
+                          <span>{asg.painterName}</span>
+                          <span className="font-mono text-[#8a6521]">{m.efficiency}%</span>
                         </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#17191c] truncate">{asg.painterName}</span>
-                          <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                            {getBoothShortLabel(asg)}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono text-[#777b86] pt-1 border-t border-[#ececec]">
-                          <span>Quota: {asg.dailyTargetQty}</span>
-                          <span className="text-emerald-700 font-bold">OK: {metrics.completedGood}</span>
-                          <span className="text-rose-700 font-bold">Scrap: {metrics.scrap}</span>
+                        <div className="flex justify-between text-[11px] font-mono text-[#777b86]">
+                          <span>{formatDateDDMMYYYY(asg.assignmentDate)}</span>
+                          <span>{m.completedGood}/{asg.dailyTargetQty} OK • {m.scrap} Sc</span>
                         </div>
                       </div>
                     );

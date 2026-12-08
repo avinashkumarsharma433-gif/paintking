@@ -1,12 +1,12 @@
 # WORKING SET
 
-- 2026-12-09: Master Job Card Execution Tracker & 3-Tab Minimal Responsive Redesign (`JobCardModal.tsx`, `src/portal/components/jobcard/*`)
+- 2026-12-09: Master Job Card Execution Tracker & Ultra-Clean 3-Tab Simplification (`JobCardModal.tsx`, `src/portal/components/jobcard/*`)
   - Files touched:
-    - `src/portal/components/JobCardModal.tsx` (`JobCardModal`, search `REDESIGNED 3-TAB JOB CARD TRACKER`): Compact responsive sticky header + hero card, single-row horizontal-scrollable 3-tab switcher (`Overview`, `Painters & Materials`, `QA Gates`), and compact footer preserving `PRINT` slip and child modals (`BalanceReturnModal`, `FPAModal`, `IPQCModal`, `DailyAssignmentModal`, `ReassignPainterModal`).
-    - `src/portal/components/jobcard/JobCardOverviewTab.tsx` (`JobCardOverviewTab`, search `export const JobCardOverviewTab`): Slim QA strip, 5 KPIs + 3-segment progress bar, 2-col Order & Painters summary, collapsible Materials & Shift History (desktop tables + mobile cards).
-    - `src/portal/components/jobcard/JobCardPaintersTab.tsx` (`JobCardPaintersTab`, search `export const JobCardPaintersTab`): Horizontal painter switcher, `PKDropdown` task selector, KPIs, inline EOD/Chemical/Add-Target drawers, Store MRNs, dual table/mobile-card Chemicals ledger & Activity logs, and All Painters summary.
-    - `src/portal/components/jobcard/JobCardQualityTab.tsx` (`JobCardQualityTab`, search `export const JobCardQualityTab`): Status bar, champagne-themed Gate 1 FPA card, and Gate 2 IPQC audits list with PDF export buttons.
-  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`15.75s`).
+    - `src/portal/components/JobCardModal.tsx` (`JobCardModal`, search `Single Slim Context Strip`): Sticky header + slim context strip (zero duplicate headings), scrollable 3-tab switcher, and compact footer (`Audit Trail`, `Return Leftover to Store`, `Offering Slip`, `Download PDF Slip`, `Close`), preserving `PRINT` slip and child modals.
+    - `src/portal/components/jobcard/JobCardOverviewTab.tsx` (`JobCardOverviewTab`, search `export const JobCardOverviewTab`): 4 symmetric KPIs + progress bar with inline `FPA` button, 2-col Parts & Painters cards, and single collapsed-by-default `Materials & Shift Log` toggle (`Chemicals` | `Shifts`).
+    - `src/portal/components/jobcard/JobCardPaintersTab.tsx` (`JobCardPaintersTab`, search `export const JobCardPaintersTab`): Single-bar painter pills + `PKDropdown` task picker, 4 KPIs, inline EOD/Chemical/Add-Target drawers, and single tabbed `Chemicals` | `Activity` card.
+    - `src/portal/components/jobcard/JobCardQualityTab.tsx` (`JobCardQualityTab`, search `export const JobCardQualityTab`): Direct Gate 1 (FPA) metrics + single metadata row and Gate 2 (IPQC) audits list with PDF export buttons.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`15.35s`).
 
 - 2026-12-08: Super Admin MRN Delete Buttons in Stores Floor Demands & MRN Details Modals (`StoresView.tsx`, `JobCardsView.tsx`)
   - Files touched:
