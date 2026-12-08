@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PlantLocation } from '../types/portalTypes';
-import { Building2, Check, ChevronDown, Lock, Menu } from 'lucide-react';
+import { Building2, Check, ChevronDown, Menu } from 'lucide-react';
 
 interface PortalHeaderProps {
   onToggleMobileNav: () => void;
@@ -52,21 +52,24 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
   const activePlantLabel = activePlant === 'ALL' ? 'Mumbai' : activePlant;
 
   return (
-    <header className="lg:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-[#17191c] border-b border-[#ececec] px-3 py-2 shadow-[0_2px_10px_rgba(0,0,0,0.03)]">
-      <div className="flex items-center justify-between gap-2 w-full">
+    <header
+      style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+      className="lg:hidden sticky top-0 z-40 bg-white/95 backdrop-blur-xl text-[#17191c] border-b border-[#ececec] px-3.5 pb-3 min-h-[58px] flex items-center shadow-[0_2px_10px_rgba(0,0,0,0.03)]"
+    >
+      <div className="flex items-center justify-between gap-2.5 w-full">
         {/* Left: Drawer Trigger + Current Module */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onToggleMobileNav}
-            className="flex items-center justify-center w-8 h-8 rounded-full border border-[#ececec] bg-[#fafafb] hover:bg-[#f2f2f3] text-[#17191c] cursor-pointer shrink-0 active:scale-95 transition"
+            className="flex items-center justify-center w-9 h-9 rounded-full border border-[#ececec] bg-[#fafafb] hover:bg-[#f2f2f3] text-[#17191c] cursor-pointer shrink-0 active:scale-95 transition"
             title="Open navigation drawer"
             aria-label="Open navigation drawer"
           >
-            <Menu className="w-4 h-4 text-[#c09748]" />
+            <Menu className="w-4.5 h-4.5 text-[#c09748]" />
           </button>
 
-          <span className="text-xs font-semibold text-[#17191c] truncate">
+          <span className="text-[13px] font-semibold text-[#17191c] truncate">
             {activeTabLabel}
           </span>
         </div>
@@ -91,12 +94,12 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             </span>
           )}
 
-          {canSwitchPlant ? (
+          {canSwitchPlant && (
             <div className="relative" ref={plantMenuRef}>
               <button
                 type="button"
                 onClick={() => setPlantMenuOpen(prev => !prev)}
-                className="h-8 px-2.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition"
+                className="h-9 px-3 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition"
               >
                 <Building2 className="w-3 h-3 text-[#c09748] shrink-0" />
                 <span>{activePlantLabel}</span>
@@ -133,12 +136,6 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
                 </div>
               )}
             </div>
-          ) : (
-            <span className="h-8 px-2.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[11px] font-semibold inline-flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-[#c09748]" />
-              <span>{activePlant}</span>
-              <Lock className="w-2.5 h-2.5" />
-            </span>
           )}
 
           <button
@@ -146,12 +143,12 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             onClick={onToggleMobileNav}
             title="Account & Navigation"
             aria-label="Open Account and Navigation"
-            className="relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 active:scale-95 transition"
+            className="relative w-9 h-9 rounded-full flex items-center justify-center cursor-pointer shrink-0 active:scale-95 transition"
           >
             <img
               src={currentUser.avatar}
               alt={currentUser.name}
-              className="w-7 h-7 rounded-full object-cover ring-1.5 ring-[#c09748]"
+              className="w-8 h-8 rounded-full object-cover ring-1.5 ring-[#c09748]"
             />
             <span className="absolute bottom-0.5 right-0.5 w-2 h-2 bg-emerald-500 border-2 border-white rounded-full" />
           </button>

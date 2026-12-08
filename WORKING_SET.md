@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-08: White Theme Color, +20% Taller Mobile Header, Remove Locked Location Badges & Lock Staff Profile Footer (`manifest.webmanifest`, `index.html`, `PortalHeader.tsx`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `public/manifest.webmanifest`, `index.html` (`theme_color`, search `theme-color`): Switched PWA title/status-bar `theme_color` from `#c09748` to `#ffffff` for crisp time/battery readability on mobile and white desktop window header.
+    - `src/portal/components/PortalHeader.tsx` (`PortalHeader`, search `min-h-[58px]`): Increased mobile header height (~20% taller with `safe-area-inset-top`) and removed the locked plant pill when `!canSwitchPlant`.
+    - `src/portal/components/PortalSidebar.tsx` (`SidebarBody`, `canSignOutFromDevice`, search `canSignOutFromDevice`): Removed the locked plant unit block when `!canSwitchPlant`, removed `Change Password` entirely, and locked staff (`role !== 'SUPER_ADMIN'`) profile footer strictly to static avatar + name + designation with no logout/menu controls.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.20s`).
+
 - 2026-12-08: Hide "Main Website" Buttons & Enforce ERP Portal Entry in Installed Standalone PWA (`App.tsx`, `PortalSidebar.tsx`, `PortalLoginView.tsx`)
   - Files touched:
     - `src/App.tsx` (`getInitialPage`, search `isStandaloneApp`): Always locks initial page to `'portal'` when opened as an installed standalone PWA (`display-mode: standalone` / `navigator.standalone`).

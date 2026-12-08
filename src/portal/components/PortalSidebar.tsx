@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { canAccessModuleSubTab, canAccessPortalTab, MODULE_SUB_OPTIONS } from '../utils/portalAuth';
 import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
 import { PlantLocation } from '../types/portalTypes';
-import { supabase } from '../lib/supabaseClient';
 import {
   LayoutDashboard,
   Briefcase,
@@ -23,7 +21,6 @@ import {
   Building2,
   Lock,
   Check,
-  KeyRound,
   LogOut,
   ArrowLeft,
   Smartphone,
@@ -110,7 +107,6 @@ interface SidebarBodyProps {
   handleSubItemClick: (id: PortalTab, subTabKey: string) => void;
   filterSubItemsByRole: (items: SubMenuItem[], parentTabId?: PortalTab) => SubMenuItem[];
   onBackToWebsite: () => void;
-  onOpenPasswordModal: () => void;
   showCloseButton?: boolean;
   onCloseMobile?: () => void;
 }
@@ -127,7 +123,6 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   handleSubItemClick,
   filterSubItemsByRole,
   onBackToWebsite,
-  onOpenPasswordModal,
   showCloseButton = false,
   onCloseMobile
 }) => {
@@ -147,6 +142,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   const plantDropdownRef = useRef<HTMLDivElement>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
   const { canInstall, isStandalone, showIosHint, triggerInstall } = usePwaInstallPrompt();
+  const canSignOutFromDevice = currentUser.role === 'SUPER_ADMIN';
 
   useEffect(() => {
     if (!plantMenuOpen && !accountMenuOpen) return;
@@ -194,8 +190,8 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
           )}
         </div>
 
-        {/* Clean Single-Line Plant Selector Dropdown */}
-        {canSwitchPlant ? (
+        {/* Clean Single-Line Plant Selector Dropdown (only shown to multi-plant roles) */}
+        {canSwitchPlant && (
           <div className="relative" ref={plantDropdownRef}>
             <button
               type="button"
@@ -239,14 +235,6 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
                 })}
               </div>
             )}
-          </div>
-        ) : (
-          <div className="w-full h-9 px-3 rounded-[12px] border border-[#ececec] bg-[#fafafb] text-xs font-semibold text-[#17191c] flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2 min-w-0">
-              <Building2 className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-              <span className="truncate">{activePlant} Unit</span>
-            </span>
-            <Lock className="w-3 h-3 text-[#777b86] shrink-0" />
           </div>
         )}
       </div>
@@ -472,9 +460,9 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
           </div>
         )}
 
-        {/* Upward Account Popover */}
+        {/* Upward Account Popover (Super Admin Sign Out only; locked on staff devices) */}
         <AnimatePresence>
-          {accountMenuOpen && (
+          {canSignOutFromDevice && accountMenuOpen && (
             <motion.div
               initial={{ opacity: 0, y: 6, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -493,61 +481,54 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
                   <div className="text-[11px] font-mono text-[#777b86] truncate">{currentUser.email}</div>
                 )}
                 <div className="text-[11px] text-[#777b86] truncate">{currentUser.roleTitle}</div>
-                <div className="flex items-center gap-1.5 pt-0.5 text-[10px] font-mono text-[#8a6521]">
-                  <ShieldCheck className="w-3 h-3 text-[#c09748] shrink-0" />
-                  <span className="truncate">
-                    Assigned:{' '}
-                    <strong>
-                      {currentUser.assignedPlant === 'ALL'
-                        ? 'All Plants'
-                        : currentUser.assignedPlant || activePlant}
-                    </strong>
-                  </span>
-                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    onCloseMobile?.();
-                    onOpenPasswordModal();
-                  }}
-                  className="w-full px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-[#c09748]" />
-                  <span>Change Password</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    logoutUser();
-                  }}
-                  className="w-full px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  logoutUser();
+                }}
+                className="w-full px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out</span>
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* User Profile Row */}
-        <button
-          type="button"
-          onClick={() => setAccountMenuOpen(prev => !prev)}
-          aria-expanded={accountMenuOpen}
-          className={`w-full px-2.5 py-2 rounded-[12px] border flex items-center justify-between gap-2 transition cursor-pointer text-left ${
-            accountMenuOpen
-              ? 'bg-white border-[#c09748] shadow-2xs'
-              : 'bg-white/70 hover:bg-white border-[#ececec]'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
+        {/* User Profile Row (Static Avatar + Name + Designation for Staff; Super Admin can open Sign Out) */}
+        {canSignOutFromDevice ? (
+          <button
+            type="button"
+            onClick={() => setAccountMenuOpen(prev => !prev)}
+            aria-expanded={accountMenuOpen}
+            className={`w-full px-2.5 py-2 rounded-[12px] border flex items-center justify-between gap-2 transition cursor-pointer text-left ${
+              accountMenuOpen
+                ? 'bg-white border-[#c09748] shadow-2xs'
+                : 'bg-white/70 hover:bg-white border-[#ececec]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative shrink-0">
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.name}
+                  className="w-7 h-7 rounded-full object-cover ring-1.5 ring-[#c09748]"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 bg-emerald-500 border-2 border-white rounded-full" />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <div className="text-xs font-semibold text-[#17191c] truncate">{currentUser.name}</div>
+                <div className="text-[10px] text-[#777b86] truncate">{currentUser.roleTitle}</div>
+              </div>
+            </div>
+
+            <ChevronsUpDown className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
+          </button>
+        ) : (
+          <div className="w-full px-2.5 py-2 rounded-[12px] border border-[#ececec] bg-white flex items-center gap-2.5 text-left">
             <div className="relative shrink-0">
               <img
                 src={currentUser.avatar}
@@ -561,9 +542,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
               <div className="text-[10px] text-[#777b86] truncate">{currentUser.roleTitle}</div>
             </div>
           </div>
-
-          <ChevronsUpDown className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
-        </button>
+        )}
 
         {canInstall && (
           <div className="space-y-1.5">
@@ -618,13 +597,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     [activeTab]: true
   });
-
-  // Change Password Modal State
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [pwStatus, setPwStatus] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
-  const [isUpdatingPw, setIsUpdatingPw] = useState(false);
 
   const toggleSection = (id: string) => {
     setExpandedSections(prev => (prev[id] ? {} : { [id]: true }));
@@ -808,37 +780,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     onCloseMobile?.();
   };
 
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwStatus(null);
-    if (newPassword.length < 8) {
-      setPwStatus({ type: 'error', text: 'Password must be at least 8 characters.' });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPwStatus({ type: 'error', text: 'Passwords do not match.' });
-      return;
-    }
-
-    setIsUpdatingPw(true);
-    try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) {
-        setPwStatus({ type: 'error', text: error.message });
-      } else {
-        setPwStatus({ type: 'success', text: 'Password updated successfully.' });
-        setNewPassword('');
-        setConfirmPassword('');
-        setTimeout(() => {
-          setShowPasswordModal(false);
-          setPwStatus(null);
-        }, 1200);
-      }
-    } finally {
-      setIsUpdatingPw(false);
-    }
-  };
-
   const sharedBodyProps = {
     activeTab,
     visibleItems,
@@ -851,7 +792,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     handleSubItemClick,
     filterSubItemsByRole,
     onBackToWebsite,
-    onOpenPasswordModal: () => setShowPasswordModal(true),
     onCloseMobile
   };
 
@@ -880,81 +820,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       >
         <SidebarBody {...sharedBodyProps} showCloseButton />
       </aside>
-
-      {/* Change Password Modal */}
-      {showPasswordModal &&
-        createPortal(
-          <div className="fixed inset-0 z-50 bg-[#17191c]/45 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-[24px] border border-[#ececec] shadow-2xl w-full max-w-sm p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-serif font-normal text-[#17191c]">Change Password</h3>
-                <button
-                  type="button"
-                  onClick={() => setShowPasswordModal(false)}
-                  className="p-1.5 rounded-full hover:bg-[#f2f2f3] text-[#777b86] cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {pwStatus && (
-                <div
-                  className={`p-3 rounded-[16px] text-xs border ${
-                    pwStatus.type === 'error'
-                      ? 'bg-rose-50 text-rose-800 border-rose-200'
-                      : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  }`}
-                >
-                  {pwStatus.text}
-                </div>
-              )}
-
-              <form onSubmit={handlePasswordSubmit} className="space-y-3">
-                <div>
-                  <label className="block text-[10px] font-mono font-bold uppercase text-[#777b86] mb-1">
-                    New Password (min 8 chars)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={newPassword}
-                    onChange={e => setNewPassword(e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] text-xs focus:bg-white focus:border-[#c09748] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-mono font-bold uppercase text-[#777b86] mb-1">
-                    Confirm New Password
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={confirmPassword}
-                    onChange={e => setConfirmPassword(e.target.value)}
-                    className="w-full h-10 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] text-xs focus:bg-white focus:border-[#c09748] focus:outline-none"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowPasswordModal(false)}
-                    className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isUpdatingPw}
-                    className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer transition active:scale-95"
-                  >
-                    {isUpdatingPw ? 'Saving...' : 'Update Password'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>,
-          document.body
-        )}
     </>
   );
 };
