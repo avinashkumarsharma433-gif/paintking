@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { canAccessModuleSubTab, canAccessPortalTab, MODULE_SUB_OPTIONS } from '../utils/portalAuth';
+import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
 import { PlantLocation } from '../types/portalTypes';
 import { supabase } from '../lib/supabaseClient';
 import {
@@ -25,6 +26,7 @@ import {
   KeyRound,
   LogOut,
   ArrowLeft,
+  Smartphone,
   type LucideIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -144,6 +146,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const plantDropdownRef = useRef<HTMLDivElement>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
+  const { canInstall, showIosHint, triggerInstall } = usePwaInstallPrompt();
 
   useEffect(() => {
     if (!plantMenuOpen && !accountMenuOpen) return;
@@ -561,6 +564,24 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
 
           <ChevronsUpDown className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
         </button>
+
+        {canInstall && (
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => void triggerInstall()}
+              className="w-full px-3 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
+            >
+              <Smartphone className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+              <span>Install ERP App</span>
+            </button>
+            {showIosHint && (
+              <div className="px-2.5 py-1.5 rounded-[12px] bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10.5px] leading-snug text-center">
+                Tap Safari <strong>Share</strong> → <strong>Add to Home Screen</strong>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Back to Public Website Link */}
         <button

@@ -1,0 +1,32 @@
+{
+  "id": "/?page=portal",
+  "name": "PaintKing Operations ERP",
+  "short_name": "PaintKing ERP",
+  "description": "PaintKing Surface Solutions — Live Factory Operations, QA, Stores & Dispatch ERP",
+  "start_url": "/?page=portal",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#c09748",
+  "icons": [
+    {
+      "src": "/icons/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

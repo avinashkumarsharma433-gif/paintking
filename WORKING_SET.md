@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-08: Standalone PWA ("PaintKing Operations ERP") Icons, Manifest, Zero-Stale-Cache SW & Subtle Install Pills (`public/`, `index.html`, `src/main.tsx`, `usePwaInstallPrompt.ts`, `PortalLoginView.tsx`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `public/icons/pwa-192x192.png`, `public/icons/pwa-512x512.png`, `public/icons/apple-touch-icon.png`: Rasterized crisp centered PaintKing logo icons on `#ffffff` canvas with safe maskable padding from `public/logo.svg`.
+    - `public/manifest.webmanifest`, `public/sw.js`, `index.html`, `src/main.tsx` (`shouldBypassRequest`, `isProdBuild`, search `manifest.webmanifest`): Added standalone manifest (`start_url: "/?page=portal"`, `#c09748` theme), iOS & Android PWA meta tags, and production-only Network-First SW bypassing Supabase/Cloudinary/Auth/Edge Functions and non-GET requests.
+    - `src/portal/utils/usePwaInstallPrompt.ts`, `src/portal/views/PortalLoginView.tsx`, `src/portal/components/PortalSidebar.tsx` (`usePwaInstallPrompt`, `Install ERP App`, search `usePwaInstallPrompt`): Added standalone-aware `beforeinstallprompt` + iOS Safari Share-sheet hint hook and secondary pill triggers inside login footer and sidebar utility footer.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.36s`); verified `dist/manifest.webmanifest`, `dist/sw.js`, and `dist/icons/*.png`.
+
 - 2026-12-07: Bidirectional Customer/Vendor Toggle Field Reset & Auto-Suggestions in Gate Inward (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`SmartSuggestInput`, `handleSwitchInwardCategory`, `editInwardDraft`, search `handleSwitchInwardCategory`): Clearing `partyName`, resetting stale item rows, and opening the matching suggestion dropdown (`learnedParties` vs `plantFinalisedVendors`) in both directions whenever switching Customer <-> Vendor in New Material Inward Entry and Edit Inward.

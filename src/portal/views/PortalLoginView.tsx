@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Lock, Mail, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, ShieldCheck, AlertCircle, Loader2, Download } from 'lucide-react';
 import { supabase } from '../lib/supabaseClient';
 import { normalizePortalEmail } from '../utils/portalAuth';
+import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
 
 interface PortalLoginViewProps {
   onBackToWebsite: () => void;
@@ -17,6 +18,7 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const { canInstall, showIosHint, triggerInstall } = usePwaInstallPrompt();
 
   const normalizedPreview = normalizePortalEmail(loginId);
   const displayError = formError || externalError;
@@ -174,9 +176,28 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
         </div>
       </div>
 
-      {/* Footer */}
-      <div className="max-w-5xl w-full mx-auto text-center text-[11px] font-mono text-[#979799]">
-        ISO 9001:2015 &amp; IATF-16949 Controlled ERP • Protected by Supabase Auth &amp; Row-Level Security
+      {/* Footer & Optional Install App Pill */}
+      <div className="max-w-5xl w-full mx-auto flex flex-col items-center gap-2.5 text-center">
+        {canInstall && (
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void triggerInstall()}
+              className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+            >
+              <Download className="w-3.5 h-3.5 text-[#c09748]" />
+              <span>Install ERP App</span>
+            </button>
+            {showIosHint && (
+              <div className="px-3 py-1.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-medium">
+                In Safari, tap <strong>Share</strong> and select <strong>Add to Home Screen</strong>.
+              </div>
+            )}
+          </div>
+        )}
+        <div className="text-[11px] font-mono text-[#979799]">
+          ISO 9001:2015 &amp; IATF-16949 Controlled ERP • Protected by Supabase Auth &amp; Row-Level Security
+        </div>
       </div>
     </div>
   );
