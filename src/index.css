@@ -228,4 +228,33 @@ a {
   }
 }
 
+@keyframes pkLogoPulse {
+  0%, 100% {
+    transform: scale(0.98);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.02);
+    opacity: 1;
+  }
+}
+
+@keyframes pkBarSlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes pkLogoPulse {
+    0%, 100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}
+
 

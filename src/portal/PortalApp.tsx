@@ -1,5 +1,4 @@
 import React, { Component, useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Loader2 } from 'lucide-react';
 import { PortalProvider, usePortalStore, clearLocalPortalCache } from './context/PortalStoreContext';
 import { PortalHeader } from './components/PortalHeader';
 import { PortalSidebar, PortalTab, TAB_LABELS } from './components/PortalSidebar';
@@ -223,7 +222,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           onBackToWebsite={onBackToWebsite}
         />
 
-        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
+        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
           <PortalErrorBoundary
             activeKey={activeTab}
             onReset={() => setActiveTab(getDefaultTabForUser(currentUser) as PortalTab)}
@@ -232,6 +231,16 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           </PortalErrorBoundary>
         </main>
       </div>
+      {/* Subtle bottom scroll feather gradient on mobile */}
+      <div
+        aria-hidden="true"
+        style={{
+          height: 'calc(2.5rem + env(safe-area-inset-bottom))',
+          background:
+            'linear-gradient(to bottom, rgba(250, 250, 251, 0) 0%, rgba(250, 250, 251, 0.72) 58%, rgba(255, 255, 255, 0.96) 100%)'
+        }}
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 lg:hidden"
+      />
       <SuperAdminDeleteModal />
     </div>
   );
@@ -310,10 +319,19 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#fafafb] flex flex-col items-center justify-center p-6 text-center space-y-3">
-        <img src="/logo.svg" alt="PaintKing" className="h-9 w-auto" />
-        <Loader2 className="w-6 h-6 animate-spin text-[#c09748]" />
-        <p className="text-xs font-mono text-[#777b86]">Verifying PaintKing Operations OS Session...</p>
+      <div className="min-h-dvh bg-[#ffffff] flex flex-col items-center justify-center p-6">
+        <img
+          src="/logo.svg"
+          alt="PaintKing"
+          style={{ animation: 'pkLogoPulse 1.8s ease-in-out infinite' }}
+          className="h-11 w-auto"
+        />
+        <div className="mt-[18px] w-28 h-[2px] rounded-full bg-[#f2f2f3] overflow-hidden relative">
+          <div
+            style={{ animation: 'pkBarSlide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite' }}
+            className="absolute inset-0 w-[45%] rounded-full bg-[#c09748]"
+          />
+        </div>
       </div>
     );
   }

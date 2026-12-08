@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-08: Unified Animated Pure-White Loading Screen & Spotify-Style Mobile Bottom Fade Gradient (`manifest.webmanifest`, `sw.js`, `index.html`, `src/index.css`, `PortalApp.tsx`)
+  - Files touched:
+    - `public/manifest.webmanifest`, `public/sw.js` (`paintking-erp-v3`): Removed separate `maskable` icon purpose (keeping crisp `any` icons on `#ffffff` splash without adaptive circle framing) and bumped SW cache to `v3`.
+    - `index.html`, `src/index.css`, `src/portal/PortalApp.tsx` (`pkLogoPulse`, `pkBarSlide`, search `pkLogoPulse`): Unified pre-React and `authLoading` states into a single pure `#ffffff` screen with gently animated PaintKing logo and sleek gold shimmer bar (zero circles/spinners).
+    - `src/portal/PortalApp.tsx`: Added subtle Spotify-style mobile bottom scroll fade gradient (`linear-gradient(to bottom, rgba(250,250,251,0), rgba(255,255,255,0.96))`) and bottom scroll padding.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.21s`).
+
 - 2026-12-08: 5-Tap Instant Logout on Locked Staff Profile Card & Remove Login Footer ISO Text (`PortalSidebar.tsx`, `PortalLoginView.tsx`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx` (`handleSecretProfileTap`, search `handleSecretProfileTap`): Added silent 5-tap logout (within 2s) on the static staff profile card so admins can sign out and return to the login page cleanly without exposing any logout UI.
