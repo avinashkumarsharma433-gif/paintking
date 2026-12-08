@@ -18,7 +18,7 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const { canInstall, showIosHint, triggerInstall } = usePwaInstallPrompt();
+  const { canInstall, isStandalone, showIosHint, triggerInstall } = usePwaInstallPrompt();
 
   const normalizedPreview = normalizePortalEmail(loginId);
   const displayError = formError || externalError;
@@ -56,15 +56,21 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
   return (
     <div className="min-h-screen bg-[#fafafb] text-[#17191c] flex flex-col justify-between p-4 sm:p-8 font-sans antialiased">
       {/* Top Bar */}
-      <div className="max-w-5xl w-full mx-auto flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onBackToWebsite}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#ececec] bg-white hover:bg-[#f2f2f3] text-[#17191c] text-xs font-semibold transition cursor-pointer shadow-2xs"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 text-[#777b86]" />
-          <span>Main Website</span>
-        </button>
+      <div
+        className={`max-w-5xl w-full mx-auto flex items-center ${
+          isStandalone ? 'justify-end' : 'justify-between'
+        }`}
+      >
+        {!isStandalone && (
+          <button
+            type="button"
+            onClick={onBackToWebsite}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-[#ececec] bg-white hover:bg-[#f2f2f3] text-[#17191c] text-xs font-semibold transition cursor-pointer shadow-2xs"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#777b86]" />
+            <span>Main Website</span>
+          </button>
+        )}
 
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase tracking-widest">
           <ShieldCheck className="w-3.5 h-3.5 text-[#c09748]" />

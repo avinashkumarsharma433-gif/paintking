@@ -146,7 +146,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const plantDropdownRef = useRef<HTMLDivElement>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
-  const { canInstall, showIosHint, triggerInstall } = usePwaInstallPrompt();
+  const { canInstall, isStandalone, showIosHint, triggerInstall } = usePwaInstallPrompt();
 
   useEffect(() => {
     if (!plantMenuOpen && !accountMenuOpen) return;
@@ -583,18 +583,20 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
           </div>
         )}
 
-        {/* Back to Public Website Link */}
-        <button
-          type="button"
-          onClick={() => {
-            onCloseMobile?.();
-            onBackToWebsite();
-          }}
-          className="w-full px-2.5 py-1.5 rounded-[10px] text-[11.5px] font-medium text-[#777b86] hover:text-[#17191c] hover:bg-white transition flex items-center gap-2 cursor-pointer group"
-        >
-          <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
-          <span>Main Website</span>
-        </button>
+        {/* Back to Public Website Link (hidden inside installed standalone ERP app) */}
+        {!isStandalone && (
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobile?.();
+              onBackToWebsite();
+            }}
+            className="w-full px-2.5 py-1.5 rounded-[10px] text-[11.5px] font-medium text-[#777b86] hover:text-[#17191c] hover:bg-white transition flex items-center gap-2 cursor-pointer group"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 transition-transform group-hover:-translate-x-0.5" />
+            <span>Main Website</span>
+          </button>
+        )}
       </div>
     </>
   );

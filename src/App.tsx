@@ -23,6 +23,11 @@ import { ArrowUp } from 'lucide-react';
 
 const getInitialPage = (): string => {
   try {
+    const isStandaloneApp =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (isStandaloneApp) return 'portal';
+
     const urlParams = new URLSearchParams(window.location.search);
     const pageParam = urlParams.get('page');
     if (pageParam) return pageParam;

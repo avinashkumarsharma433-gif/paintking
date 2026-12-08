@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-08: Hide "Main Website" Buttons & Enforce ERP Portal Entry in Installed Standalone PWA (`App.tsx`, `PortalSidebar.tsx`, `PortalLoginView.tsx`)
+  - Files touched:
+    - `src/App.tsx` (`getInitialPage`, search `isStandaloneApp`): Always locks initial page to `'portal'` when opened as an installed standalone PWA (`display-mode: standalone` / `navigator.standalone`).
+    - `src/portal/components/PortalSidebar.tsx`, `src/portal/views/PortalLoginView.tsx` (`isStandalone`, search `Main Website`): Hides `Main Website` navigation buttons inside the installed standalone ERP app while keeping them available in normal browser tabs.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`8.46s`).
+
 - 2026-12-08: Standalone PWA ("PaintKing Operations ERP") Icons, Manifest, Zero-Stale-Cache SW & Subtle Install Pills (`public/`, `index.html`, `src/main.tsx`, `usePwaInstallPrompt.ts`, `PortalLoginView.tsx`, `PortalSidebar.tsx`)
   - Files touched:
     - `public/icons/pwa-192x192.png`, `public/icons/pwa-512x512.png`, `public/icons/apple-touch-icon.png`: Rasterized crisp centered PaintKing logo icons on `#ffffff` canvas with safe maskable padding from `public/logo.svg`.
