@@ -201,9 +201,6 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
             )}
           </div>
         )}
-        <div className="text-[11px] font-mono text-[#979799]">
-          ISO 9001:2015 &amp; IATF-16949 Controlled ERP • Protected by Supabase Auth &amp; Row-Level Security
-        </div>
       </div>
     </div>
   );

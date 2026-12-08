@@ -141,8 +141,35 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const plantDropdownRef = useRef<HTMLDivElement>(null);
   const accountDropdownRef = useRef<HTMLDivElement>(null);
+  const secretLogoutTapCountRef = useRef<number>(0);
+  const secretLogoutTimerRef = useRef<number | null>(null);
   const { canInstall, isStandalone, showIosHint, triggerInstall } = usePwaInstallPrompt();
   const canSignOutFromDevice = currentUser.role === 'SUPER_ADMIN';
+
+  useEffect(() => {
+    return () => {
+      if (secretLogoutTimerRef.current !== null) {
+        window.clearTimeout(secretLogoutTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSecretProfileTap = () => {
+    if (secretLogoutTimerRef.current !== null) {
+      window.clearTimeout(secretLogoutTimerRef.current);
+    }
+    secretLogoutTapCountRef.current += 1;
+    if (secretLogoutTapCountRef.current >= 5) {
+      secretLogoutTapCountRef.current = 0;
+      onCloseMobile?.();
+      logoutUser();
+      return;
+    }
+    secretLogoutTimerRef.current = window.setTimeout(() => {
+      secretLogoutTapCountRef.current = 0;
+      secretLogoutTimerRef.current = null;
+    }, 2000);
+  };
 
   useEffect(() => {
     if (!plantMenuOpen && !accountMenuOpen) return;
@@ -528,7 +555,10 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
             <ChevronsUpDown className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
           </button>
         ) : (
-          <div className="w-full px-2.5 py-2 rounded-[12px] border border-[#ececec] bg-white flex items-center gap-2.5 text-left">
+          <div
+            onClick={handleSecretProfileTap}
+            className="w-full px-2.5 py-2 rounded-[12px] border border-[#ececec] bg-white flex items-center gap-2.5 text-left select-none"
+          >
             <div className="relative shrink-0">
               <img
                 src={currentUser.avatar}

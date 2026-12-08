@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-08: 5-Tap Instant Logout on Locked Staff Profile Card & Remove Login Footer ISO Text (`PortalSidebar.tsx`, `PortalLoginView.tsx`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx` (`handleSecretProfileTap`, search `handleSecretProfileTap`): Added silent 5-tap logout (within 2s) on the static staff profile card so admins can sign out and return to the login page cleanly without exposing any logout UI.
+    - `src/portal/views/PortalLoginView.tsx`: Removed bottom ISO/Supabase text from the login page footer.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.38s`).
+
 - 2026-12-08: Mobile Edge-to-Edge Document Scroll, Safe-Area Bottom Padding & Fresh Manifest Bypass (`PortalApp.tsx`, `PortalLoginView.tsx`, `sw.js`)
   - Files touched:
     - `src/portal/PortalApp.tsx`, `src/portal/views/PortalLoginView.tsx` (`min-h-dvh`, `safe-area-inset-bottom`, search `safe-area-inset-bottom`): Enabled native mobile document scrolling (`lg:overflow-hidden` / `lg:overflow-y-auto` on desktop only) + bottom gesture-pill clearance so Chrome Android edge-to-edge can draw scrolling content behind the bottom gesture bar.
