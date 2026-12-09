@@ -125,17 +125,16 @@ function truncateText(text: string, maxLen: number): string {
 }
 
 /**
- * Builds a consistent, structured WhatsApp-style push template from real ERP records:
- * Title: "<Stage Action> • <RefNo>"
- * Line 1: "<Customer/Party> • <Qty UOM>"
- * Line 2: "Item: <Part / Material>"
- * Line 3: "Unit: <Plant> • <Next Stage / Detail>"
+ * Builds a strict 4-detail WhatsApp-style push template from real ERP records:
+ * Subject: "<Action> • <RefNo>"   (1. What/Action, 2. Ref No)
+ * Line 1:  "<Customer / Party>"     (3. Party / Customer)
+ * Line 2:  "<Qty UOM>"              (4. Quantity; falls back to short detail if no qty)
  */
 export function buildWorkflowPushTemplate(input: WorkflowPushTemplateInput): {
   title: string;
   body: string;
 } {
-  const stage = cleanText(input.stageTitle) || 'PaintKing ERP Update';
+  const stage = cleanText(input.stageTitle) || 'ERP Update';
   const ref = cleanText(input.refNo);
   const title = ref ? `${stage} • ${ref}` : stage;
 
@@ -151,19 +150,13 @@ export function buildWorkflowPushTemplate(input: WorkflowPushTemplateInput): {
     }
   }
 
-  const line1 = [party, qtyLabel].filter(Boolean).join(' • ');
-  const itemText = cleanText(input.item);
-  const line2 = itemText ? `Item: ${truncateText(itemText, 54)}` : '';
+  const fallbackDetail = truncateText(cleanText(input.detail), 38);
+  const line2 = qtyLabel || fallbackDetail;
 
-  const plantLabel = cleanText(input.plant);
-  const unitTag = plantLabel && plantLabel !== 'ALL' ? `Unit: ${plantLabel}` : '';
-  const detailText = truncateText(cleanText(input.detail), 46);
-  const line3 = [unitTag, detailText].filter(Boolean).join(' • ');
-
-  const lines = [line1, line2, line3].filter(Boolean);
+  const lines = [party, line2].filter(Boolean);
   return {
     title,
-    body: lines.length > 0 ? lines.join('\n') : 'New operational record logged in PaintKing ERP.',
+    body: lines.length > 0 ? lines.join('\n') : 'New update in PaintKing ERP.',
   };
 }
 

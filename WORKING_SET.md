@@ -6,6 +6,12 @@
     - `supabase/functions/push-notify/index.ts`: Passed `icon: '/icons/notif-spacer-192x192.png'` in push payloads.
   - Status: Verified with `npm run lint`, `npm run build`, live `push-notify` Supabase deploy, and pushed to `main`.
 
+- 2026-12-09: Enforce Strict 4-Detail Notification Rule (`Action`, `Ref No`, `Party`, `Qty`) (`pushNotifications.ts`, `PortalStoreContext.tsx`, `push-notify/index.ts`)
+  - Files touched:
+    - `src/portal/utils/pushNotifications.ts`, `src/portal/context/PortalStoreContext.tsx` (`buildWorkflowPushTemplate`, search `IQC Pending`): Trimmed noisy multi-line item/vehicle/unit clutter down strictly to 4 scannable details (`<Action> • <RefNo>` on 1-line Subject, `<Party>` + `<Qty UOM>` on 2 short Message lines) and tightened all 18 stage labels.
+    - `supabase/functions/push-notify/index.ts` (`defaultTestTitle`, `defaultTestBody`, search `Alerts Active •`): Aligned Test Alert copy cleanly to 4 concise details (`Alerts Active • <Role>`, `<StaffName>`, `<Unit>`).
+  - Status: Pending lint, build, and live `push-notify` Supabase deploy check.
+
 - 2026-12-09: Manifest Monochrome Crown Badge & Remove Right-Side Notification Icon (`manifest.webmanifest`, `sw.js`, `main.tsx`, `push-notify/index.ts`)
   - Files touched:
     - `public/manifest.webmanifest`, `public/sw.js` (`paintking-erp-v7`, search `monochrome`): Added `{ "src": "/icons/badge-96x96.png", "sizes": "96x96", "purpose": "monochrome" }` so Android WebAPKs build with the Crown silhouette instead of white square, and omitted `options.icon` in `showNotification` so the right-side thumbnail is removed.

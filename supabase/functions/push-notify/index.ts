@@ -341,10 +341,10 @@ Deno.serve(async (req: Request) => {
     const unitTag = targetPlant && targetPlant !== 'ALL' ? `${targetPlant} Unit` : 'All Units';
     const roleTag = targetRole ? targetRole.replace(/_/g, ' ') : 'ERP Staff';
     const defaultTestTitle = targetDisplayName
-      ? `Alerts Active (${roleTag})`
+      ? `Alerts Active • ${roleTag}`
       : 'PaintKing Update';
     const defaultTestBody = targetDisplayName
-      ? `${targetDisplayName} • ${unitTag}\nLive shop-floor alerts are enabled on this device.`
+      ? `${targetDisplayName}\n${unitTag}`
       : 'New update recorded in PaintKing ERP.';
 
     const pushMessage = JSON.stringify({
