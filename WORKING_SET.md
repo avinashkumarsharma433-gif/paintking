@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-09: E2E Audit Phase 3 & 4 — Live Cron Verification, Tax Invoice Summary Bar, GRN DatePicker & No-Black Buttons (`pdfStandardHeader.ts`, `CreateGRNModal.tsx`, `QuickInwardModal.tsx`, `StoresView.tsx`)
+  - Files touched:
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardTaxInvoicePdf`, search `TOTAL INVOICE VALUE`): Replaced dark `#17191c` grand-total bar with standard `[215, 220, 228]` summary bar & charcoal text (`TABLE_BORDER_COLOR`).
+    - `src/portal/components/CreateGRNModal.tsx`, `src/portal/components/QuickInwardModal.tsx` (`PaintkingDatePicker`, search `Mfg Date`): Replaced raw `<input type="date">` inputs with `<PaintkingDatePicker />`.
+    - `src/portal/views/StoresView.tsx` (`Confirm Issue & Generate MIN`, search `Confirm Issue & Generate MIN`): Replaced solid dark/hover-black action buttons with standard champagne pill buttons.
+  - Status: Verified with `npm run lint`, `npm run build`, live `run_pending_reminders` cron check (`200`), and `390x844` mobile Playwright overflow check (`overflow: False`, `errors: 0`).
+
 - 2026-12-09: E2E Audit Phase 1 & 2 Fixes — Notification Deep-Link Subtab & Deduplicated Push Registration (`PortalApp.tsx`, `StoresView.tsx`, `pushNotifications.ts`)
   - Files touched:
     - `src/portal/PortalApp.tsx` (`appliedDeepLinkRef`, search `appliedDeepLinkRef`): Reads `&subtab=` from push notification URLs on mount and routes `setActiveSubTab` cleanly before normalizing query string.

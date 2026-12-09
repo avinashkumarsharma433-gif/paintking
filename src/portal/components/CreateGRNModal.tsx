@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { OfficialGRNDocument } from './OfficialGRNDocument';
 import { downloadStandardGRNPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { PaintkingDatePicker } from './PaintkingDatePicker';
 
 interface CreateGRNModalProps {
   isOpen: boolean;
@@ -588,11 +589,10 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
                         <label className="block text-[10px] font-semibold text-[#777b86] uppercase font-mono">
                           Mfg Date (Optional)
                         </label>
-                        <input
-                          type="date"
+                        <PaintkingDatePicker
                           value={item.mfgDate || ''}
-                          onChange={e => handleUpdateItemField(item.id!, 'mfgDate', e.target.value)}
-                          className="w-full h-9.5 px-3 rounded-[12px] border border-[#dcdfe4] font-mono text-xs text-[#17191c] bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
+                          onChange={date => handleUpdateItemField(item.id!, 'mfgDate', date)}
+                          placeholder="DD-MM-YYYY"
                         />
                       </div>
                     </div>

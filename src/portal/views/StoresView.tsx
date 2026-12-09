@@ -2815,9 +2815,9 @@ export const StoresView: React.FC = () => {
                     handleSendEmailAlertNow();
                     setShowEmailConfigModal(false);
                   }}
-                  className="px-5 py-2 rounded-full bg-[#17191c] hover:bg-black text-[#c09748] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition active:scale-95"
                 >
-                  <Send className="w-3.5 h-3.5 text-[#c09748]" />
+                  <Send className="w-3.5 h-3.5 text-[#8a6521]" />
                   <span>Send Immediate Test Alert</span>
                 </button>
               </div>
@@ -2958,9 +2958,9 @@ export const StoresView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-full bg-[#17191c] hover:bg-black text-[#c09748] font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition active:scale-95"
                 >
-                  <CheckSquare className="w-3.5 h-3.5 text-[#c09748]" />
+                  <CheckSquare className="w-3.5 h-3.5 text-[#8a6521]" />
                   <span>Confirm Issue & Generate MIN</span>
                 </button>
               </div>

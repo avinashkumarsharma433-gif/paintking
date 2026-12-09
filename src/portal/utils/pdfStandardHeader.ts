@@ -1201,14 +1201,15 @@ export const downloadStandardTaxInvoicePdf = (invoice: BillingInvoice): void => 
     doc.text(`₹${sgst.toLocaleString('en-IN')}`, 175, currentY + 18);
   }
 
-  // Grand Total Bar
-  doc.setFillColor(23, 25, 28);
-  doc.rect(14, currentY + 21, 182, 7, 'F');
-  doc.setTextColor(255, 255, 255);
+  // Grand Total Bar (Standard summary bar #d7dce4 with bold charcoal text)
+  doc.setFillColor(215, 220, 228);
+  doc.setDrawColor(...TABLE_BORDER_COLOR);
+  doc.setLineWidth(0.45);
+  doc.rect(14, currentY + 21, 182, 7, 'FD');
+  doc.setTextColor(23, 25, 28);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.text('TOTAL INVOICE VALUE (INR):', 110, currentY + 26);
-  doc.setTextColor(192, 151, 72);
   doc.text(`₹${invoice.grandTotal.toLocaleString('en-IN')}`, 175, currentY + 26);
 
   currentY += 34;

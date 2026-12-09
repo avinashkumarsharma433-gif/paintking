@@ -3,6 +3,7 @@ import { usePortalStore } from '../context/PortalStoreContext';
 import { GoodsReceiptNote, OrderColorSplit, GRNLineItem, MATERIAL_TYPE_OPTIONS, StockMaterialType } from '../types/portalTypes';
 import { Boxes, Plus, Trash2, CheckCircle2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { isChemicalConsumable } from '../utils/stockEngine';
+import { PaintkingDatePicker } from './PaintkingDatePicker';
 
 interface QuickInwardModalProps {
   isOpen: boolean;
@@ -359,11 +360,10 @@ export const QuickInwardModal: React.FC<QuickInwardModalProps> = ({
                     <label className="block text-[11px] font-semibold text-[#777b86] mb-1">
                       Mfg Date (Optional)
                     </label>
-                    <input
-                      type="date"
+                    <PaintkingDatePicker
                       value={mfgDate}
-                      onChange={e => setMfgDate(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-[16px] bg-[#f4f4f6] hover:bg-[#ececee] focus:bg-white font-mono text-[#17191c] border border-transparent focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/20 text-xs transition-all outline-none"
+                      onChange={setMfgDate}
+                      placeholder="DD-MM-YYYY"
                     />
                   </div>
                 </div>
