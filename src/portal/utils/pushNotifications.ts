@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabaseClient';
+import { extractEdgeFunctionError, getFreshAuthHeaders, supabase } from '../lib/supabaseClient';
 import { UserProfile } from '../types/portalTypes';
 
 // VAPID public key (safe to ship in browser; matching private key stays in Supabase Secrets)
@@ -103,6 +103,70 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
   }
 }
 
+export interface WorkflowPushTemplateInput {
+  stageTitle: string;
+  refNo?: string;
+  party?: string;
+  item?: string;
+  qty?: number | string;
+  uom?: string;
+  plant?: string;
+  detail?: string;
+}
+
+function cleanText(val?: string | number | null): string {
+  if (val === undefined || val === null) return '';
+  return String(val).replace(/\s+/g, ' ').trim();
+}
+
+function truncateText(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+/**
+ * Builds a consistent, structured WhatsApp-style push template from real ERP records:
+ * Title: "<Stage Action> • <RefNo>"
+ * Line 1: "<Customer/Party> • <Qty UOM>"
+ * Line 2: "Item: <Part / Material>"
+ * Line 3: "Unit: <Plant> • <Next Stage / Detail>"
+ */
+export function buildWorkflowPushTemplate(input: WorkflowPushTemplateInput): {
+  title: string;
+  body: string;
+} {
+  const stage = cleanText(input.stageTitle) || 'PaintKing ERP Update';
+  const ref = cleanText(input.refNo);
+  const title = ref ? `${stage} • ${ref}` : stage;
+
+  const party = truncateText(cleanText(input.party), 38);
+  const uom = cleanText(input.uom) || 'Pcs';
+  let qtyLabel = '';
+  if (typeof input.qty === 'number' && Number.isFinite(input.qty) && input.qty > 0) {
+    qtyLabel = `${input.qty.toLocaleString('en-IN')} ${uom}`;
+  } else {
+    const rawQty = cleanText(input.qty);
+    if (rawQty && rawQty !== '0') {
+      qtyLabel = rawQty.includes(' ') ? rawQty : `${rawQty} ${uom}`;
+    }
+  }
+
+  const line1 = [party, qtyLabel].filter(Boolean).join(' • ');
+  const itemText = cleanText(input.item);
+  const line2 = itemText ? `Item: ${truncateText(itemText, 54)}` : '';
+
+  const plantLabel = cleanText(input.plant);
+  const unitTag = plantLabel && plantLabel !== 'ALL' ? `Unit: ${plantLabel}` : '';
+  const detailText = truncateText(cleanText(input.detail), 46);
+  const line3 = [unitTag, detailText].filter(Boolean).join(' • ');
+
+  const lines = [line1, line2, line3].filter(Boolean);
+  return {
+    title,
+    body: lines.length > 0 ? lines.join('\n') : 'New operational record logged in PaintKing ERP.',
+  };
+}
+
 export interface WorkflowPushNotificationInput {
   eventType: string;
   plant?: string;
@@ -123,13 +187,16 @@ export interface WorkflowPushNotificationInput {
  * Recipient filtering (self-suppress + Inward-to-GRN single-owner rule) runs inside push-notify.
  */
 export function dispatchWorkflowPushNotification(payload: WorkflowPushNotificationInput): void {
-  void supabase.functions
-    .invoke('push-notify', {
-      body: {
-        action: 'notify_workflow',
-        ...payload,
-      },
-    })
+  void getFreshAuthHeaders()
+    .then((headers) =>
+      supabase.functions.invoke('push-notify', {
+        body: {
+          action: 'notify_workflow',
+          ...payload,
+        },
+        headers,
+      })
+    )
     .catch(() => undefined);
 }
 
@@ -140,11 +207,13 @@ export async function sendSelfTestPushNotification(): Promise<{
   error?: string;
 }> {
   try {
+    const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('push-notify', {
       body: { action: 'test_self' },
+      headers,
     });
     if (error) {
-      return { ok: false, error: error.message };
+      return { ok: false, error: await extractEdgeFunctionError(error, 'Test push failed') };
     }
     if (data && typeof data === 'object' && 'skipped' in data && data.skipped) {
       return { ok: false, skipped: true, error: String((data as { reason?: string }).reason || 'Push keys not configured yet') };
@@ -158,8 +227,10 @@ export async function sendSelfTestPushNotification(): Promise<{
 
 export async function fetchPushSubscriptionCounts(): Promise<Record<string, number>> {
   try {
+    const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('push-notify', {
       body: { action: 'list_subscriptions' },
+      headers,
     });
     if (error || !data || typeof data !== 'object') return {};
     const raw = (data as { countsByUser?: unknown }).countsByUser;
@@ -182,6 +253,7 @@ export async function sendAdminTestPushToUser(params: {
   error?: string;
 }> {
   try {
+    const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('push-notify', {
       body: {
         action: 'test_user',
@@ -189,9 +261,10 @@ export async function sendAdminTestPushToUser(params: {
         title: params.title,
         body: params.body,
       },
+      headers,
     });
     if (error) {
-      return { ok: false, error: error.message };
+      return { ok: false, error: await extractEdgeFunctionError(error, 'Unable to send test alert') };
     }
     if (data && typeof data === 'object' && 'skipped' in data && (data as { skipped?: boolean }).skipped) {
       return {

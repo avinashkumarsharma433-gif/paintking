@@ -133,7 +133,7 @@ import {
   getInwardCorrectionAccess,
   matchesPlant
 } from '../utils/portalAuth';
-import { dispatchWorkflowPushNotification } from '../utils/pushNotifications';
+import { buildWorkflowPushTemplate, dispatchWorkflowPushNotification } from '../utils/pushNotifications';
 
 
 export type SuperAdminEntityType =
@@ -1736,8 +1736,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'MRN_ISSUED',
       plant: targetMrn?.plant || activePlant,
-      title: `Materials Issued (${minNo})`,
-      body: `${targetMrn?.customer || params.mrnNo} — Ready for Production Receipt`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Materials Issued (MIN)',
+        refNo: minNo,
+        party: targetMrn?.customer || params.mrnNo,
+        item: params.lineAllocations[0]?.itemName || targetMrn?.partDescription,
+        qty: params.lineAllocations.reduce((s, l) => s + l.batchLines.reduce((a, b) => a + Number(b.issuedQty || 0), 0), 0) || targetMrn?.requestedQty,
+        uom: targetMrn?.uom || 'Pcs',
+        plant: targetMrn?.plant || activePlant,
+        detail: `MRN ${params.mrnNo} • Next: Floor Receipt`,
+      }),
       targetTab: 'jobcards',
       targetSubTab: 'REQUISITIONS',
       nextModuleId: 'jobcards',
@@ -1952,8 +1960,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'MRN_CREATED',
       plant: newReq.plant || activePlant,
-      title: `New Store Demand (${mrnNo})`,
-      body: `${newReq.customer} • ${newReq.requestedQty} ${newReq.uom || 'Pcs'}`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'New Store Demand (MRN)',
+        refNo: mrnNo,
+        party: newReq.customer,
+        item: newReq.partDescription || newReq.partCode,
+        qty: newReq.requestedQty,
+        uom: newReq.uom || 'Pcs',
+        plant: newReq.plant || activePlant,
+        detail: `JC ${newReq.jobCardNo} • Next: Store Issue`,
+      }),
       targetTab: 'stores',
       targetSubTab: 'ISSUES',
       nextModuleId: 'stores',
@@ -1987,8 +2003,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'MRN_ISSUED',
       plant: matchedReq?.plant || activePlant,
-      title: `Materials Issued (${issuedSlipNo})`,
-      body: `${matchedReq?.customer || mrnNo} — Ready for Production Receipt`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Materials Issued (MIN)',
+        refNo: issuedSlipNo,
+        party: matchedReq?.customer || mrnNo,
+        item: matchedReq?.partDescription,
+        qty: issuedQty,
+        uom: matchedReq?.uom || 'Pcs',
+        plant: matchedReq?.plant || activePlant,
+        detail: `By ${storeInchargeName} • Next: Floor Receipt`,
+      }),
       targetTab: 'jobcards',
       targetSubTab: 'REQUISITIONS',
       nextModuleId: 'jobcards',
@@ -2025,8 +2049,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'MRN_ACCEPTED',
       plant: matchedReq?.plant || activePlant,
-      title: `Floor Material Receipt (${mrnNo})`,
-      body: `${matchedReq?.customer || mrnNo} • ${receivedQty} Pcs received by ${receivedBy}`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Floor Material Receipt',
+        refNo: mrnNo,
+        party: matchedReq?.customer || mrnNo,
+        item: matchedReq?.partDescription,
+        qty: receivedQty,
+        uom: matchedReq?.uom || 'Pcs',
+        plant: matchedReq?.plant || activePlant,
+        detail: `Received by ${receivedBy}`,
+      }),
       targetTab: 'jobcards',
       targetSubTab: 'REQUISITIONS',
       tag: `mrn-accept-${mrnNo}`,
@@ -3626,8 +3658,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'INWARD_CREATED',
       plant: resolvedPlant,
-      title: `New Gate Inward — Ready for IQC`,
-      body: `${recordWithDefaults.partyName} (${recordWithDefaults.srNo}) • ${recordWithDefaults.totalQuantity || recordWithDefaults.quantity} ${recordWithDefaults.unit}`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Gate Inward Logged',
+        refNo: recordWithDefaults.srNo,
+        party: recordWithDefaults.partyName,
+        item: recordWithDefaults.descriptionOfMaterial || recordWithDefaults.items?.[0]?.materialName,
+        qty: recordWithDefaults.totalQuantity || recordWithDefaults.quantity,
+        uom: recordWithDefaults.unit || 'Pcs',
+        plant: resolvedPlant,
+        detail: recordWithDefaults.vehicleNo ? `${recordWithDefaults.vehicleNo} • Next: IQC Inspection` : 'Next: IQC Inspection',
+      }),
       targetTab: 'qa',
       targetSubTab: 'IQC',
       nextModuleId: 'qa',
@@ -3690,8 +3730,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'OUTWARD_DISPATCHED',
       plant: resolvedPlant,
-      title: `Outward Gate Pass Issued (${recordWithDefaults.gatePassNo})`,
-      body: `${recordWithDefaults.partyName} • ${recordWithDefaults.quantity} ${recordWithDefaults.unit}`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Outward Gate Pass Issued',
+        refNo: recordWithDefaults.gatePassNo,
+        party: recordWithDefaults.partyName,
+        item: recordWithDefaults.descriptionOfMaterial,
+        qty: recordWithDefaults.quantity,
+        uom: recordWithDefaults.unit || 'Pcs',
+        plant: resolvedPlant,
+        detail: recordWithDefaults.vehicleNo ? `Veh: ${recordWithDefaults.vehicleNo}` : 'Gate Outward Cleared',
+      }),
       targetTab: 'gatepass',
       targetSubTab: 'OUTWARD',
       tag: `outward-${recordWithDefaults.gatePassNo}`,
@@ -4039,8 +4087,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'PRIORITY_ASSIGNED',
       plant: assignment.plant || activePlant,
-      title: `Priority ${assignment.priorityLevel} Job Card Launched`,
-      body: `${assignment.customer} (${savedCard.jobCardNo}) — Ready for Production`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: `Priority ${assignment.priorityLevel} Launched`,
+        refNo: savedCard.jobCardNo,
+        party: assignment.customer,
+        item: assignment.partDescription,
+        qty: assignment.availableQty,
+        uom: assignment.uom || 'Pcs',
+        plant: assignment.plant || activePlant,
+        detail: assignment.recommendedBooth ? `${assignment.recommendedBooth.split('(')[0].trim()} • Next: Production` : 'Next: Production',
+      }),
       targetTab: 'jobcards',
       targetSubTab: 'PRIORITY_QUEUE',
       nextModuleId: 'jobcards',
@@ -4061,8 +4117,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'JOBCARD_CREATED',
       plant: prio.plant || activePlant,
-      title: `Master Job Card Launched (${savedCard.jobCardNo})`,
-      body: `${prio.customer} — Ready for Production`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Master Job Card Launched',
+        refNo: savedCard.jobCardNo,
+        party: prio.customer,
+        item: prio.partDescription,
+        qty: prio.availableQty,
+        uom: prio.uom || 'Pcs',
+        plant: prio.plant || activePlant,
+        detail: 'Next: Production Floor',
+      }),
       targetTab: 'jobcards',
       targetSubTab: 'PRIORITY_QUEUE',
       nextModuleId: 'jobcards',
@@ -4456,8 +4520,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'GRN_CREATED',
       plant: enrichedGrn.plant,
-      title: `Store GRN Created — Ready for Priority`,
-      body: `${enrichedGrn.supplierCustomer} (${enrichedGrn.grnNo})`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Store GRN Created',
+        refNo: enrichedGrn.grnNo,
+        party: enrichedGrn.supplierCustomer,
+        item: enrichedGrn.description || enrichedGrn.items?.[0]?.partDescription,
+        qty: enrichedGrn.actualReceivedQty || enrichedGrn.totalQty || enrichedGrn.invoicedQty,
+        uom: enrichedGrn.items?.[0]?.uom || 'Pcs',
+        plant: enrichedGrn.plant,
+        detail: enrichedGrn.invoiceChallanNo ? `Challan ${enrichedGrn.invoiceChallanNo} • Next: Set Priority` : 'Next: Set Priority',
+      }),
       targetTab: 'dashboard',
       targetSubTab: 'OPERATIONS',
       nextModuleId: 'dashboard',
@@ -5458,8 +5530,19 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'OQC_RELEASED',
       plant: newRelease.plant,
-      title: totalOk > 0 ? 'OQC Cleared — Ready for Packing' : 'OQC Hold / Rework Raised',
-      body: `${newRelease.customer} (${newRelease.jobCardNo}) • ${totalOk} OK Pcs`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: totalOk > 0 ? 'OQC Cleared' : 'OQC Hold / Rework Raised',
+        refNo: newRelease.reportNo || newRelease.releaseId,
+        party: newRelease.customer,
+        item: newRelease.partDescription || newRelease.oqcCheckedItems?.[0]?.partDescription,
+        qty: totalOk > 0 ? totalOk : totalRework + totalScrap,
+        uom: 'Pcs',
+        plant: newRelease.plant,
+        detail:
+          totalOk > 0
+            ? `JC ${newRelease.jobCardNo || newRelease.woNo} • Next: Packing`
+            : `${totalRework} Rework, ${totalScrap} Scrap • Check QC`,
+      }),
       targetTab: totalOk > 0 ? 'packing' : 'qa',
       targetSubTab: totalOk > 0 ? 'oqc_queue' : 'OQC',
       nextModuleId: totalOk > 0 ? 'packing' : 'jobcards',
@@ -5537,8 +5620,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'PACKING_CREATED',
       plant: newSlip.plant,
-      title: `Packing Done — Ready for PDI (${newSlip.slipNo})`,
-      body: `${newSlip.customer} (${newSlip.jobCardNo}) • ${newSlip.packedQty} Pcs`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Packing Completed',
+        refNo: newSlip.slipNo,
+        party: newSlip.customer,
+        item: newSlip.partDescription || newSlip.model,
+        qty: newSlip.packedQty,
+        uom: 'Pcs',
+        plant: newSlip.plant,
+        detail: `${newSlip.totalBoxes || 1} Box(es) • Next: PDI Clearance`,
+      }),
       targetTab: 'qa',
       targetSubTab: 'PDI',
       nextModuleId: 'qa',
@@ -5569,8 +5660,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'FG_DISPATCHED',
       plant: matchedSlip?.plant || activePlant,
-      title: 'FG Dispatched — Ready for Gate Outward',
-      body: `${matchedSlip?.customer || slipNo} • ${qtyToDispatch} Pcs`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'FG Stock Dispatched',
+        refNo: slipNo,
+        party: matchedSlip?.customer || slipNo,
+        item: matchedSlip?.partDescription || matchedSlip?.model,
+        qty: qtyToDispatch,
+        uom: 'Pcs',
+        plant: matchedSlip?.plant || activePlant,
+        detail: 'Next: Security Gate Outward',
+      }),
       targetTab: 'gatepass',
       targetSubTab: 'OUTWARD',
       nextModuleId: 'gatepass',
@@ -6729,11 +6828,22 @@ export const PortalProvider: React.FC<{
       dispatchWorkflowPushNotification({
         eventType: 'PRODUCTION_STAGE_OUTPUT',
         plant: matchedAsg?.plant || activePlant,
-        title:
-          reworkDelta > 0 || scrapDelta > 0
-            ? `Floor Rework/Scrap Logged (${matchedAsg?.masterJobCardNo || assignmentId})`
-            : `Topcoat Output Ready for OQC (${matchedAsg?.masterJobCardNo || assignmentId})`,
-        body: `${matchedAsg?.painterName || 'Painter'} • ${goodDelta} OK${reworkDelta > 0 ? `, ${reworkDelta} Rework` : ''}${scrapDelta > 0 ? `, ${scrapDelta} Scrap` : ''}`,
+        ...buildWorkflowPushTemplate({
+          stageTitle: reworkDelta > 0 || scrapDelta > 0 ? 'Floor Rework / Scrap Logged' : 'Topcoat Output Ready for OQC',
+          refNo: matchedAsg?.masterJobCardNo || assignmentId,
+          party: matchedAsg?.painterName || 'Production Floor',
+          item: matchedAsg?.partDescription,
+          qty: goodDelta > 0 ? goodDelta : reworkDelta + scrapDelta,
+          uom: 'OK Pcs',
+          plant: matchedAsg?.plant || activePlant,
+          detail: [
+            reworkDelta > 0 ? `${reworkDelta} Rework` : '',
+            scrapDelta > 0 ? `${scrapDelta} Scrap` : '',
+            reworkDelta === 0 && scrapDelta === 0 ? 'Next: OQC Inspection' : '',
+          ]
+            .filter(Boolean)
+            .join(' • '),
+        }),
         targetTab: 'qa',
         targetSubTab: 'OQC',
         nextModuleId: 'qa',
@@ -7078,8 +7188,14 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'FPA_SUBMITTED',
       plant: resolvedPlant,
-      title: `FPA ${overallResult}: ${fpaData.customer}`,
-      body: `${fpaData.jobCardNo} (${newFpa.reportNo})`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: `FPA ${overallResult}`,
+        refNo: newFpa.reportNo,
+        party: fpaData.customer,
+        item: fpaData.partDescription || fpaData.color,
+        plant: resolvedPlant,
+        detail: `${fpaData.jobCardNo} • ${overallResult === 'Approved' ? 'Next: IPQC Check' : 'Action Required'}`,
+      }),
       targetTab: overallResult === 'Approved' ? 'qa' : 'jobcards',
       targetSubTab: overallResult === 'Approved' ? 'IPQC' : 'PRIORITY_QUEUE',
       nextModuleId: overallResult === 'Approved' ? 'qa' : 'jobcards',
@@ -7436,11 +7552,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'IQC_SUBMITTED',
       plant: report.plant || activePlant,
-      title:
-        report.status === 'Rejected'
-          ? `IQC Rejected (${report.reportNo})`
-          : `IQC ${report.status} — Ready for Store GRN`,
-      body: `${report.vendorCustomer} (${report.reportNo})`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: report.status === 'Rejected' ? 'IQC Rejected' : `IQC ${report.status}`,
+        refNo: report.reportNo,
+        party: report.vendorCustomer,
+        item: report.partComponent || report.partDescription,
+        qty: report.actualReceived || report.invQuantity,
+        uom: report.uom || 'Pcs',
+        plant: report.plant || activePlant,
+        detail: report.status === 'Rejected' ? 'Return to Party' : 'Next: Store GRN',
+      }),
       targetTab: 'stores',
       targetSubTab: 'PENDING',
       nextModuleId: report.status === 'Rejected' ? undefined : 'stores',
@@ -7623,8 +7744,14 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'IPQC_RECORDED',
       plant: ipqc.plant || activePlant,
-      title: `IPQC ${ipqc.result || 'Logged'}: ${ipqc.customer || ipqc.woNo}`,
-      body: `${ipqc.jobCardNo || ipqc.reportNo} • ${ipqc.inspector || ipqc.verifiedBy || 'QA'}`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: `IPQC ${ipqc.result || 'Logged'}`,
+        refNo: ipqc.reportNo,
+        party: ipqc.customer || ipqc.woNo,
+        item: ipqc.partDescription || ipqc.color,
+        plant: ipqc.plant || activePlant,
+        detail: `${ipqc.jobCardNo || ipqc.woNo} • ${ipqc.inspector || ipqc.verifiedBy || 'QA'}`,
+      }),
       targetTab: 'qa',
       targetSubTab: 'OQC',
       nextModuleId: 'qa',
@@ -7638,8 +7765,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'OQC_RELEASED',
       plant: release.plant || activePlant,
-      title: 'OQC Cleared — Ready for Packing',
-      body: `${release.customer} (${release.jobCardNo}) • ${release.passedQty} OK Pcs`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'OQC Cleared',
+        refNo: release.reportNo || release.releaseId,
+        party: release.customer,
+        item: release.partDescription || release.color,
+        qty: release.passedQty,
+        uom: 'OK Pcs',
+        plant: release.plant || activePlant,
+        detail: `JC ${release.jobCardNo || release.woNo} • Next: Packing`,
+      }),
       targetTab: 'packing',
       targetSubTab: 'oqc_queue',
       nextModuleId: 'packing',
@@ -7738,8 +7873,16 @@ export const PortalProvider: React.FC<{
     dispatchWorkflowPushNotification({
       eventType: 'PDI_SUBMITTED',
       plant: targetRel?.plant || activePlant,
-      title: `PDI ${nextStatus}: ${targetRel?.customer || releaseId}`,
-      body: `${targetRel?.jobCardNo || releaseId} — Ready for FG Dispatch`,
+      ...buildWorkflowPushTemplate({
+        stageTitle: `PDI ${nextStatus}`,
+        refNo: targetRel?.releaseId || releaseId,
+        party: targetRel?.customer || releaseId,
+        item: targetRel?.partDescription || targetRel?.color,
+        qty: targetRel?.passedQty,
+        uom: 'Pcs',
+        plant: targetRel?.plant || activePlant,
+        detail: nextStatus === 'Hold' ? 'Hold on PDI' : 'Next: FG Dispatch',
+      }),
       targetTab: 'stores',
       targetSubTab: 'FG_DISPATCH',
       nextModuleId: nextStatus === 'Hold' ? undefined : 'stores',

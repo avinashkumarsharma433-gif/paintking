@@ -266,6 +266,51 @@ export interface AdminUserMutationPayload {
   avatarUrl?: string | null;
 }
 
+export async function getFreshAuthHeaders(): Promise<Record<string, string> | undefined> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    let session = data.session;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!session || (session.expires_at && session.expires_at - nowSec < 60)) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.data.session) {
+        session = refreshed.data.session;
+      }
+    }
+    if (session?.access_token) {
+      return { Authorization: `Bearer ${session.access_token}` };
+    }
+  } catch {
+    // Fall back to Supabase client default headers
+  }
+  return undefined;
+}
+
+export async function extractEdgeFunctionError(error: unknown, fallback: string): Promise<string> {
+  if (!error || typeof error !== 'object') return fallback;
+  const errObj = error as { message?: string; context?: unknown };
+  const ctx = errObj.context;
+  if (ctx && typeof (ctx as Response).clone === 'function') {
+    const resp = ctx as Response;
+    const json = await resp
+      .clone()
+      .json()
+      .catch(() => null);
+    if (json && typeof json === 'object' && 'error' in json && typeof (json as { error?: unknown }).error === 'string') {
+      const detail = (json as { error: string }).error.trim();
+      if (detail) return `${detail} (HTTP ${resp.status})`;
+    }
+    const text = await resp
+      .clone()
+      .text()
+      .catch(() => '');
+    if (text && text.trim()) {
+      return `${text.trim().slice(0, 140)} (HTTP ${resp.status})`;
+    }
+  }
+  return errObj.message || fallback;
+}
+
 export async function invokeAdminUsersFunction(payload: AdminUserMutationPayload): Promise<{
   success: boolean;
   data?: Record<string, unknown>;
@@ -273,12 +318,14 @@ export async function invokeAdminUsersFunction(payload: AdminUserMutationPayload
   edgeFunctionMissing?: boolean;
 }> {
   try {
+    const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('admin-users', {
       body: payload,
+      headers,
     });
 
     if (error) {
-      const msg = error.message || 'Edge function call failed';
+      const msg = await extractEdgeFunctionError(error, 'Edge function call failed');
       const isMissing = msg.includes('Failed to send a request') || msg.includes('404') || msg.includes('NOT_FOUND');
       return { success: false, error: msg, edgeFunctionMissing: isMissing };
     }

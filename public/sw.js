@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paintking-erp-v4';
+const CACHE_NAME = 'paintking-erp-v5';
 
 // Core navigation & icon shell paths (never cache API / Supabase / Cloudinary / manifest responses)
 const CORE_SHELL_URLS = [
@@ -7,6 +7,8 @@ const CORE_SHELL_URLS = [
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
   '/icons/apple-touch-icon.png',
+  '/icons/badge-96x96.png',
+  '/icons/notif-icon-192x192.png',
 ];
 
 function shouldBypassRequest(request) {
@@ -141,11 +143,12 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icons/pwa-192x192.png',
-      badge: '/icons/pwa-192x192.png',
+      icon: data.icon || '/icons/notif-icon-192x192.png',
+      badge: data.badge || '/icons/badge-96x96.png',
       tag: data.tag,
       renotify: true,
       vibrate: [180, 90, 180],
+      actions: [{ action: 'open', title: 'Open Module' }],
       data: { url: data.url || '/?page=portal' },
     })
   );

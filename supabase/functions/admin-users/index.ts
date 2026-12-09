@@ -97,14 +97,9 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: `Bearer ${token}` } },
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    const { data: callerAuth, error: callerAuthErr } = await userClient.auth.getUser();
+    const { data: callerAuth, error: callerAuthErr } = await adminClient.auth.getUser(token);
     if (callerAuthErr || !callerAuth?.user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized session' }), {
+      return new Response(JSON.stringify({ error: callerAuthErr?.message || 'Unauthorized session' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });

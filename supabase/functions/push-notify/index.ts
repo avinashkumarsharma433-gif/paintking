@@ -163,29 +163,28 @@ Deno.serve(async (req: Request) => {
     }
 
     const authHeader = req.headers.get('Authorization') || '';
-    if (!authHeader.startsWith('Bearer ')) {
+    const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (!token) {
       return new Response(JSON.stringify({ error: 'Missing Authorization Bearer token' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const callerClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
     });
     const {
       data: { user: authUser },
       error: authErr,
-    } = await callerClient.auth.getUser();
+    } = await adminClient.auth.getUser(token);
 
     if (authErr || !authUser) {
-      return new Response(JSON.stringify({ error: 'Unauthorized session' }), {
+      return new Response(JSON.stringify({ error: authErr?.message || 'Unauthorized session' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
-
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
     const { data: usersData, error: usersErr } = await adminClient
       .from('pk_portal_users')
       .select('id, email, full_name, role, role_title, plant, allowed_modules, is_active')
@@ -242,9 +241,14 @@ Deno.serve(async (req: Request) => {
 
     let recipientUserIds = new Set<string>();
     let targetDisplayName: string | undefined;
+    let targetPlant: string | undefined;
+    let targetRole: string | undefined;
 
     if (action === 'test_self') {
       recipientUserIds.add(actor.id);
+      targetDisplayName = actor.full_name;
+      targetPlant = actor.plant;
+      targetRole = actor.role;
     } else if (action === 'test_user') {
       if (actor.role !== 'SUPER_ADMIN') {
         return new Response(JSON.stringify({ error: 'Super Admin only' }), {
@@ -260,6 +264,8 @@ Deno.serve(async (req: Request) => {
         });
       }
       targetDisplayName = target.full_name;
+      targetPlant = target.plant;
+      targetRole = target.role;
       recipientUserIds.add(target.id);
     } else {
       const eventPlant = bodyJson.plant || actor.plant || 'ALL';
@@ -332,19 +338,23 @@ Deno.serve(async (req: Request) => {
     const subParam = bodyJson.targetSubTab ? `&subtab=${encodeURIComponent(bodyJson.targetSubTab)}` : '';
     const targetUrl = `/?page=portal${tabParam}${subParam}`;
 
+    const unitTag = targetPlant && targetPlant !== 'ALL' ? `Unit: ${targetPlant}` : 'All Units';
+    const roleTag = targetRole ? targetRole.replace(/_/g, ' ') : 'ERP Staff';
     const defaultTestTitle = targetDisplayName
-      ? `PaintKing ERP — Test Alert`
+      ? `PaintKing ERP • Alerts Active`
       : 'PaintKing Operations Update';
     const defaultTestBody = targetDisplayName
-      ? `Hello ${targetDisplayName}, live WhatsApp-style ERP alerts are active on your device.`
+      ? `${targetDisplayName} • ${roleTag}\n${unitTag} • Live floor alerts enabled\nTap to open PaintKing Operations Portal`
       : 'New update recorded in PaintKing ERP.';
 
     const pushMessage = JSON.stringify({
       title: bodyJson.title || defaultTestTitle,
       body: bodyJson.body || defaultTestBody,
+      icon: '/icons/notif-icon-192x192.png',
+      badge: '/icons/badge-96x96.png',
       tag: bodyJson.tag || `${bodyJson.eventType || action}-${Date.now()}`,
       url: targetUrl,
-      plant: bodyJson.plant || actor.plant || 'ALL',
+      plant: bodyJson.plant || targetPlant || actor.plant || 'ALL',
     });
 
     const staleEndpoints: string[] = [];
