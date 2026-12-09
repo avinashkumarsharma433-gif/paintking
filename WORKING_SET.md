@@ -2,7 +2,7 @@
 
 - 2026-12-09: Suppress Right-Side Android `"P"` Fallback Monogram Circle (`notif-spacer-192x192.png`, `sw.js`, `push-notify/index.ts`)
   - Files touched:
-    - `public/icons/notif-spacer-192x192.png`, `public/sw.js` (`paintking-erp-v8`, search `notif-spacer-192x192`): Added near-invisible 192x192 transparent RGBA spacer PNG (`alpha=1` at `(0,0)`) as `options.icon` so Chromium treats `largeIcon` as provided without drawing the grey `"P"` monogram circle on the right.
+    - `public/icons/notif-spacer-192x192.png`, `public/sw.js` (`paintking-erp-v9`, search `notif-spacer-192x192`): Updated `6x6` ultra-faint (`alpha=4`) top-left patch in `192x192` transparent PNG so Android downscaling keeps `largeIcon` non-empty and suppresses the grey `"P"` monogram fallback cleanly.
     - `supabase/functions/push-notify/index.ts`: Passed `icon: '/icons/notif-spacer-192x192.png'` in push payloads.
   - Status: Verified with `npm run lint`, `npm run build`, live `push-notify` Supabase deploy, and pushed to `main`.
 
