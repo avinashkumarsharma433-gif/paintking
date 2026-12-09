@@ -338,13 +338,13 @@ Deno.serve(async (req: Request) => {
     const subParam = bodyJson.targetSubTab ? `&subtab=${encodeURIComponent(bodyJson.targetSubTab)}` : '';
     const targetUrl = `/?page=portal${tabParam}${subParam}`;
 
-    const unitTag = targetPlant && targetPlant !== 'ALL' ? `Unit: ${targetPlant}` : 'All Units';
+    const unitTag = targetPlant && targetPlant !== 'ALL' ? `${targetPlant} Unit` : 'All Units';
     const roleTag = targetRole ? targetRole.replace(/_/g, ' ') : 'ERP Staff';
     const defaultTestTitle = targetDisplayName
-      ? `PaintKing ERP • Alerts Active`
-      : 'PaintKing Operations Update';
+      ? `Alerts Active (${roleTag})`
+      : 'PaintKing Update';
     const defaultTestBody = targetDisplayName
-      ? `${targetDisplayName} • ${roleTag}\n${unitTag} • Live floor alerts enabled\nTap to open PaintKing Operations Portal`
+      ? `${targetDisplayName} • ${unitTag}\nLive shop-floor alerts are enabled on this device.`
       : 'New update recorded in PaintKing ERP.';
 
     const pushMessage = JSON.stringify({

@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-09: Shorten WebAPK App Title, Bust SW Cache (`vercel.json`), and Simplify Subject -> Message Alert Copy (`manifest.webmanifest`, `main.tsx`, `sw.js`, `vercel.json`, `push-notify/index.ts`)
+  - Files touched:
+    - `public/manifest.webmanifest` (`name`/`short_name`: `"PaintKing"`): Prevents Android top notification header from truncating to `PaintKing...`.
+    - `vercel.json`, `src/main.tsx`, `public/sw.js` (`paintking-erp-v6`, `updateViaCache: 'none'`, search `updateViaCache`): Prevents browser/CDN caching of `/sw.js` and `/manifest.webmanifest` so the circular logo + monochrome Crown badge take effect immediately on reload.
+    - `supabase/functions/push-notify/index.ts` (`defaultTestTitle`, `defaultTestBody`, search `Alerts Active`): Simplified alert payload to direct `Subject -> Message` copy without filler text.
+  - Status: Verified with `npm run lint`, `npm run build`, and live `push-notify` Supabase deploy.
+
 - 2026-12-09: Fix Edge Function `non-2xx` Auth Validation & Surface Real Error Details (`pushNotifications.ts`, `supabaseClient.ts`, `push-notify/index.ts`, `admin-users/index.ts`)
   - Files touched:
     - `supabase/functions/push-notify/index.ts`, `supabase/functions/admin-users/index.ts` (`adminClient.auth.getUser(token)`, search `auth.getUser(token)`): Validate caller JWT directly via `adminClient.auth.getUser(token)` (`persistSession: false`) and return exact auth failure message on `401`.

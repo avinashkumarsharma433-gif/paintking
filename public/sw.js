@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paintking-erp-v5';
+const CACHE_NAME = 'paintking-erp-v6';
 
 // Core navigation & icon shell paths (never cache API / Supabase / Cloudinary / manifest responses)
 const CORE_SHELL_URLS = [

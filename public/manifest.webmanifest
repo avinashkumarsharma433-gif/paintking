@@ -1,7 +1,7 @@
 {
   "id": "/?page=portal",
-  "name": "PaintKing Operations ERP",
-  "short_name": "PaintKing ERP",
+  "name": "PaintKing",
+  "short_name": "PaintKing",
   "description": "PaintKing Surface Solutions — Live Factory Operations, QA, Stores & Dispatch ERP",
   "start_url": "/?page=portal",
   "scope": "/",
