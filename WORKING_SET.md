@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-09: Remove Duplicate `push` Trigger in Vercel Backup Workflow (`.github/workflows/deploy.yml`)
+  - Files touched:
+    - `.github/workflows/deploy.yml` (`workflow_dispatch`, search `workflow_dispatch`): Removed automatic `push` trigger so only Vercel's native GitHub integration runs per commit (manual dispatch preserved).
+  - Status: Pushed to `main`.
+
 - 2026-12-09: Suppress Right-Side Android `"P"` Fallback Monogram Circle (`notif-spacer-192x192.png`, `sw.js`, `push-notify/index.ts`)
   - Files touched:
     - `public/icons/notif-spacer-192x192.png`, `public/sw.js` (`paintking-erp-v9`, search `notif-spacer-192x192`): Updated `6x6` ultra-faint (`alpha=4`) top-left patch in `192x192` transparent PNG so Android downscaling keeps `largeIcon` non-empty and suppresses the grey `"P"` monogram fallback cleanly.

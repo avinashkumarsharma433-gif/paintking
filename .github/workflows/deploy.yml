@@ -1,9 +1,6 @@
-name: Trigger Vercel Deploy on Main
+name: Trigger Vercel Deploy (Manual Fallback)
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 jobs:
