@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Building2,
   Camera,
   Check,
@@ -25,6 +27,7 @@ import {
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PlantLocation, PortalUserAccount, UserRole } from '../types/portalTypes';
 import { fetchAllPortalUsers, invokeAdminUsersFunction } from '../lib/supabaseClient';
+import { fetchPushSubscriptionCounts, sendAdminTestPushToUser } from '../utils/pushNotifications';
 import {
   ALL_STANDARD_MODULE_IDS,
   ALL_SUB_ACCESS_IDS,
@@ -175,6 +178,8 @@ export const UserManagementView: React.FC = () => {
   const [showDeployHint, setShowDeployHint] = useState(false);
   const [copiedUserId, setCopiedUserId] = useState<string | null>(null);
   const [busyActionUserId, setBusyActionUserId] = useState<string | null>(null);
+  const [pushDeviceCounts, setPushDeviceCounts] = useState<Record<string, number>>({});
+  const [testingPushUserId, setTestingPushUserId] = useState<string | null>(null);
 
   // Read-only details modal
   const [selectedUserForView, setSelectedUserForView] = useState<PortalUserAccount | null>(null);
@@ -205,13 +210,42 @@ export const UserManagementView: React.FC = () => {
   const loadUsers = async () => {
     setIsLoading(true);
     setLoadError(null);
-    const res = await fetchAllPortalUsers();
+    const [res, counts] = await Promise.all([
+      fetchAllPortalUsers(),
+      fetchPushSubscriptionCounts()
+    ]);
     if (res.error) {
       setLoadError(res.error);
     } else {
       setUsers(res.users);
     }
+    setPushDeviceCounts(counts);
     setIsLoading(false);
+  };
+
+  const handleSendTestPush = async (account: PortalUserAccount) => {
+    if (!account.isActive) {
+      showToast(`${account.fullName} account suspended hai — pehle Activate karein.`, 'rose');
+      return;
+    }
+    setTestingPushUserId(account.id);
+    try {
+      const res = await sendAdminTestPushToUser({ targetUserId: account.id });
+      if (res.ok) {
+        showToast(`✓ Test notification sent to ${account.fullName} (${res.sent} device)!`);
+        const freshCounts = await fetchPushSubscriptionCounts();
+        setPushDeviceCounts(freshCounts);
+      } else if (res.devices === 0 || (res.sent === 0 && !res.error)) {
+        showToast(
+          `${account.fullName} ke phone par abhi "Enable Alerts → Allow" nahi hua hai.`,
+          'rose'
+        );
+      } else {
+        showToast(res.error || `Unable to send alert to ${account.fullName}.`, 'rose');
+      }
+    } finally {
+      setTestingPushUserId(null);
+    }
   };
 
   useEffect(() => {
@@ -1000,6 +1034,35 @@ export const UserManagementView: React.FC = () => {
 
                             <button
                               type="button"
+                              disabled={testingPushUserId === account.id || !account.isActive}
+                              onClick={() => void handleSendTestPush(account)}
+                              title={
+                                (pushDeviceCounts[account.id] || 0) > 0
+                                  ? `Send Test Alert (${pushDeviceCounts[account.id]} device active)`
+                                  : 'No alert device registered yet — click to test'
+                              }
+                              className={`px-2.5 py-1 rounded-full border text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95 disabled:opacity-50 ${
+                                (pushDeviceCounts[account.id] || 0) > 0
+                                  ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                                  : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#777b86] border-[#dcdfe4]'
+                              }`}
+                            >
+                              {testingPushUserId === account.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (pushDeviceCounts[account.id] || 0) > 0 ? (
+                                <Bell className="w-3.5 h-3.5 text-[#c09748]" />
+                              ) : (
+                                <BellOff className="w-3.5 h-3.5 text-[#979799]" />
+                              )}
+                              <span>
+                                {(pushDeviceCounts[account.id] || 0) > 0
+                                  ? `Test (${pushDeviceCounts[account.id]})`
+                                  : 'No Alert'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => setSelectedUserForView(account)}
                               title="View Access Summary"
                               className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
@@ -1150,6 +1213,30 @@ export const UserManagementView: React.FC = () => {
 
                       <button
                         type="button"
+                        disabled={testingPushUserId === account.id || !account.isActive}
+                        onClick={() => void handleSendTestPush(account)}
+                        className={`px-3 py-1 rounded-full border text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95 disabled:opacity-50 ${
+                          (pushDeviceCounts[account.id] || 0) > 0
+                            ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                            : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#777b86] border-[#dcdfe4]'
+                        }`}
+                      >
+                        {testingPushUserId === account.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (pushDeviceCounts[account.id] || 0) > 0 ? (
+                          <Bell className="w-3.5 h-3.5 text-[#c09748]" />
+                        ) : (
+                          <BellOff className="w-3.5 h-3.5 text-[#979799]" />
+                        )}
+                        <span>
+                          {(pushDeviceCounts[account.id] || 0) > 0
+                            ? `Test Alert (${pushDeviceCounts[account.id]})`
+                            : 'No Alert Device'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => openEditModal(account)}
                         className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be]/80 text-[#8a6521] border border-[#f4e5be] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
                       >
@@ -1256,6 +1343,15 @@ export const UserManagementView: React.FC = () => {
           columns={VIEW_MODULE_COLUMNS}
           rows={viewModalRows}
           actions={[
+            {
+              label:
+                (pushDeviceCounts[selectedUserForView.id] || 0) > 0
+                  ? `Send Test Alert (${pushDeviceCounts[selectedUserForView.id]})`
+                  : 'Send Test Alert',
+              icon: <Bell className="w-3.5 h-3.5" />,
+              variant: 'neutral',
+              onClick: () => void handleSendTestPush(selectedUserForView),
+            },
             {
               label: 'Edit Access',
               icon: <Edit3 className="w-3.5 h-3.5" />,

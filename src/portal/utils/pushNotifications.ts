@@ -156,6 +156,66 @@ export async function sendSelfTestPushNotification(): Promise<{
   }
 }
 
+export async function fetchPushSubscriptionCounts(): Promise<Record<string, number>> {
+  try {
+    const { data, error } = await supabase.functions.invoke('push-notify', {
+      body: { action: 'list_subscriptions' },
+    });
+    if (error || !data || typeof data !== 'object') return {};
+    const raw = (data as { countsByUser?: unknown }).countsByUser;
+    if (!raw || typeof raw !== 'object') return {};
+    return raw as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+export async function sendAdminTestPushToUser(params: {
+  targetUserId: string;
+  title?: string;
+  body?: string;
+}): Promise<{
+  ok: boolean;
+  sent?: number;
+  devices?: number;
+  targetName?: string;
+  error?: string;
+}> {
+  try {
+    const { data, error } = await supabase.functions.invoke('push-notify', {
+      body: {
+        action: 'test_user',
+        targetUserId: params.targetUserId,
+        title: params.title,
+        body: params.body,
+      },
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    if (data && typeof data === 'object' && 'skipped' in data && (data as { skipped?: boolean }).skipped) {
+      return {
+        ok: false,
+        error: String((data as { reason?: string }).reason || 'VAPID keys not configured on server'),
+      };
+    }
+    const resObj = (data && typeof data === 'object' ? data : {}) as {
+      sent?: number;
+      devices?: number;
+      targetName?: string;
+      error?: string;
+    };
+    if (resObj.error) {
+      return { ok: false, error: resObj.error };
+    }
+    const sent = Number(resObj.sent || 0);
+    const devices = Number(resObj.devices || 0);
+    return { ok: sent > 0, sent, devices, targetName: resObj.targetName };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Unable to send test alert' };
+  }
+}
+
 export function usePushNotifications(currentUser: UserProfile) {
   const supported = isWebPushSupported();
   const [permission, setPermission] = useState<NotificationPermission>(() =>

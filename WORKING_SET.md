@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-09: Super Admin "Test Alert" & Registered Device Counter in Users & Access (`push-notify/index.ts`, `pushNotifications.ts`, `UserManagementView.tsx`)
+  - Files touched:
+    - `supabase/functions/push-notify/index.ts` (`list_subscriptions`, `test_user`, search `targetUserId`): Added `SUPER_ADMIN`-only device count aggregation and targeted test notification dispatch (`web-push`).
+    - `src/portal/utils/pushNotifications.ts`, `src/portal/views/UserManagementView.tsx` (`fetchPushSubscriptionCounts`, `sendAdminTestPushToUser`, `handleSendTestPush`, search `handleSendTestPush`): Added active push device indicator pills (`Test (N)` / `No Alert`) and 1-click Test Alert action in desktop rows, mobile cards, and View Staff modal.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build` (`9.31s`).
+
 - 2026-12-08: Add GitHub Actions Vercel Deploy Hook Backup Workflow (`.github/workflows/deploy.yml`)
   - Files touched:
     - `.github/workflows/deploy.yml`: Safely invokes `secrets.VERCEL_DEPLOY_HOOK` on `main` push & manual dispatch (`if: env.VERCEL_DEPLOY_HOOK != ''` so missing secret skips cleanly).

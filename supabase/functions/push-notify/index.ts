@@ -27,7 +27,8 @@ interface PushSubRow {
 }
 
 interface NotifyPayload {
-  action?: 'notify_workflow' | 'test_self';
+  action?: 'notify_workflow' | 'test_self' | 'test_user' | 'list_subscriptions';
+  targetUserId?: string;
   eventType?: string;
   plant?: string;
   title?: string;
@@ -209,12 +210,57 @@ Deno.serve(async (req: Request) => {
     const bodyJson = (await req.json()) as NotifyPayload;
     const action = bodyJson.action || 'notify_workflow';
 
+    if (action === 'list_subscriptions') {
+      if (actor.role !== 'SUPER_ADMIN') {
+        return new Response(JSON.stringify({ error: 'Super Admin only' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { data: subRows, error: subErr } = await adminClient
+        .from('pk_push_subscriptions')
+        .select('user_id');
+      if (subErr) {
+        return new Response(JSON.stringify({ error: subErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const countsByUser: Record<string, number> = {};
+      for (const row of (subRows || []) as Array<{ user_id: string }>) {
+        if (row?.user_id) {
+          countsByUser[row.user_id] = (countsByUser[row.user_id] || 0) + 1;
+        }
+      }
+      return new Response(JSON.stringify({ countsByUser }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
     let recipientUserIds = new Set<string>();
+    let targetDisplayName: string | undefined;
 
     if (action === 'test_self') {
       recipientUserIds.add(actor.id);
+    } else if (action === 'test_user') {
+      if (actor.role !== 'SUPER_ADMIN') {
+        return new Response(JSON.stringify({ error: 'Super Admin only' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const target = activeUsers.find((u) => u.id === bodyJson.targetUserId);
+      if (!target) {
+        return new Response(JSON.stringify({ error: 'Target active user not found' }), {
+          status: 404,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      targetDisplayName = target.full_name;
+      recipientUserIds.add(target.id);
     } else {
       const eventPlant = bodyJson.plant || actor.plant || 'ALL';
       const actorIsNonAdmin =
@@ -286,10 +332,17 @@ Deno.serve(async (req: Request) => {
     const subParam = bodyJson.targetSubTab ? `&subtab=${encodeURIComponent(bodyJson.targetSubTab)}` : '';
     const targetUrl = `/?page=portal${tabParam}${subParam}`;
 
+    const defaultTestTitle = targetDisplayName
+      ? `PaintKing ERP — Test Alert`
+      : 'PaintKing Operations Update';
+    const defaultTestBody = targetDisplayName
+      ? `Hello ${targetDisplayName}, live WhatsApp-style ERP alerts are active on your device.`
+      : 'New update recorded in PaintKing ERP.';
+
     const pushMessage = JSON.stringify({
-      title: bodyJson.title || 'PaintKing Operations Update',
-      body: bodyJson.body || 'New update recorded in PaintKing ERP.',
-      tag: bodyJson.tag || `${bodyJson.eventType || 'pk-erp'}-${Date.now()}`,
+      title: bodyJson.title || defaultTestTitle,
+      body: bodyJson.body || defaultTestBody,
+      tag: bodyJson.tag || `${bodyJson.eventType || action}-${Date.now()}`,
       url: targetUrl,
       plant: bodyJson.plant || actor.plant || 'ALL',
     });
@@ -333,7 +386,9 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         sent: sentCount,
+        devices: subscriptions.length,
         recipients: recipientUserIds.size,
+        targetName: targetDisplayName,
         cleaned: staleEndpoints.length,
       }),
       {
