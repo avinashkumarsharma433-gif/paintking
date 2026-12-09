@@ -136,8 +136,16 @@ function handlesFullInwardToGrn(user: PortalUserRow): boolean {
   );
 }
 
-const REMINDER_THRESHOLD_MINS = 115; // ~2 hours (matches 2h, 4h, 6h milestones accurately)
-const REMINDER_COOLDOWN_MS = 115 * 60 * 1000;
+const FIVE_HOUR_THRESHOLD_MINS = 300; // 5 hours after item enters pending queue
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+function toIstDateKey(ms: number): string {
+  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function getIstHour(ms: number): number {
+  return new Date(ms + IST_OFFSET_MS).getUTCHours();
+}
 
 function parseIstTimestampMs(
   isoCandidate?: unknown,
@@ -214,9 +222,16 @@ function shortPartyLabel(raw: unknown): string {
 }
 
 interface PendingReminderItem {
+  id: string;
   plant: string;
   party: string;
   ageMinutes: number;
+  istDate: string;
+}
+
+interface QueueReminderState {
+  fiveHourIds?: string[];
+  lastMorningDate?: string;
 }
 
 interface PendingQueueSpec {
@@ -330,16 +345,28 @@ async function runPendingReminders(params: {
   const packingSlips = arr('pk_packing_data');
 
   const rawState = byKey.get('pk_push_reminder_state');
-  const reminderState: Record<string, { lastSentAt: string }> =
+  const reminderState: Record<string, QueueReminderState> =
     rawState && typeof rawState === 'object' && !Array.isArray(rawState)
-      ? { ...(rawState as Record<string, { lastSentAt: string }>) }
+      ? { ...(rawState as Record<string, QueueReminderState>) }
       : {};
 
-  const toItem = (plantRaw: unknown, partyRaw: unknown, tsMs: number | null): PendingReminderItem | null => {
+  const todayIstDate = toIstDateKey(params.nowMs);
+  const currentIstHour = getIstHour(params.nowMs);
+  const isDaytimeShift = currentIstHour >= 8 && currentIstHour < 22;
+  const isMorningDigestWindow = currentIstHour >= 10 && currentIstHour < 12;
+
+  const toItem = (
+    idRaw: unknown,
+    plantRaw: unknown,
+    partyRaw: unknown,
+    tsMs: number | null,
+    fallbackSeq: number
+  ): PendingReminderItem | null => {
     const plant = String(plantRaw || 'Haridwar').trim() || 'Haridwar';
     if (plant === 'ALL' || tsMs === null) return null;
+    const id = String(idRaw || `${partyRaw}-${fallbackSeq}`).trim();
     const ageMinutes = Math.max(0, Math.floor((params.nowMs - tsMs) / 60000));
-    return { plant, party: shortPartyLabel(partyRaw), ageMinutes };
+    return { id, plant, party: shortPartyLabel(partyRaw), ageMinutes, istDate: toIstDateKey(tsMs) };
   };
 
   const hasLinkedGrn = (inw: Record<string, unknown>): boolean =>
@@ -355,11 +382,11 @@ async function runPendingReminders(params: {
 
   const iqcPendingItems: PendingReminderItem[] = [];
   const grnPendingItems: PendingReminderItem[] = [];
-  for (const inw of inwards) {
+  inwards.forEach((inw, idx) => {
     const status = String(inw.status || '');
     const iqcStatus = String(inw.iqcStatus || 'Pending');
     if (status === 'Pending IQC Inspection' || iqcStatus === 'Pending' || iqcStatus === 'In-Progress') {
-      const item = toItem(inw.plant, inw.partyName, parseIstTimestampMs(inw.createdAt, inw.receivingDate || inw.date, inw.inTime));
+      const item = toItem(inw.srNo, inw.plant, inw.partyName, parseIstTimestampMs(inw.createdAt, inw.receivingDate || inw.date, inw.inTime), idx);
       if (item) iqcPendingItems.push(item);
     } else if (
       (iqcStatus === 'Passed' || iqcStatus === 'Accepted' || iqcStatus === 'Part Accepted') &&
@@ -376,72 +403,72 @@ async function runPendingReminders(params: {
         matchedIqc?.inspectionDate || matchedIqc?.date || inw.receivingDate || inw.date,
         matchedIqc?.inspectionTime || inw.inTime
       );
-      const item = toItem(inw.plant, inw.partyName, ts);
+      const item = toItem(inw.srNo, inw.plant, inw.partyName, ts, idx);
       if (item) grnPendingItems.push(item);
     }
-  }
+  });
 
   const priorityPendingItems: PendingReminderItem[] = [];
-  for (const grn of grnList) {
+  grnList.forEach((grn, idx) => {
     const iqcStatus = String(grn.iqcStatus || '');
-    if (iqcStatus !== 'Accepted' && iqcStatus !== 'Passed' && iqcStatus !== 'Part Accepted') continue;
+    if (iqcStatus !== 'Accepted' && iqcStatus !== 'Passed' && iqcStatus !== 'Part Accepted') return;
     const hasPrio = priorities.some((p) => p.grnNo === grn.grnNo);
     const hasJc = jobCards.some((j) => j.sourceGrnNo === grn.grnNo);
     if (!hasPrio && !hasJc) {
-      const item = toItem(grn.plant, grn.supplierCustomer, parseIstTimestampMs(undefined, grn.receivedDate || grn.date));
+      const item = toItem(grn.grnNo, grn.plant, grn.supplierCustomer, parseIstTimestampMs(undefined, grn.receivedDate || grn.date), idx);
       if (item) priorityPendingItems.push(item);
     }
-  }
+  });
 
   const mrnIssueItems: PendingReminderItem[] = [];
   const mrnReceiptItems: PendingReminderItem[] = [];
-  for (const req of requisitions) {
+  requisitions.forEach((req, idx) => {
     if (req.status === 'Pending Store Issue' || req.status === 'DEMAND_RAISED_TO_STORE' || req.status === 'Partially Issued') {
-      const item = toItem(req.plant, req.customer, parseIstTimestampMs(req.requestedAt, req.date, req.time));
+      const item = toItem(req.mrnNo, req.plant, req.customer, parseIstTimestampMs(req.requestedAt, req.date, req.time), idx);
       if (item) mrnIssueItems.push(item);
     } else if (req.status === 'Dispatched by Store') {
-      const item = toItem(req.plant, req.customer, parseIstTimestampMs(req.storeIssuedTimestamp, req.date, req.time));
+      const item = toItem(req.mrnNo, req.plant, req.customer, parseIstTimestampMs(req.storeIssuedTimestamp, req.date, req.time), idx);
       if (item) mrnReceiptItems.push(item);
     }
-  }
+  });
 
   const fpaPendingItems: PendingReminderItem[] = [];
-  for (const jc of jobCards) {
+  jobCards.forEach((jc, idx) => {
     if ((jc.status === 'Open' || jc.status === 'In Process') && (!jc.fpaStatus || jc.fpaStatus === 'Pending')) {
-      const item = toItem(jc.plant, jc.customer, parseIstTimestampMs(jc.createdAt, jc.issueDate, jc.issueTime));
+      const item = toItem(jc.jobCardNo, jc.plant, jc.customer, parseIstTimestampMs(jc.createdAt, jc.issueDate, jc.issueTime), idx);
       if (item) fpaPendingItems.push(item);
     }
-  }
+  });
 
   const packingPendingItems: PendingReminderItem[] = [];
   const pdiPendingItems: PendingReminderItem[] = [];
-  for (const rel of qualityReleases) {
+  qualityReleases.forEach((rel, idx) => {
     const passedQty = Number(rel.passedQty || 0);
     if (passedQty > 0) {
       const packedSum = packingSlips
         .filter((s) => s.oqcReleaseId === rel.releaseId)
         .reduce((acc, s) => acc + Number(s.packedQty || 0), 0);
       if (packedSum < passedQty) {
-        const item = toItem(rel.plant, rel.customer, parseIstTimestampMs(rel.createdAt || rel.generatedTimestamp, rel.date));
+        const item = toItem(rel.releaseId, rel.plant, rel.customer, parseIstTimestampMs(rel.createdAt || rel.generatedTimestamp, rel.date), idx);
         if (item) packingPendingItems.push(item);
       }
     }
     if (rel.pdiStatus === 'Awaiting PDI') {
-      const item = toItem(rel.plant, rel.customer, parseIstTimestampMs(rel.createdAt || rel.generatedTimestamp, rel.date));
+      const item = toItem(rel.releaseId, rel.plant, rel.customer, parseIstTimestampMs(rel.createdAt || rel.generatedTimestamp, rel.date), idx);
       if (item) pdiPendingItems.push(item);
     }
-  }
+  });
 
   const fgPendingItems: PendingReminderItem[] = [];
-  for (const slip of packingSlips) {
+  packingSlips.forEach((slip, idx) => {
     if (slip.fgStatus !== 'Dispatched') {
       const rel = qualityReleases.find((r) => r.releaseId === slip.oqcReleaseId);
       if (!rel || rel.pdiStatus === 'Cleared for Invoicing') {
-        const item = toItem(slip.plant, slip.customer, parseIstTimestampMs(undefined, slip.date));
+        const item = toItem(slip.slipNo, slip.plant, slip.customer, parseIstTimestampMs(undefined, slip.date), idx);
         if (item) fgPendingItems.push(item);
       }
     }
-  }
+  });
 
   const queues: PendingQueueSpec[] = [
     { queueKey: 'IQC_PENDING', stageLabel: 'IQC Pending', targetTab: 'qa', targetSubTab: 'IQC', nextModuleId: 'qa', nextSubTabId: 'IQC', items: iqcPendingItems },
@@ -469,13 +496,31 @@ async function runPendingReminders(params: {
     }
 
     for (const [plant, list] of byPlant.entries()) {
-      const overdue = list.filter((it) => it.ageMinutes >= REMINDER_THRESHOLD_MINS);
-      if (overdue.length === 0) continue;
-
       const stateKey = `${plant}:${q.queueKey}`;
       seenPlantKeys.add(stateKey);
-      const prevSentMs = reminderState[stateKey]?.lastSentAt ? Date.parse(reminderState[stateKey].lastSentAt) : 0;
-      if (!params.force && prevSentMs > 0 && params.nowMs - prevSentMs < REMINDER_COOLDOWN_MS) {
+
+      const activeIds = new Set(list.map((it) => it.id));
+      const prevState = reminderState[stateKey] || {};
+      const prunedFiveHourIds = (prevState.fiveHourIds || []).filter((id) => activeIds.has(id));
+      if (prunedFiveHourIds.length !== (prevState.fiveHourIds || []).length) {
+        reminderState[stateKey] = { ...prevState, fiveHourIds: prunedFiveHourIds };
+        stateChanged = true;
+      }
+
+      const fiveHourDue =
+        isDaytimeShift &&
+        list.some(
+          (it) =>
+            it.ageMinutes >= FIVE_HOUR_THRESHOLD_MINS &&
+            it.istDate === todayIstDate &&
+            !prunedFiveHourIds.includes(it.id)
+        );
+      const morningDue =
+        isMorningDigestWindow &&
+        prevState.lastMorningDate !== todayIstDate &&
+        list.some((it) => it.istDate < todayIstDate);
+
+      if (!params.force && !fiveHourDue && !morningDue) {
         continue;
       }
 
@@ -496,7 +541,11 @@ async function runPendingReminders(params: {
 
       if (recipientUserIds.size === 0) continue;
 
-      const sorted = [...list].sort((a, b) => b.ageMinutes - a.ageMinutes);
+      const relevantItems = morningDue
+        ? list.filter((it) => it.istDate < todayIstDate || it.ageMinutes >= FIVE_HOUR_THRESHOLD_MINS)
+        : list.filter((it) => it.ageMinutes >= FIVE_HOUR_THRESHOLD_MINS);
+      const displayPool = relevantItems.length > 0 ? relevantItems : list;
+      const sorted = [...displayPool].sort((a, b) => b.ageMinutes - a.ageMinutes);
       const visibleLines = sorted.slice(0, 4).map((it) => `${it.party} — ${formatHoursAgoLabel(it.ageMinutes)}`);
       if (sorted.length > 4) {
         visibleLines.push(`+${sorted.length - 4} more pending`);
@@ -523,7 +572,16 @@ async function runPendingReminders(params: {
       if (res.sent > 0) {
         remindersDispatched += 1;
         sentDevices += res.sent;
-        reminderState[stateKey] = { lastSentAt: new Date(params.nowMs).toISOString() };
+        const nextFiveHourIds = Array.from(
+          new Set([
+            ...prunedFiveHourIds,
+            ...list.filter((it) => it.ageMinutes >= FIVE_HOUR_THRESHOLD_MINS).map((it) => it.id),
+          ])
+        );
+        reminderState[stateKey] = {
+          fiveHourIds: nextFiveHourIds,
+          lastMorningDate: morningDue ? todayIstDate : prevState.lastMorningDate,
+        };
         stateChanged = true;
       }
     }

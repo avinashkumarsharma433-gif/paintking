@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-09: Calm 5-Hour + Next-Day 10:00 AM IST Pending Reminder Schedule (`push-notify/index.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `supabase/functions/push-notify/index.ts`, `supabase_schema.sql` (`FIVE_HOUR_THRESHOLD_MINS`, `runPendingReminders`, search `FIVE_HOUR_THRESHOLD_MINS`): Replaced 2-hourly repeat loop with calm cadence — 1 reminder at `+5 hours` (08:00–21:59 IST daytime only) per item ID, followed by 1 daily morning digest at `10:00 AM IST` (`10:00–11:59 IST`) for prior-day pending lots across all 9 ERP queues.
+  - Status: Verified with live `push-notify` Supabase deploy and `npm run lint`.
+
 - 2026-12-09: Single-Line Subject Titles & Every-2-Hours Pending Reminder Engine Across All Roles (`pushNotifications.ts`, `PortalStoreContext.tsx`, `push-notify/index.ts`, `supabase_schema.sql`)
   - Files touched:
     - `src/portal/utils/pushNotifications.ts`, `src/portal/context/PortalStoreContext.tsx` (`buildWorkflowPushTemplate`, search `IQC Due`): Kept all instant push subjects `<= 22 chars` (`IQC Due: INW-2026-197`, `GRN Due: IQC-2026-041`, etc.) so Android lock-screen subjects stay on 1 clean line.

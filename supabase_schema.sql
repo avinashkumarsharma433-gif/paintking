@@ -275,13 +275,14 @@ CREATE POLICY "Users manage own push subscriptions" ON public.pk_push_subscripti
   WITH CHECK (auth.uid() = user_id AND public.is_active_portal_user());
 
 -- =====================================================================
--- 8. Every-2-Hours Pending Reminder Cron (Supabase pg_cron + pg_net)
+-- 8. 5-Hour + Next-Day 10:00 AM IST Pending Reminder Cron (pg_cron + pg_net)
 -- Replace <PUSH_CRON_SECRET> below with your configured secret and run once in SQL Editor.
+-- Runs every 30 mins (04:30 UTC = 10:00 AM IST sharp); function enforces 5h + 10 AM IST rules.
 -- =====================================================================
 -- CREATE EXTENSION IF NOT EXISTS pg_cron;
 -- CREATE EXTENSION IF NOT EXISTS pg_net;
 -- SELECT cron.schedule(
---   'paintking-2h-pending-reminders',
+--   'paintking-pending-reminders',
 --   '*/30 * * * *',
 --   $$
 --   SELECT net.http_post(
