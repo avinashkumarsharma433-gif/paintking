@@ -18,6 +18,7 @@ import { UserManagementView } from './views/UserManagementView';
 import { UserProfile } from './types/portalTypes';
 import { supabase, fetchMyPortalProfile } from './lib/supabaseClient';
 import { canAccessPortalTab, getDefaultTabForUser } from './utils/portalAuth';
+import { unregisterCurrentDevicePushSubscription } from './utils/pushNotifications';
 
 interface PortalAppProps {
   onBackToWebsite: () => void;
@@ -312,6 +313,7 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   }, []);
 
   const handleLogout = async () => {
+    await unregisterCurrentDevicePushSubscription();
     clearLocalPortalCache();
     await supabase.auth.signOut();
     setAuthUser(null);

@@ -27,8 +27,19 @@ interface PushSubRow {
 }
 
 interface NotifyPayload {
-  action?: 'notify_workflow' | 'test_self' | 'test_user' | 'list_subscriptions' | 'run_pending_reminders';
+  action?:
+    | 'notify_workflow'
+    | 'test_self'
+    | 'test_user'
+    | 'list_subscriptions'
+    | 'run_pending_reminders'
+    | 'register_subscription'
+    | 'unregister_subscription';
   targetUserId?: string;
+  endpoint?: string;
+  p256dh?: string;
+  auth?: string;
+  userAgent?: string;
   eventType?: string;
   plant?: string;
   title?: string;
@@ -719,6 +730,56 @@ Deno.serve(async (req: Request) => {
     if (!actor) {
       return new Response(JSON.stringify({ error: 'Unauthorized actor' }), {
         status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (action === 'register_subscription') {
+      const endpoint = String(bodyJson.endpoint || '').trim();
+      const p256dh = String(bodyJson.p256dh || '').trim();
+      const auth = String(bodyJson.auth || '').trim();
+      if (!endpoint || !p256dh || !auth) {
+        return new Response(JSON.stringify({ error: 'Incomplete push subscription payload' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { error: upsertErr } = await adminClient.from('pk_push_subscriptions').upsert(
+        {
+          user_id: actor.id,
+          endpoint,
+          p256dh,
+          auth,
+          plant: actor.plant || 'ALL',
+          role: actor.role || 'OPERATOR',
+          user_agent: String(bodyJson.userAgent || '').slice(0, 240),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'endpoint' }
+      );
+      if (upsertErr) {
+        return new Response(JSON.stringify({ error: upsertErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, userId: actor.id }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (action === 'unregister_subscription') {
+      const endpoint = String(bodyJson.endpoint || '').trim();
+      if (endpoint) {
+        await adminClient
+          .from('pk_push_subscriptions')
+          .delete()
+          .eq('user_id', actor.id)
+          .eq('endpoint', endpoint);
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }

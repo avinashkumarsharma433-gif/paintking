@@ -77,22 +77,23 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
       return { ok: false, error: 'Incomplete browser push subscription keys.' };
     }
 
-    const { error } = await supabase.from('pk_push_subscriptions').upsert(
-      {
-        user_id: user.id,
+    const headers = await getFreshAuthHeaders();
+    const { data, error } = await supabase.functions.invoke('push-notify', {
+      body: {
+        action: 'register_subscription',
         endpoint,
         p256dh,
         auth,
-        plant: user.assignedPlant || user.plant || 'ALL',
-        role: user.role,
-        user_agent: navigator.userAgent.slice(0, 240),
-        updated_at: new Date().toISOString(),
+        userAgent: navigator.userAgent.slice(0, 240),
       },
-      { onConflict: 'endpoint' }
-    );
+      headers,
+    });
 
     if (error) {
-      return { ok: false, error: error.message };
+      return { ok: false, error: await extractEdgeFunctionError(error, 'Unable to register device push subscription.') };
+    }
+    if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
+      return { ok: false, error: String((data as { error?: unknown }).error) };
     }
     return { ok: true };
   } catch (err) {
@@ -100,6 +101,29 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to register device push subscription.',
     };
+  }
+}
+
+/**
+ * Unbinds the current browser endpoint from the signing-out user so another account
+ * logging in on the same phone never inherits the old user's alerts.
+ */
+export async function unregisterCurrentDevicePushSubscription(): Promise<void> {
+  if (!isWebPushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub?.endpoint) return;
+    const headers = await getFreshAuthHeaders();
+    await supabase.functions.invoke('push-notify', {
+      body: {
+        action: 'unregister_subscription',
+        endpoint: sub.endpoint,
+      },
+      headers,
+    });
+  } catch {
+    // Non-blocking on logout
   }
 }
 

@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-09: Fix Shared-Device Push Endpoint Handoff & Strict Role Isolation (`push-notify/index.ts`, `pushNotifications.ts`, `PortalApp.tsx`)
+  - Files touched:
+    - `supabase/functions/push-notify/index.ts`, `src/portal/utils/pushNotifications.ts` (`register_subscription`, `unregister_subscription`, `unregisterCurrentDevicePushSubscription`, search `register_subscription`): Routed push device binding via authenticated `service_role` upsert in `push-notify` so switching accounts on the same phone transfers the endpoint cleanly from the previous user (`Aradhna` -> `Aamir`) instead of failing RLS `ON CONFLICT (endpoint)` checks.
+    - `src/portal/PortalApp.tsx` (`handleLogout`, search `unregisterCurrentDevicePushSubscription`): Unbinds current device endpoint cleanly prior to `supabase.auth.signOut()`.
+  - Status: Verified with `npm run lint`, `npm run build`, and live `push-notify` Supabase deploy.
+
 - 2026-12-09: Calm 5-Hour + Next-Day 10:00 AM IST Pending Reminder Schedule (`push-notify/index.ts`, `supabase_schema.sql`)
   - Files touched:
     - `supabase/functions/push-notify/index.ts`, `supabase_schema.sql` (`FIVE_HOUR_THRESHOLD_MINS`, `runPendingReminders`, search `FIVE_HOUR_THRESHOLD_MINS`): Replaced 2-hourly repeat loop with calm cadence — 1 reminder at `+5 hours` (08:00–21:59 IST daytime only) per item ID, followed by 1 daily morning digest at `10:00 AM IST` (`10:00–11:59 IST`) for prior-day pending lots across all 9 ERP queues.
