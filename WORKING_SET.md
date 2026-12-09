@@ -1,9 +1,15 @@
 # WORKING SET
 
+- 2026-12-09: Manifest Monochrome Crown Badge & Remove Right-Side Notification Icon (`manifest.webmanifest`, `sw.js`, `main.tsx`, `push-notify/index.ts`)
+  - Files touched:
+    - `public/manifest.webmanifest`, `public/sw.js` (`paintking-erp-v7`, search `monochrome`): Added `{ "src": "/icons/badge-96x96.png", "sizes": "96x96", "purpose": "monochrome" }` so Android WebAPKs build with the Crown silhouette instead of white square, and omitted `options.icon` in `showNotification` so the right-side thumbnail is removed.
+    - `src/main.tsx`, `supabase/functions/push-notify/index.ts` (`registration.update`, search `badge-96x96`): Foreground `visibilitychange` SW auto-updater and removed `icon` from server payload.
+  - Status: Verified with `npm run lint`, `npm run build`, live `push-notify` Supabase deploy, and pushed to `main`.
+
 - 2026-12-09: Shorten WebAPK App Title, Bust SW Cache (`vercel.json`), and Simplify Subject -> Message Alert Copy (`manifest.webmanifest`, `main.tsx`, `sw.js`, `vercel.json`, `push-notify/index.ts`)
   - Files touched:
     - `public/manifest.webmanifest` (`name`/`short_name`: `"PaintKing"`): Prevents Android top notification header from truncating to `PaintKing...`.
-    - `vercel.json`, `src/main.tsx`, `public/sw.js` (`paintking-erp-v6`, `updateViaCache: 'none'`, search `updateViaCache`): Prevents browser/CDN caching of `/sw.js` and `/manifest.webmanifest` so the circular logo + monochrome Crown badge take effect immediately on reload.
+    - `vercel.json`, `src/main.tsx`, `public/sw.js` (`paintking-erp-v6`, `updateViaCache: 'none'`, search `updateViaCache`): Prevents browser/CDN caching of `/sw.js` and `/manifest.webmanifest` and checks `registration.update()` on `visibilitychange` so installed phones silently upgrade off older `v4` SW without clearing forms.
     - `supabase/functions/push-notify/index.ts` (`defaultTestTitle`, `defaultTestBody`, search `Alerts Active`): Simplified alert payload to direct `Subject -> Message` copy without filler text.
   - Status: Verified with `npm run lint`, `npm run build`, and live `push-notify` Supabase deploy.
 
