@@ -1,4 +1,4 @@
-const CACHE_NAME = 'paintking-erp-v7';
+const CACHE_NAME = 'paintking-erp-v8';
 
 // Core navigation & icon shell paths (never cache API / Supabase / Cloudinary / manifest responses)
 const CORE_SHELL_URLS = [
@@ -8,6 +8,7 @@ const CORE_SHELL_URLS = [
   '/icons/pwa-512x512.png',
   '/icons/apple-touch-icon.png',
   '/icons/badge-96x96.png',
+  '/icons/notif-spacer-192x192.png',
 ];
 
 function shouldBypassRequest(request) {
@@ -142,6 +143,7 @@ self.addEventListener('push', (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
+      icon: data.icon || '/icons/notif-spacer-192x192.png',
       badge: data.badge || '/icons/badge-96x96.png',
       tag: data.tag,
       renotify: true,

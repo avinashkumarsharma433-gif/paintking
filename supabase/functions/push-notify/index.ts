@@ -350,6 +350,7 @@ Deno.serve(async (req: Request) => {
     const pushMessage = JSON.stringify({
       title: bodyJson.title || defaultTestTitle,
       body: bodyJson.body || defaultTestBody,
+      icon: '/icons/notif-spacer-192x192.png',
       badge: '/icons/badge-96x96.png',
       tag: bodyJson.tag || `${bodyJson.eventType || action}-${Date.now()}`,
       url: targetUrl,

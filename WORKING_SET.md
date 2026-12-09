@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-09: Suppress Right-Side Android `"P"` Fallback Monogram Circle (`notif-spacer-192x192.png`, `sw.js`, `push-notify/index.ts`)
+  - Files touched:
+    - `public/icons/notif-spacer-192x192.png`, `public/sw.js` (`paintking-erp-v8`, search `notif-spacer-192x192`): Added near-invisible 192x192 transparent RGBA spacer PNG (`alpha=1` at `(0,0)`) as `options.icon` so Chromium treats `largeIcon` as provided without drawing the grey `"P"` monogram circle on the right.
+    - `supabase/functions/push-notify/index.ts`: Passed `icon: '/icons/notif-spacer-192x192.png'` in push payloads.
+  - Status: Verified with `npm run lint`, `npm run build`, live `push-notify` Supabase deploy, and pushed to `main`.
+
 - 2026-12-09: Manifest Monochrome Crown Badge & Remove Right-Side Notification Icon (`manifest.webmanifest`, `sw.js`, `main.tsx`, `push-notify/index.ts`)
   - Files touched:
     - `public/manifest.webmanifest`, `public/sw.js` (`paintking-erp-v7`, search `monochrome`): Added `{ "src": "/icons/badge-96x96.png", "sizes": "96x96", "purpose": "monochrome" }` so Android WebAPKs build with the Crown silhouette instead of white square, and omitted `options.icon` in `showNotification` so the right-side thumbnail is removed.
