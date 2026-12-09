@@ -6195,10 +6195,12 @@ export const QAView: React.FC = () => {
                             <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">Total Boxes</label>
                             <input
                               type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
                               value={masterIqcForm.totalBoxes}
-                              onChange={e => setMasterIqcForm(prev => ({ ...prev, totalBoxes: e.target.value }))}
-                              placeholder="e.g. 5 Cartons"
-                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              onChange={e => setMasterIqcForm(prev => ({ ...prev, totalBoxes: e.target.value.replace(/\D/g, '') }))}
+                              placeholder="e.g. 5"
+                              className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
                             />
                           </div>
                           <div className="sm:col-span-7 space-y-1">

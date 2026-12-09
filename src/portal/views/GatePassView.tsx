@@ -580,10 +580,6 @@ export const GatePassView: React.FC = () => {
         setFormError('Vendor Inward ke liye sirf saved Finalised Vendor list me se Vendor select karein.');
         return;
       }
-      if (vendorMatch.materials.length === 0) {
-        setFormError(`Vendor "${vendorMatch.vendorName}" ke catalog me kam se kam 1 material add karein.`);
-        return;
-      }
     }
     setFormError(null);
     setInwardStep(2);
@@ -714,15 +710,17 @@ export const GatePassView: React.FC = () => {
         setFormError('Vendor Material ke liye Finalised Vendor list me se Vendor select karein.');
         return;
       }
-      const unapprovedMat = inwardItems.find(
-        it =>
-          !matchedFinalisedVendor.materials.some(
-            vm => vm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
-          )
-      );
-      if (unapprovedMat) {
-        setFormError(`"${unapprovedMat.materialName || 'Empty item'}" vendor "${matchedFinalisedVendor.vendorName}" ke approved catalog me se select karein.`);
-        return;
+      if (matchedFinalisedVendor.materials.length > 0) {
+        const unapprovedMat = inwardItems.find(
+          it =>
+            !matchedFinalisedVendor.materials.some(
+              vm => vm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
+            )
+        );
+        if (unapprovedMat) {
+          setFormError(`"${unapprovedMat.materialName || 'Empty item'}" vendor "${matchedFinalisedVendor.vendorName}" ke approved catalog me se select karein.`);
+          return;
+        }
       }
       const missingBatch = inwardItems.find(i => !i.batchNo?.trim());
       if (missingBatch) {
@@ -2772,12 +2770,16 @@ export const GatePassView: React.FC = () => {
                         </label>
                         <input
                           type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
                           value={editInwardDraft.totalBoxes}
                           onChange={e =>
-                            setEditInwardDraft(prev => (prev ? { ...prev, totalBoxes: e.target.value } : null))
+                            setEditInwardDraft(prev =>
+                              prev ? { ...prev, totalBoxes: e.target.value.replace(/\D/g, '') } : null
+                            )
                           }
-                          placeholder="e.g. 5 Cartons"
-                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                          placeholder="e.g. 5"
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
                         />
                       </div>
                     </div>
@@ -3315,7 +3317,9 @@ export const GatePassView: React.FC = () => {
                             />
                             {matchedFinalisedVendor ? (
                               <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
-                                ✓ {matchedFinalisedVendor.materials.length} catalog materials ready
+                                {matchedFinalisedVendor.materials.length > 0
+                                  ? `✓ ${matchedFinalisedVendor.materials.length} catalog materials ready`
+                                  : '✓ Vendor verified (enter materials in Step 2)'}
                               </div>
                             ) : inwardHeader.partyName.trim() ? (
                               <div className="text-[10.5px] font-mono text-amber-700">
@@ -3440,9 +3444,11 @@ export const GatePassView: React.FC = () => {
                           </label>
                           <input
                             type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
                             value={inwardHeader.totalBoxes}
-                            onChange={e => setInwardHeader({ ...inwardHeader, totalBoxes: e.target.value })}
-                            placeholder="e.g. 12 Boxes"
+                            onChange={e => setInwardHeader({ ...inwardHeader, totalBoxes: e.target.value.replace(/\D/g, '') })}
+                            placeholder="e.g. 12"
                             className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-mono text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                           />
                         </div>
@@ -3620,7 +3626,7 @@ export const GatePassView: React.FC = () => {
                               )}
                             </div>
 
-                            {matchedFinalisedVendor ? (
+                            {matchedFinalisedVendor && matchedFinalisedVendor.materials.length > 0 ? (
                               <CenteredSelectModal
                                 title={`Select Material from ${matchedFinalisedVendor.vendorName}`}
                                 value={item.materialName}

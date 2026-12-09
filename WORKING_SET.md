@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-09: Allow Vendor Inwards Without Pre-Populated Catalog & Enforce Numeric Boxes Inputs (`GatePassView.tsx`, `QAView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`handleStep1Next`, `handleSubmitInward`, `inwardHeader.totalBoxes`, `editInwardDraft.totalBoxes`, search `Vendor verified`): Removed empty-catalog block for imported vendors with `0` catalog materials so Step 2 cleanly renders free-text chemical/material + batch inputs, while enforcing digits-only (`\D` stripped) on `Boxes / Cartons` in New & Edit Inward modals.
+    - `src/portal/views/QAView.tsx` (`masterIqcForm.totalBoxes`): Enforced digits-only (`\D` stripped) on IQC Gate-Correction `Total Boxes` input.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-09: Fix Shared-Device Push Endpoint Handoff & Strict Role Isolation (`push-notify/index.ts`, `pushNotifications.ts`, `PortalApp.tsx`)
   - Files touched:
     - `supabase/functions/push-notify/index.ts`, `src/portal/utils/pushNotifications.ts` (`register_subscription`, `unregister_subscription`, `unregisterCurrentDevicePushSubscription`, search `register_subscription`): Routed push device binding via authenticated `service_role` upsert in `push-notify` so switching accounts on the same phone transfers the endpoint cleanly from the previous user (`Aradhna` -> `Aamir`) instead of failing RLS `ON CONFLICT (endpoint)` checks.
