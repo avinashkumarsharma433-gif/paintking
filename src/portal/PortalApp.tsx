@@ -138,12 +138,29 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const prevUserIdRef = useRef<string>(currentUser.id);
+  const appliedDeepLinkRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (appliedDeepLinkRef.current) return;
+    appliedDeepLinkRef.current = true;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const urlTab = sp.get('tab');
+      const urlSubTab = sp.get('subtab');
+      if (urlSubTab && (!urlTab || canAccessPortalTab(currentUser, urlTab))) {
+        setActiveSubTab(urlSubTab);
+      }
+    } catch {
+      // fallback
+    }
+  }, [currentUser, setActiveSubTab]);
 
   useEffect(() => {
     try {
       localStorage.setItem('pk_portal_active_tab', activeTab);
       const url = new URL(window.location.href);
       url.searchParams.set('tab', activeTab);
+      url.searchParams.delete('subtab');
       window.history.replaceState(null, '', url.toString());
     } catch {
       // fallback

@@ -100,7 +100,7 @@ export const StoresView: React.FC = () => {
     if ((activeSubTab === 'TRACKER' || activeSubTab === 'STOCK_EXHAUSTED') && initialAllowed.includes('TRACKER')) {
       return 'TRACKER';
     }
-    if ((activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS') && initialAllowed.includes('ISSUES')) {
+    if ((activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS') && initialAllowed.includes('ISSUES')) {
       return 'ISSUES';
     }
     if (activeSubTab === 'FG_DISPATCH' && initialAllowed.includes('FG_DISPATCH')) {
@@ -160,7 +160,7 @@ export const StoresView: React.FC = () => {
     } else if (activeSubTab === 'TRACKER' && allowedStoreTabs.includes('TRACKER')) {
       setActiveTab('TRACKER');
       setLedgerViewMode('IN_STOCK');
-    } else if (activeSubTab === 'REQUISITIONS' && allowedStoreTabs.includes('ISSUES')) {
+    } else if ((activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS') && allowedStoreTabs.includes('ISSUES')) {
       setActiveTab('ISSUES');
       setIssuesViewMode('DEMANDS');
     } else if (activeSubTab === 'ISSUED_SLIPS' && allowedStoreTabs.includes('ISSUES')) {

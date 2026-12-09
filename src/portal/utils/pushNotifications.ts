@@ -43,6 +43,11 @@ async function getActiveServiceWorkerRegistration(): Promise<ServiceWorkerRegist
   }
 }
 
+let inFlightSubUserId: string | null = null;
+let inFlightSubPromise: Promise<{ ok: boolean; error?: string }> | null = null;
+let lastRegisteredUserId: string | null = null;
+let lastRegisteredAtMs = 0;
+
 export async function persistPushSubscriptionForUser(user: UserProfile): Promise<{
   ok: boolean;
   error?: string;
@@ -54,54 +59,74 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
     return { ok: false, error: 'Notification permission not granted.' };
   }
 
-  const reg = (await getActiveServiceWorkerRegistration()) || (await navigator.serviceWorker.ready.catch(() => null));
-  if (!reg || !reg.pushManager) {
-    return { ok: false, error: 'Service worker push manager is unavailable.' };
-  }
-
-  try {
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      const appServerKey = urlBase64ToUint8Array(getVapidPublicKey());
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: appServerKey.buffer as ArrayBuffer,
-      });
-    }
-
-    const subJson = sub.toJSON();
-    const endpoint = sub.endpoint;
-    const p256dh = subJson.keys?.p256dh;
-    const auth = subJson.keys?.auth;
-    if (!endpoint || !p256dh || !auth) {
-      return { ok: false, error: 'Incomplete browser push subscription keys.' };
-    }
-
-    const headers = await getFreshAuthHeaders();
-    const { data, error } = await supabase.functions.invoke('push-notify', {
-      body: {
-        action: 'register_subscription',
-        endpoint,
-        p256dh,
-        auth,
-        userAgent: navigator.userAgent.slice(0, 240),
-      },
-      headers,
-    });
-
-    if (error) {
-      return { ok: false, error: await extractEdgeFunctionError(error, 'Unable to register device push subscription.') };
-    }
-    if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
-      return { ok: false, error: String((data as { error?: unknown }).error) };
-    }
+  if (lastRegisteredUserId === user.id && Date.now() - lastRegisteredAtMs < 15000) {
     return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Unable to register device push subscription.',
-    };
   }
+  if (inFlightSubPromise && inFlightSubUserId === user.id) {
+    return inFlightSubPromise;
+  }
+
+  const run = (async (): Promise<{ ok: boolean; error?: string }> => {
+    const reg = (await getActiveServiceWorkerRegistration()) || (await navigator.serviceWorker.ready.catch(() => null));
+    if (!reg || !reg.pushManager) {
+      return { ok: false, error: 'Service worker push manager is unavailable.' };
+    }
+
+    try {
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const appServerKey = urlBase64ToUint8Array(getVapidPublicKey());
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey.buffer as ArrayBuffer,
+        });
+      }
+
+      const subJson = sub.toJSON();
+      const endpoint = sub.endpoint;
+      const p256dh = subJson.keys?.p256dh;
+      const auth = subJson.keys?.auth;
+      if (!endpoint || !p256dh || !auth) {
+        return { ok: false, error: 'Incomplete browser push subscription keys.' };
+      }
+
+      const headers = await getFreshAuthHeaders();
+      const { data, error } = await supabase.functions.invoke('push-notify', {
+        body: {
+          action: 'register_subscription',
+          endpoint,
+          p256dh,
+          auth,
+          userAgent: navigator.userAgent.slice(0, 240),
+        },
+        headers,
+      });
+
+      if (error) {
+        return { ok: false, error: await extractEdgeFunctionError(error, 'Unable to register device push subscription.') };
+      }
+      if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
+        return { ok: false, error: String((data as { error?: unknown }).error) };
+      }
+      lastRegisteredUserId = user.id;
+      lastRegisteredAtMs = Date.now();
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to register device push subscription.',
+      };
+    } finally {
+      if (inFlightSubUserId === user.id) {
+        inFlightSubUserId = null;
+        inFlightSubPromise = null;
+      }
+    }
+  })();
+
+  inFlightSubUserId = user.id;
+  inFlightSubPromise = run;
+  return run;
 }
 
 /**
@@ -109,6 +134,10 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
  * logging in on the same phone never inherits the old user's alerts.
  */
 export async function unregisterCurrentDevicePushSubscription(): Promise<void> {
+  lastRegisteredUserId = null;
+  lastRegisteredAtMs = 0;
+  inFlightSubUserId = null;
+  inFlightSubPromise = null;
   if (!isWebPushSupported()) return;
   try {
     const reg = await navigator.serviceWorker.getRegistration('/');

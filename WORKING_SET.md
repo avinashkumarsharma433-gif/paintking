@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-09: E2E Audit Phase 1 & 2 Fixes — Notification Deep-Link Subtab & Deduplicated Push Registration (`PortalApp.tsx`, `StoresView.tsx`, `pushNotifications.ts`)
+  - Files touched:
+    - `src/portal/PortalApp.tsx` (`appliedDeepLinkRef`, search `appliedDeepLinkRef`): Reads `&subtab=` from push notification URLs on mount and routes `setActiveSubTab` cleanly before normalizing query string.
+    - `src/portal/views/StoresView.tsx`: Recognizes `activeSubTab === 'ISSUES'` alongside `'REQUISITIONS'` so Store Demand push notifications (`targetSubTab: 'ISSUES'`) jump straight to `Stock & Issues -> Floor Demands`.
+    - `src/portal/utils/pushNotifications.ts` (`inFlightSubPromise`, `lastRegisteredUserId`, search `lastRegisteredUserId`): Deduplicates concurrent `register_subscription` calls triggered by `PortalHeader` + `PortalSidebar` on login.
+  - Status: Verified with `npm run lint` (`tsc --noEmit`) and `npm run build`.
+
 - 2026-12-09: Allow Vendor Inwards Without Pre-Populated Catalog & Enforce Numeric Boxes Inputs (`GatePassView.tsx`, `QAView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`handleStep1Next`, `handleSubmitInward`, `inwardHeader.totalBoxes`, `editInwardDraft.totalBoxes`, search `Vendor verified`): Removed empty-catalog block for imported vendors with `0` catalog materials so Step 2 cleanly renders free-text chemical/material + batch inputs, while enforcing digits-only (`\D` stripped) on `Boxes / Cartons` in New & Edit Inward modals.
