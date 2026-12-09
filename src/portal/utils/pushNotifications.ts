@@ -136,7 +136,7 @@ export function buildWorkflowPushTemplate(input: WorkflowPushTemplateInput): {
 } {
   const stage = cleanText(input.stageTitle) || 'ERP Update';
   const ref = cleanText(input.refNo);
-  const title = ref ? `${stage} • ${ref}` : stage;
+  const title = ref ? (stage.length + ref.length + 3 <= 22 ? `${stage} • ${ref}` : `${stage}: ${ref}`) : stage;
 
   const party = truncateText(cleanText(input.party), 38);
   const uom = cleanText(input.uom) || 'Pcs';

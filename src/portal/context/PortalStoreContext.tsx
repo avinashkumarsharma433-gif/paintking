@@ -1737,7 +1737,7 @@ export const PortalProvider: React.FC<{
       eventType: 'MRN_ISSUED',
       plant: targetMrn?.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'MIN Issued',
+        stageTitle: 'MIN Out',
         refNo: minNo,
         party: targetMrn?.customer || params.mrnNo,
         item: params.lineAllocations[0]?.itemName || targetMrn?.partDescription,
@@ -1961,7 +1961,7 @@ export const PortalProvider: React.FC<{
       eventType: 'MRN_CREATED',
       plant: newReq.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'Store Demand',
+        stageTitle: 'MRN Due',
         refNo: mrnNo,
         party: newReq.customer,
         item: newReq.partDescription || newReq.partCode,
@@ -2004,7 +2004,7 @@ export const PortalProvider: React.FC<{
       eventType: 'MRN_ISSUED',
       plant: matchedReq?.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'MIN Issued',
+        stageTitle: 'MIN Out',
         refNo: issuedSlipNo,
         party: matchedReq?.customer || mrnNo,
         item: matchedReq?.partDescription,
@@ -2050,7 +2050,7 @@ export const PortalProvider: React.FC<{
       eventType: 'MRN_ACCEPTED',
       plant: matchedReq?.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'Floor Receipt',
+        stageTitle: 'MRN Recd',
         refNo: mrnNo,
         party: matchedReq?.customer || mrnNo,
         item: matchedReq?.partDescription,
@@ -3659,7 +3659,7 @@ export const PortalProvider: React.FC<{
       eventType: 'INWARD_CREATED',
       plant: resolvedPlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'IQC Pending',
+        stageTitle: 'IQC Due',
         refNo: recordWithDefaults.srNo,
         party: recordWithDefaults.partyName,
         item: recordWithDefaults.descriptionOfMaterial || recordWithDefaults.items?.[0]?.materialName,
@@ -3731,7 +3731,7 @@ export const PortalProvider: React.FC<{
       eventType: 'OUTWARD_DISPATCHED',
       plant: resolvedPlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'Gate Outward',
+        stageTitle: 'Outward',
         refNo: recordWithDefaults.gatePassNo,
         party: recordWithDefaults.partyName,
         item: recordWithDefaults.descriptionOfMaterial,
@@ -4088,7 +4088,7 @@ export const PortalProvider: React.FC<{
       eventType: 'PRIORITY_ASSIGNED',
       plant: assignment.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: `Priority ${assignment.priorityLevel.split('_')[0]}`,
+        stageTitle: `P${assignment.priorityLevel.split('_')[0].replace('P', '')} Job`,
         refNo: savedCard.jobCardNo,
         party: assignment.customer,
         item: assignment.partDescription,
@@ -4521,7 +4521,7 @@ export const PortalProvider: React.FC<{
       eventType: 'GRN_CREATED',
       plant: enrichedGrn.plant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'GRN Created',
+        stageTitle: 'GRN Done',
         refNo: enrichedGrn.grnNo,
         party: enrichedGrn.supplierCustomer,
         item: enrichedGrn.description || enrichedGrn.items?.[0]?.partDescription,
@@ -5531,7 +5531,7 @@ export const PortalProvider: React.FC<{
       eventType: 'OQC_RELEASED',
       plant: newRelease.plant,
       ...buildWorkflowPushTemplate({
-        stageTitle: totalOk > 0 ? 'OQC Cleared' : 'OQC Rework',
+        stageTitle: totalOk > 0 ? 'OQC OK' : 'OQC Hold',
         refNo: newRelease.reportNo || newRelease.releaseId,
         party: newRelease.customer,
         item: newRelease.partDescription || newRelease.oqcCheckedItems?.[0]?.partDescription,
@@ -5621,7 +5621,7 @@ export const PortalProvider: React.FC<{
       eventType: 'PACKING_CREATED',
       plant: newSlip.plant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'Packing Done',
+        stageTitle: 'Packed',
         refNo: newSlip.slipNo,
         party: newSlip.customer,
         item: newSlip.partDescription || newSlip.model,
@@ -5661,7 +5661,7 @@ export const PortalProvider: React.FC<{
       eventType: 'FG_DISPATCHED',
       plant: matchedSlip?.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'FG Dispatched',
+        stageTitle: 'FG Sent',
         refNo: slipNo,
         party: matchedSlip?.customer || slipNo,
         item: matchedSlip?.partDescription || matchedSlip?.model,
@@ -6829,7 +6829,7 @@ export const PortalProvider: React.FC<{
         eventType: 'PRODUCTION_STAGE_OUTPUT',
         plant: matchedAsg?.plant || activePlant,
         ...buildWorkflowPushTemplate({
-          stageTitle: reworkDelta > 0 || scrapDelta > 0 ? 'Floor Rework' : 'OQC Pending',
+          stageTitle: reworkDelta > 0 || scrapDelta > 0 ? 'Rework' : 'OQC Due',
           refNo: matchedAsg?.masterJobCardNo || assignmentId,
           party: matchedAsg?.painterName || 'Production Floor',
           item: matchedAsg?.partDescription,
@@ -7553,7 +7553,7 @@ export const PortalProvider: React.FC<{
       eventType: 'IQC_SUBMITTED',
       plant: report.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: report.status === 'Rejected' ? 'IQC Rejected' : report.status === 'Part Accepted' ? 'IQC Part OK' : 'GRN Pending',
+        stageTitle: report.status === 'Rejected' ? 'IQC Fail' : report.status === 'Part Accepted' ? 'IQC Part' : 'GRN Due',
         refNo: report.reportNo,
         party: report.vendorCustomer,
         item: report.partComponent || report.partDescription,
@@ -7766,7 +7766,7 @@ export const PortalProvider: React.FC<{
       eventType: 'OQC_RELEASED',
       plant: release.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: 'OQC Cleared',
+        stageTitle: 'OQC OK',
         refNo: release.reportNo || release.releaseId,
         party: release.customer,
         item: release.partDescription || release.color,
@@ -7874,7 +7874,7 @@ export const PortalProvider: React.FC<{
       eventType: 'PDI_SUBMITTED',
       plant: targetRel?.plant || activePlant,
       ...buildWorkflowPushTemplate({
-        stageTitle: nextStatus === 'Hold' ? 'PDI Hold' : 'PDI Cleared',
+        stageTitle: nextStatus === 'Hold' ? 'PDI Hold' : 'PDI OK',
         refNo: targetRel?.releaseId || releaseId,
         party: targetRel?.customer || releaseId,
         item: targetRel?.partDescription || targetRel?.color,

@@ -27,7 +27,7 @@ interface PushSubRow {
 }
 
 interface NotifyPayload {
-  action?: 'notify_workflow' | 'test_self' | 'test_user' | 'list_subscriptions';
+  action?: 'notify_workflow' | 'test_self' | 'test_user' | 'list_subscriptions' | 'run_pending_reminders';
   targetUserId?: string;
   eventType?: string;
   plant?: string;
@@ -41,6 +41,7 @@ interface NotifyPayload {
   currentSubTabId?: string;
   inwardToGrnGuard?: boolean;
   tag?: string;
+  force?: boolean;
 }
 
 const ROLE_DEFAULT_MODULES: Record<string, string[]> = {
@@ -135,6 +136,421 @@ function handlesFullInwardToGrn(user: PortalUserRow): boolean {
   );
 }
 
+const REMINDER_THRESHOLD_MINS = 115; // ~2 hours (matches 2h, 4h, 6h milestones accurately)
+const REMINDER_COOLDOWN_MS = 115 * 60 * 1000;
+
+function parseIstTimestampMs(
+  isoCandidate?: unknown,
+  dateCandidate?: unknown,
+  timeCandidate?: unknown
+): number | null {
+  if (typeof isoCandidate === 'string' && isoCandidate.trim()) {
+    const raw = isoCandidate.trim();
+    if (/^\d{4}-\d{2}-\d{2}T/.test(raw)) {
+      const ms = Date.parse(raw);
+      if (!Number.isNaN(ms)) return ms;
+    }
+    const spaceMatch = raw.match(/^(\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4})\s+(.+)$/);
+    if (spaceMatch) {
+      const ms = parseIstTimestampMs(undefined, spaceMatch[1], spaceMatch[2]);
+      if (ms !== null) return ms;
+    }
+  }
+
+  if (typeof dateCandidate !== 'string' || !dateCandidate.trim()) return null;
+  const dStr = dateCandidate.trim();
+  let year = 0;
+  let month = 0;
+  let day = 0;
+
+  const isoDate = dStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dmyDate = dStr.match(/^(\d{2})[-/](\d{2})[-/](\d{4})$/);
+  if (isoDate) {
+    year = Number(isoDate[1]);
+    month = Number(isoDate[2]);
+    day = Number(isoDate[3]);
+  } else if (dmyDate) {
+    day = Number(dmyDate[1]);
+    month = Number(dmyDate[2]);
+    year = Number(dmyDate[3]);
+  } else {
+    const fallback = Date.parse(dStr);
+    return Number.isNaN(fallback) ? null : fallback;
+  }
+
+  let hh = 9;
+  let mm = 0;
+  if (typeof timeCandidate === 'string' && timeCandidate.trim()) {
+    const tMatch = timeCandidate.trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
+    if (tMatch) {
+      hh = Number(tMatch[1]);
+      mm = Number(tMatch[2]);
+      const mer = (tMatch[3] || '').toUpperCase();
+      if (mer === 'PM' && hh < 12) hh += 12;
+      if (mer === 'AM' && hh === 12) hh = 0;
+    }
+  }
+
+  // Convert IST (+05:30) wall-clock date+time to UTC epoch ms
+  return Date.UTC(year, month - 1, day, hh, mm, 0) - 330 * 60 * 1000;
+}
+
+function formatHoursAgoLabel(ageMinutes: number): string {
+  const hrs = Math.floor(ageMinutes / 60);
+  if (hrs >= 24) {
+    const days = Math.floor(hrs / 24);
+    const rem = hrs % 24;
+    return rem > 0 ? `${days}d ${rem}h ago` : `${days}d ago`;
+  }
+  if (hrs >= 2) return `${hrs} hours ago`;
+  if (hrs === 1) return '1 hour ago';
+  return `${Math.max(1, ageMinutes)} mins ago`;
+}
+
+function shortPartyLabel(raw: unknown): string {
+  const clean = String(raw || 'Pending Lot').replace(/\s+/g, ' ').trim();
+  if (clean.length <= 24) return clean;
+  return `${clean.slice(0, 23).trimEnd()}…`;
+}
+
+interface PendingReminderItem {
+  plant: string;
+  party: string;
+  ageMinutes: number;
+}
+
+interface PendingQueueSpec {
+  queueKey: string;
+  stageLabel: string;
+  targetTab: string;
+  targetSubTab?: string;
+  nextModuleId?: string;
+  nextSubTabId?: string;
+  items: PendingReminderItem[];
+}
+
+async function dispatchPushToRecipients(params: {
+  // deno-lint-ignore no-explicit-any
+  adminClient: any;
+  recipientUserIds: Set<string>;
+  pushMessage: string;
+}): Promise<{ sent: number; devices: number; cleaned: number }> {
+  if (params.recipientUserIds.size === 0) {
+    return { sent: 0, devices: 0, cleaned: 0 };
+  }
+
+  const { data: subsData, error: subsErr } = await params.adminClient
+    .from('pk_push_subscriptions')
+    .select('id, user_id, endpoint, p256dh, auth')
+    .in('user_id', Array.from(params.recipientUserIds));
+
+  if (subsErr || !subsData || subsData.length === 0) {
+    return { sent: 0, devices: 0, cleaned: 0 };
+  }
+
+  const subscriptions = subsData as PushSubRow[];
+  const staleEndpoints: string[] = [];
+  let sentCount = 0;
+
+  await Promise.allSettled(
+    subscriptions.map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
+          },
+          params.pushMessage,
+          { TTL: 86400, urgency: 'high' }
+        );
+        sentCount += 1;
+      } catch (err: unknown) {
+        const statusCode =
+          typeof err === 'object' && err !== null && 'statusCode' in err
+            ? Number((err as { statusCode?: number }).statusCode)
+            : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          staleEndpoints.push(sub.endpoint);
+        } else {
+          console.warn('[push-notify] send failed:', err);
+        }
+      }
+    })
+  );
+
+  if (staleEndpoints.length > 0) {
+    await params.adminClient.from('pk_push_subscriptions').delete().in('endpoint', staleEndpoints);
+  }
+
+  return { sent: sentCount, devices: subscriptions.length, cleaned: staleEndpoints.length };
+}
+
+async function runPendingReminders(params: {
+  // deno-lint-ignore no-explicit-any
+  adminClient: any;
+  activeUsers: PortalUserRow[];
+  nowMs: number;
+  force?: boolean;
+}): Promise<{ queuesChecked: number; remindersDispatched: number; sentDevices: number }> {
+  const STATE_KEYS = [
+    'pk_material_inward',
+    'pk_iqc_data',
+    'pk_grn_data',
+    'pk_plant_head_priorities',
+    'pk_jobcards_data',
+    'pk_material_requisitions',
+    'pk_quality_releases',
+    'pk_packing_data',
+    'pk_push_reminder_state',
+  ];
+
+  const { data: stateRows, error: stateErr } = await params.adminClient
+    .from('pk_portal_state')
+    .select('key, data')
+    .in('key', STATE_KEYS);
+
+  if (stateErr || !Array.isArray(stateRows)) {
+    throw new Error(stateErr?.message || 'Failed to read pk_portal_state');
+  }
+
+  const byKey = new Map<string, unknown>();
+  for (const row of stateRows as Array<{ key: string; data: unknown }>) {
+    byKey.set(row.key, row.data);
+  }
+
+  // deno-lint-ignore no-explicit-any
+  const arr = (k: string): any[] => (Array.isArray(byKey.get(k)) ? (byKey.get(k) as any[]) : []);
+  const inwards = arr('pk_material_inward');
+  const iqcReports = arr('pk_iqc_data');
+  const grnList = arr('pk_grn_data');
+  const priorities = arr('pk_plant_head_priorities');
+  const jobCards = arr('pk_jobcards_data');
+  const requisitions = arr('pk_material_requisitions');
+  const qualityReleases = arr('pk_quality_releases');
+  const packingSlips = arr('pk_packing_data');
+
+  const rawState = byKey.get('pk_push_reminder_state');
+  const reminderState: Record<string, { lastSentAt: string }> =
+    rawState && typeof rawState === 'object' && !Array.isArray(rawState)
+      ? { ...(rawState as Record<string, { lastSentAt: string }>) }
+      : {};
+
+  const toItem = (plantRaw: unknown, partyRaw: unknown, tsMs: number | null): PendingReminderItem | null => {
+    const plant = String(plantRaw || 'Haridwar').trim() || 'Haridwar';
+    if (plant === 'ALL' || tsMs === null) return null;
+    const ageMinutes = Math.max(0, Math.floor((params.nowMs - tsMs) / 60000));
+    return { plant, party: shortPartyLabel(partyRaw), ageMinutes };
+  };
+
+  const hasLinkedGrn = (inw: Record<string, unknown>): boolean =>
+    grnList.some(
+      (g) =>
+        (inw.iqcReportNo && g.sourceIqcReportNo && g.sourceIqcReportNo === inw.iqcReportNo) ||
+        (inw.challanNo &&
+          g.invoiceChallanNo &&
+          String(g.invoiceChallanNo).trim().toLowerCase() === String(inw.challanNo).trim().toLowerCase() &&
+          String(g.supplierCustomer || '').trim().toLowerCase() === String(inw.partyName || '').trim().toLowerCase() &&
+          matchesUnit(String(g.plant || ''), String(inw.plant || '')))
+    );
+
+  const iqcPendingItems: PendingReminderItem[] = [];
+  const grnPendingItems: PendingReminderItem[] = [];
+  for (const inw of inwards) {
+    const status = String(inw.status || '');
+    const iqcStatus = String(inw.iqcStatus || 'Pending');
+    if (status === 'Pending IQC Inspection' || iqcStatus === 'Pending' || iqcStatus === 'In-Progress') {
+      const item = toItem(inw.plant, inw.partyName, parseIstTimestampMs(inw.createdAt, inw.receivingDate || inw.date, inw.inTime));
+      if (item) iqcPendingItems.push(item);
+    } else if (
+      (iqcStatus === 'Passed' || iqcStatus === 'Accepted' || iqcStatus === 'Part Accepted') &&
+      status !== 'GRN Created - In Stores' &&
+      !hasLinkedGrn(inw)
+    ) {
+      const matchedIqc = iqcReports.find(
+        (r) =>
+          (inw.iqcReportNo && r.reportNo === inw.iqcReportNo) ||
+          (r.inwardSrNo && r.inwardSrNo === inw.srNo)
+      );
+      const ts = parseIstTimestampMs(
+        matchedIqc?.generatedAt || inw.createdAt,
+        matchedIqc?.inspectionDate || matchedIqc?.date || inw.receivingDate || inw.date,
+        matchedIqc?.inspectionTime || inw.inTime
+      );
+      const item = toItem(inw.plant, inw.partyName, ts);
+      if (item) grnPendingItems.push(item);
+    }
+  }
+
+  const priorityPendingItems: PendingReminderItem[] = [];
+  for (const grn of grnList) {
+    const iqcStatus = String(grn.iqcStatus || '');
+    if (iqcStatus !== 'Accepted' && iqcStatus !== 'Passed' && iqcStatus !== 'Part Accepted') continue;
+    const hasPrio = priorities.some((p) => p.grnNo === grn.grnNo);
+    const hasJc = jobCards.some((j) => j.sourceGrnNo === grn.grnNo);
+    if (!hasPrio && !hasJc) {
+      const item = toItem(grn.plant, grn.supplierCustomer, parseIstTimestampMs(undefined, grn.receivedDate || grn.date));
+      if (item) priorityPendingItems.push(item);
+    }
+  }
+
+  const mrnIssueItems: PendingReminderItem[] = [];
+  const mrnReceiptItems: PendingReminderItem[] = [];
+  for (const req of requisitions) {
+    if (req.status === 'Pending Store Issue' || req.status === 'DEMAND_RAISED_TO_STORE' || req.status === 'Partially Issued') {
+      const item = toItem(req.plant, req.customer, parseIstTimestampMs(req.requestedAt, req.date, req.time));
+      if (item) mrnIssueItems.push(item);
+    } else if (req.status === 'Dispatched by Store') {
+      const item = toItem(req.plant, req.customer, parseIstTimestampMs(req.storeIssuedTimestamp, req.date, req.time));
+      if (item) mrnReceiptItems.push(item);
+    }
+  }
+
+  const fpaPendingItems: PendingReminderItem[] = [];
+  for (const jc of jobCards) {
+    if ((jc.status === 'Open' || jc.status === 'In Process') && (!jc.fpaStatus || jc.fpaStatus === 'Pending')) {
+      const item = toItem(jc.plant, jc.customer, parseIstTimestampMs(jc.createdAt, jc.issueDate, jc.issueTime));
+      if (item) fpaPendingItems.push(item);
+    }
+  }
+
+  const packingPendingItems: PendingReminderItem[] = [];
+  const pdiPendingItems: PendingReminderItem[] = [];
+  for (const rel of qualityReleases) {
+    const passedQty = Number(rel.passedQty || 0);
+    if (passedQty > 0) {
+      const packedSum = packingSlips
+        .filter((s) => s.oqcReleaseId === rel.releaseId)
+        .reduce((acc, s) => acc + Number(s.packedQty || 0), 0);
+      if (packedSum < passedQty) {
+        const item = toItem(rel.plant, rel.customer, parseIstTimestampMs(rel.createdAt || rel.generatedTimestamp, rel.date));
+        if (item) packingPendingItems.push(item);
+      }
+    }
+    if (rel.pdiStatus === 'Awaiting PDI') {
+      const item = toItem(rel.plant, rel.customer, parseIstTimestampMs(rel.createdAt || rel.generatedTimestamp, rel.date));
+      if (item) pdiPendingItems.push(item);
+    }
+  }
+
+  const fgPendingItems: PendingReminderItem[] = [];
+  for (const slip of packingSlips) {
+    if (slip.fgStatus !== 'Dispatched') {
+      const rel = qualityReleases.find((r) => r.releaseId === slip.oqcReleaseId);
+      if (!rel || rel.pdiStatus === 'Cleared for Invoicing') {
+        const item = toItem(slip.plant, slip.customer, parseIstTimestampMs(undefined, slip.date));
+        if (item) fgPendingItems.push(item);
+      }
+    }
+  }
+
+  const queues: PendingQueueSpec[] = [
+    { queueKey: 'IQC_PENDING', stageLabel: 'IQC Pending', targetTab: 'qa', targetSubTab: 'IQC', nextModuleId: 'qa', nextSubTabId: 'IQC', items: iqcPendingItems },
+    { queueKey: 'GRN_PENDING', stageLabel: 'GRN Pending', targetTab: 'stores', targetSubTab: 'PENDING', nextModuleId: 'stores', nextSubTabId: 'PENDING', items: grnPendingItems },
+    { queueKey: 'PRIORITY_PENDING', stageLabel: 'Priority Due', targetTab: 'dashboard', targetSubTab: 'OPERATIONS', items: priorityPendingItems },
+    { queueKey: 'MRN_ISSUE_PENDING', stageLabel: 'Demand Due', targetTab: 'stores', targetSubTab: 'ISSUES', nextModuleId: 'stores', nextSubTabId: 'ISSUES', items: mrnIssueItems },
+    { queueKey: 'MRN_RECEIPT_PENDING', stageLabel: 'Receipt Due', targetTab: 'jobcards', targetSubTab: 'REQUISITIONS', nextModuleId: 'jobcards', nextSubTabId: 'REQUISITIONS', items: mrnReceiptItems },
+    { queueKey: 'FPA_PENDING', stageLabel: 'FPA Pending', targetTab: 'qa', targetSubTab: 'FPA', nextModuleId: 'qa', nextSubTabId: 'FPA', items: fpaPendingItems },
+    { queueKey: 'PACKING_PENDING', stageLabel: 'Packing Due', targetTab: 'packing', targetSubTab: 'oqc_queue', nextModuleId: 'packing', nextSubTabId: 'oqc_queue', items: packingPendingItems },
+    { queueKey: 'PDI_PENDING', stageLabel: 'PDI Pending', targetTab: 'qa', targetSubTab: 'PDI', nextModuleId: 'qa', nextSubTabId: 'PDI', items: pdiPendingItems },
+    { queueKey: 'FG_DISPATCH_PENDING', stageLabel: 'FG Ready', targetTab: 'stores', targetSubTab: 'FG_DISPATCH', nextModuleId: 'stores', nextSubTabId: 'FG_DISPATCH', items: fgPendingItems },
+  ];
+
+  let remindersDispatched = 0;
+  let sentDevices = 0;
+  let stateChanged = false;
+  const seenPlantKeys = new Set<string>();
+
+  for (const q of queues) {
+    const byPlant = new Map<string, PendingReminderItem[]>();
+    for (const item of q.items) {
+      const list = byPlant.get(item.plant) || [];
+      list.push(item);
+      byPlant.set(item.plant, list);
+    }
+
+    for (const [plant, list] of byPlant.entries()) {
+      const overdue = list.filter((it) => it.ageMinutes >= REMINDER_THRESHOLD_MINS);
+      if (overdue.length === 0) continue;
+
+      const stateKey = `${plant}:${q.queueKey}`;
+      seenPlantKeys.add(stateKey);
+      const prevSentMs = reminderState[stateKey]?.lastSentAt ? Date.parse(reminderState[stateKey].lastSentAt) : 0;
+      if (!params.force && prevSentMs > 0 && params.nowMs - prevSentMs < REMINDER_COOLDOWN_MS) {
+        continue;
+      }
+
+      const recipientUserIds = new Set<string>();
+      for (const u of params.activeUsers) {
+        if (!matchesUnit(u.plant, plant)) continue;
+        if (u.role === 'PLANT_HEAD') {
+          recipientUserIds.add(u.id);
+        } else if (
+          q.nextModuleId &&
+          u.role !== 'SUPER_ADMIN' &&
+          u.role !== 'DIRECTOR' &&
+          hasSubAccess(u, q.nextModuleId, q.nextSubTabId)
+        ) {
+          recipientUserIds.add(u.id);
+        }
+      }
+
+      if (recipientUserIds.size === 0) continue;
+
+      const sorted = [...list].sort((a, b) => b.ageMinutes - a.ageMinutes);
+      const visibleLines = sorted.slice(0, 4).map((it) => `${it.party} — ${formatHoursAgoLabel(it.ageMinutes)}`);
+      if (sorted.length > 4) {
+        visibleLines.push(`+${sorted.length - 4} more pending`);
+      }
+
+      const tabParam = `&tab=${encodeURIComponent(q.targetTab)}`;
+      const subParam = q.targetSubTab ? `&subtab=${encodeURIComponent(q.targetSubTab)}` : '';
+      const pushMessage = JSON.stringify({
+        title: `${q.stageLabel} (${sorted.length})`,
+        body: visibleLines.join('\n'),
+        icon: '/icons/notif-spacer-192x192.png',
+        badge: '/icons/badge-96x96.png',
+        tag: `reminder-${q.queueKey.toLowerCase()}-${plant.toLowerCase()}`,
+        url: `/?page=portal${tabParam}${subParam}`,
+        plant,
+      });
+
+      const res = await dispatchPushToRecipients({
+        adminClient: params.adminClient,
+        recipientUserIds,
+        pushMessage,
+      });
+
+      if (res.sent > 0) {
+        remindersDispatched += 1;
+        sentDevices += res.sent;
+        reminderState[stateKey] = { lastSentAt: new Date(params.nowMs).toISOString() };
+        stateChanged = true;
+      }
+    }
+  }
+
+  for (const existingKey of Object.keys(reminderState)) {
+    if (!seenPlantKeys.has(existingKey)) {
+      delete reminderState[existingKey];
+      stateChanged = true;
+    }
+  }
+
+  if (stateChanged) {
+    await params.adminClient.from('pk_portal_state').upsert(
+      {
+        key: 'pk_push_reminder_state',
+        data: reminderState,
+        updated_at: new Date(params.nowMs).toISOString(),
+        updated_by: 'push-notify-cron',
+      },
+      { onConflict: 'key' }
+    );
+  }
+
+  return { queuesChecked: queues.length, remindersDispatched, sentDevices };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -162,29 +578,22 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const bodyJson = (await req.json().catch(() => ({}))) as NotifyPayload;
+    const action = bodyJson.action || 'notify_workflow';
+
+    const cronSecret = (Deno.env.get('PUSH_CRON_SECRET') ?? '').trim();
+    const callerCronHeader = (req.headers.get('x-cron-secret') ?? '').trim();
     const authHeader = req.headers.get('Authorization') || '';
     const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-    if (!token) {
-      return new Response(JSON.stringify({ error: 'Missing Authorization Bearer token' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    const isAuthorizedCron =
+      action === 'run_pending_reminders' &&
+      ((cronSecret.length > 0 && callerCronHeader === cronSecret) ||
+        (token.length > 0 && token === serviceRoleKey));
 
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const {
-      data: { user: authUser },
-      error: authErr,
-    } = await adminClient.auth.getUser(token);
 
-    if (authErr || !authUser) {
-      return new Response(JSON.stringify({ error: authErr?.message || 'Unauthorized session' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
     const { data: usersData, error: usersErr } = await adminClient
       .from('pk_portal_users')
       .select('id, email, full_name, role, role_title, plant, allowed_modules, is_active')
@@ -198,16 +607,63 @@ Deno.serve(async (req: Request) => {
     }
 
     const activeUsers = usersData as PortalUserRow[];
-    const actor = activeUsers.find((u) => u.id === authUser.id);
-    if (!actor) {
-      return new Response(JSON.stringify({ error: 'User profile is inactive' }), {
-        status: 403,
+    let actor: PortalUserRow | undefined;
+
+    if (!isAuthorizedCron) {
+      if (!token) {
+        return new Response(JSON.stringify({ error: 'Missing Authorization Bearer token' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const {
+        data: { user: authUser },
+        error: authErr,
+      } = await adminClient.auth.getUser(token);
+
+      if (authErr || !authUser) {
+        return new Response(JSON.stringify({ error: authErr?.message || 'Unauthorized session' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      actor = activeUsers.find((u) => u.id === authUser.id);
+      if (!actor) {
+        return new Response(JSON.stringify({ error: 'User profile is inactive' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+
+    if (action === 'run_pending_reminders') {
+      if (!isAuthorizedCron && actor?.role !== 'SUPER_ADMIN') {
+        return new Response(JSON.stringify({ error: 'Super Admin or Cron secret required' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+      const summary = await runPendingReminders({
+        adminClient,
+        activeUsers,
+        nowMs: Date.now(),
+        force: Boolean(bodyJson.force && actor?.role === 'SUPER_ADMIN'),
+      });
+      return new Response(JSON.stringify({ ok: true, ...summary }), {
+        status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const bodyJson = (await req.json()) as NotifyPayload;
-    const action = bodyJson.action || 'notify_workflow';
+    if (!actor) {
+      return new Response(JSON.stringify({ error: 'Unauthorized actor' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     if (action === 'list_subscriptions') {
       if (actor.role !== 'SUPER_ADMIN') {
@@ -321,27 +777,15 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const { data: subsData, error: subsErr } = await adminClient
-      .from('pk_push_subscriptions')
-      .select('id, user_id, endpoint, p256dh, auth')
-      .in('user_id', Array.from(recipientUserIds));
-
-    if (subsErr || !subsData || subsData.length === 0) {
-      return new Response(JSON.stringify({ sent: 0, recipients: recipientUserIds.size }), {
-        status: 200,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const subscriptions = subsData as PushSubRow[];
     const tabParam = bodyJson.targetTab ? `&tab=${encodeURIComponent(bodyJson.targetTab)}` : '';
     const subParam = bodyJson.targetSubTab ? `&subtab=${encodeURIComponent(bodyJson.targetSubTab)}` : '';
     const targetUrl = `/?page=portal${tabParam}${subParam}`;
 
     const unitTag = targetPlant && targetPlant !== 'ALL' ? `${targetPlant} Unit` : 'All Units';
-    const roleTag = targetRole ? targetRole.replace(/_/g, ' ') : 'ERP Staff';
+    const roleTag = targetRole ? targetRole.replace(/_/g, ' ') : 'Staff';
+    const shortRole = roleTag.length > 8 ? roleTag.split(' ')[0] : roleTag;
     const defaultTestTitle = targetDisplayName
-      ? `Alerts Active • ${roleTag}`
+      ? `Alerts On • ${shortRole}`
       : 'PaintKing Update';
     const defaultTestBody = targetDisplayName
       ? `${targetDisplayName}\n${unitTag}`
@@ -357,49 +801,19 @@ Deno.serve(async (req: Request) => {
       plant: bodyJson.plant || targetPlant || actor.plant || 'ALL',
     });
 
-    const staleEndpoints: string[] = [];
-    let sentCount = 0;
-
-    await Promise.allSettled(
-      subscriptions.map(async (sub) => {
-        try {
-          await webpush.sendNotification(
-            {
-              endpoint: sub.endpoint,
-              keys: {
-                p256dh: sub.p256dh,
-                auth: sub.auth,
-              },
-            },
-            pushMessage,
-            { TTL: 86400, urgency: 'high' }
-          );
-          sentCount += 1;
-        } catch (err: unknown) {
-          const statusCode =
-            typeof err === 'object' && err !== null && 'statusCode' in err
-              ? Number((err as { statusCode?: number }).statusCode)
-              : 0;
-          if (statusCode === 404 || statusCode === 410) {
-            staleEndpoints.push(sub.endpoint);
-          } else {
-            console.warn('[push-notify] send failed:', err);
-          }
-        }
-      })
-    );
-
-    if (staleEndpoints.length > 0) {
-      await adminClient.from('pk_push_subscriptions').delete().in('endpoint', staleEndpoints);
-    }
+    const result = await dispatchPushToRecipients({
+      adminClient,
+      recipientUserIds,
+      pushMessage,
+    });
 
     return new Response(
       JSON.stringify({
-        sent: sentCount,
-        devices: subscriptions.length,
+        sent: result.sent,
+        devices: result.devices,
         recipients: recipientUserIds.size,
         targetName: targetDisplayName,
-        cleaned: staleEndpoints.length,
+        cleaned: result.cleaned,
       }),
       {
         status: 200,

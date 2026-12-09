@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-09: Single-Line Subject Titles & Every-2-Hours Pending Reminder Engine Across All Roles (`pushNotifications.ts`, `PortalStoreContext.tsx`, `push-notify/index.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `src/portal/utils/pushNotifications.ts`, `src/portal/context/PortalStoreContext.tsx` (`buildWorkflowPushTemplate`, search `IQC Due`): Kept all instant push subjects `<= 22 chars` (`IQC Due: INW-2026-197`, `GRN Due: IQC-2026-041`, etc.) so Android lock-screen subjects stay on 1 clean line.
+    - `supabase/functions/push-notify/index.ts`, `supabase_schema.sql` (`runPendingReminders`, `parseIstTimestampMs`, `formatHoursAgoLabel`, search `run_pending_reminders`): Added multi-role 2-hour pending reminder engine across IQC, Store GRN, Plant Head Priority, Store Demand, Floor Receipt, FPA, Packing, PDI, and FG Dispatch listing strictly `<Party / Vendor> — <2/4/6 hours ago>` per unit/role with `pk_push_reminder_state` cooldown deduplication and `pg_cron` SQL setup.
+  - Status: Pending lint, build, secret setup, and live `push-notify` deploy.
+
 - 2026-12-09: Remove Duplicate `push` Trigger in Vercel Backup Workflow (`.github/workflows/deploy.yml`)
   - Files touched:
     - `.github/workflows/deploy.yml` (`workflow_dispatch`, search `workflow_dispatch`): Removed automatic `push` trigger so only Vercel's native GitHub integration runs per commit (manual dispatch preserved).
