@@ -17,7 +17,20 @@ export interface Employee {
   monthlySalary?: number; // Standard monthly base salary in INR (e.g. 22000)
   isOtEligible?: boolean; // Whether employee is eligible for Overtime (default true)
   otHourlyRate?: number; // Optional custom OT hourly rate; defaults to (dailyRate / 8)
-  locationId?: string; // Optional assigned location/plant ID
+  plant?: string; // 'Haridwar' | 'Mumbai' | 'Vapi' | 'Vasai'
+  locationId?: string; // Optional assigned geofence location ID
+  portalUserId?: string; // Linked Supabase pk_portal_users.id
+}
+
+export interface HrStaffProfileSummary {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+  roleTitle: string;
+  plant: string;
+  isActive: boolean;
+  avatarUrl?: string;
 }
 
 export interface DailyAttendanceSummary {
@@ -86,6 +99,7 @@ export interface AttendanceRecord {
   status: AttendanceStatus;
   shiftName: string;
   totalWorkMinutes?: number;
+  plant?: string;
   isManualOverride?: boolean;
   overrideReason?: string;
   overrideBy?: string;

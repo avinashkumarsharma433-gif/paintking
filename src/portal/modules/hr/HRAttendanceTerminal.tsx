@@ -31,6 +31,10 @@ import {
   PAINTKING_LOCATIONS, 
   getVerifiedDeviceLocation 
 } from '../../services/geofenceService';
+import {
+  loadHrSettingFromSupabase,
+  saveHrSettingToSupabase
+} from '../../services/hrSupabaseService';
 import { 
   loadFaceModels,
   areModelsLoaded,
@@ -105,8 +109,23 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     };
   });
 
+  const terminalConfigHydratedRef = useRef(false);
+
+  useEffect(() => {
+    void loadHrSettingFromSupabase<TerminalConfig>('pk_terminal_config', 'pk_terminal_config', config).then(remoteCfg => {
+      if (remoteCfg && typeof remoteCfg === 'object') {
+        setConfig(remoteCfg);
+      }
+      terminalConfigHydratedRef.current = true;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     localStorage.setItem('pk_terminal_config', JSON.stringify(config));
+    if (terminalConfigHydratedRef.current) {
+      void saveHrSettingToSupabase('pk_terminal_config', 'TERMINAL_CONFIG', 'pk_terminal_config', config, 'ALL', 'Terminal');
+    }
   }, [config]);
 
   const [requireLiveness, setRequireLiveness] = useState(true);

@@ -1,16 +1,17 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  ScanFace, 
-  Users, 
-  CalendarCheck, 
-  FileText, 
-  MapPin, 
-  ShieldCheck, 
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  ScanFace,
+  Users,
+  CalendarCheck,
+  FileText,
   Clock,
   Activity,
-  DollarSign
+  DollarSign,
+  Cloud,
+  RefreshCw,
 } from 'lucide-react';
 import { usePortalStore } from '../context/PortalStoreContext';
+import { canAccessModuleSubTab } from '../utils/portalAuth';
 import { HREmployeeDirectory } from '../modules/hr/HREmployeeDirectory';
 import { HREnrollFaceModal } from '../modules/hr/HREnrollFaceModal';
 import { HRAttendanceTerminal } from '../modules/hr/HRAttendanceTerminal';
@@ -19,20 +20,31 @@ import { RecognitionLab } from '../modules/hr/RecognitionLab';
 import { HRPayrollView } from '../modules/hr/HRPayrollView';
 import { HRShiftSettings } from '../modules/hr/HRShiftSettings';
 import { HRLeaveView } from './HRLeaveView';
-import { 
-  Employee, 
-  AttendanceRecord, 
+import {
+  Employee,
+  AttendanceRecord,
   LocationStamp,
   PunchEvidenceMetadata,
   PlantShiftDefinition,
-  PlantHoliday
+  PlantHoliday,
+  HrStaffProfileSummary,
 } from '../types/hrAttendanceTypes';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
-import { fetchRemoteState, persistRemoteState } from '../lib/supabaseClient';
+import {
+  loadHrEmployeesFromSupabase,
+  saveHrEmployeeToSupabase,
+  deleteHrEmployeeFromSupabase,
+  loadHrAttendanceFromSupabase,
+  saveHrAttendanceToSupabase,
+  loadHrSettingFromSupabase,
+  saveHrSettingToSupabase,
+  fetchPortalStaffRosterForHr,
+  subscribeHrRealtime,
+  HrSyncMode,
+} from '../services/hrSupabaseService';
 import { getLocalIsoDate } from '../types/portalTypes';
 
-// Zero Hardcoded Mock Employees - All managed via LocalStorage / User Input
-const INITIAL_EMPLOYEES: Employee[] = [];
+type HrTabKey = 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'PAYROLL' | 'SHIFTS' | 'TERMINAL' | 'LAB';
 
 const DEFAULT_SHIFTS: PlantShiftDefinition[] = [
   {
@@ -90,40 +102,48 @@ const DEFAULT_HOLIDAYS: PlantHoliday[] = [
   { id: 'HOL-6', name: 'Govardhan Puja & Tooling Recalibration', date: '2026-11-09', isOptional: false },
 ];
 
+const plantMatches = (empPlant: string | undefined, activePlant: string): boolean => {
+  if (!activePlant || activePlant === 'ALL') return true;
+  if (!empPlant || empPlant === 'ALL') return true;
+  const e = empPlant.trim().toLowerCase();
+  const a = activePlant.trim().toLowerCase();
+  return e === a || e.includes(a) || a.includes(e);
+};
+
 export const HRSuiteView: React.FC = () => {
-  const { activeSubTab, setActiveSubTab, currentUser } = usePortalStore();
+  const { activeSubTab, setActiveSubTab, currentUser, activePlant } = usePortalStore();
   const canManageHrAdmin = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
-  const canViewRegister = canManageHrAdmin || [
-    'DEPT_INCHARGE',
-    'PRODUCTION',
-    'STORES',
-    'QA_QC',
-    'MANAGER_QA',
-    'IQC_INSPECTOR',
-    'FPA_IPQC_INSPECTOR',
-    'OQC_PDI_INSPECTOR',
-    'BILLING'
-  ].includes(currentUser.role);
-  const isHrTabAllowed = (tab: string) => {
-    if (tab === 'TERMINAL' || tab === 'LEAVE' || tab === 'LEAVE_APP') return true;
-    if (tab === 'REGISTER' || tab === 'ROSTER') return canViewRegister;
-    return canManageHrAdmin;
-  };
-  const [activeTab, setActiveTab] = useState<'TERMINAL' | 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'LAB' | 'PAYROLL' | 'SHIFTS'>(() => {
+
+  const isHrTabAllowed = useCallback(
+    (tab: string) => canAccessModuleSubTab(currentUser, 'hr_leave', tab),
+    [currentUser]
+  );
+
+  const resolveDefaultTab = useCallback((): HrTabKey => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get('kiosk') === '1' || sp.get('autostart') === '1') return 'TERMINAL';
-    } catch {}
-    if (activeSubTab === 'REGISTER' && canViewRegister) return 'REGISTER';
-    if (activeSubTab === 'DIRECTORY' && canManageHrAdmin) return 'DIRECTORY';
-    if (activeSubTab === 'LEAVE' || activeSubTab === 'LEAVE_APP') return 'LEAVE';
-    if (activeSubTab === 'LAB' && canManageHrAdmin) return 'LAB';
-    if (activeSubTab === 'PAYROLL' && canManageHrAdmin) return 'PAYROLL';
-    if (activeSubTab === 'SHIFTS' && canManageHrAdmin) return 'SHIFTS';
-    return 'TERMINAL';
-  });
+      if ((sp.get('kiosk') === '1' || sp.get('autostart') === '1') && isHrTabAllowed('TERMINAL')) {
+        return 'TERMINAL';
+      }
+    } catch {
+      // ignore
+    }
+    const candidates: HrTabKey[] = canManageHrAdmin
+      ? ['REGISTER', 'DIRECTORY', 'LEAVE', 'PAYROLL', 'SHIFTS', 'TERMINAL', 'LAB']
+      : ['TERMINAL', 'LEAVE', 'REGISTER'];
+    if (activeSubTab) {
+      const normalized = (activeSubTab === 'ROSTER' ? 'REGISTER' : activeSubTab === 'LEAVE_APP' ? 'LEAVE' : activeSubTab) as HrTabKey;
+      if (isHrTabAllowed(normalized)) return normalized;
+    }
+    return candidates.find(t => isHrTabAllowed(t)) || 'LEAVE';
+  }, [activeSubTab, canManageHrAdmin, isHrTabAllowed]);
 
-  // Shifts and Holiday storage state
+  const [activeTab, setActiveTab] = useState<HrTabKey>(resolveDefaultTab);
+  const [syncMode, setSyncMode] = useState<HrSyncMode>('LOCAL');
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [needsSqlHint, setNeedsSqlHint] = useState<boolean>(false);
+  const [portalStaff, setPortalStaff] = useState<HrStaffProfileSummary[]>([]);
+
   const [plantShifts, setPlantShifts] = useState<PlantShiftDefinition[]>(() => {
     try {
       const saved = localStorage.getItem('pk_plant_shifts');
@@ -142,76 +162,19 @@ export const HRSuiteView: React.FC = () => {
     }
   });
 
-  // Sync subTab from Sidebar navigation (enforcing role tab permissions)
-  useEffect(() => {
-    if (!activeSubTab) return;
-    if (!isHrTabAllowed(activeSubTab)) {
-      setActiveTab('TERMINAL');
-      return;
-    }
-    if (activeSubTab === 'TERMINAL') {
-      setActiveTab('TERMINAL');
-    } else if (activeSubTab === 'REGISTER' || activeSubTab === 'ROSTER') {
-      setActiveTab('REGISTER');
-    } else if (activeSubTab === 'DIRECTORY') {
-      setActiveTab('DIRECTORY');
-    } else if (activeSubTab === 'LEAVE' || activeSubTab === 'LEAVE_APP') {
-      setActiveTab('LEAVE');
-    } else if (activeSubTab === 'LAB') {
-      setActiveTab('LAB');
-    } else if (activeSubTab === 'PAYROLL') {
-      setActiveTab('PAYROLL');
-    } else if (activeSubTab === 'SHIFTS') {
-      setActiveTab('SHIFTS');
-    }
-  }, [activeSubTab, canViewRegister, canManageHrAdmin]);
-
-  const handleTabSwitch = (tab: 'TERMINAL' | 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'LAB' | 'PAYROLL' | 'SHIFTS') => {
-    if (!isHrTabAllowed(tab)) return;
-    setActiveTab(tab);
-    setActiveSubTab(tab);
-  };
-
-  // Load from localStorage or initialize with clean empty state (Zero hardcoded profiles)
-  // Automatically deduplicates any duplicate employee IDs found in localStorage
   const [employees, setEmployees] = useState<Employee[]>(() => {
     try {
       const saved = localStorage.getItem('pk_hr_employees');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          const valid = parsed.filter((e): e is Employee => Boolean(e && e.id && e.name));
-          // Sanitize: ensure every employee has a strictly unique ID
-          const seenIds = new Set<string>();
-          let maxIdNum = 100;
-          for (const e of valid) {
-            const m = (e.id || '').match(/PK-EMP-(\d+)/i);
-            if (m) {
-              const n = parseInt(m[1], 10);
-              if (!isNaN(n) && n > maxIdNum) maxIdNum = n;
-            }
-          }
-
-          const uniqueEmployees: Employee[] = [];
-          for (const emp of valid) {
-            if (seenIds.has(emp.id)) {
-              // Collision detected! Assign fresh unique ID so it doesn't overwrite
-              maxIdNum++;
-              const freshId = `PK-EMP-${String(maxIdNum).padStart(4, '0')}`;
-              uniqueEmployees.push({ ...emp, id: freshId });
-              seenIds.add(freshId);
-            } else {
-              seenIds.add(emp.id);
-              uniqueEmployees.push(emp);
-            }
-          }
-          return uniqueEmployees;
+          return parsed.filter((e): e is Employee => Boolean(e && e.id && e.name));
         }
       }
-      return [];
     } catch {
-      return [];
+      // ignore
     }
+    return [];
   });
 
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>(() => {
@@ -219,155 +182,203 @@ export const HRSuiteView: React.FC = () => {
       const saved = localStorage.getItem('pk_hr_attendance_records');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Strict Orphan Purge: Purge any attendance records that belong to deleted/unknown mock employees (Rahul, Pooja, etc.)
-          const savedEmployeesRaw = localStorage.getItem('pk_hr_employees');
-          const savedEmployees: Employee[] = savedEmployeesRaw ? JSON.parse(savedEmployeesRaw) : [];
-          const validEmployeeIds = new Set(savedEmployees.map((e) => e.id));
-
-          const valid = parsed.filter(
-            (r): r is AttendanceRecord =>
-              Boolean(r && r.id && r.employeeId && validEmployeeIds.has(r.employeeId))
-          );
-          return valid;
+        if (Array.isArray(parsed)) {
+          return parsed.filter((r): r is AttendanceRecord => Boolean(r && r.id && r.employeeId));
         }
       }
     } catch {
-      // fallback
+      // ignore
     }
-
     return [];
   });
 
-  const isHrCloudHydratedRef = useRef(false);
-
-  useEffect(() => {
-    async function hydrateHrCloud() {
-      try {
-        const [cloudEmployees, cloudAttendance] = await Promise.all([
-          fetchRemoteState<Employee[] | null>('pk_hr_employees', null),
-          fetchRemoteState<AttendanceRecord[] | null>('pk_hr_attendance_records', null)
-        ]);
-        if (Array.isArray(cloudEmployees)) {
-          setEmployees(cloudEmployees);
-        }
-        if (Array.isArray(cloudAttendance)) {
-          setAttendanceRecords(cloudAttendance);
-        }
-      } catch {
-        // fallback to localStorage
-      } finally {
-        isHrCloudHydratedRef.current = true;
-      }
-    }
-    hydrateHrCloud();
-  }, []);
-
-  // Save changes to localStorage + Supabase
-  useEffect(() => {
-    localStorage.setItem('pk_hr_employees', JSON.stringify(employees));
-    if (isHrCloudHydratedRef.current) {
-      persistRemoteState('pk_hr_employees', employees, 'HR Suite');
-    }
-  }, [employees]);
-
-  useEffect(() => {
-    localStorage.setItem('pk_hr_attendance_records', JSON.stringify(attendanceRecords));
-    if (isHrCloudHydratedRef.current) {
-      persistRemoteState('pk_hr_attendance_records', attendanceRecords, 'HR Suite');
-    }
-  }, [attendanceRecords]);
-
-  // Face Enrollment Modal State
   const [enrollingEmployee, setEnrollingEmployee] = useState<Employee | null>(null);
 
-  // Add new employee with strictly monotonic, collision-free ID generation
-  const handleAddEmployee = (empData: Omit<Employee, 'id' | 'faceEnrolled' | 'faceDescriptors' | 'status'>) => {
-    setEmployees((prev) => {
-      let maxNum = 100;
-      for (const e of prev) {
-        const match = (e.id || '').match(/PK-EMP-(\d+)/i);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          if (!isNaN(num) && num > maxNum) {
-            maxNum = num;
-          }
+  const hydrateFromSupabase = useCallback(async () => {
+    setIsSyncing(true);
+    try {
+      const [empRes, attRes, shifts, holidays, staff] = await Promise.all([
+        loadHrEmployeesFromSupabase(),
+        loadHrAttendanceFromSupabase(),
+        loadHrSettingFromSupabase<PlantShiftDefinition[]>('pk_plant_shifts', 'pk_plant_shifts', DEFAULT_SHIFTS),
+        loadHrSettingFromSupabase<PlantHoliday[]>('pk_plant_holidays', 'pk_plant_holidays', DEFAULT_HOLIDAYS),
+        canManageHrAdmin ? fetchPortalStaffRosterForHr(activePlant) : Promise.resolve([]),
+      ]);
+      setEmployees(empRes.employees);
+      setAttendanceRecords(attRes.records);
+      setPlantShifts(shifts);
+      setPlantHolidays(holidays);
+      if (canManageHrAdmin) setPortalStaff(staff);
+      setSyncMode(empRes.mode);
+      setNeedsSqlHint(empRes.needsSqlMigration || attRes.needsSqlMigration);
+    } finally {
+      setIsSyncing(false);
+    }
+  }, [activePlant, canManageHrAdmin]);
+
+  useEffect(() => {
+    void hydrateFromSupabase();
+  }, [hydrateFromSupabase]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeHrRealtime({
+      onEmployeeChange: () => {
+        void loadHrEmployeesFromSupabase().then(res => {
+          setEmployees(res.employees);
+          setSyncMode(res.mode);
+        });
+      },
+      onAttendanceChange: () => {
+        void loadHrAttendanceFromSupabase().then(res => {
+          setAttendanceRecords(res.records);
+        });
+      },
+      onSettingsChange: (key, data) => {
+        if (key === 'pk_plant_shifts' && Array.isArray(data)) {
+          setPlantShifts(data as PlantShiftDefinition[]);
+          localStorage.setItem('pk_plant_shifts', JSON.stringify(data));
+        } else if (key === 'pk_plant_holidays' && Array.isArray(data)) {
+          setPlantHolidays(data as PlantHoliday[]);
+          localStorage.setItem('pk_plant_holidays', JSON.stringify(data));
         }
-      }
-      const nextId = `PK-EMP-${String(maxNum + 1).padStart(4, '0')}`;
-      const newEmp: Employee = {
-        ...empData,
-        id: nextId,
-        faceEnrolled: false,
-        status: 'ACTIVE',
-      };
-      return [newEmp, ...prev];
+      },
     });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!activeSubTab) return;
+    const normalized = (
+      activeSubTab === 'ROSTER' ? 'REGISTER' : activeSubTab === 'LEAVE_APP' ? 'LEAVE' : activeSubTab
+    ) as HrTabKey;
+    if (isHrTabAllowed(normalized)) {
+      setActiveTab(normalized);
+    } else {
+      setActiveTab(resolveDefaultTab());
+    }
+  }, [activeSubTab, isHrTabAllowed, resolveDefaultTab]);
+
+  const handleTabSwitch = (tab: HrTabKey) => {
+    if (!isHrTabAllowed(tab)) return;
+    setActiveTab(tab);
+    setActiveSubTab(tab);
   };
 
-  // Save Face Descriptors with Encrypted Vault and Audit Logging
-  const handleSaveFaceDescriptors = async (empId: string, descriptors: number[][], avatarUrl?: string) => {
-    // 1. Save to encrypted IndexedDB Vault
-    await biometricVault.saveEncryptedBiometrics(empId, descriptors, avatarUrl);
+  // Plant-filtered employees & attendance for views (Terminal keeps all plant-eligible or active unit employees)
+  const scopedEmployees = useMemo(
+    () =>
+      employees.filter(e =>
+        plantMatches(
+          e.plant || (e.locationId?.includes('mumbai') ? 'Mumbai' : e.locationId?.includes('vapi') ? 'Vapi' : e.locationId?.includes('vasai') ? 'Vasai' : 'Haridwar'),
+          activePlant
+        )
+      ),
+    [employees, activePlant]
+  );
 
-    // 2. Audit Trail
-    const targetEmp = employees.find((e) => e.id === empId);
+  const scopedEmployeeIds = useMemo(
+    () => new Set(scopedEmployees.map(e => e.id)),
+    [scopedEmployees]
+  );
+
+  const scopedAttendance = useMemo(
+    () =>
+      attendanceRecords.filter(
+        r =>
+          scopedEmployeeIds.has(r.employeeId) ||
+          (r.plant ? plantMatches(r.plant, activePlant) : activePlant === 'ALL')
+      ),
+    [attendanceRecords, scopedEmployeeIds, activePlant]
+  );
+
+  const handleAddEmployee = (empData: Omit<Employee, 'id' | 'faceEnrolled' | 'faceDescriptors' | 'status'>) => {
+    let maxNum = 100;
+    for (const e of employees) {
+      const match = (e.id || '').match(/PK-EMP-(\d+)/i);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!isNaN(num) && num > maxNum) maxNum = num;
+      }
+    }
+    const nextId = `PK-EMP-${String(maxNum + 1).padStart(4, '0')}`;
+    const targetPlant = empData.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant);
+    const newEmp: Employee = {
+      ...empData,
+      plant: targetPlant,
+      id: nextId,
+      faceEnrolled: false,
+      status: 'ACTIVE',
+    };
+    const nextList = [newEmp, ...employees];
+    setEmployees(nextList);
+    void saveHrEmployeeToSupabase(newEmp, nextList).then(res => setSyncMode(res.mode));
+  };
+
+  const handleUpdateEmployee = (updatedEmp: Employee) => {
+    const nextList = employees.map(e => (e.id === updatedEmp.id ? updatedEmp : e));
+    setEmployees(nextList);
+    void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
+  };
+
+  const handleDeleteEmployee = async (empId: string) => {
+    await biometricVault.deleteBiometrics(empId);
+    const remainingEmps = employees.filter(e => e.id !== empId);
+    const remainingAtt = attendanceRecords.filter(r => r.employeeId !== empId);
+    setEmployees(remainingEmps);
+    setAttendanceRecords(remainingAtt);
+    const res = await deleteHrEmployeeFromSupabase(empId, remainingEmps, remainingAtt);
+    setSyncMode(res.mode);
+  };
+
+  const handleSaveFaceDescriptors = async (empId: string, descriptors: number[][], avatarUrl?: string) => {
+    await biometricVault.saveEncryptedBiometrics(empId, descriptors, avatarUrl);
+    const targetEmp = employees.find(e => e.id === empId);
     recordBiometricAudit(
       'ENROLL',
       empId,
       targetEmp?.name || 'Staff',
-      'HR Admin',
-      `Enrolled biometric templates with AES-256 encryption. Examples: ${descriptors.length}`
+      currentUser.name || 'HR Admin',
+      `Enrolled biometric templates. Examples: ${descriptors.length}`
     );
 
-    setEmployees((prev) =>
-      prev.map((e) =>
-        e.id === empId
-          ? {
-              ...e,
-              faceEnrolled: true,
-              faceDescriptors: descriptors,
-              embeddingDimensions: descriptors[0]?.length === 512 ? 512 : 128,
-              avatarUrl: avatarUrl || e.avatarUrl,
-            }
-          : e
-      )
-    );
+    if (!targetEmp) return;
+    const updatedEmp: Employee = {
+      ...targetEmp,
+      faceEnrolled: true,
+      faceDescriptors: descriptors,
+      embeddingDimensions: descriptors[0]?.length === 512 ? 512 : 128,
+      avatarUrl: avatarUrl || targetEmp.avatarUrl,
+    };
+    const nextList = employees.map(e => (e.id === empId ? updatedEmp : e));
+    setEmployees(nextList);
+    void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
   };
 
-  // Delete Face Biometrics with Encrypted Purge and Audit Logging
   const handleDeleteFaceBiometrics = async (empId: string) => {
-    // 1. Purge from Encrypted Vault
     await biometricVault.deleteBiometrics(empId);
-
-    // 2. Audit Trail
-    const targetEmp = employees.find((e) => e.id === empId);
+    const targetEmp = employees.find(e => e.id === empId);
     recordBiometricAudit(
       'DELETE',
       empId,
       targetEmp?.name || 'Staff',
-      'HR Admin',
-      'Permanent biometric deletion on employee departure / data consent revocation'
+      currentUser.name || 'HR Admin',
+      'Permanent biometric deletion on departure / consent revocation'
     );
-
-    setEmployees((prev) =>
-      prev.map((e) =>
-        e.id === empId
-          ? {
-              ...e,
-              faceEnrolled: false,
-              faceDescriptors: undefined,
-              avatarUrl: undefined,
-            }
-          : e
-      )
-    );
+    if (!targetEmp) return;
+    const updatedEmp: Employee = {
+      ...targetEmp,
+      faceEnrolled: false,
+      faceDescriptors: undefined,
+      avatarUrl: undefined,
+    };
+    const nextList = employees.map(e => (e.id === empId ? updatedEmp : e));
+    setEmployees(nextList);
+    void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
   };
 
-  // Record In / Out Punch from Terminal with Evidence Support
   const handleRecordPunch = (
-    employee: Employee, 
-    type: 'IN' | 'OUT', 
+    employee: Employee,
+    type: 'IN' | 'OUT',
     locationStamp: LocationStamp,
     evidence?: PunchEvidenceMetadata
   ) => {
@@ -384,225 +395,214 @@ export const HRSuiteView: React.FC = () => {
       hour12: false,
     });
 
-    setAttendanceRecords((prev) => {
-      const safePrev = Array.isArray(prev) ? prev.filter((r): r is AttendanceRecord => Boolean(r && r.id)) : [];
-      const existingToday = safePrev.find((r) => Boolean(r && r.employeeId === employee.id && r.date === today));
-      // For overnight shifts punching OUT post-midnight, match yesterday's record if still open or already closed today
-      const openNightPrev =
-        type === 'OUT' && !existingToday
-          ? safePrev.find((r) => Boolean(r && r.employeeId === employee.id && r.date === yesterdayIso && r.inTime))
-          : undefined;
-      const existing = existingToday || openNightPrev;
+    const safePrev = attendanceRecords.filter((r): r is AttendanceRecord => Boolean(r && r.id));
+    const existingToday = safePrev.find(r => r.employeeId === employee.id && r.date === today);
+    const openNightPrev =
+      type === 'OUT' && !existingToday
+        ? safePrev.find(r => r.employeeId === employee.id && r.date === yesterdayIso && r.inTime)
+        : undefined;
+    const existing = existingToday || openNightPrev;
 
-      if (type === 'OUT' && existing && existing.inTime) {
-        // Rolling Update: Har baar jab camera ke aage aayega, outTime extend/update ho jayega
-        const [inH, inM] = (existing.inTime || '09:00').split(':').map(Number);
-        const [outH, outM] = timeStr.split(':').map(Number);
-        let diffMins = (outH * 60 + outM) - (inH * 60 + inM);
-        if (diffMins < 0) diffMins += 1440; // Overnight shift crossing midnight
-        const totalMinutes = Math.max(0, diffMins);
+    if (type === 'OUT' && existing && existing.inTime) {
+      const [inH, inM] = (existing.inTime || '09:00').split(':').map(Number);
+      const [outH, outM] = timeStr.split(':').map(Number);
+      let diffMins = outH * 60 + outM - (inH * 60 + inM);
+      if (diffMins < 0) diffMins += 1440;
+      const totalMinutes = Math.max(0, diffMins);
 
-        return safePrev.map((r) =>
-          r && r.id === existing.id
-            ? {
-                ...r,
-                outTime: timeStr,
-                outLocation: locationStamp,
-                outEvidence: evidence,
-                totalWorkMinutes: totalMinutes,
-                status: totalMinutes < 240 ? 'HALF_DAY' : r.status === 'HALF_DAY' ? 'PRESENT' : r.status,
-              }
-            : r
-        );
-      } else if (!existing || !existing.inTime) {
-        // Create new IN punch on new day or if no IN exists yet
-        const isLate = timeStr > '09:15:00';
-        const newRecord: AttendanceRecord = {
-          id: `REC-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-          employeeId: employee.id,
-          employeeName: employee.name || 'Staff',
-          department: employee.department || 'Operations',
-          date: today,
-          inTime: timeStr,
-          inLocation: locationStamp,
-          inEvidence: evidence,
-          status: isLate ? 'LATE' : 'PRESENT',
-          shiftName: employee.shift || 'General',
-        };
-        return [newRecord, ...safePrev];
-      } else {
-        return safePrev;
-      }
-    });
+      const updatedRec: AttendanceRecord = {
+        ...existing,
+        outTime: timeStr,
+        outLocation: locationStamp,
+        outEvidence: evidence,
+        totalWorkMinutes: totalMinutes,
+        status: totalMinutes < 240 ? 'HALF_DAY' : existing.status === 'HALF_DAY' ? 'PRESENT' : existing.status,
+      };
+      const nextList = safePrev.map(r => (r.id === existing.id ? updatedRec : r));
+      setAttendanceRecords(nextList);
+      void saveHrAttendanceToSupabase(updatedRec, nextList);
+    } else if (!existing || !existing.inTime) {
+      const isLate = timeStr > '09:15:00';
+      const newRecord: AttendanceRecord = {
+        id: `REC-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        employeeId: employee.id,
+        employeeName: employee.name || 'Staff',
+        department: employee.department || 'Operations',
+        date: today,
+        inTime: timeStr,
+        inLocation: locationStamp,
+        inEvidence: evidence,
+        status: isLate ? 'LATE' : 'PRESENT',
+        shiftName: employee.shift || 'General (09:00 - 18:00)',
+        plant: employee.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+      };
+      const nextList = [newRecord, ...safePrev];
+      setAttendanceRecords(nextList);
+      void saveHrAttendanceToSupabase(newRecord, nextList);
+    }
   };
 
-  // Manual Override from Register
   const handleManualOverride = (
-    recordId: string, 
-    inTime: string, 
-    outTime: string, 
+    recordId: string,
+    inTime: string,
+    outTime: string,
     reason: string
   ) => {
-    const targetRec = attendanceRecords.find((r) => r.id === recordId);
-    if (targetRec) {
-      recordBiometricAudit(
-        'MANUAL_OVERRIDE',
-        targetRec.employeeId,
-        targetRec.employeeName,
-        'HR Manager',
-        `Adjusted punch times: IN ${inTime || '--'} / OUT ${outTime || '--'}. Reason: ${reason}`
-      );
-    }
+    const targetRec = attendanceRecords.find(r => r.id === recordId);
+    if (!targetRec) return;
+
+    recordBiometricAudit(
+      'MANUAL_OVERRIDE',
+      targetRec.employeeId,
+      targetRec.employeeName,
+      currentUser.name || 'HR Manager',
+      `Adjusted punch times: IN ${inTime || '--'} / OUT ${outTime || '--'}. Reason: ${reason}`
+    );
 
     const todayLocal = getLocalIsoDate();
-    setAttendanceRecords((prev) =>
-      prev.map((r) => {
-        if (r.id !== recordId) return r;
-        let nextTotalMinutes = 0;
-        let nextStatus: AttendanceRecord['status'] = r.status;
-        if (inTime && outTime) {
-          const [inH, inM] = inTime.split(':').map(Number);
-          const [outH, outM] = outTime.split(':').map(Number);
-          let diff = (outH * 60 + outM) - (inH * 60 + inM);
-          if (diff < 0) diff += 1440;
-          nextTotalMinutes = Math.max(0, diff);
-          nextStatus = nextTotalMinutes < 240 ? 'HALF_DAY' : inTime > '09:15:00' ? 'LATE' : 'PRESENT';
-        } else if (inTime && !outTime) {
-          nextTotalMinutes = 0;
-          nextStatus = r.date < todayLocal ? 'HALF_DAY' : (inTime > '09:15:00' ? 'LATE' : 'PRESENT');
-        }
-        return {
-          ...r,
-          inTime,
-          outTime,
-          totalWorkMinutes: nextTotalMinutes,
-          status: nextStatus,
-          isManualOverride: true,
-          overrideReason: reason,
-          overrideBy: 'HR Manager',
-        };
-      })
-    );
+    let nextTotalMinutes = 0;
+    let nextStatus: AttendanceRecord['status'] = targetRec.status;
+    if (inTime && outTime) {
+      const [inH, inM] = inTime.split(':').map(Number);
+      const [outH, outM] = outTime.split(':').map(Number);
+      let diff = outH * 60 + outM - (inH * 60 + inM);
+      if (diff < 0) diff += 1440;
+      nextTotalMinutes = Math.max(0, diff);
+      nextStatus = nextTotalMinutes < 240 ? 'HALF_DAY' : inTime > '09:15:00' ? 'LATE' : 'PRESENT';
+    } else if (inTime && !outTime) {
+      nextTotalMinutes = 0;
+      nextStatus = targetRec.date < todayLocal ? 'HALF_DAY' : inTime > '09:15:00' ? 'LATE' : 'PRESENT';
+    }
+
+    const updatedRec: AttendanceRecord = {
+      ...targetRec,
+      inTime,
+      outTime,
+      totalWorkMinutes: nextTotalMinutes,
+      status: nextStatus,
+      isManualOverride: true,
+      overrideReason: reason,
+      overrideBy: currentUser.name || 'HR Manager',
+    };
+    const nextList = attendanceRecords.map(r => (r.id === recordId ? updatedRec : r));
+    setAttendanceRecords(nextList);
+    void saveHrAttendanceToSupabase(updatedRec, nextList);
   };
 
   const handleAddManualRecord = (newRec: Omit<AttendanceRecord, 'id'>) => {
     const record: AttendanceRecord = {
       ...newRec,
       id: `REC-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      plant: newRec.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
     };
-    setAttendanceRecords((prev) => [record, ...prev]);
+    const nextList = [record, ...attendanceRecords];
+    setAttendanceRecords(nextList);
+    void saveHrAttendanceToSupabase(record, nextList);
   };
 
+  const tabItems: { key: HrTabKey; label: string; icon: React.ComponentType<{ size?: number; className?: string }> }[] = [
+    { key: 'REGISTER', label: 'Attendance', icon: CalendarCheck },
+    { key: 'DIRECTORY', label: 'Employees', icon: Users },
+    { key: 'LEAVE', label: 'Leaves', icon: FileText },
+    { key: 'PAYROLL', label: 'Payroll', icon: DollarSign },
+    { key: 'SHIFTS', label: 'Shifts', icon: Clock },
+    { key: 'TERMINAL', label: 'Face Kiosk', icon: ScanFace },
+    { key: 'LAB', label: 'Face Lab', icon: Activity },
+  ];
+
+  const visibleTabs = tabItems.filter(t => isHrTabAllowed(t.key));
+
   return (
-    <div className="space-y-6 pb-16">
-      {/* Top HR Navigation Navigation Strip */}
-      <div className="flex flex-wrap items-center gap-2 p-1.5 bg-[#fafafb] border border-[#ececec] rounded-[24px]">
-        <button
-          onClick={() => handleTabSwitch('TERMINAL')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'TERMINAL'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <ScanFace size={15} className={activeTab === 'TERMINAL' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Live Face Terminal</span>
-        </button>
+    <div className="space-y-3 pb-12">
+      {/* Compact HR Context Strip (Matches PK-OS ERP scale) */}
+      <div className="bg-white rounded-[20px] px-3.5 py-2.5 border border-[#ececec] shadow-2xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+            HR &amp; Admin
+          </span>
+          <span className="text-xs font-semibold text-[#17191c] truncate">
+            {currentUser.name}
+          </span>
+          <span className="text-[11px] font-mono text-[#777b86] hidden sm:inline">
+            • {activePlant === 'ALL' ? 'All Units' : activePlant}
+          </span>
+        </div>
 
-        {canViewRegister && (
-          <button
-            onClick={() => handleTabSwitch('REGISTER')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'REGISTER'
-                ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-                : 'text-[#777b86] hover:text-[#17191c]'
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span
+            className={`h-7 px-2.5 rounded-full text-[10.5px] font-mono font-semibold border inline-flex items-center gap-1 ${
+              syncMode === 'RELATIONAL'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : syncMode === 'CLOUD_STATE'
+                  ? 'bg-[#faf7ed] text-[#8a6521] border-[#f4e5be]'
+                  : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
             }`}
+            title={
+              needsSqlHint
+                ? 'Run latest supabase_schema.sql in Supabase SQL Editor to enable full relational HR tables'
+                : 'Synced live with Supabase'
+            }
           >
-            <CalendarCheck size={15} className={activeTab === 'REGISTER' ? 'text-[#c09748]' : 'text-[#979799]'} />
-            <span>Attendance Register</span>
-          </button>
-        )}
+            <Cloud className="w-3 h-3" />
+            <span>
+              {syncMode === 'RELATIONAL'
+                ? 'Live Supabase'
+                : syncMode === 'CLOUD_STATE'
+                  ? 'Cloud Synced'
+                  : 'Offline Cache'}
+            </span>
+          </span>
 
-        {canManageHrAdmin && (
           <button
-            onClick={() => handleTabSwitch('DIRECTORY')}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'DIRECTORY'
-                ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-                : 'text-[#777b86] hover:text-[#17191c]'
-            }`}
+            type="button"
+            onClick={() => void hydrateFromSupabase()}
+            disabled={isSyncing}
+            className="h-7 w-7 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] flex items-center justify-center cursor-pointer transition active:scale-95 disabled:opacity-50"
+            title="Refresh Live HR Data from Supabase"
           >
-            <Users size={15} className={activeTab === 'DIRECTORY' ? 'text-[#c09748]' : 'text-[#979799]'} />
-            <span>Employee Master & Biometrics</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-[#c09748]' : ''}`} />
           </button>
-        )}
+        </div>
+      </div>
 
-        <button
-          onClick={() => handleTabSwitch('LEAVE')}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-            activeTab === 'LEAVE'
-              ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-              : 'text-[#777b86] hover:text-[#17191c]'
-          }`}
-        >
-          <FileText size={15} className={activeTab === 'LEAVE' ? 'text-[#c09748]' : 'text-[#979799]'} />
-          <span>Leave Sanctions (PK-HR-LV-01)</span>
-        </button>
-
-        {canManageHrAdmin && (
-          <>
-            <button
-              onClick={() => handleTabSwitch('LAB')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'LAB'
-                  ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-                  : 'text-[#777b86] hover:text-[#17191c]'
-              }`}
-            >
-              <Activity size={15} className={activeTab === 'LAB' ? 'text-[#c09748]' : 'text-[#979799]'} />
-              <span>Recognition Lab (Admin)</span>
-            </button>
-
-            <button
-              onClick={() => handleTabSwitch('PAYROLL')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'PAYROLL'
-                  ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-                  : 'text-[#777b86] hover:text-[#17191c]'
-              }`}
-            >
-              <DollarSign size={15} className={activeTab === 'PAYROLL' ? 'text-[#c09748]' : 'text-[#979799]'} />
-              <span>Payroll & OT Wages</span>
-            </button>
-
-            <button
-              onClick={() => handleTabSwitch('SHIFTS')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-full text-xs font-semibold transition cursor-pointer ${
-                activeTab === 'SHIFTS'
-                  ? 'bg-white text-[#17191c] shadow-2xs border border-[#dcdfe4]'
-                  : 'text-[#777b86] hover:text-[#17191c]'
-              }`}
-            >
-              <Clock size={15} className={activeTab === 'SHIFTS' ? 'text-[#c09748]' : 'text-[#979799]'} />
-              <span>Shift Rules & Holidays</span>
-            </button>
-          </>
-        )}
+      {/* Single-Row Scrollable HR Navigation Tabs */}
+      <div className="overflow-x-auto pb-0.5">
+        <div className="inline-flex sm:flex items-center gap-1.5 min-w-max border-b border-[#ececec] pb-2 w-full">
+          {visibleTabs.map(tab => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleTabSwitch(tab.key)}
+                className={`h-8 px-3 rounded-full text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                    : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
+                }`}
+              >
+                <Icon size={14} className={isActive ? 'text-[#c09748]' : 'text-[#979799]'} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Active Tab View */}
       {activeTab === 'TERMINAL' && (
         <HRAttendanceTerminal
-          employees={employees}
-          attendanceRecords={attendanceRecords}
+          employees={scopedEmployees}
+          attendanceRecords={scopedAttendance}
           onRecordPunch={handleRecordPunch}
         />
       )}
 
       {activeTab === 'REGISTER' && (
         <HRAttendanceRegister
-          records={attendanceRecords}
-          employees={employees}
+          records={scopedAttendance}
+          employees={scopedEmployees}
           onManualOverride={handleManualOverride}
           onAddManualRecord={handleAddManualRecord}
         />
@@ -610,43 +610,30 @@ export const HRSuiteView: React.FC = () => {
 
       {activeTab === 'DIRECTORY' && (
         <HREmployeeDirectory
-          employees={employees}
+          employees={scopedEmployees}
+          attendanceRecords={scopedAttendance}
+          portalStaff={portalStaff}
+          activePlant={activePlant}
           onAddEmployee={handleAddEmployee}
-          onUpdateEmployee={(updatedEmp) => {
-            const updated = employees.map((e) => (e.id === updatedEmp.id ? updatedEmp : e));
-            setEmployees(updated);
-            localStorage.setItem('pk_hr_employees', JSON.stringify(updated));
-          }}
-          onDeleteEmployee={async (empId) => {
-            await biometricVault.deleteBiometrics(empId);
-            const updated = employees.filter((e) => e.id !== empId);
-            setEmployees(updated);
-            localStorage.setItem('pk_hr_employees', JSON.stringify(updated));
-
-            // CASCADE DELETE: Remove all attendance records of this deleted employee
-            setAttendanceRecords((prevRecords) => {
-              const cleanedRecords = prevRecords.filter((r) => r.employeeId !== empId);
-              localStorage.setItem('pk_hr_attendance_records', JSON.stringify(cleanedRecords));
-              return cleanedRecords;
-            });
-          }}
-          onOpenFaceEnroll={(emp) => setEnrollingEmployee(emp)}
+          onUpdateEmployee={handleUpdateEmployee}
+          onDeleteEmployee={handleDeleteEmployee}
+          onOpenFaceEnroll={emp => setEnrollingEmployee(emp)}
           onDeleteFaceBiometrics={handleDeleteFaceBiometrics}
         />
       )}
 
-      {activeTab === 'LEAVE' && <HRLeaveView />}
+      {activeTab === 'LEAVE' && <HRLeaveView employees={scopedEmployees} />}
 
-      {activeTab === 'LAB' && <RecognitionLab employees={employees} />}
+      {activeTab === 'LAB' && <RecognitionLab employees={scopedEmployees} />}
 
       {activeTab === 'PAYROLL' && (
         <HRPayrollView
-          employees={employees}
-          attendanceRecords={attendanceRecords}
+          employees={scopedEmployees}
+          attendanceRecords={scopedAttendance}
           onUpdateEmployeeRate={(empId, newRate) => {
-            const updated = employees.map((e) => (e.id === empId ? { ...e, dailyRate: newRate } : e));
-            setEmployees(updated);
-            localStorage.setItem('pk_portal_employees_v1', JSON.stringify(updated));
+            const target = employees.find(e => e.id === empId);
+            if (!target) return;
+            handleUpdateEmployee({ ...target, dailyRate: newRate });
           }}
         />
       )}
@@ -655,13 +642,27 @@ export const HRSuiteView: React.FC = () => {
         <HRShiftSettings
           shifts={plantShifts}
           holidays={plantHolidays}
-          onSaveShifts={(updatedShifts) => {
+          onSaveShifts={updatedShifts => {
             setPlantShifts(updatedShifts);
-            localStorage.setItem('pk_plant_shifts', JSON.stringify(updatedShifts));
+            void saveHrSettingToSupabase(
+              'pk_plant_shifts',
+              'SHIFTS',
+              'pk_plant_shifts',
+              updatedShifts,
+              activePlant,
+              currentUser.name || 'HR Admin'
+            );
           }}
-          onSaveHolidays={(updatedHolidays) => {
+          onSaveHolidays={updatedHolidays => {
             setPlantHolidays(updatedHolidays);
-            localStorage.setItem('pk_plant_holidays', JSON.stringify(updatedHolidays));
+            void saveHrSettingToSupabase(
+              'pk_plant_holidays',
+              'HOLIDAYS',
+              'pk_plant_holidays',
+              updatedHolidays,
+              activePlant,
+              currentUser.name || 'HR Admin'
+            );
           }}
         />
       )}

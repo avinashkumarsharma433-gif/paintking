@@ -62,12 +62,28 @@ AS $$
   );
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_hr_or_plant_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.pk_portal_users
+    WHERE id = auth.uid()
+      AND role IN ('SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR')
+      AND is_active = TRUE
+  );
+$$;
+
 -- RLS Policies for pk_portal_users
 DROP POLICY IF EXISTS "Users can read own profile or super admin reads all" ON public.pk_portal_users;
 CREATE POLICY "Users can read own profile or super admin reads all" ON public.pk_portal_users
   FOR SELECT
   TO authenticated
-  USING (auth.uid() = id OR public.is_super_admin());
+  USING (auth.uid() = id OR public.is_hr_or_plant_admin());
 
 DROP POLICY IF EXISTS "Only super admin can insert portal users" ON public.pk_portal_users;
 CREATE POLICY "Only super admin can insert portal users" ON public.pk_portal_users
@@ -200,19 +216,51 @@ CREATE POLICY "Authenticated active users access pk_stores_records" ON public.pk
   WITH CHECK (public.is_active_portal_user());
 
 -- =====================================================================
--- 5. HR Employees & Biometric Face Descriptors
+-- 5. HR Employees & Biometric Face Descriptors (Full Profile + Payroll)
 -- =====================================================================
 CREATE TABLE IF NOT EXISTS public.pk_employees (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  role TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'Production Operator',
+  designation TEXT NOT NULL DEFAULT 'Production Operator',
   department TEXT NOT NULL,
-  plant TEXT NOT NULL DEFAULT 'Vapi Unit #1',
+  shift TEXT NOT NULL DEFAULT 'General (09:00 - 18:00)',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  join_date TEXT NOT NULL DEFAULT '',
+  plant TEXT NOT NULL DEFAULT 'Haridwar',
+  avatar_url TEXT,
+  face_enrolled BOOLEAN NOT NULL DEFAULT FALSE,
   face_descriptors JSONB,
+  embedding_dimensions INTEGER DEFAULT 128,
+  wears_glasses BOOLEAN NOT NULL DEFAULT FALSE,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  daily_rate NUMERIC(10,2) DEFAULT 750,
+  monthly_salary NUMERIC(12,2),
+  is_ot_eligible BOOLEAN NOT NULL DEFAULT TRUE,
+  ot_hourly_rate NUMERIC(10,2),
+  portal_user_id UUID REFERENCES public.pk_portal_users(id) ON DELETE SET NULL,
   is_active BOOLEAN DEFAULT TRUE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+-- Idempotent upgrades if pk_employees already existed with minimal columns
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS designation TEXT NOT NULL DEFAULT 'Production Operator';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS shift TEXT NOT NULL DEFAULT 'General (09:00 - 18:00)';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS join_date TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS face_enrolled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS embedding_dimensions INTEGER DEFAULT 128;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS wears_glasses BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'ACTIVE';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS daily_rate NUMERIC(10,2) DEFAULT 750;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS monthly_salary NUMERIC(12,2);
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS is_ot_eligible BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS ot_hourly_rate NUMERIC(10,2);
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS portal_user_id UUID REFERENCES public.pk_portal_users(id) ON DELETE SET NULL;
 
 ALTER TABLE public.pk_employees ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow all access to pk_employees" ON public.pk_employees;
@@ -224,20 +272,47 @@ CREATE POLICY "Authenticated active users access pk_employees" ON public.pk_empl
   WITH CHECK (public.is_active_portal_user());
 
 -- =====================================================================
--- 6. HR Attendance Log
+-- 6. HR Attendance Log (Full Shift, GPS, Biometric Evidence & Overrides)
 -- =====================================================================
 CREATE TABLE IF NOT EXISTS public.pk_attendance_logs (
   id TEXT PRIMARY KEY,
   employee_id TEXT NOT NULL,
   employee_name TEXT NOT NULL,
+  department TEXT NOT NULL DEFAULT 'Operations',
   punch_time TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   punch_date DATE DEFAULT CURRENT_DATE,
   type TEXT NOT NULL DEFAULT 'IN',
+  in_time TEXT,
+  out_time TEXT,
+  status TEXT NOT NULL DEFAULT 'PRESENT',
+  shift_name TEXT NOT NULL DEFAULT 'General (09:00 - 18:00)',
+  total_work_minutes INTEGER DEFAULT 0,
+  in_location JSONB,
+  out_location JSONB,
+  in_evidence JSONB,
+  out_evidence JSONB,
+  is_manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+  override_reason TEXT,
+  override_by TEXT,
   confidence NUMERIC(5,2),
-  plant TEXT NOT NULL DEFAULT 'Vapi Unit #1',
+  plant TEXT NOT NULL DEFAULT 'Haridwar',
   snapshot_url TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS department TEXT NOT NULL DEFAULT 'Operations';
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS in_time TEXT;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS out_time TEXT;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'PRESENT';
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS shift_name TEXT NOT NULL DEFAULT 'General (09:00 - 18:00)';
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS total_work_minutes INTEGER DEFAULT 0;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS in_location JSONB;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS out_location JSONB;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS in_evidence JSONB;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS out_evidence JSONB;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS is_manual_override BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS override_reason TEXT;
+ALTER TABLE public.pk_attendance_logs ADD COLUMN IF NOT EXISTS override_by TEXT;
 
 ALTER TABLE public.pk_attendance_logs ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow all access to pk_attendance_logs" ON public.pk_attendance_logs;
@@ -247,6 +322,48 @@ CREATE POLICY "Authenticated active users access pk_attendance_logs" ON public.p
   TO authenticated
   USING (public.is_active_portal_user())
   WITH CHECK (public.is_active_portal_user());
+
+-- =====================================================================
+-- 6B. HR Configuration Store (Shifts, Holidays, Terminal Config, Face Audit)
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS public.pk_hr_settings (
+  key TEXT PRIMARY KEY,
+  plant TEXT NOT NULL DEFAULT 'ALL',
+  setting_type TEXT NOT NULL,
+  data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+  updated_by TEXT
+);
+
+ALTER TABLE public.pk_hr_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Authenticated active users access pk_hr_settings" ON public.pk_hr_settings;
+CREATE POLICY "Authenticated active users access pk_hr_settings" ON public.pk_hr_settings
+  FOR ALL
+  TO authenticated
+  USING (public.is_active_portal_user())
+  WITH CHECK (public.is_active_portal_user());
+
+-- Enable Realtime replication safely for HR & Portal state tables
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_employees;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_attendance_logs;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_hr_settings;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_portal_state;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- =====================================================================
 -- 7. Web Push Subscriptions (WhatsApp-style PWA Background Notifications)

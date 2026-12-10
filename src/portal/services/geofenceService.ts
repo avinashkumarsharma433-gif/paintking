@@ -3,22 +3,46 @@ import { GeofenceTarget, LocationStamp } from '../types/hrAttendanceTypes';
 // Official PaintKing Units
 export const PAINTKING_LOCATIONS: GeofenceTarget[] = [
   {
-    id: 'mumbai-hq',
-    name: 'Mumbai Head Office & R&D Lab',
-    address: 'Plot 42, Charkop Industrial Estate, Kandivali West, Mumbai 400067',
-    lat: 19.2094833,
-    lng: 72.8256194,
-    radiusMeters: 300, // 300 meter radius
-  },
-  {
     id: 'haridwar-unit',
     name: 'Haridwar Integrated Manufacturing Unit',
     address: 'Plot 18, Sector 3, IIE SIDCUL, Haridwar, Uttarakhand 249403',
     lat: 29.9457,
     lng: 78.1642,
-    radiusMeters: 500, // 500 meter industrial plot radius
+    radiusMeters: 500,
+  },
+  {
+    id: 'mumbai-hq',
+    name: 'Mumbai Head Office & R&D Lab',
+    address: 'Plot 42, Charkop Industrial Estate, Kandivali West, Mumbai 400067',
+    lat: 19.2094833,
+    lng: 72.8256194,
+    radiusMeters: 300,
+  },
+  {
+    id: 'vapi-unit',
+    name: 'Vapi Industrial Coating Unit',
+    address: 'GIDC Industrial Estate, Phase II, Vapi, Gujarat 396195',
+    lat: 20.3717,
+    lng: 72.9056,
+    radiusMeters: 500,
+  },
+  {
+    id: 'vasai-unit',
+    name: 'Vasai Manufacturing & Moulding Unit',
+    address: 'Sativali Industrial Area, Vasai East, Maharashtra 401208',
+    lat: 19.3919,
+    lng: 72.8397,
+    radiusMeters: 500,
   },
 ];
+
+export function resolveLocationIdForPlant(plant?: string): string {
+  const p = (plant || '').trim().toLowerCase();
+  if (p.includes('mumbai')) return 'mumbai-hq';
+  if (p.includes('vapi')) return 'vapi-unit';
+  if (p.includes('vasai')) return 'vasai-unit';
+  return 'haridwar-unit';
+}
 
 /**
  * Calculates straight line surface distance between two GPS coordinates using Haversine formula

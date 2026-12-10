@@ -7944,6 +7944,25 @@ export const PortalProvider: React.FC<{
   // Module A: HR Leave Actions (Format A.12)
   const addHRLeave = (leave: HRLeaveRecord) => {
     setHrLeaves(prev => [leave, ...prev]);
+    dispatchWorkflowPushNotification({
+      eventType: 'LEAVE_APPLIED',
+      plant: activePlant,
+      ...buildWorkflowPushTemplate({
+        stageTitle: 'Leave Request',
+        refNo: leave.id,
+        party: leave.employeeName,
+        item: `${leave.department} (${leave.leaveFromDate} to ${leave.leaveToDate})`,
+        qty: leave.totalDays,
+        uom: 'Days',
+        plant: activePlant,
+        detail: 'Next: Dept Incharge & HR Verification',
+      }),
+      targetTab: 'hr_leave',
+      targetSubTab: 'LEAVE',
+      nextModuleId: 'hr_leave',
+      nextSubTabId: 'LEAVE',
+      tag: `hr-leave-apply-${leave.id}`,
+    });
   };
 
   const approveHRLeave = (
@@ -7954,6 +7973,7 @@ export const PortalProvider: React.FC<{
     signerName?: string
   ) => {
     const timestamp = new Date().toLocaleString();
+    const targetLeave = hrLeaves.find(lv => lv && lv.id === id);
     setHrLeaves(prev => (prev || []).filter((l): l is HRLeaveRecord => Boolean(l && l.id)).map(lv => {
       if (lv.id !== id) return lv;
       if (stage === 'Dept Incharge') {
@@ -7985,6 +8005,26 @@ export const PortalProvider: React.FC<{
       }
       return lv;
     }));
+
+    if (targetLeave) {
+      dispatchWorkflowPushNotification({
+        eventType: status === 'Approved' ? 'LEAVE_SANCTIONED' : 'LEAVE_REJECTED',
+        plant: activePlant,
+        ...buildWorkflowPushTemplate({
+          stageTitle: `Leave ${stage} ${status}`,
+          refNo: targetLeave.id,
+          party: targetLeave.employeeName,
+          item: `${targetLeave.totalDays} Days (${targetLeave.leaveFromDate})`,
+          plant: activePlant,
+          detail: remarks || `${stage} ${status} by ${signerName || currentUser.name}`,
+        }),
+        targetTab: 'hr_leave',
+        targetSubTab: 'LEAVE',
+        nextModuleId: 'hr_leave',
+        nextSubTabId: 'LEAVE',
+        tag: `hr-leave-stage-${stage}-${id}`,
+      });
+    }
   };
 
   // Module K: Calibration Actions

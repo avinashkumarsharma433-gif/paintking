@@ -190,6 +190,59 @@ export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
       description: 'QR sticker reprints & packed inventory',
     },
   ],
+  hr_leave: [
+    {
+      id: 'hr_leave:register',
+      subTabKey: 'REGISTER',
+      aliasSubTabs: ['REGISTER', 'ROSTER'],
+      shortLabel: 'Attendance',
+      label: 'Attendance Register',
+      description: 'Daily muster roll, logs & manual overrides',
+    },
+    {
+      id: 'hr_leave:directory',
+      subTabKey: 'DIRECTORY',
+      shortLabel: 'Employees',
+      label: 'Employee Master',
+      description: 'Live staff profiles, rates & face enrollment',
+    },
+    {
+      id: 'hr_leave:leave',
+      subTabKey: 'LEAVE',
+      aliasSubTabs: ['LEAVE', 'LEAVE_APP'],
+      shortLabel: 'Leaves',
+      label: 'Leave Sanctions',
+      description: 'PK-HR-LV-01 multi-tier leave workflow',
+    },
+    {
+      id: 'hr_leave:payroll',
+      subTabKey: 'PAYROLL',
+      shortLabel: 'Payroll',
+      label: 'Payroll & OT Wages',
+      description: 'Monthly wage sheet & salary slip PDFs',
+    },
+    {
+      id: 'hr_leave:shifts',
+      subTabKey: 'SHIFTS',
+      shortLabel: 'Shifts',
+      label: 'Shift Rules & Holidays',
+      description: 'Plant shift timings & holiday calendar',
+    },
+    {
+      id: 'hr_leave:terminal',
+      subTabKey: 'TERMINAL',
+      shortLabel: 'Face Kiosk',
+      label: 'Face Terminal',
+      description: 'Live camera punch-in / punch-out kiosk',
+    },
+    {
+      id: 'hr_leave:lab',
+      subTabKey: 'LAB',
+      shortLabel: 'Face Lab',
+      label: 'Recognition Lab',
+      description: 'Biometric QA telemetry & unknown face logs',
+    },
+  ],
 };
 
 export const ALL_SUB_ACCESS_IDS = Object.values(MODULE_SUB_OPTIONS).flatMap(opts =>
@@ -217,6 +270,15 @@ export const getDefaultQaGateIdsForRole = (role: UserRole): string[] => {
 
 export const getDefaultSubIdsForRole = (role: UserRole, moduleId: string): string[] => {
   if (moduleId === 'qa') return getDefaultQaGateIdsForRole(role);
+  if (moduleId === 'hr_leave') {
+    if (role === 'SUPER_ADMIN' || role === 'DIRECTOR' || role === 'PLANT_HEAD' || role === 'HR') {
+      return (MODULE_SUB_OPTIONS.hr_leave || []).map(o => o.id);
+    }
+    if (role === 'OPERATOR' || role === 'SECURITY') {
+      return ['hr_leave:leave', 'hr_leave:terminal'];
+    }
+    return ['hr_leave:register', 'hr_leave:leave', 'hr_leave:terminal'];
+  }
   return (MODULE_SUB_OPTIONS[moduleId] || []).map(o => o.id);
 };
 

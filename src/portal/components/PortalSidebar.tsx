@@ -768,6 +768,22 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       ]
     },
     {
+      id: 'hr_leave',
+      label: 'HR & Admin',
+      icon: UserCheck,
+      badge: null,
+      roles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING', 'SECURITY', 'OPERATOR'],
+      subItems: [
+        { label: 'Attendance', subTab: 'REGISTER', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING'] },
+        { label: 'Employees', subTab: 'DIRECTORY', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Leave Sanctions', subTab: 'LEAVE' },
+        { label: 'Payroll & OT', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Shift Rules', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Face Terminal', subTab: 'TERMINAL' },
+        { label: 'Face Lab', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
+      ]
+    },
+    {
       id: 'user_management',
       label: 'Users & Access',
       icon: Users,
@@ -802,22 +818,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Delivery Challans', subTab: 'DELIVERY_CHALLAN' },
         { label: 'PDI Clearance', subTab: 'PDI_CLEARED' },
         { label: 'PO Reconciliation', subTab: 'PO_RECON' }
-      ]
-    },
-    {
-      id: 'hr_leave',
-      label: 'HR & Admin',
-      icon: UserCheck,
-      badge: 'Draft',
-      defaultSubTab: 'TERMINAL',
-      subItems: [
-        { label: 'Face Terminal', subTab: 'TERMINAL' },
-        { label: 'Attendance Register', subTab: 'REGISTER', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING'] },
-        { label: 'Employee Master', subTab: 'DIRECTORY', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Leave Sanctions', subTab: 'LEAVE', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR', 'DEPT_INCHARGE', 'PRODUCTION', 'STORES', 'QA_QC', 'MANAGER_QA', 'IQC_INSPECTOR', 'FPA_IPQC_INSPECTOR', 'OQC_PDI_INSPECTOR', 'BILLING', 'SECURITY', 'OPERATOR'] },
-        { label: 'Recognition Lab', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Payroll & OT', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Shift Rules', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
       ]
     },
     {

@@ -1,29 +1,33 @@
-import React, { useState } from 'react';
-import { 
-  Users, 
-  UserPlus, 
-  Search, 
-  ScanFace, 
-  CheckCircle2, 
-  AlertCircle, 
-  Briefcase, 
-  Building2, 
-  Clock, 
-  Phone, 
-  Mail, 
-  Plus, 
-  X,
+import React, { useState, useMemo } from 'react';
+import {
+  UserPlus,
+  Search,
+  CheckCircle2,
+  AlertCircle,
   Camera,
   Trash2,
   Edit2,
-  DollarSign,
-  CreditCard
+  CreditCard,
+  Eye,
+  X,
+  Plus,
+  Download,
 } from 'lucide-react';
-import { Employee } from '../../types/hrAttendanceTypes';
+import {
+  AttendanceRecord,
+  Employee,
+  HrStaffProfileSummary,
+} from '../../types/hrAttendanceTypes';
 import { generateEmployeeIdCardPDF } from '../../services/employeeIdCardPdfService';
+import { resolveLocationIdForPlant } from '../../services/geofenceService';
+import { PaintkingDatePicker } from '../../components/PaintkingDatePicker';
+import { formatDateDDMMYYYY } from '../../utils/pdfStandardHeader';
 
 interface HREmployeeDirectoryProps {
   employees: Employee[];
+  attendanceRecords?: AttendanceRecord[];
+  portalStaff?: HrStaffProfileSummary[];
+  activePlant?: string;
   onAddEmployee: (emp: Omit<Employee, 'id' | 'faceEnrolled' | 'faceDescriptors' | 'status'>) => void;
   onUpdateEmployee?: (emp: Employee) => void;
   onDeleteEmployee?: (empId: string) => void;
@@ -31,8 +35,40 @@ interface HREmployeeDirectoryProps {
   onDeleteFaceBiometrics?: (empId: string) => void;
 }
 
+const DEPARTMENTS: Employee['department'][] = [
+  'Liquid Coating',
+  'Hydrographics',
+  'UV Digital',
+  'Injection Moulding',
+  'Quality Assurance',
+  'Administration',
+  'HR',
+  'Maintenance',
+];
+
+const SHIFTS: Employee['shift'][] = [
+  'General (09:00 - 18:00)',
+  'Morning Shift A (06:00 - 14:30)',
+  'Evening Shift B (14:00 - 22:30)',
+  'Night Shift C (22:00 - 06:30)',
+];
+
+const PLANTS = ['Haridwar', 'Mumbai', 'Vapi', 'Vasai'];
+
+function inferDepartmentFromRole(role: string): Employee['department'] {
+  if (role === 'HR') return 'HR';
+  if (role.includes('QA') || role.includes('QC') || role.includes('INSPECTOR')) return 'Quality Assurance';
+  if (role === 'DIRECTOR' || role === 'PLANT_HEAD' || role === 'BILLING' || role === 'SECURITY' || role === 'STORES') {
+    return 'Administration';
+  }
+  return 'Liquid Coating';
+}
+
 export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
   employees,
+  attendanceRecords = [],
+  portalStaff = [],
+  activePlant = 'ALL',
   onAddEmployee,
   onUpdateEmployee,
   onDeleteEmployee,
@@ -43,17 +79,21 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
   const [departmentFilter, setDepartmentFilter] = useState<string>('ALL');
   const [enrollFilter, setEnrollFilter] = useState<'ALL' | 'ENROLLED' | 'PENDING'>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [viewingEmployee, setViewingEmployee] = useState<Employee | null>(null);
 
-  // Form State for Adding/Editing Employee
   const [name, setName] = useState('');
   const [designation, setDesignation] = useState('');
   const [department, setDepartment] = useState<Employee['department']>('Liquid Coating');
   const [shift, setShift] = useState<Employee['shift']>('General (09:00 - 18:00)');
+  const [plant, setPlant] = useState<string>(activePlant === 'ALL' ? 'Haridwar' : activePlant);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [dailyRate, setDailyRate] = useState<number>(750);
   const [isOtEligible, setIsOtEligible] = useState<boolean>(true);
+  const [status, setStatus] = useState<Employee['status']>('ACTIVE');
+  const [portalUserId, setPortalUserId] = useState<string>('');
   const [joinDate, setJoinDate] = useState(() => new Date().toISOString().split('T')[0]);
 
   const openAddModal = () => {
@@ -62,10 +102,13 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setDesignation('');
     setDepartment('Liquid Coating');
     setShift('General (09:00 - 18:00)');
+    setPlant(activePlant === 'ALL' ? 'Haridwar' : activePlant);
     setPhone('');
     setEmail('');
     setDailyRate(750);
     setIsOtEligible(true);
+    setStatus('ACTIVE');
+    setPortalUserId('');
     setJoinDate(new Date().toISOString().split('T')[0]);
     setIsModalOpen(true);
   };
@@ -76,289 +119,356 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setDesignation(emp.designation);
     setDepartment(emp.department);
     setShift(emp.shift);
+    setPlant(emp.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant));
     setPhone(emp.phone);
     setEmail(emp.email);
     setDailyRate(emp.dailyRate || 750);
     setIsOtEligible(emp.isOtEligible !== false);
+    setStatus(emp.status || 'ACTIVE');
+    setPortalUserId(emp.portalUserId || '');
     setJoinDate(emp.joinDate || new Date().toISOString().split('T')[0]);
     setIsModalOpen(true);
   };
 
-  const filteredEmployees = (employees || []).filter((emp) => {
-    if (!emp || !emp.id) return false;
-    const matchesSearch =
-      (emp.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (emp.id || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (emp.designation || '').toLowerCase().includes(searchTerm.toLowerCase());
+  const filteredEmployees = useMemo(() => {
+    const q = searchTerm.toLowerCase().trim();
+    return (employees || []).filter(emp => {
+      if (!emp || !emp.id) return false;
+      const matchesSearch =
+        !q ||
+        (emp.name || '').toLowerCase().includes(q) ||
+        (emp.id || '').toLowerCase().includes(q) ||
+        (emp.designation || '').toLowerCase().includes(q) ||
+        (emp.email || '').toLowerCase().includes(q);
+      const matchesDept = departmentFilter === 'ALL' || emp.department === departmentFilter;
+      const matchesEnroll =
+        enrollFilter === 'ALL' ||
+        (enrollFilter === 'ENROLLED' && emp.faceEnrolled) ||
+        (enrollFilter === 'PENDING' && !emp.faceEnrolled);
+      return matchesSearch && matchesDept && matchesEnroll;
+    });
+  }, [employees, searchTerm, departmentFilter, enrollFilter]);
 
-    const matchesDept = departmentFilter === 'ALL' || emp.department === departmentFilter;
-    const matchesEnroll =
-      enrollFilter === 'ALL' ||
-      (enrollFilter === 'ENROLLED' && emp.faceEnrolled) ||
-      (enrollFilter === 'PENDING' && !emp.faceEnrolled);
+  const unlinkedPortalStaff = useMemo(() => {
+    const linkedPortalIds = new Set(employees.map(e => e.portalUserId).filter(Boolean));
+    const empEmails = new Set(employees.map(e => (e.email || '').toLowerCase()).filter(Boolean));
+    return portalStaff.filter(
+      s => s.isActive && !linkedPortalIds.has(s.id) && !empEmails.has(s.email.toLowerCase())
+    );
+  }, [employees, portalStaff]);
 
-    return matchesSearch && matchesDept && matchesEnroll;
-  });
+  const handleImportPortalUser = (staff: HrStaffProfileSummary) => {
+    const unit = staff.plant === 'ALL' ? (activePlant === 'ALL' ? 'Haridwar' : activePlant) : staff.plant;
+    onAddEmployee({
+      name: staff.fullName,
+      designation: staff.roleTitle || staff.role,
+      department: inferDepartmentFromRole(staff.role),
+      shift: 'General (09:00 - 18:00)',
+      phone: '',
+      email: staff.email,
+      joinDate: new Date().toISOString().split('T')[0],
+      dailyRate: 850,
+      isOtEligible: true,
+      plant: unit,
+      locationId: resolveLocationIdForPlant(unit),
+      portalUserId: staff.id,
+      avatarUrl: staff.avatarUrl,
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
 
+    const payload = {
+      name: name.trim(),
+      designation: designation.trim() || 'Production Operator',
+      department,
+      shift,
+      plant,
+      locationId: resolveLocationIdForPlant(plant),
+      phone: phone.trim() || '+91 98000 00000',
+      email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '')}@paintking.in`,
+      dailyRate: Number(dailyRate) || 750,
+      isOtEligible,
+      joinDate,
+      portalUserId: portalUserId || undefined,
+    };
+
     if (editingEmployee && onUpdateEmployee) {
       onUpdateEmployee({
         ...editingEmployee,
-        name: name.trim(),
-        designation: designation.trim() || 'Production Operator',
-        department,
-        shift,
-        phone: phone.trim() || '+91 98000 00000',
-        email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '')}@paintking.in`,
-        dailyRate: Number(dailyRate) || 750,
-        isOtEligible,
-        joinDate,
+        ...payload,
+        status,
       });
     } else {
-      onAddEmployee({
-        name: name.trim(),
-        designation: designation.trim() || 'Production Operator',
-        department,
-        shift,
-        phone: phone.trim() || '+91 98000 00000',
-        email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '')}@paintking.in`,
-        dailyRate: Number(dailyRate) || 750,
-        isOtEligible,
-        joinDate,
-      });
+      onAddEmployee(payload);
     }
 
-    // Reset & close
     setIsModalOpen(false);
     setEditingEmployee(null);
   };
 
-  const totalEnrolled = employees.filter((e) => e.faceEnrolled).length;
+  const totalEnrolled = employees.filter(e => e.faceEnrolled).length;
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner & Metrics */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-[24px] border border-[#ececec] shadow-2xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#c09748]">
-              PK-OS Human Resources
-            </span>
-            <span className="text-xs px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] font-semibold border border-[#f4e5be]">
-              Master Roster
+    <div className="space-y-3">
+      {/* Compact Header & Toolbar */}
+      <div className="bg-white p-3 sm:p-4 rounded-[20px] border border-[#ececec] shadow-2xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm sm:text-base font-serif text-[#17191c]">Employee Master</h2>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+              {employees.length} Staff • {totalEnrolled} Face OK
             </span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-serif text-[#17191c] mt-1">
-            Employee Directory & Biometrics
-          </h2>
-          <p className="text-xs text-[#777b86] mt-0.5">
-            Total Workforce: <strong className="text-[#17191c]">{employees.length}</strong> | Face Enrolled: <strong className="text-[#c09748]">{totalEnrolled}</strong> ({Math.round((totalEnrolled / (employees.length || 1)) * 100)}%)
-          </p>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {unlinkedPortalStaff.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95"
+              >
+                <Download className="w-3.5 h-3.5 text-[#c09748]" />
+                <span>Sync Users ({unlinkedPortalStaff.length})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+            >
+              <UserPlus size={14} />
+              <span>Add Employee</span>
+            </button>
+          </div>
         </div>
 
-        <button
-          onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer active:scale-95 shrink-0"
-        >
-          <UserPlus size={15} className="text-[#c09748]" />
-          <span>Add New Employee</span>
-        </button>
-      </div>
+        {/* Filter Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <div className="sm:col-span-5 relative">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#979799]" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={e => setSearchTerm(e.target.value)}
+              placeholder="Search ID, name, role..."
+              className="w-full h-8 pl-8 pr-3 text-xs bg-[#fafafb] border border-[#ececec] rounded-full text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
+            />
+          </div>
 
-      {/* Filters & Search Toolbar */}
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        <div className="sm:col-span-5 relative">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#979799]" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by Employee ID, Name, or Role..."
-            className="w-full pl-9 pr-4 py-2.5 text-xs bg-white border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] shadow-2xs"
-          />
-        </div>
+          <div className="sm:col-span-4">
+            <select
+              value={departmentFilter}
+              onChange={e => setDepartmentFilter(e.target.value)}
+              className="w-full h-8 px-3 text-xs bg-[#fafafb] border border-[#ececec] rounded-full text-[#17191c] focus:outline-none focus:border-[#c09748] cursor-pointer"
+            >
+              <option value="ALL">All Departments</option>
+              {DEPARTMENTS.map(d => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
 
-        <div className="sm:col-span-4">
-          <select
-            value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="w-full px-3 py-2.5 text-xs bg-white border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] shadow-2xs cursor-pointer"
-          >
-            <option value="ALL">All Departments</option>
-            <option value="Liquid Coating">Liquid Spray Painting</option>
-            <option value="Hydrographics">Hydrographics (3D Dipping)</option>
-            <option value="UV Digital">UV Digital Flatbed</option>
-            <option value="Injection Moulding">Injection Moulding</option>
-            <option value="Quality Assurance">Quality Assurance (QA)</option>
-            <option value="Administration">Administration</option>
-            <option value="HR">Human Resources</option>
-            <option value="Maintenance">Maintenance & Tooling</option>
-          </select>
-        </div>
-
-        <div className="sm:col-span-3 flex gap-1 p-1 bg-[#fafafb] border border-[#ececec] rounded-[16px]">
-          <button
-            onClick={() => setEnrollFilter('ALL')}
-            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-[12px] transition cursor-pointer ${
-              enrollFilter === 'ALL' ? 'bg-white text-[#17191c] shadow-2xs' : 'text-[#777b86] hover:text-[#17191c]'
-            }`}
-          >
-            All
-          </button>
-          <button
-            onClick={() => setEnrollFilter('ENROLLED')}
-            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-[12px] transition cursor-pointer ${
-              enrollFilter === 'ENROLLED' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]' : 'text-[#777b86] hover:text-[#17191c]'
-            }`}
-          >
-            Enrolled
-          </button>
-          <button
-            onClick={() => setEnrollFilter('PENDING')}
-            className={`flex-1 py-1.5 text-[11px] font-semibold rounded-[12px] transition cursor-pointer ${
-              enrollFilter === 'PENDING' ? 'bg-[#fff1f2] text-[#9f1239] border border-[#fecdd3]' : 'text-[#777b86] hover:text-[#17191c]'
-            }`}
-          >
-            Pending
-          </button>
+          <div className="sm:col-span-3 flex gap-1 p-0.5 bg-[#fafafb] border border-[#ececec] rounded-full">
+            {(['ALL', 'ENROLLED', 'PENDING'] as const).map(f => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setEnrollFilter(f)}
+                className={`flex-1 h-7 text-[11px] font-semibold rounded-full transition cursor-pointer ${
+                  enrollFilter === f
+                    ? f === 'PENDING'
+                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                      : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                    : 'text-[#777b86] hover:text-[#17191c]'
+                }`}
+              >
+                {f === 'ALL' ? 'All' : f === 'ENROLLED' ? 'Face OK' : 'Pending'}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Employee Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredEmployees.map((emp) => (
-          <div
-            key={emp.id}
-            className="p-5 bg-white rounded-[24px] border border-[#ececec] shadow-2xs hover:border-[#c09748]/50 transition-all flex flex-col justify-between"
-          >
-            <div>
-              {/* Card Header: Avatar & Status */}
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="h-12 w-12 rounded-full overflow-hidden bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
-                    {emp.avatarUrl ? (
-                      <img src={emp.avatarUrl} alt={emp.name} className="h-full w-full object-cover" />
+      {/* Desktop 4-Column Table */}
+      <div className="hidden md:block bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-[#f2f2f3] border-b border-[#dcdfe4] text-[11px] font-semibold text-[#17191c] uppercase tracking-wider">
+              <th className="py-2.5 px-3.5">Employee &amp; ID</th>
+              <th className="py-2.5 px-3">Dept &amp; Shift</th>
+              <th className="py-2.5 px-3">Rate &amp; Biometric</th>
+              <th className="py-2.5 px-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#ececec] text-xs">
+            {filteredEmployees.map(emp => (
+              <tr key={emp.id} className="hover:bg-[#fafafb] transition-colors">
+                <td className="py-2.5 px-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-8 w-8 rounded-full overflow-hidden bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
+                      {emp.avatarUrl ? (
+                        <img src={emp.avatarUrl} alt={emp.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <span className="text-[11px] font-bold text-[#8a6521]">
+                          {emp.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#17191c] truncate">{emp.name}</div>
+                      <div className="text-[10.5px] font-mono text-[#777b86]">
+                        {emp.id} • {emp.plant || 'Haridwar'}
+                      </div>
+                    </div>
+                  </div>
+                </td>
+
+                <td className="py-2.5 px-3">
+                  <div className="font-medium text-[#17191c]">{emp.department}</div>
+                  <div className="text-[10.5px] text-[#777b86] truncate max-w-[200px]">
+                    {emp.designation} • {emp.shift.split('(')[0].trim()}
+                  </div>
+                </td>
+
+                <td className="py-2.5 px-3">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-bold text-[#17191c]">
+                      ₹{emp.dailyRate || 750}/d
+                    </span>
+                    {emp.faceEnrolled ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                        <CheckCircle2 size={11} />
+                        <span>Face OK</span>
+                      </span>
                     ) : (
-                      <span className="text-base font-bold text-[#8a6521]">
-                        {emp.name.split(' ').map((n) => n[0]).join('')}
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                        <AlertCircle size={11} />
+                        <span>Pending</span>
                       </span>
                     )}
                   </div>
-                  <div>
-                    <span className="text-[10px] font-mono font-semibold text-[#c09748] tracking-wider uppercase block">
-                      {emp.id}
-                    </span>
-                    <h3 className="text-sm font-semibold text-[#17191c] leading-tight mt-0.5">
-                      {emp.name}
-                    </h3>
-                    <p className="text-[11px] text-[#777b86] flex items-center gap-1 mt-0.5">
-                      <Briefcase size={12} className="text-[#979799]" />
-                      <span>{emp.designation}</span>
-                    </p>
+                </td>
+
+                <td className="py-2.5 px-3.5 text-right">
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setViewingEmployee(emp)}
+                      className="h-7 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      title="View Profile"
+                    >
+                      <Eye size={12} />
+                      <span>Profile</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => generateEmployeeIdCardPDF(emp)}
+                      className="h-7 w-7 rounded-full text-[#8a6521] hover:bg-[#faf3e0] border border-[#f4e5be] inline-flex items-center justify-center cursor-pointer"
+                      title="Download ID Card PDF"
+                    >
+                      <CreditCard size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenFaceEnroll(emp)}
+                      className={`h-7 px-2.5 rounded-full text-[11px] font-semibold border inline-flex items-center gap-1 cursor-pointer ${
+                        emp.faceEnrolled
+                          ? 'bg-white hover:bg-[#fafafb] text-[#17191c] border-[#dcdfe4]'
+                          : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
+                      }`}
+                      title="Enroll / Re-scan Face"
+                    >
+                      <Camera size={12} />
+                      <span>{emp.faceEnrolled ? 'Re-Scan' : 'Enroll'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(emp)}
+                      className="h-7 w-7 rounded-full text-[#777b86] hover:text-[#17191c] hover:bg-[#f2f2f3] border border-[#dcdfe4] inline-flex items-center justify-center cursor-pointer"
+                      title="Edit Profile"
+                    >
+                      <Edit2 size={12} />
+                    </button>
                   </div>
-                </div>
+                </td>
+              </tr>
+            ))}
 
-                {emp.faceEnrolled ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
-                    <CheckCircle2 size={12} />
-                    <span>Enrolled</span>
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#fef2f2] text-[#991b1b] border border-[#fee2e2] shrink-0">
-                    <AlertCircle size={12} />
-                    <span>Pending</span>
-                  </span>
-                )}
-              </div>
+            {filteredEmployees.length === 0 && (
+              <tr>
+                <td colSpan={4} className="py-10 text-center text-xs text-[#777b86]">
+                  No employees found. Click <strong>Add Employee</strong> or <strong>Sync Users</strong>.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
 
-              {/* Meta details */}
-              <div className="mt-4 pt-3 border-t border-[#f2f2f3] space-y-1.5 text-[11px] text-[#777b86]">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Building2 size={12} className="text-[#979799]" />
-                    <span>Department:</span>
-                  </span>
-                  <strong className="text-[#17191c] font-medium">{emp.department}</strong>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Clock size={12} className="text-[#979799]" />
-                    <span>Shift:</span>
-                  </span>
-                  <span className="text-[#17191c] font-medium truncate max-w-[170px]" title={emp.shift}>
-                    {emp.shift}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Phone size={12} className="text-[#979799]" />
-                    <span>Phone:</span>
-                  </span>
-                  <span className="text-[#17191c]">{emp.phone}</span>
-                </div>
-
-                <div className="flex items-center justify-between pt-1 border-t border-[#f2f2f3]">
-                  <span className="flex items-center gap-1.5 text-[#c09748] font-semibold">
-                    <DollarSign size={12} />
-                    <span>Wage Rate:</span>
-                  </span>
-                  <span className="text-[#17191c] font-bold">₹ {emp.dailyRate || 750} / day</span>
+      {/* Mobile 3-Row Cards (<768px) */}
+      <div className="md:hidden space-y-2">
+        {filteredEmployees.map(emp => (
+          <div
+            key={emp.id}
+            className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-[#17191c] truncate">{emp.name}</div>
+                <div className="text-[10.5px] font-mono text-[#777b86]">
+                  {emp.id} • {emp.plant || 'Haridwar'}
                 </div>
               </div>
+              {emp.faceEnrolled ? (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shrink-0">
+                  Face OK
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                  Pending
+                </span>
+              )}
             </div>
 
-            {/* Action Bar */}
-            <div className="mt-4 pt-3 border-t border-[#f2f2f3] flex items-center justify-between gap-2">
-              <span className="text-[10px] text-[#979799]">
-                Joined: {emp.joinDate}
-              </span>
+            <div className="flex items-center justify-between text-[11px] text-[#777b86]">
+              <span>{emp.department} • {emp.designation}</span>
+              <span className="font-mono font-bold text-[#17191c]">₹{emp.dailyRate || 750}/d</span>
+            </div>
 
-              <div className="flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-[#ececec]">
+              <button
+                type="button"
+                onClick={() => setViewingEmployee(emp)}
+                className="h-7 px-2.5 rounded-full bg-white border border-[#dcdfe4] text-[11px] font-semibold text-[#17191c] inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Eye size={12} />
+                <span>Profile</span>
+              </button>
+              <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => generateEmployeeIdCardPDF(emp)}
-                  title="Download Official Plant ID Card (CR80 PDF)"
-                  className="p-1.5 text-[#8a6521] hover:text-[#17191c] hover:bg-[#faf3e0] border border-[#f4e5be] rounded-full transition cursor-pointer"
+                  className="h-7 w-7 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] inline-flex items-center justify-center cursor-pointer"
                 >
-                  <CreditCard size={13} />
+                  <CreditCard size={12} />
                 </button>
-
                 <button
+                  type="button"
                   onClick={() => openEditModal(emp)}
-                  title="Edit Profile & Salary Rate"
-                  className="p-1.5 text-[#777b86] hover:text-[#17191c] hover:bg-[#f2f2f3] border border-[#dcdfe4] rounded-full transition cursor-pointer"
+                  className="h-7 w-7 rounded-full bg-white border border-[#dcdfe4] text-[#777b86] inline-flex items-center justify-center cursor-pointer"
                 >
-                  <Edit2 size={13} />
+                  <Edit2 size={12} />
                 </button>
-
-                {onDeleteEmployee && (
-                  <button
-                    onClick={() => {
-                      if (window.confirm(`Are you sure you want to permanently delete employee profile ${emp.name} (${emp.id})?`)) {
-                        onDeleteEmployee(emp.id);
-                      }
-                    }}
-                    title="Delete Entire Employee Profile"
-                    className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 border border-rose-200 rounded-full transition cursor-pointer"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-
                 <button
+                  type="button"
                   onClick={() => onOpenFaceEnroll(emp)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border transition cursor-pointer ${
-                    emp.faceEnrolled
-                      ? 'bg-[#fafafb] hover:bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]'
-                      : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] shadow-2xs active:scale-95'
-                  }`}
+                  className="h-7 px-2.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Camera size={13} className={emp.faceEnrolled ? 'text-[#777b86]' : 'text-[#c09748]'} />
-                  <span>{emp.faceEnrolled ? 'Re-Scan Face' : 'Enroll Face'}</span>
+                  <Camera size={12} />
+                  <span>{emp.faceEnrolled ? 'Scan' : 'Enroll'}</span>
                 </button>
               </div>
             </div>
@@ -366,191 +476,373 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
         ))}
 
         {filteredEmployees.length === 0 && (
-          <div className="col-span-full p-12 text-center bg-white rounded-[24px] border border-dashed border-[#dcdfe4]">
-            <Users size={32} className="mx-auto text-[#979799] mb-3" />
-            <h3 className="text-sm font-semibold text-[#17191c]">No employees matched your criteria</h3>
-            <p className="text-xs text-[#777b86] mt-1">Try adjusting your search query or department filters.</p>
+          <div className="p-8 text-center bg-white rounded-[18px] border border-dashed border-[#dcdfe4] text-xs text-[#777b86]">
+            No employees found.
           </div>
         )}
       </div>
 
-      {/* ADD / EDIT EMPLOYEE MODAL */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] border border-[#ececec] shadow-xl w-full max-w-lg overflow-hidden animate-in fade-in duration-200">
-            {/* Modal Header */}
-            <div className="p-6 border-b border-[#ececec] flex items-center justify-between bg-[#fafafb]">
-              <div>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#c09748] block">
-                  PaintKing Staff Registry
-                </span>
-                <h3 className="text-lg font-serif text-[#17191c] mt-0.5">
-                  {editingEmployee ? `Edit Profile: ${editingEmployee.name}` : 'Onboard New Employee'}
-                </h3>
+      {/* EMPLOYEE PROFILE DETAILS MODAL */}
+      {viewingEmployee && (
+        <div
+          className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setViewingEmployee(null)}
+        >
+          <div
+            className="bg-white rounded-[24px] border border-[#ececec] shadow-xl w-full max-w-lg overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-10 w-10 rounded-full overflow-hidden bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
+                  {viewingEmployee.avatarUrl ? (
+                    <img src={viewingEmployee.avatarUrl} alt={viewingEmployee.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="font-bold text-sm text-[#8a6521]">{viewingEmployee.name[0]}</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-serif text-[#17191c] truncate">{viewingEmployee.name}</h3>
+                  <p className="text-[11px] font-mono text-[#777b86]">
+                    {viewingEmployee.id} • {viewingEmployee.plant || 'Haridwar'} • {viewingEmployee.status}
+                  </p>
+                </div>
               </div>
               <button
-                onClick={() => setIsModalOpen(false)}
-                className="h-8 w-8 rounded-full flex items-center justify-center bg-white border border-[#ececec] text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                type="button"
+                onClick={() => setViewingEmployee(null)}
+                className="h-8 w-8 rounded-full bg-white border border-[#ececec] flex items-center justify-center text-[#777b86] cursor-pointer"
               >
-                <X size={16} />
+                <X size={14} />
               </button>
             </div>
 
-            {/* Modal Form */}
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <div>
-                <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                  Full Legal Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Ramesh Kumar Verma"
-                  className="w-full px-3.5 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
-                />
+            <div className="p-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Department</span>
+                  <strong className="text-[#17191c]">{viewingEmployee.department}</strong>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Designation</span>
+                  <strong className="text-[#17191c]">{viewingEmployee.designation}</strong>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Shift</span>
+                  <strong className="text-[#17191c]">{viewingEmployee.shift.split('(')[0].trim()}</strong>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Wage &amp; OT</span>
+                  <strong className="text-[#8a6521] font-mono">
+                    ₹{viewingEmployee.dailyRate || 750}/day • {viewingEmployee.isOtEligible !== false ? 'OT On' : 'Fixed'}
+                  </strong>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Phone</span>
+                  <span className="text-[#17191c] font-mono">{viewingEmployee.phone || '-'}</span>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Email / Joined</span>
+                  <span className="text-[#17191c] truncate block">{viewingEmployee.email || '-'}</span>
+                  <span className="text-[10px] font-mono text-[#777b86]">
+                    Joined: {formatDateDDMMYYYY(viewingEmployee.joinDate)}
+                  </span>
+                </div>
               </div>
 
+              <div className="p-2.5 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] flex items-center justify-between">
+                <span className="font-mono text-[11px] text-[#8a6521]">
+                  Punches Logged: <strong>{attendanceRecords.filter(r => r.employeeId === viewingEmployee.id).length}</strong>
+                </span>
+                {viewingEmployee.faceEnrolled && onDeleteFaceBiometrics && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void onDeleteFaceBiometrics(viewingEmployee.id);
+                      setViewingEmployee(null);
+                    }}
+                    className="h-6 px-2.5 rounded-full bg-white text-rose-700 border border-rose-200 text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    Revoke Biometrics
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-3 bg-[#fafafb] border-t border-[#ececec] flex flex-wrap items-center justify-between gap-2">
+              {onDeleteEmployee ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Delete employee ${viewingEmployee.name} (${viewingEmployee.id})?`)) {
+                      onDeleteEmployee(viewingEmployee.id);
+                      setViewingEmployee(null);
+                    }
+                  }}
+                  className="h-8 px-3 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 size={13} />
+                  <span>Delete</span>
+                </button>
+              ) : (
+                <div />
+              )}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const emp = viewingEmployee;
+                    setViewingEmployee(null);
+                    openEditModal(emp);
+                  }}
+                  className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
+                >
+                  Edit Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const emp = viewingEmployee;
+                    setViewingEmployee(null);
+                    onOpenFaceEnroll(emp);
+                  }}
+                  className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer"
+                >
+                  {viewingEmployee.faceEnrolled ? 'Re-Scan Face' : 'Enroll Face'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SYNC PORTAL USERS MODAL */}
+      {showImportModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setShowImportModal(false)}
+        >
+          <div
+            className="bg-white rounded-[24px] border border-[#ececec] shadow-xl w-full max-w-lg overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-serif text-[#17191c]">Sync Portal Accounts</h3>
+                <p className="text-[11px] text-[#777b86]">
+                  Create live HR Employee profiles from registered Supabase staff accounts
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="h-8 w-8 rounded-full bg-white border border-[#ececec] flex items-center justify-center text-[#777b86] cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <div className="p-4 max-h-80 overflow-y-auto space-y-2">
+              {unlinkedPortalStaff.length === 0 ? (
+                <div className="p-4 text-center text-xs text-[#777b86]">All portal accounts are already synced.</div>
+              ) : (
+                unlinkedPortalStaff.map(st => (
+                  <div
+                    key={st.id}
+                    className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#17191c] truncate">{st.fullName}</div>
+                      <div className="text-[10.5px] font-mono text-[#777b86] truncate">
+                        {st.email} • {st.roleTitle} • {st.plant}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleImportPortalUser(st)}
+                      className="h-7 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer shrink-0"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD / EDIT EMPLOYEE MODAL */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-[24px] border border-[#ececec] shadow-xl w-full max-w-lg overflow-hidden my-auto">
+            <div className="p-4 border-b border-[#ececec] flex items-center justify-between bg-[#fafafb]">
+              <h3 className="text-base font-serif text-[#17191c]">
+                {editingEmployee ? `Edit: ${editingEmployee.name}` : 'Add Employee'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="h-8 w-8 rounded-full flex items-center justify-center bg-white border border-[#ececec] text-[#777b86] cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Designation / Title *
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    placeholder="e.g. Ramesh Kumar"
+                    className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Designation *</label>
                   <input
                     type="text"
                     required
                     value={designation}
-                    onChange={(e) => setDesignation(e.target.value)}
+                    onChange={e => setDesignation(e.target.value)}
                     placeholder="e.g. Sr. Spray Painter"
-                    className="w-full px-3.5 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
+                    className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
                   />
                 </div>
+              </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Department *
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Department *</label>
                   <select
                     value={department}
-                    onChange={(e) => setDepartment(e.target.value as Employee['department'])}
-                    className="w-full px-3 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white cursor-pointer"
+                    onChange={e => setDepartment(e.target.value as Employee['department'])}
+                    className="w-full px-2.5 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
                   >
-                    <option value="Liquid Coating">Liquid Coating</option>
-                    <option value="Hydrographics">Hydrographics (3D Dipping)</option>
-                    <option value="UV Digital">UV Digital Flatbed</option>
-                    <option value="Injection Moulding">Injection Moulding</option>
-                    <option value="Quality Assurance">Quality Assurance (QA)</option>
-                    <option value="Administration">Administration</option>
-                    <option value="HR">Human Resources</option>
-                    <option value="Maintenance">Maintenance</option>
+                    {DEPARTMENTS.map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Unit / Plant *</label>
+                  <select
+                    value={plant}
+                    onChange={e => setPlant(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                  >
+                    {PLANTS.map(p => (
+                      <option key={p} value={p}>{p}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Join Date *</label>
+                  <PaintkingDatePicker
+                    value={joinDate}
+                    onChange={setJoinDate}
+                    placeholder="DD-MM-YYYY"
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Assigned Shift *
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Assigned Shift</label>
                   <select
                     value={shift}
-                    onChange={(e) => setShift(e.target.value as Employee['shift'])}
-                    className="w-full px-3 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white cursor-pointer"
+                    onChange={e => setShift(e.target.value as Employee['shift'])}
+                    className="w-full px-2.5 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
                   >
-                    <option value="General (09:00 - 18:00)">General (09:00 - 18:00)</option>
-                    <option value="Morning Shift A (06:00 - 14:30)">Morning Shift A (06:00 - 14:30)</option>
-                    <option value="Evening Shift B (14:00 - 22:30)">Evening Shift B (14:00 - 22:30)</option>
-                    <option value="Night Shift C (22:00 - 06:30)">Night Shift C (22:00 - 06:30)</option>
+                    {SHIFTS.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
                   </select>
                 </div>
-
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Date of Joining *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={joinDate}
-                    onChange={(e) => setJoinDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Contact Phone
-                  </label>
-                  <input
-                    type="text"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 95945 91313"
-                    className="w-full px-3.5 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Daily Wage Rate (₹ / Day) *
-                  </label>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Daily Rate (₹) *</label>
                   <input
                     type="number"
                     min="100"
                     step="50"
                     value={dailyRate}
-                    onChange={(e) => setDailyRate(Number(e.target.value))}
-                    placeholder="750"
-                    className="w-full px-3.5 py-2.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] font-semibold focus:outline-none focus:border-[#c09748] focus:bg-white"
+                    onChange={e => setDailyRate(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] font-mono font-bold focus:outline-none focus:border-[#c09748]"
                   />
-                  <span className="text-[10px] text-[#979799]">Base pay for 8-hour shift</span>
                 </div>
               </div>
 
-              {/* OVERTIME (OT) ELIGIBILITY TOGGLE */}
-              <div className="p-3.5 rounded-[18px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-[#17191c]">Overtime (OT) Eligible</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                      {isOtEligible ? 'Enabled (Default)' : 'Disabled'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#777b86] mt-0.5">
-                    {isOtEligible
-                      ? `Extra hours calculated proportionately (₹${Math.round(dailyRate / 8)}/hr based on ₹${dailyRate}/8h)`
-                      : 'Fixed pay only, extra hours will not generate OT earnings'}
-                  </p>
-                </div>
-
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Phone</label>
                   <input
-                    type="checkbox"
-                    checked={isOtEligible}
-                    onChange={(e) => setIsOtEligible(e.target.checked)}
-                    className="sr-only peer"
+                    type="text"
+                    value={phone}
+                    onChange={e => setPhone(e.target.value)}
+                    placeholder="+91 95945 91313"
+                    className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
                   />
-                  <div className="w-11 h-6 bg-[#dcdfe4] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#ececec] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#c09748]" />
-                </label>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    placeholder="staff@paintking.in"
+                    className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                  />
+                </div>
               </div>
 
-              <div className="pt-4 border-t border-[#ececec] flex items-center justify-end gap-2.5">
+              {editingEmployee && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Status</label>
+                  <select
+                    value={status}
+                    onChange={e => setStatus(e.target.value as Employee['status'])}
+                    className="w-full px-2.5 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c]"
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="ON_LEAVE">ON_LEAVE</option>
+                    <option value="INACTIVE">INACTIVE</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
+                <div>
+                  <span className="font-semibold text-[#17191c]">Overtime (OT) Eligible</span>
+                  <span className="text-[10.5px] text-[#777b86] block font-mono">
+                    {isOtEligible ? `₹${Math.round(dailyRate / 8)}/hr` : 'Fixed daily rate'}
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={isOtEligible}
+                  onChange={e => setIsOtEligible(e.target.checked)}
+                  className="h-4 w-4 accent-[#c09748] cursor-pointer"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-[#ececec] flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                  className="h-8 px-3.5 rounded-full bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer active:scale-95 flex items-center gap-1.5"
+                  className="h-8 px-4 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
                 >
-                  <Plus size={14} className="text-[#c09748]" />
-                  <span>{editingEmployee ? 'Update Profile & Salary' : 'Register Employee'}</span>
+                  <Plus size={13} />
+                  <span>{editingEmployee ? 'Save Changes' : 'Register Employee'}</span>
                 </button>
               </div>
             </form>

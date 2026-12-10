@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation } from '../types/portalTypes';
+import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation, HRLeaveRecord } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
@@ -6899,5 +6899,128 @@ export const downloadStandardBillingInfoSlipPdf = (params: BillingInfoSlipParams
 
   const safeCustomer = (uniqueParties[0] || 'Party').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 24);
   doc.save(`PaintKing_Billing_Info_Slip_${safeCustomer}_${docRefNo}.pdf`);
+};
+
+/**
+ * Official PaintKing HR Leave Application & 3-Tier Sanction Slip (PK-HR-LV-01)
+ */
+export const downloadStandardHRLeavePdf = (leave: HRLeaveRecord): void => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  let y = drawStandardPdfHeader(doc, {
+    docTitle: 'LEAVE APPLICATION',
+    docNumber: leave.id,
+    date: leave.employeeSignatureDate,
+  });
+
+  // Document Title Strip (Light grey header per universal standard)
+  doc.setFillColor(242, 242, 243);
+  doc.setDrawColor(...TABLE_BORDER_COLOR);
+  doc.setLineWidth(TABLE_LINE_WIDTH);
+  doc.rect(14, y, 182, 9, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text(`LEAVE APPLICATION & SANCTION RECORD (${leave.docNo || 'PK-HR-LV-01'})`, 18, y + 6);
+  doc.setFontSize(8);
+  doc.setTextColor(138, 101, 33);
+  doc.text(`STATUS: ${leave.finalStatus.toUpperCase()}`, 192, y + 6, { align: 'right' });
+  y += 13;
+
+  // Details Table
+  const rows: Array<[string, string]> = [
+    ['Application Ref / Date', `${leave.id}   •   Applied on ${formatDateDDMMYYYY(leave.employeeSignatureDate)}`],
+    ['Employee Name & ID', `${leave.employeeName} (${leave.employeeId})`],
+    ["Father's Name", leave.fatherName || '-'],
+    ['Department & Designation', `${leave.department}  •  ${leave.designation}`],
+    ['Leave Duration', `${formatDateDDMMYYYY(leave.leaveFromDate)}  to  ${formatDateDDMMYYYY(leave.leaveToDate)}  (${leave.totalDays} Days)`],
+    ['Reason for Leave', leave.reasonForLeave || '-'],
+    ['Current Address', leave.currentAddress || '-'],
+    ['Permanent Address', leave.permanentAddress || '-'],
+  ];
+
+  doc.setDrawColor(...TABLE_BORDER_COLOR);
+  doc.setLineWidth(TABLE_LINE_WIDTH);
+
+  rows.forEach(([label, val], idx) => {
+    const valLines = doc.splitTextToSize(val, 122) as string[];
+    const rowH = Math.max(8, valLines.length * 4.5 + 3.5);
+    doc.setFillColor(idx % 2 === 1 ? 250 : 255, idx % 2 === 1 ? 250 : 255, idx % 2 === 1 ? 251 : 255);
+    doc.rect(14, y, 182, rowH, 'FD');
+    doc.line(66, y, 66, y + rowH);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 105, 115);
+    doc.text(label, 17, y + 5.2);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(23, 25, 28);
+    doc.text(valLines, 69, y + 5.2);
+    y += rowH;
+  });
+
+  y += 8;
+
+  // 3-Tier Sanction Chain Table
+  doc.setFillColor(242, 242, 243);
+  doc.rect(14, y, 182, 7.5, 'FD');
+  doc.line(74.6, y, 74.6, y + 7.5);
+  doc.line(135.3, y, 135.3, y + 7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(23, 25, 28);
+  doc.text('1. DEPT INCHARGE', 44.3, y + 5, { align: 'center' });
+  doc.text('2. HR ADMINISTRATION', 105, y + 5, { align: 'center' });
+  doc.text('3. MD / PLANT HEAD SANCTION', 165.6, y + 5, { align: 'center' });
+  y += 7.5;
+
+  doc.setFillColor(255, 255, 255);
+  doc.rect(14, y, 182, 24, 'FD');
+  doc.line(74.6, y, 74.6, y + 24);
+  doc.line(135.3, y, 135.3, y + 24);
+
+  const stages = [
+    {
+      x: 44.3,
+      name: leave.deptInchargeName || 'Pending',
+      status: leave.deptInchargeStatus,
+      date: leave.deptInchargeSignDate || '',
+    },
+    {
+      x: 105,
+      name: leave.hrName || 'Pending',
+      status: leave.hrStatus,
+      date: leave.hrSignDate || '',
+    },
+    {
+      x: 165.6,
+      name: leave.mdName || 'Pending',
+      status: leave.mdStatus,
+      date: leave.mdSignDate || '',
+    },
+  ];
+
+  stages.forEach(st => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(23, 25, 28);
+    doc.text(st.name, st.x, y + 8, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(138, 101, 33);
+    doc.text(st.status.toUpperCase(), st.x, y + 14.5, { align: 'center' });
+
+    if (st.date) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(119, 123, 134);
+      doc.text(st.date.slice(0, 22), st.x, y + 20, { align: 'center' });
+    }
+  });
+
+  drawStandardPdfFooter(doc, 1, 1, 'PAINTKING • HR Administration Leave Sanction Form (PK-HR-LV-01)');
+  doc.save(`PaintKing_Leave_${leave.id}_${leave.employeeName.replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`);
 };
 

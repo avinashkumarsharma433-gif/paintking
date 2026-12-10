@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-10: HR Role Live Supabase Sync, Sidebar & Auth Fix, Leave PDF & Complete PK-OS Redesign (`hrSupabaseService.ts`, `HRSuiteView.tsx`, `HRLeaveView.tsx`, `src/portal/modules/hr/*`, `portalAuth.ts`, `PortalSidebar.tsx`, `supabase_schema.sql`)
+  - Files touched:
+    - `supabase_schema.sql`, `src/portal/types/hrAttendanceTypes.ts`, `src/portal/services/hrSupabaseService.ts`: Upgraded `pk_employees` & `pk_attendance_logs` relational schemas, added `pk_hr_settings` & `is_hr_or_plant_admin()` RLS on `pk_portal_users`, and implemented live Supabase CRUD + Realtime sync (`loadHrEmployeesFromSupabase`, `loadHrAttendanceFromSupabase`, `subscribeHrRealtime`) with automatic localStorage migration and cloud fallback.
+    - `src/portal/utils/portalAuth.ts`, `src/portal/components/PortalSidebar.tsx`, `supabase/functions/push-notify/index.ts` (`MODULE_SUB_OPTIONS.hr_leave`, search `hr_leave:directory`): Promoted `HR & Admin` from `devItems` into main `navItems` so `HR` users get full sidebar access and granular `hr_leave:*` permissions.
+    - `src/portal/views/HRSuiteView.tsx`, `src/portal/modules/hr/HREmployeeDirectory.tsx`, `HRAttendanceRegister.tsx`, `HRPayrollView.tsx`, `HRShiftSettings.tsx`, `HRAttendanceTerminal.tsx`, `src/portal/services/geofenceService.ts`: Connected all HR modules to live Supabase sync, fixed `onUpdateEmployeeRate` persistence key, added Sync Portal Users + Employee Profile + Manual Punch modals, expanded geofences to all 4 plants, standardized `<PaintkingDatePicker />`, and redesigned all tables/cards cleanly (`hidden md:block` / mobile cards).
+    - `src/portal/views/HRLeaveView.tsx`, `src/portal/utils/pdfStandardHeader.ts`, `src/portal/context/PortalStoreContext.tsx` (`downloadStandardHRLeavePdf`, `LEAVE_APPLIED`, `LEAVE_SANCTIONED`): Rewrote Leave Sanctions without dark banners, added 4-column table + mobile cards, official Leave Slip PDF, and wired push notifications on leave submission/sanction.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`23.91s`).
+
 - 2026-12-09: E2E Audit Phase 3 & 4 — Live Cron Verification, Tax Invoice Summary Bar, GRN DatePicker & No-Black Buttons (`pdfStandardHeader.ts`, `CreateGRNModal.tsx`, `QuickInwardModal.tsx`, `StoresView.tsx`)
   - Files touched:
     - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardTaxInvoicePdf`, search `TOTAL INVOICE VALUE`): Replaced dark `#17191c` grand-total bar with standard `[215, 220, 228]` summary bar & charcoal text (`TABLE_BORDER_COLOR`).

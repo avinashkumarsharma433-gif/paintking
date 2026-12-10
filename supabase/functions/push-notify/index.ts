@@ -102,6 +102,15 @@ const MODULE_SUB_MAP: Record<string, Record<string, string>> = {
     oqc_queue: 'packing:oqc_queue',
     fg_labels: 'packing:fg_labels',
   },
+  hr_leave: {
+    REGISTER: 'hr_leave:register',
+    DIRECTORY: 'hr_leave:directory',
+    LEAVE: 'hr_leave:leave',
+    PAYROLL: 'hr_leave:payroll',
+    SHIFTS: 'hr_leave:shifts',
+    TERMINAL: 'hr_leave:terminal',
+    LAB: 'hr_leave:lab',
+  },
 };
 
 function matchesUnit(userPlant: string | null | undefined, targetPlant: string | null | undefined): boolean {

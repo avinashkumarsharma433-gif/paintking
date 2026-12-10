@@ -1,0 +1,481 @@
+import { supabase, fetchRemoteState, persistRemoteState } from '../lib/supabaseClient';
+import {
+  AttendanceRecord,
+  Employee,
+  HrStaffProfileSummary,
+} from '../types/hrAttendanceTypes';
+
+export type HrSyncMode = 'RELATIONAL' | 'CLOUD_STATE' | 'LOCAL';
+
+const HR_EMP_LOCAL_KEY = 'pk_hr_employees';
+const HR_ATT_LOCAL_KEY = 'pk_hr_attendance_records';
+
+function isSchemaMissingError(message?: string, code?: string): boolean {
+  if (!message && !code) return false;
+  const msg = (message || '').toLowerCase();
+  return (
+    code === '42703' ||
+    code === '42P01' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    msg.includes('column') ||
+    msg.includes('relation') ||
+    msg.includes('schema cache')
+  );
+}
+
+function readLocalJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Quota or private mode
+  }
+}
+
+function mapRowToEmployee(row: Record<string, unknown>): Employee {
+  const rawShift = String(row.shift || 'General (09:00 - 18:00)');
+  const validShifts: Employee['shift'][] = [
+    'General (09:00 - 18:00)',
+    'Morning Shift A (06:00 - 14:30)',
+    'Evening Shift B (14:00 - 22:30)',
+    'Night Shift C (22:00 - 06:30)',
+  ];
+  const shift = validShifts.includes(rawShift as Employee['shift'])
+    ? (rawShift as Employee['shift'])
+    : 'General (09:00 - 18:00)';
+
+  const rawDept = String(row.department || 'Liquid Coating');
+  const validDepts: Employee['department'][] = [
+    'Liquid Coating',
+    'Hydrographics',
+    'UV Digital',
+    'Injection Moulding',
+    'Quality Assurance',
+    'Administration',
+    'HR',
+    'Maintenance',
+  ];
+  const department = validDepts.includes(rawDept as Employee['department'])
+    ? (rawDept as Employee['department'])
+    : 'Liquid Coating';
+
+  const rawStatus = String(row.status || (row.is_active === false ? 'INACTIVE' : 'ACTIVE'));
+  const status: Employee['status'] =
+    rawStatus === 'ON_LEAVE' || rawStatus === 'INACTIVE' ? rawStatus : 'ACTIVE';
+
+  const plant = typeof row.plant === 'string' && row.plant.trim() ? row.plant : 'Haridwar';
+
+  return {
+    id: String(row.id || ''),
+    name: String(row.name || ''),
+    designation: String(row.designation || row.role || 'Production Operator'),
+    department,
+    shift,
+    phone: String(row.phone || ''),
+    email: String(row.email || ''),
+    joinDate: String(row.join_date || ''),
+    avatarUrl: typeof row.avatar_url === 'string' ? row.avatar_url : undefined,
+    faceEnrolled: Boolean(row.face_enrolled || (Array.isArray(row.face_descriptors) && row.face_descriptors.length > 0)),
+    faceDescriptors: Array.isArray(row.face_descriptors) ? (row.face_descriptors as number[][]) : undefined,
+    embeddingDimensions: row.embedding_dimensions === 512 ? 512 : 128,
+    wearsGlasses: Boolean(row.wears_glasses),
+    status,
+    dailyRate: row.daily_rate !== null && row.daily_rate !== undefined ? Number(row.daily_rate) : 750,
+    monthlySalary: row.monthly_salary !== null && row.monthly_salary !== undefined ? Number(row.monthly_salary) : undefined,
+    isOtEligible: row.is_ot_eligible !== false,
+    otHourlyRate: row.ot_hourly_rate !== null && row.ot_hourly_rate !== undefined ? Number(row.ot_hourly_rate) : undefined,
+    plant,
+    locationId: plant.toLowerCase().includes('mumbai')
+      ? 'mumbai-hq'
+      : plant.toLowerCase().includes('vapi')
+        ? 'vapi-unit'
+        : plant.toLowerCase().includes('vasai')
+          ? 'vasai-unit'
+          : 'haridwar-unit',
+    portalUserId: typeof row.portal_user_id === 'string' ? row.portal_user_id : undefined,
+  };
+}
+
+function mapEmployeeToRow(emp: Employee): Record<string, unknown> {
+  return {
+    id: emp.id,
+    name: emp.name,
+    role: emp.designation || 'Production Operator',
+    designation: emp.designation || 'Production Operator',
+    department: emp.department,
+    shift: emp.shift,
+    phone: emp.phone || '',
+    email: emp.email || '',
+    join_date: emp.joinDate || '',
+    plant: emp.plant || 'Haridwar',
+    avatar_url: emp.avatarUrl || null,
+    face_enrolled: Boolean(emp.faceEnrolled),
+    face_descriptors: emp.faceDescriptors || null,
+    embedding_dimensions: emp.embeddingDimensions || 128,
+    wears_glasses: Boolean(emp.wearsGlasses),
+    status: emp.status || 'ACTIVE',
+    is_active: emp.status !== 'INACTIVE',
+    daily_rate: emp.dailyRate ?? 750,
+    monthly_salary: emp.monthlySalary ?? null,
+    is_ot_eligible: emp.isOtEligible !== false,
+    ot_hourly_rate: emp.otHourlyRate ?? null,
+    portal_user_id: emp.portalUserId || null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function mapRowToAttendance(row: Record<string, unknown>): AttendanceRecord {
+  const rawStatus = String(row.status || 'PRESENT');
+  const validStatuses: AttendanceRecord['status'][] = [
+    'PRESENT',
+    'LATE',
+    'HALF_DAY',
+    'ABSENT',
+    'ON_LEAVE',
+  ];
+  const status: AttendanceRecord['status'] = validStatuses.includes(rawStatus as AttendanceRecord['status'])
+    ? (rawStatus as AttendanceRecord['status'])
+    : 'PRESENT';
+
+  return {
+    id: String(row.id || ''),
+    employeeId: String(row.employee_id || ''),
+    employeeName: String(row.employee_name || 'Staff'),
+    department: String(row.department || 'Operations'),
+    date: String(row.punch_date || '').slice(0, 10),
+    inTime: typeof row.in_time === 'string' ? row.in_time : undefined,
+    outTime: typeof row.out_time === 'string' ? row.out_time : undefined,
+    inLocation: (row.in_location as AttendanceRecord['inLocation']) || undefined,
+    outLocation: (row.out_location as AttendanceRecord['outLocation']) || undefined,
+    inEvidence: (row.in_evidence as AttendanceRecord['inEvidence']) || undefined,
+    outEvidence: (row.out_evidence as AttendanceRecord['outEvidence']) || undefined,
+    status,
+    shiftName: String(row.shift_name || 'General (09:00 - 18:00)'),
+    totalWorkMinutes: row.total_work_minutes !== null && row.total_work_minutes !== undefined ? Number(row.total_work_minutes) : 0,
+    plant: typeof row.plant === 'string' ? row.plant : undefined,
+    isManualOverride: Boolean(row.is_manual_override),
+    overrideReason: typeof row.override_reason === 'string' ? row.override_reason : undefined,
+    overrideBy: typeof row.override_by === 'string' ? row.override_by : undefined,
+  };
+}
+
+function mapAttendanceToRow(rec: AttendanceRecord): Record<string, unknown> {
+  return {
+    id: rec.id,
+    employee_id: rec.employeeId,
+    employee_name: rec.employeeName,
+    department: rec.department || 'Operations',
+    punch_date: rec.date,
+    type: rec.outTime ? 'OUT' : 'IN',
+    in_time: rec.inTime || null,
+    out_time: rec.outTime || null,
+    status: rec.status || 'PRESENT',
+    shift_name: rec.shiftName || 'General (09:00 - 18:00)',
+    total_work_minutes: rec.totalWorkMinutes ?? 0,
+    in_location: rec.inLocation || null,
+    out_location: rec.outLocation || null,
+    in_evidence: rec.inEvidence || null,
+    out_evidence: rec.outEvidence || null,
+    is_manual_override: Boolean(rec.isManualOverride),
+    override_reason: rec.overrideReason || null,
+    override_by: rec.overrideBy || null,
+    confidence: rec.inEvidence?.similarity ? Number((rec.inEvidence.similarity * 100).toFixed(2)) : null,
+    plant: rec.plant || rec.inLocation?.locationName || 'Haridwar',
+    snapshot_url: rec.inEvidence?.snapshotDataUrl || null,
+  };
+}
+
+export async function loadHrEmployeesFromSupabase(): Promise<{
+  employees: Employee[];
+  mode: HrSyncMode;
+  needsSqlMigration: boolean;
+}> {
+  const localCache = readLocalJson<Employee[]>(HR_EMP_LOCAL_KEY, []).filter(e => Boolean(e && e.id && e.name));
+
+  try {
+    const { data, error } = await supabase
+      .from('pk_employees')
+      .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      const schemaMissing = isSchemaMissingError(error.message, error.code);
+      const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
+      if (Array.isArray(cloudFallback)) {
+        writeLocalJson(HR_EMP_LOCAL_KEY, cloudFallback);
+        return { employees: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: schemaMissing };
+      }
+      return { employees: localCache, mode: 'LOCAL', needsSqlMigration: schemaMissing };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    if (rows.length > 0) {
+      const mapped = rows.map(r => mapRowToEmployee(r as Record<string, unknown>));
+      writeLocalJson(HR_EMP_LOCAL_KEY, mapped);
+      return { employees: mapped, mode: 'RELATIONAL', needsSqlMigration: false };
+    }
+
+    // Migrate legacy cloud state / localStorage employees into relational pk_employees once
+    const legacyCloud = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
+    const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
+    if (seedSource.length > 0) {
+      await supabase.from('pk_employees').upsert(seedSource.map(mapEmployeeToRow), { onConflict: 'id' });
+      writeLocalJson(HR_EMP_LOCAL_KEY, seedSource);
+      return { employees: seedSource, mode: 'RELATIONAL', needsSqlMigration: false };
+    }
+
+    return { employees: [], mode: 'RELATIONAL', needsSqlMigration: false };
+  } catch {
+    return { employees: localCache, mode: 'LOCAL', needsSqlMigration: false };
+  }
+}
+
+export async function saveHrEmployeeToSupabase(
+  emp: Employee,
+  allEmployeesSnapshot: Employee[]
+): Promise<{ mode: HrSyncMode; error?: string }> {
+  writeLocalJson(HR_EMP_LOCAL_KEY, allEmployeesSnapshot);
+  try {
+    const { error } = await supabase
+      .from('pk_employees')
+      .upsert(mapEmployeeToRow(emp), { onConflict: 'id' });
+
+    if (error) {
+      if (isSchemaMissingError(error.message, error.code)) {
+        const res = await persistRemoteState(HR_EMP_LOCAL_KEY, allEmployeesSnapshot, 'HR Suite');
+        return { mode: res.ok ? 'CLOUD_STATE' : 'LOCAL', error: error.message };
+      }
+      return { mode: 'LOCAL', error: error.message };
+    }
+
+    // Keep state backup updated too so offline/state sync never diverges
+    void persistRemoteState(HR_EMP_LOCAL_KEY, allEmployeesSnapshot, 'HR Suite');
+    return { mode: 'RELATIONAL' };
+  } catch (err) {
+    return { mode: 'LOCAL', error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function deleteHrEmployeeFromSupabase(
+  empId: string,
+  remainingEmployees: Employee[],
+  remainingAttendance: AttendanceRecord[]
+): Promise<{ mode: HrSyncMode }> {
+  writeLocalJson(HR_EMP_LOCAL_KEY, remainingEmployees);
+  writeLocalJson(HR_ATT_LOCAL_KEY, remainingAttendance);
+  try {
+    await supabase.from('pk_attendance_logs').delete().eq('employee_id', empId);
+    const { error } = await supabase.from('pk_employees').delete().eq('id', empId);
+    void persistRemoteState(HR_EMP_LOCAL_KEY, remainingEmployees, 'HR Suite');
+    void persistRemoteState(HR_ATT_LOCAL_KEY, remainingAttendance, 'HR Suite');
+    if (error) {
+      return { mode: isSchemaMissingError(error.message, error.code) ? 'CLOUD_STATE' : 'LOCAL' };
+    }
+    return { mode: 'RELATIONAL' };
+  } catch {
+    return { mode: 'LOCAL' };
+  }
+}
+
+export async function loadHrAttendanceFromSupabase(): Promise<{
+  records: AttendanceRecord[];
+  mode: HrSyncMode;
+  needsSqlMigration: boolean;
+}> {
+  const localCache = readLocalJson<AttendanceRecord[]>(HR_ATT_LOCAL_KEY, []).filter(r => Boolean(r && r.id && r.employeeId));
+
+  try {
+    const { data, error } = await supabase
+      .from('pk_attendance_logs')
+      .select('id, employee_id, employee_name, department, punch_date, in_time, out_time, status, shift_name, total_work_minutes, plant, in_location, out_location, in_evidence, out_evidence, is_manual_override, override_reason, override_by')
+      .order('created_at', { ascending: false })
+      .limit(2000);
+
+    if (error) {
+      const schemaMissing = isSchemaMissingError(error.message, error.code);
+      const cloudFallback = await fetchRemoteState<AttendanceRecord[] | null>(HR_ATT_LOCAL_KEY, null);
+      if (Array.isArray(cloudFallback)) {
+        writeLocalJson(HR_ATT_LOCAL_KEY, cloudFallback);
+        return { records: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: schemaMissing };
+      }
+      return { records: localCache, mode: 'LOCAL', needsSqlMigration: schemaMissing };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    if (rows.length > 0) {
+      const mapped = rows.map(r => mapRowToAttendance(r as Record<string, unknown>));
+      writeLocalJson(HR_ATT_LOCAL_KEY, mapped);
+      return { records: mapped, mode: 'RELATIONAL', needsSqlMigration: false };
+    }
+
+    const legacyCloud = await fetchRemoteState<AttendanceRecord[] | null>(HR_ATT_LOCAL_KEY, null);
+    const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
+    if (seedSource.length > 0) {
+      await supabase.from('pk_attendance_logs').upsert(seedSource.map(mapAttendanceToRow), { onConflict: 'id' });
+      writeLocalJson(HR_ATT_LOCAL_KEY, seedSource);
+      return { records: seedSource, mode: 'RELATIONAL', needsSqlMigration: false };
+    }
+
+    return { records: [], mode: 'RELATIONAL', needsSqlMigration: false };
+  } catch {
+    return { records: localCache, mode: 'LOCAL', needsSqlMigration: false };
+  }
+}
+
+export async function saveHrAttendanceToSupabase(
+  record: AttendanceRecord,
+  allRecordsSnapshot: AttendanceRecord[]
+): Promise<{ mode: HrSyncMode }> {
+  writeLocalJson(HR_ATT_LOCAL_KEY, allRecordsSnapshot);
+  try {
+    const { error } = await supabase
+      .from('pk_attendance_logs')
+      .upsert(mapAttendanceToRow(record), { onConflict: 'id' });
+
+    if (error) {
+      if (isSchemaMissingError(error.message, error.code)) {
+        const res = await persistRemoteState(HR_ATT_LOCAL_KEY, allRecordsSnapshot, 'HR Suite');
+        return { mode: res.ok ? 'CLOUD_STATE' : 'LOCAL' };
+      }
+      return { mode: 'LOCAL' };
+    }
+
+    void persistRemoteState(HR_ATT_LOCAL_KEY, allRecordsSnapshot, 'HR Suite');
+    return { mode: 'RELATIONAL' };
+  } catch {
+    return { mode: 'LOCAL' };
+  }
+}
+
+export async function loadHrSettingFromSupabase<T>(
+  settingKey: string,
+  localStorageKey: string,
+  defaultValue: T
+): Promise<T> {
+  const localValue = readLocalJson<T>(localStorageKey, defaultValue);
+  try {
+    const { data, error } = await supabase
+      .from('pk_hr_settings')
+      .select('data')
+      .eq('key', settingKey)
+      .maybeSingle();
+
+    if (!error && data && data.data !== undefined && data.data !== null) {
+      writeLocalJson(localStorageKey, data.data);
+      return data.data as T;
+    }
+
+    const fallbackRemote = await fetchRemoteState<T | null>(`hr_setting_${settingKey}`, null);
+    if (fallbackRemote !== null && fallbackRemote !== undefined) {
+      writeLocalJson(localStorageKey, fallbackRemote);
+      return fallbackRemote;
+    }
+  } catch {
+    // fallback to local cache
+  }
+  return localValue;
+}
+
+export async function saveHrSettingToSupabase<T>(
+  settingKey: string,
+  settingType: string,
+  localStorageKey: string,
+  value: T,
+  plant: string = 'ALL',
+  updatedBy: string = 'HR Admin'
+): Promise<void> {
+  writeLocalJson(localStorageKey, value);
+  try {
+    const { error } = await supabase.from('pk_hr_settings').upsert(
+      {
+        key: settingKey,
+        plant,
+        setting_type: settingType,
+        data: value,
+        updated_at: new Date().toISOString(),
+        updated_by: updatedBy,
+      },
+      { onConflict: 'key' }
+    );
+    if (error) {
+      await persistRemoteState(`hr_setting_${settingKey}`, value, updatedBy);
+    }
+  } catch {
+    await persistRemoteState(`hr_setting_${settingKey}`, value, updatedBy);
+  }
+}
+
+export async function fetchPortalStaffRosterForHr(
+  activePlant?: string
+): Promise<HrStaffProfileSummary[]> {
+  try {
+    const { data, error } = await supabase
+      .from('pk_portal_users')
+      .select('id, email, full_name, role, role_title, plant, is_active, avatar_url')
+      .order('full_name', { ascending: true });
+
+    if (error || !Array.isArray(data)) return [];
+    const list: HrStaffProfileSummary[] = data.map(r => ({
+      id: String(r.id || ''),
+      email: String(r.email || ''),
+      fullName: String(r.full_name || ''),
+      role: String(r.role || 'OPERATOR'),
+      roleTitle: String(r.role_title || 'Plant Staff'),
+      plant: String(r.plant || 'Haridwar'),
+      isActive: Boolean(r.is_active),
+      avatarUrl: typeof r.avatar_url === 'string' ? r.avatar_url : undefined,
+    }));
+
+    if (!activePlant || activePlant === 'ALL') return list;
+    const pLow = activePlant.trim().toLowerCase();
+    return list.filter(
+      u => u.plant === 'ALL' || u.plant.trim().toLowerCase().includes(pLow) || pLow.includes(u.plant.trim().toLowerCase())
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeHrRealtime(handlers: {
+  onEmployeeChange: () => void;
+  onAttendanceChange: () => void;
+  onSettingsChange: (key: string, data: unknown) => void;
+}): () => void {
+  const channel = supabase
+    .channel(`pk-hr-live-${Math.random().toString(36).slice(2, 8)}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'pk_employees' },
+      () => handlers.onEmployeeChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'pk_attendance_logs' },
+      () => handlers.onAttendanceChange()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'pk_hr_settings' },
+      payload => {
+        const rec = (payload.new || null) as Record<string, unknown> | null;
+        if (rec && typeof rec.key === 'string' && 'data' in rec) {
+          handlers.onSettingsChange(rec.key, rec.data);
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}

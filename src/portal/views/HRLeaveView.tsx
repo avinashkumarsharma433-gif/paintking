@@ -1,521 +1,685 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import {
+  Plus,
+  Download,
+  Eye,
+  Trash2,
+  X,
+  CheckCircle2,
+  XCircle,
+} from 'lucide-react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { HRLeaveRecord, getLocalIsoDate } from '../types/portalTypes';
-import { 
-  UserCheck, 
-  Plus, 
-  Printer, 
-  Calendar, 
-  CheckCircle2, 
-  Clock, 
-  XCircle, 
-  FileText, 
-  Building2, 
-  Check, 
-  AlertCircle,
-  Sparkles,
-  Trash2
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { Employee } from '../types/hrAttendanceTypes';
+import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
+import { downloadStandardHRLeavePdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 
-export const HRLeaveView: React.FC = () => {
-  const { hrLeaves, addHRLeave, approveHRLeave, currentUser, activePlant, openSuperAdminDeleteConfirm } = usePortalStore();
+interface HRLeaveViewProps {
+  employees?: Employee[];
+}
 
-  const safeLeaves: HRLeaveRecord[] = Array.isArray(hrLeaves)
-    ? hrLeaves.filter((l): l is HRLeaveRecord => Boolean(l && l.id))
-    : [];
+export const HRLeaveView: React.FC<HRLeaveViewProps> = ({ employees = [] }) => {
+  const { hrLeaves, addHRLeave, approveHRLeave, currentUser, openSuperAdminDeleteConfirm } = usePortalStore();
 
-  const [selectedLeaveId, setSelectedLeaveId] = useState<string>(
-    safeLeaves[0]?.id || ''
+  const safeLeaves: HRLeaveRecord[] = useMemo(
+    () => (Array.isArray(hrLeaves) ? hrLeaves.filter((l): l is HRLeaveRecord => Boolean(l && l.id)) : []),
+    [hrLeaves]
   );
-  const [showApplyModal, setShowApplyModal] = useState<boolean>(false);
-  const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
 
-  const selectedLeave = safeLeaves.find(l => l && l.id === selectedLeaveId) || safeLeaves[0] || null;
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'SANCTIONED' | 'REJECTED'>('ALL');
+  const [viewingLeaveId, setViewingLeaveId] = useState<string | null>(null);
+  const [showApplyModal, setShowApplyModal] = useState(false);
+
+  // Apply Form State
+  const [selectedEmpId, setSelectedEmpId] = useState('');
+  const [empName, setEmpName] = useState(currentUser.name);
+  const [empCode, setEmpCode] = useState('PK-EMP-0101');
+  const [fatherName, setFatherName] = useState('');
+  const [dept, setDept] = useState('Liquid Coating');
+  const [designation, setDesignation] = useState(currentUser.roleTitle || 'Staff');
+  const [currAddr, setCurrAddr] = useState('');
+  const [permAddr, setPermAddr] = useState('');
+  const [fromDate, setFromDate] = useState(() => getLocalIsoDate());
+  const [toDate, setToDate] = useState(() => getLocalIsoDate());
+  const [totalDays, setTotalDays] = useState(1);
+  const [reason, setReason] = useState('');
+
+  const viewingLeave = safeLeaves.find(l => l.id === viewingLeaveId) || null;
   const canDeptApprove = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'DEPT_INCHARGE', 'PRODUCTION', 'HR', 'MANAGER_QA'].includes(currentUser.role);
   const canHrVerify = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
   const canMdSanction = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD'].includes(currentUser.role);
 
+  const filteredLeaves = useMemo(() => {
+    return safeLeaves.filter(lv => {
+      if (statusFilter === 'SANCTIONED') return lv.finalStatus === 'Sanctioned';
+      if (statusFilter === 'REJECTED') return lv.finalStatus === 'Rejected';
+      if (statusFilter === 'PENDING') return lv.finalStatus !== 'Sanctioned' && lv.finalStatus !== 'Rejected';
+      return true;
+    });
+  }, [safeLeaves, statusFilter]);
+
+  const recalcDays = (start: string, end: string) => {
+    if (!start || !end) return;
+    const s = new Date(start).getTime();
+    const e = new Date(end).getTime();
+    if (!isNaN(s) && !isNaN(e) && e >= s) {
+      setTotalDays(Math.max(1, Math.round((e - s) / 86400000) + 1));
+    }
+  };
+
+  const handleOpenApply = () => {
+    const matchedEmp = employees.find(
+      e =>
+        e.portalUserId === currentUser.id ||
+        (e.email && e.email.toLowerCase() === currentUser.email.toLowerCase()) ||
+        e.name.toLowerCase() === currentUser.name.toLowerCase()
+    );
+    if (matchedEmp) {
+      setSelectedEmpId(matchedEmp.id);
+      setEmpName(matchedEmp.name);
+      setEmpCode(matchedEmp.id);
+      setDept(matchedEmp.department);
+      setDesignation(matchedEmp.designation);
+    } else {
+      setSelectedEmpId('');
+      setEmpName(currentUser.name);
+      setEmpCode('PK-EMP-0101');
+      setDept('Liquid Coating');
+      setDesignation(currentUser.roleTitle || 'Staff');
+    }
+    setFatherName('');
+    setCurrAddr('');
+    setPermAddr('');
+    const today = getLocalIsoDate();
+    setFromDate(today);
+    setToDate(today);
+    setTotalDays(1);
+    setReason('');
+    setShowApplyModal(true);
+  };
+
+  const handlePickEmployee = (empIdVal: string) => {
+    setSelectedEmpId(empIdVal);
+    const emp = employees.find(e => e.id === empIdVal);
+    if (emp) {
+      setEmpName(emp.name);
+      setEmpCode(emp.id);
+      setDept(emp.department);
+      setDesignation(emp.designation);
+    }
+  };
+
+  const handleSubmitLeave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!empName.trim() || !fromDate || !toDate) return;
+    const newLv: HRLeaveRecord = {
+      id: `LV-2026-${Math.floor(100 + Math.random() * 900)}`,
+      docNo: 'PK-HR-LV-01',
+      employeeId: empCode.trim() || 'PK-EMP-0101',
+      employeeName: empName.trim(),
+      fatherName: fatherName.trim() || '-',
+      department: dept.trim() || 'Operations',
+      designation: designation.trim() || 'Staff',
+      currentAddress: currAddr.trim() || '-',
+      permanentAddress: permAddr.trim() || '-',
+      reasonForLeave: reason.trim(),
+      leaveFromDate: fromDate,
+      leaveToDate: toDate,
+      totalDays: Math.max(1, Number(totalDays) || 1),
+      employeeSignatureDate: getLocalIsoDate(),
+      deptInchargeStatus: 'Pending',
+      hrStatus: 'Pending',
+      mdStatus: 'Pending',
+      finalStatus: 'Submitted',
+    };
+    addHRLeave(newLv);
+    setShowApplyModal(false);
+    setViewingLeaveId(newLv.id);
+  };
+
+  const getStatusBadgeClass = (st: string) => {
+    if (st === 'Sanctioned' || st === 'Recommended' || st === 'Verified') {
+      return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
+    }
+    if (st === 'Rejected') {
+      return 'bg-rose-50 text-rose-700 border border-rose-200';
+    }
+    return 'bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]';
+  };
+
   return (
-    <div className="space-y-8 pb-16">
-      {/* Top Banner */}
-      <div className="bg-gradient-to-br from-[#17191c] via-[#212529] to-[#17191c] rounded-[24px] p-6 sm:p-8 text-white border border-[#30333a] shadow-xl relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#c09748]/20 border border-[#c09748]/40 text-[#f4e5be] text-xs font-semibold uppercase tracking-wider mb-3">
-              <UserCheck className="w-3.5 h-3.5 text-[#c09748]" />
-              HR Administration • Leave Application Format (Appendix A.12)
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-serif font-normal tracking-tight text-white">
-              Employee Leave Application & Multi-tier Sanction
-            </h1>
-            <p className="text-slate-300 text-sm mt-1 max-w-2xl">
-              1-to-1 digital representation of PaintKing's official Leave Application Form (PK-HR-LV-01) with multi-tier workflow (Employee &rarr; Dept Incharge &rarr; HR &rarr; MD / Gurprit Sir).
-            </p>
+    <div className="space-y-3">
+      {/* Compact Header & Filter Strip */}
+      <div className="bg-white p-3 sm:p-4 rounded-[20px] border border-[#ececec] shadow-2xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm sm:text-base font-serif text-[#17191c]">Leave Sanctions</h2>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+              PK-HR-LV-01 • {safeLeaves.length}
+            </span>
           </div>
 
           <button
-            onClick={() => setShowApplyModal(true)}
-            className="px-5 py-2.5 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] font-semibold text-xs transition flex items-center gap-2 cursor-pointer shadow-lg"
+            type="button"
+            onClick={handleOpenApply}
+            className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
           >
-            <Plus className="w-4 h-4" />
-            Apply for Leave
+            <Plus size={14} />
+            <span>Apply Leave</span>
           </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['ALL', 'PENDING', 'SANCTIONED', 'REJECTED'] as const).map(f => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setStatusFilter(f)}
+              className={`h-7 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition ${
+                statusFilter === f
+                  ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] font-bold'
+                  : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4] hover:text-[#17191c]'
+              }`}
+            >
+              {f === 'ALL' ? `All (${safeLeaves.length})` : f === 'PENDING' ? 'In Progress' : f === 'SANCTIONED' ? 'Sanctioned' : 'Rejected'}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Applications List Bar */}
-      <div className="bg-white rounded-[24px] p-4 border border-slate-200 shadow-xs flex items-center gap-3 overflow-x-auto no-scrollbar">
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-400 pl-2">
-          Leave Slips:
-        </span>
-        {safeLeaves.map((lv) => {
-          const isSelected = lv && selectedLeave && lv.id === selectedLeave.id;
-          if (!lv) return null;
-          return (
-            <button
-              key={lv.id}
-              onClick={() => setSelectedLeaveId(lv.id)}
-              className={`flex-shrink-0 flex items-center gap-2 px-4 py-2 rounded-full text-xs font-medium transition cursor-pointer border ${
-                isSelected
-                  ? 'bg-[#17191c] text-white border-[#17191c] shadow-sm'
-                  : 'bg-[#fafafb] text-slate-700 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <span className="font-mono font-bold">{lv.id}</span>
-              <span>{lv.employeeName}</span>
-              <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
-                lv.finalStatus === 'Sanctioned' 
-                  ? 'bg-emerald-100 text-emerald-800' 
-                  : lv.finalStatus === 'Rejected'
-                  ? 'bg-rose-100 text-rose-800'
-                  : 'bg-[#faf3e0] text-[#8a6521]'
-              }`}>
-                {lv.finalStatus}
-              </span>
-            </button>
-          );
-        })}
+      {/* Desktop 4-Column Ledger Table */}
+      <div className="hidden md:block bg-white rounded-[20px] border border-[#ececec] overflow-hidden shadow-2xs">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-[#f2f2f3] border-b border-[#dcdfe4] text-[11px] font-semibold text-[#17191c] uppercase tracking-wider">
+              <th className="py-2.5 px-3.5">Leave ID &amp; Date</th>
+              <th className="py-2.5 px-3">Employee &amp; Dept</th>
+              <th className="py-2.5 px-3">Schedule &amp; Status</th>
+              <th className="py-2.5 px-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#ececec] text-xs">
+            {filteredLeaves.map(lv => (
+              <tr key={lv.id} className="hover:bg-[#fafafb] transition-colors">
+                <td className="py-2.5 px-3.5">
+                  <div className="font-mono font-bold text-[#8a6521]">{lv.id}</div>
+                  <div className="text-[10.5px] font-mono text-[#777b86]">
+                    {formatDateDDMMYYYY(lv.employeeSignatureDate)}
+                  </div>
+                </td>
+
+                <td className="py-2.5 px-3">
+                  <div className="font-semibold text-[#17191c]">{lv.employeeName}</div>
+                  <div className="text-[10.5px] text-[#777b86]">
+                    {lv.employeeId} • {lv.department}
+                  </div>
+                </td>
+
+                <td className="py-2.5 px-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] text-[#17191c]">
+                      {formatDateDDMMYYYY(lv.leaveFromDate)} → {formatDateDDMMYYYY(lv.leaveToDate)} ({lv.totalDays}d)
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(lv.finalStatus)}`}>
+                      {lv.finalStatus}
+                    </span>
+                  </div>
+                </td>
+
+                <td className="py-2.5 px-3.5 text-right">
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setViewingLeaveId(lv.id)}
+                      className="h-7 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye size={12} />
+                      <span>Details</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadStandardHRLeavePdf(lv)}
+                      className="h-7 w-7 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] inline-flex items-center justify-center cursor-pointer"
+                      title="Download Leave PDF"
+                    >
+                      <Download size={12} />
+                    </button>
+                    {currentUser.role === 'SUPER_ADMIN' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openSuperAdminDeleteConfirm({
+                            entityType: 'HR_LEAVE',
+                            key: lv.id,
+                            entityLabel: 'HR Leave Slip',
+                            title: `Delete Leave ${lv.id}`,
+                            cascadeItems: ['HR Leave Record Only'],
+                          })
+                        }
+                        className="h-7 w-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 inline-flex items-center justify-center cursor-pointer"
+                        title="Delete Leave Slip"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+
+            {filteredLeaves.length === 0 && (
+              <tr>
+                <td colSpan={4} className="py-10 text-center text-xs text-[#777b86]">
+                  No leave applications found.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
-      {/* Detailed Leave Document View (Format Appendix A.12) */}
-      {selectedLeave && (
-        <div className="bg-white rounded-[24px] p-6 sm:p-8 border border-slate-200 shadow-xs space-y-6">
-          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-lg text-slate-900">{selectedLeave.id}</span>
-                <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]">
-                  {selectedLeave.docNo}
-                </span>
-                <span className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
-                  selectedLeave.finalStatus === 'Sanctioned' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                }`}>
-                  {selectedLeave.finalStatus}
-                </span>
+      {/* Mobile Cards (<768px) */}
+      <div className="md:hidden space-y-2">
+        {filteredLeaves.map(lv => (
+          <div key={lv.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-[#17191c] truncate">{lv.employeeName}</div>
+                <div className="text-[10.5px] font-mono text-[#777b86]">
+                  {lv.id} • {lv.department}
+                </div>
               </div>
-              <div className="text-xs text-slate-500 mt-1">
-                Applicant: <strong className="text-slate-900">{selectedLeave.employeeName}</strong> ({selectedLeave.employeeId}) • Applied on: {selectedLeave.employeeSignatureDate}
-              </div>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${getStatusBadgeClass(lv.finalStatus)}`}>
+                {lv.finalStatus}
+              </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between text-[11px] font-mono text-[#777b86]">
+              <span>{formatDateDDMMYYYY(lv.leaveFromDate)} → {formatDateDDMMYYYY(lv.leaveToDate)}</span>
+              <span className="font-bold text-[#8a6521]">{lv.totalDays} Days</span>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#ececec]">
               <button
-                onClick={() => setShowPrintModal(true)}
-                className="px-4 py-2 rounded-full border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+                type="button"
+                onClick={() => setViewingLeaveId(lv.id)}
+                className="h-7 px-3 rounded-full bg-white border border-[#dcdfe4] text-[11px] font-semibold text-[#17191c] inline-flex items-center gap-1 cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5" />
-                Print Leave Slip
+                <Eye size={12} />
+                <span>Details</span>
               </button>
-              {currentUser.role === 'SUPER_ADMIN' && (
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() =>
-                    openSuperAdminDeleteConfirm({
-                      entityType: 'HR_LEAVE',
-                      key: selectedLeave.id,
-                      entityLabel: 'HR Leave Slip',
-                      title: `Delete Leave ${selectedLeave.id}`,
-                      cascadeItems: ['HR Leave Record Only']
-                    })
-                  }
-                  className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition"
+                  onClick={() => downloadStandardHRLeavePdf(lv)}
+                  className="h-7 px-2.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
+                  <Download size={12} />
+                  <span>PDF</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          {/* Form Fields Grid 1-to-1 */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
-            <div className="space-y-4">
-              <div className="p-4 rounded-[16px] bg-[#fafafb] border border-slate-200 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  1. Employee Information (कर्मचारी विवरण)
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="text-slate-400">Employee Name:</span>
-                    <div className="font-semibold text-slate-900 mt-0.5">{selectedLeave.employeeName}</div>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">Father's Name:</span>
-                    <div className="font-semibold text-slate-900 mt-0.5">{selectedLeave.fatherName}</div>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">Department:</span>
-                    <div className="font-semibold text-slate-900 mt-0.5">{selectedLeave.department}</div>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">Designation:</span>
-                    <div className="font-semibold text-slate-900 mt-0.5">{selectedLeave.designation}</div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-[16px] bg-[#fafafb] border border-slate-200 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  2. Addresses (पते)
-                </div>
-                <div>
-                  <span className="text-slate-400">Current Residential Address:</span>
-                  <div className="font-medium text-slate-800 mt-0.5">{selectedLeave.currentAddress}</div>
-                </div>
-                <div>
-                  <span className="text-slate-400">Permanent Native Address:</span>
-                  <div className="font-medium text-slate-800 mt-0.5">{selectedLeave.permanentAddress}</div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="p-4 rounded-[16px] bg-[#fafafb] border border-slate-200 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                  3. Leave Schedule & Reason (छुट्टी का कारण एवं अवधि)
-                </div>
-                <div className="grid grid-cols-3 gap-3 bg-white p-3 rounded-[12px] border border-slate-200">
-                  <div>
-                    <span className="text-slate-400">Leave From:</span>
-                    <div className="font-mono font-bold text-slate-900 mt-0.5">{selectedLeave.leaveFromDate}</div>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">Leave To:</span>
-                    <div className="font-mono font-bold text-slate-900 mt-0.5">{selectedLeave.leaveToDate}</div>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">Total Days:</span>
-                    <div className="font-mono font-bold text-[#c09748] text-base mt-0.5">{selectedLeave.totalDays} Days</div>
-                  </div>
-                </div>
-                <div>
-                  <span className="text-slate-400">Reason for Leave (छुट्टी का कारण):</span>
-                  <div className="font-medium text-slate-800 mt-0.5 bg-white p-3 rounded-[12px] border border-slate-200 leading-relaxed">
-                    {selectedLeave.reasonForLeave}
-                  </div>
-                </div>
+                {currentUser.role === 'SUPER_ADMIN' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openSuperAdminDeleteConfirm({
+                        entityType: 'HR_LEAVE',
+                        key: lv.id,
+                        entityLabel: 'HR Leave Slip',
+                        title: `Delete Leave ${lv.id}`,
+                        cascadeItems: ['HR Leave Record Only'],
+                      })
+                    }
+                    className="h-7 w-7 rounded-full bg-rose-50 border border-rose-200 text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
+        ))}
 
-          {/* Multi-tier Approval Chain (Format Appendix A.12) */}
-          <div className="space-y-3 pt-4 border-t border-slate-200">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#c09748]">
-              Multi-Tier Digital Leave Sanction Chain
+        {filteredLeaves.length === 0 && (
+          <div className="p-8 text-center bg-white rounded-[18px] border border-dashed border-[#ececec] text-xs text-[#777b86]">
+            No leave applications found.
+          </div>
+        )}
+      </div>
+
+      {/* LEAVE DETAILS & 3-TIER SANCTION MODAL */}
+      {viewingLeave && (
+        <div
+          className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={() => setViewingLeaveId(null)}
+        >
+          <div
+            className="bg-white rounded-[24px] max-w-2xl w-full overflow-hidden border border-[#ececec] shadow-2xl my-auto"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-sm text-[#8a6521]">{viewingLeave.id}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(viewingLeave.finalStatus)}`}>
+                    {viewingLeave.finalStatus}
+                  </span>
+                </div>
+                <div className="text-xs text-[#777b86]">
+                  {viewingLeave.employeeName} ({viewingLeave.employeeId}) • {viewingLeave.department}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => downloadStandardHRLeavePdf(viewingLeave)}
+                  className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download size={13} />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingLeaveId(null)}
+                  className="h-8 w-8 rounded-full bg-white border border-[#ececec] flex items-center justify-center text-[#777b86] cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-              {/* Stage 1: Department Incharge */}
-              <div className="p-4 rounded-[16px] bg-[#fafafb] border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">1. Dept Incharge</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                    selectedLeave.deptInchargeStatus === 'Recommended' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {selectedLeave.deptInchargeStatus}
-                  </span>
+            <div className="p-4 space-y-3 text-xs max-h-[75vh] overflow-y-auto">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Leave Period</span>
+                  <strong className="font-mono text-[#17191c]">
+                    {formatDateDDMMYYYY(viewingLeave.leaveFromDate)} → {formatDateDDMMYYYY(viewingLeave.leaveToDate)}
+                  </strong>
                 </div>
-                <div className="font-serif text-base font-medium text-slate-900">{selectedLeave.deptInchargeName || 'Pending'}</div>
-                <p className="text-[11px] text-slate-500">{selectedLeave.deptInchargeRemarks || 'Shift arrangement'}</p>
-                {selectedLeave.deptInchargeStatus === 'Pending' && canDeptApprove && (
-                  <div className="pt-2 flex gap-2">
-                    <button
-                      onClick={() => approveHRLeave(selectedLeave.id, 'Dept Incharge', 'Approved', 'Recommended. Shift covered.', currentUser.name)}
-                      className="flex-1 py-1.5 rounded-full bg-emerald-600 text-white font-medium text-[11px] cursor-pointer"
-                    >
-                      Recommend
-                    </button>
-                    <button
-                      onClick={() => approveHRLeave(selectedLeave.id, 'Dept Incharge', 'Rejected', 'High shift load.', currentUser.name)}
-                      className="px-3 py-1.5 rounded-full border border-slate-300 text-slate-700 text-[11px] cursor-pointer"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                )}
+                <div className="p-2.5 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be]">
+                  <span className="text-[10px] font-mono uppercase text-[#8a6521] block">Duration</span>
+                  <strong className="font-mono text-[#8a6521]">{viewingLeave.totalDays} Days</strong>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] col-span-2 sm:col-span-1">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Designation</span>
+                  <strong className="text-[#17191c]">{viewingLeave.designation}</strong>
+                </div>
               </div>
 
-              {/* Stage 2: HR Admin */}
-              <div className="p-4 rounded-[16px] bg-[#fafafb] border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">2. HR Administration</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                    selectedLeave.hrStatus === 'Verified' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {selectedLeave.hrStatus}
-                  </span>
+              <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] space-y-1">
+                <span className="text-[10px] font-mono uppercase text-[#777b86] block">Reason</span>
+                <div className="text-[#17191c]">{viewingLeave.reasonForLeave}</div>
+                <div className="text-[11px] text-[#777b86] pt-1">
+                  Father: {viewingLeave.fatherName} • Current: {viewingLeave.currentAddress} • Permanent: {viewingLeave.permanentAddress}
                 </div>
-                <div className="font-serif text-base font-medium text-slate-900">{selectedLeave.hrName || 'Pending'}</div>
-                <p className="text-[11px] text-slate-500">{selectedLeave.hrRemarks || 'Leave balance verification'}</p>
-                {selectedLeave.hrStatus === 'Pending' && canHrVerify && (
-                  <div className="pt-2 flex gap-2">
-                    <button
-                      onClick={() => approveHRLeave(selectedLeave.id, 'HR', 'Approved', 'Leave balance verified: 8 days available.', currentUser.name)}
-                      className="flex-1 py-1.5 rounded-full bg-[#c09748] text-[#17191c] font-semibold text-[11px] cursor-pointer"
-                    >
-                      Verify Balance
-                    </button>
-                  </div>
-                )}
               </div>
 
-              {/* Stage 3: MD Sanction */}
-              <div className="p-4 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-[#8a6521] uppercase tracking-wider">3. MD Sanction</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                    selectedLeave.mdStatus === 'Sanctioned' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {selectedLeave.mdStatus}
-                  </span>
-                </div>
-                <div className="font-serif text-base font-medium text-[#17191c]">{selectedLeave.mdName || 'Pending'}</div>
-                <p className="text-[11px] text-[#8a6521]">{selectedLeave.mdSignDate || 'Executive Director / Plant Head sign'}</p>
-                {selectedLeave.mdStatus === 'Pending' && canMdSanction && (
-                  <div className="pt-2 flex gap-2">
-                    <button
-                      onClick={() => approveHRLeave(selectedLeave.id, 'MD', 'Approved', 'Sanctioned.', currentUser.name)}
-                      className="flex-1 py-1.5 rounded-full bg-[#17191c] text-[#f4e5be] font-semibold text-[11px] cursor-pointer"
-                    >
-                      Sanction Leave
-                    </button>
+              {/* 3-Tier Digital Sanction Chain */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                {/* Tier 1 */}
+                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono font-bold uppercase text-[#777b86]">1. Dept Incharge</span>
+                    <span className={`px-2 py-0.2 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(viewingLeave.deptInchargeStatus)}`}>
+                      {viewingLeave.deptInchargeStatus}
+                    </span>
                   </div>
-                )}
+                  <div className="font-semibold text-[#17191c]">{viewingLeave.deptInchargeName || 'Pending'}</div>
+                  {viewingLeave.deptInchargeStatus === 'Pending' && canDeptApprove && (
+                    <div className="flex gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => approveHRLeave(viewingLeave.id, 'Dept Incharge', 'Approved', 'Recommended. Shift covered.', currentUser.name)}
+                        className="flex-1 h-7 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <CheckCircle2 size={12} />
+                        <span>Recommend</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => approveHRLeave(viewingLeave.id, 'Dept Incharge', 'Rejected', 'High shift load.', currentUser.name)}
+                        className="h-7 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <XCircle size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Tier 2 */}
+                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono font-bold uppercase text-[#777b86]">2. HR Verify</span>
+                    <span className={`px-2 py-0.2 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(viewingLeave.hrStatus)}`}>
+                      {viewingLeave.hrStatus}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-[#17191c]">{viewingLeave.hrName || 'Pending'}</div>
+                  {viewingLeave.hrStatus === 'Pending' && canHrVerify && (
+                    <div className="flex gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => approveHRLeave(viewingLeave.id, 'HR', 'Approved', 'Leave balance verified.', currentUser.name)}
+                        className="flex-1 h-7 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer"
+                      >
+                        Verify HR
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => approveHRLeave(viewingLeave.id, 'HR', 'Rejected', 'Policy hold.', currentUser.name)}
+                        className="h-7 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <XCircle size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Tier 3 */}
+                <div className="p-3 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-mono font-bold uppercase text-[#8a6521]">3. MD Sanction</span>
+                    <span className={`px-2 py-0.2 rounded-full text-[10px] font-semibold ${getStatusBadgeClass(viewingLeave.mdStatus)}`}>
+                      {viewingLeave.mdStatus}
+                    </span>
+                  </div>
+                  <div className="font-semibold text-[#17191c]">{viewingLeave.mdName || 'Pending'}</div>
+                  {viewingLeave.mdStatus === 'Pending' && canMdSanction && (
+                    <div className="flex gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => approveHRLeave(viewingLeave.id, 'MD', 'Approved', 'Sanctioned.', currentUser.name)}
+                        className="flex-1 h-7 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#c09748] text-[11px] font-bold cursor-pointer"
+                      >
+                        Sanction
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => approveHRLeave(viewingLeave.id, 'MD', 'Rejected', 'Declined.', currentUser.name)}
+                        className="h-7 px-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <XCircle size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL: Apply for Leave */}
-      <AnimatePresence>
-        {showApplyModal && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-[24px] max-w-lg w-full p-6 space-y-4 border border-slate-200 shadow-2xl max-h-[90vh] overflow-y-auto no-scrollbar"
-            >
-              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                <h3 className="text-lg font-serif text-slate-900">Leave Application Form (PK-HR-LV-01)</h3>
+      {/* APPLY LEAVE MODAL */}
+      {showApplyModal && (
+        <div className="fixed inset-0 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+          <div className="bg-white rounded-[24px] max-w-lg w-full overflow-hidden border border-[#ececec] shadow-2xl my-auto">
+            <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between">
+              <h3 className="text-base font-serif text-[#17191c]">Apply Leave (PK-HR-LV-01)</h3>
+              <button
+                type="button"
+                onClick={() => setShowApplyModal(false)}
+                className="w-8 h-8 rounded-full bg-white border border-[#ececec] text-[#777b86] flex items-center justify-center cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitLeave} className="p-4 space-y-3 text-xs">
+              {employees.length > 0 && (
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Select Employee (Auto-fill)</label>
+                  <select
+                    value={selectedEmpId}
+                    onChange={e => handlePickEmployee(e.target.value)}
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  >
+                    <option value="">-- Enter Manually --</option>
+                    {employees.map(emp => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name} ({emp.id} • {emp.department})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Employee Name *</label>
+                  <input
+                    value={empName}
+                    onChange={e => setEmpName(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Worker / Emp ID *</label>
+                  <input
+                    value={empCode}
+                    onChange={e => setEmpCode(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec] font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Father's Name *</label>
+                  <input
+                    value={fatherName}
+                    onChange={e => setFatherName(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Department *</label>
+                  <input
+                    value={dept}
+                    onChange={e => setDept(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Designation *</label>
+                  <input
+                    value={designation}
+                    onChange={e => setDesignation(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Current Address *</label>
+                  <input
+                    value={currAddr}
+                    onChange={e => setCurrAddr(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Permanent Address *</label>
+                  <input
+                    value={permAddr}
+                    onChange={e => setPermAddr(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">From Date *</label>
+                  <PaintkingDatePicker
+                    value={fromDate}
+                    onChange={d => {
+                      setFromDate(d);
+                      recalcDays(d, toDate);
+                    }}
+                    placeholder="DD-MM-YYYY"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">To Date *</label>
+                  <PaintkingDatePicker
+                    value={toDate}
+                    onChange={d => {
+                      setToDate(d);
+                      recalcDays(fromDate, d);
+                    }}
+                    placeholder="DD-MM-YYYY"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-[#17191c] block mb-1">Days *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={totalDays}
+                    onChange={e => setTotalDays(Math.max(1, Number(e.target.value)))}
+                    required
+                    className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec] font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-[#17191c] block mb-1">Reason *</label>
+                <textarea
+                  value={reason}
+                  onChange={e => setReason(e.target.value)}
+                  rows={2}
+                  required
+                  className="w-full px-3 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#ececec] flex justify-end gap-2">
                 <button
+                  type="button"
                   onClick={() => setShowApplyModal(false)}
-                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
+                  className="h-8 px-3.5 rounded-full bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
                 >
-                  ✕
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="h-8 px-4 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer"
+                >
+                  Submit Application
                 </button>
               </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  const newLv: HRLeaveRecord = {
-                    id: `LV-2026-${Math.floor(100 + Math.random() * 900)}`,
-                    docNo: 'PK-HR-LV-01',
-                    employeeId: (form.elements.namedItem('empId') as HTMLInputElement).value,
-                    employeeName: (form.elements.namedItem('empName') as HTMLInputElement).value,
-                    fatherName: (form.elements.namedItem('fatherName') as HTMLInputElement).value,
-                    department: (form.elements.namedItem('dept') as HTMLInputElement).value,
-                    designation: (form.elements.namedItem('designation') as HTMLInputElement).value,
-                    currentAddress: (form.elements.namedItem('currAddr') as HTMLInputElement).value,
-                    permanentAddress: (form.elements.namedItem('permAddr') as HTMLInputElement).value,
-                    reasonForLeave: (form.elements.namedItem('reason') as HTMLTextAreaElement).value,
-                    leaveFromDate: (form.elements.namedItem('fromDate') as HTMLInputElement).value,
-                    leaveToDate: (form.elements.namedItem('toDate') as HTMLInputElement).value,
-                    totalDays: Number((form.elements.namedItem('totalDays') as HTMLInputElement).value),
-                    employeeSignatureDate: getLocalIsoDate(),
-
-                    deptInchargeStatus: 'Pending',
-                    hrStatus: 'Pending',
-                    mdStatus: 'Pending',
-                    finalStatus: 'Submitted'
-                  };
-
-                  addHRLeave(newLv);
-                  setSelectedLeaveId(newLv.id);
-                  setShowApplyModal(false);
-                }}
-                className="space-y-3 text-xs"
-              >
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">Employee Name:</label>
-                    <input name="empName" defaultValue={currentUser.name} required className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                  </div>
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">Employee / Worker ID:</label>
-                    <input name="empId" defaultValue="PK-EMP-042" required className="w-full p-2.5 rounded-[12px] border border-slate-300 font-mono" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">Father's Name:</label>
-                    <input name="fatherName" required placeholder="Father's full name" className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                  </div>
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">Department:</label>
-                    <input name="dept" defaultValue="Production / Booth" required className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Designation:</label>
-                  <input name="designation" defaultValue={currentUser.roleTitle} required className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Current Residential Address:</label>
-                  <input name="currAddr" required placeholder="Current local room/house address" className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Permanent Native Address:</label>
-                  <input name="permAddr" required placeholder="Permanent village / town address" className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">From Date:</label>
-                    <input type="date" name="fromDate" required className="w-full p-2 rounded-[12px] border border-slate-300" />
-                  </div>
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">To Date:</label>
-                    <input type="date" name="toDate" required className="w-full p-2 rounded-[12px] border border-slate-300" />
-                  </div>
-                  <div>
-                    <label className="font-medium text-slate-700 block mb-1">Total Days:</label>
-                    <input type="number" name="totalDays" min="1" defaultValue="3" required className="w-full p-2 rounded-[12px] border border-slate-300 font-mono" />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="font-medium text-slate-700 block mb-1">Reason for Leave (छुट्टी का कारण):</label>
-                  <textarea name="reason" rows={2} required placeholder="Detailed reason for leave request..." className="w-full p-2.5 rounded-[12px] border border-slate-300" />
-                </div>
-
-                <div className="pt-3 flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowApplyModal(false)}
-                    className="px-4 py-2 rounded-full border border-slate-300 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-5 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-[#17191c] font-semibold cursor-pointer"
-                  >
-                    Submit Application
-                  </button>
-                </div>
-              </form>
-            </motion.div>
+            </form>
           </div>
-        )}
-      </AnimatePresence>
-
-      {/* MODAL: Printable Leave Format */}
-      <AnimatePresence>
-        {showPrintModal && selectedLeave && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-[24px] max-w-2xl w-full p-8 space-y-6 border border-slate-200 shadow-2xl max-h-[90vh] overflow-y-auto no-scrollbar print:p-0 print:border-none print:shadow-none"
-            >
-              <div className="flex items-center justify-between pb-4 border-b border-slate-200 print:hidden">
-                <span className="font-serif font-medium text-slate-800 text-lg">
-                  Leave Application Format (PK-HR-LV-01)
-                </span>
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => window.print()}
-                    className="px-4 py-2 rounded-full bg-[#c09748] text-[#17191c] font-semibold text-xs transition flex items-center gap-2 cursor-pointer shadow-md"
-                  >
-                    <Printer className="w-4 h-4" />
-                    Print
-                  </button>
-                  <button
-                    onClick={() => setShowPrintModal(false)}
-                    className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-
-              {/* Printable Format */}
-              <div className="border-2 border-slate-800 p-6 space-y-5 text-xs text-slate-900 font-sans">
-                <div className="text-center border-b-2 border-slate-800 pb-3">
-                  <div className="text-2xl font-serif font-bold">PAINTKING SURFACE SOLUTIONS</div>
-                  <div className="font-semibold text-xs mt-0.5 uppercase tracking-wider">
-                    LEAVE APPLICATION FORM / अवकाश आवेदन पत्र (PK-HR-LV-01)
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div><strong>Application No:</strong> {selectedLeave.id}</div>
-                  <div className="text-right"><strong>Date:</strong> {selectedLeave.employeeSignatureDate}</div>
-                </div>
-
-                <div className="space-y-2 border border-slate-300 p-4 rounded-lg bg-slate-50">
-                  <div><strong>1. Employee Name:</strong> {selectedLeave.employeeName} ({selectedLeave.employeeId})</div>
-                  <div><strong>2. Father's Name:</strong> {selectedLeave.fatherName}</div>
-                  <div><strong>3. Department / Designation:</strong> {selectedLeave.department} / {selectedLeave.designation}</div>
-                  <div><strong>4. Current Address:</strong> {selectedLeave.currentAddress}</div>
-                  <div><strong>5. Permanent Address:</strong> {selectedLeave.permanentAddress}</div>
-                  <div><strong>6. Reason:</strong> {selectedLeave.reasonForLeave}</div>
-                  <div><strong>7. Leave Period:</strong> {selectedLeave.leaveFromDate} to {selectedLeave.leaveToDate} ({selectedLeave.totalDays} Days)</div>
-                </div>
-
-                {/* Approvals */}
-                <div className="grid grid-cols-3 gap-4 pt-6 border-t-2 border-slate-800 text-center">
-                  <div className="border border-slate-300 p-3 rounded-lg">
-                    <div className="text-slate-400 mb-6">Dept Incharge</div>
-                    <div className="font-bold">{selectedLeave.deptInchargeName || 'Pending'}</div>
-                    <div className="text-[10px] text-emerald-700 font-semibold">{selectedLeave.deptInchargeStatus}</div>
-                  </div>
-                  <div className="border border-slate-300 p-3 rounded-lg">
-                    <div className="text-slate-400 mb-6">HR Admin</div>
-                    <div className="font-bold">{selectedLeave.hrName || 'Pending'}</div>
-                    <div className="text-[10px] text-emerald-700 font-semibold">{selectedLeave.hrStatus}</div>
-                  </div>
-                  <div className="border border-slate-300 p-3 rounded-lg bg-[#faf3e0]/50">
-                    <div className="text-[#8a6521] mb-6">Director / MD</div>
-                    <div className="font-bold text-[#17191c]">{selectedLeave.mdName || 'Pending'}</div>
-                    <div className="text-[10px] text-[#8a6521] font-semibold">{selectedLeave.mdStatus}</div>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   );
 };
