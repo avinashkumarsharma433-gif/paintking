@@ -30,6 +30,7 @@ import {
   HrStaffProfileSummary,
 } from '../types/hrAttendanceTypes';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
+import { uploadDataUrlToCloudinary } from '../utils/imageCompression';
 import {
   loadHrEmployeesFromSupabase,
   saveHrEmployeeToSupabase,
@@ -331,8 +332,22 @@ export const HRSuiteView: React.FC = () => {
   };
 
   const handleSaveFaceDescriptors = async (empId: string, descriptors: number[][], avatarUrl?: string) => {
-    await biometricVault.saveEncryptedBiometrics(empId, descriptors, avatarUrl);
     const targetEmp = employees.find(e => e.id === empId);
+    let resolvedAvatarUrl = avatarUrl;
+    if (avatarUrl && avatarUrl.startsWith('data:image')) {
+      try {
+        resolvedAvatarUrl = await uploadDataUrlToCloudinary(avatarUrl, {
+          plant: targetEmp?.plant || 'Mumbai',
+          category: 'hr_avatars',
+          referenceNo: empId,
+          proofType: 'avatar',
+        });
+      } catch {
+        // Retain local DataURL only if Cloudinary upload fails offline
+      }
+    }
+
+    await biometricVault.saveEncryptedBiometrics(empId, descriptors, resolvedAvatarUrl);
     recordBiometricAudit(
       'ENROLL',
       empId,
@@ -347,7 +362,7 @@ export const HRSuiteView: React.FC = () => {
       faceEnrolled: true,
       faceDescriptors: descriptors,
       embeddingDimensions: descriptors[0]?.length === 512 ? 512 : 128,
-      avatarUrl: avatarUrl || targetEmp.avatarUrl,
+      avatarUrl: resolvedAvatarUrl || targetEmp.avatarUrl,
     };
     const nextList = employees.map(e => (e.id === empId ? updatedEmp : e));
     setEmployees(nextList);

@@ -8,7 +8,7 @@ export interface CompressImageOptions {
   quality?: number;
 }
 
-export type CloudinaryProofCategory = 'fpa' | 'ipqc' | 'oqc' | 'pdi' | 'iqc' | 'portal';
+export type CloudinaryProofCategory = 'fpa' | 'ipqc' | 'oqc' | 'pdi' | 'iqc' | 'portal' | 'hr_avatars';
 
 export interface CloudinaryProofUploadOptions extends CompressImageOptions {
   plant?: string;
@@ -226,4 +226,27 @@ export const uploadCompressedProofToCloudinary = async (
   }
 
   return payload.secure_url;
+};
+
+/**
+ * Converts a captured camera DataURL (e.g. from face enrollment) to JPEG Blob
+ * and uploads it directly to Cloudinary under `paintking/erp_portal/<plant>/hr_avatars/...`.
+ * Returns permanent HTTPS `secure_url` (never stores raw base64 in Supabase).
+ */
+export const uploadDataUrlToCloudinary = async (
+  dataUrl: string,
+  options: CloudinaryProofUploadOptions
+): Promise<string> => {
+  if (!dataUrl || !dataUrl.startsWith('data:image')) {
+    if (dataUrl && dataUrl.startsWith('https://')) return dataUrl;
+    throw new Error('Invalid image data for profile photo upload.');
+  }
+  const response = await fetch(dataUrl);
+  const blob = await response.blob();
+  const file = new File([blob], 'employee_avatar.jpg', { type: blob.type || 'image/jpeg' });
+  return uploadCompressedProofToCloudinary(file, {
+    ...options,
+    maxDimension: options.maxDimension ?? 900,
+    quality: options.quality ?? 0.88,
+  });
 };

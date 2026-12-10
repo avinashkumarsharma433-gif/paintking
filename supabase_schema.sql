@@ -365,6 +365,102 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
+-- Public Self-Enrollment RPC (Stores Cloudinary avatar URL + face vectors safely into pk_employees)
+CREATE OR REPLACE FUNCTION public.submit_employee_self_enrollment(
+  p_name TEXT,
+  p_designation TEXT,
+  p_department TEXT,
+  p_shift TEXT,
+  p_phone TEXT,
+  p_email TEXT,
+  p_join_date TEXT,
+  p_plant TEXT,
+  p_avatar_url TEXT,
+  p_face_descriptors JSONB,
+  p_embedding_dimensions INTEGER DEFAULT 128,
+  p_wears_glasses BOOLEAN DEFAULT FALSE
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_name TEXT := TRIM(COALESCE(p_name, ''));
+  v_clean_desig TEXT := TRIM(COALESCE(p_designation, ''));
+  v_clean_avatar TEXT := TRIM(COALESCE(p_avatar_url, ''));
+  v_max_num INTEGER := 100;
+  v_num INTEGER;
+  v_new_id TEXT;
+BEGIN
+  IF v_clean_name = '' OR v_clean_desig = '' THEN
+    RAISE EXCEPTION 'Name and Designation are required.';
+  END IF;
+
+  IF v_clean_avatar NOT LIKE 'https://res.cloudinary.com/%' THEN
+    RAISE EXCEPTION 'Profile photo must be uploaded to Cloudinary (HTTPS URL required).';
+  END IF;
+
+  IF p_face_descriptors IS NULL OR jsonb_typeof(p_face_descriptors) <> 'array' OR jsonb_array_length(p_face_descriptors) < 1 THEN
+    RAISE EXCEPTION 'Face descriptors are required.';
+  END IF;
+
+  SELECT COALESCE(
+    MAX(NULLIF(REGEXP_REPLACE(id, '^PK-EMP-', '', 'i'), '')::INTEGER),
+    100
+  )
+  INTO v_max_num
+  FROM public.pk_employees
+  WHERE id ~* '^PK-EMP-[0-9]+$';
+
+  v_num := GREATEST(v_max_num, 100) + 1;
+  v_new_id := 'PK-EMP-' || LPAD(v_num::TEXT, 4, '0');
+
+  INSERT INTO public.pk_employees (
+    id, name, role, designation, department, shift, phone, email, join_date, plant,
+    avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses,
+    status, is_active, daily_rate, is_ot_eligible, updated_at
+  )
+  VALUES (
+    v_new_id,
+    v_clean_name,
+    v_clean_desig,
+    v_clean_desig,
+    COALESCE(NULLIF(TRIM(p_department), ''), 'Liquid Coating'),
+    COALESCE(NULLIF(TRIM(p_shift), ''), 'General (09:00 - 18:00)'),
+    TRIM(COALESCE(p_phone, '')),
+    TRIM(COALESCE(p_email, '')),
+    COALESCE(NULLIF(TRIM(p_join_date), ''), CURRENT_DATE::TEXT),
+    COALESCE(NULLIF(TRIM(p_plant), ''), 'Haridwar'),
+    v_clean_avatar,
+    TRUE,
+    p_face_descriptors,
+    COALESCE(p_embedding_dimensions, 128),
+    COALESCE(p_wears_glasses, FALSE),
+    'ACTIVE',
+    TRUE,
+    750,
+    TRUE,
+    NOW()
+  );
+
+  RETURN jsonb_build_object(
+    'id', v_new_id,
+    'name', v_clean_name,
+    'designation', v_clean_desig,
+    'department', COALESCE(NULLIF(TRIM(p_department), ''), 'Liquid Coating'),
+    'shift', COALESCE(NULLIF(TRIM(p_shift), ''), 'General (09:00 - 18:00)'),
+    'plant', COALESCE(NULLIF(TRIM(p_plant), ''), 'Haridwar'),
+    'avatarUrl', v_clean_avatar,
+    'joinDate', COALESCE(NULLIF(TRIM(p_join_date), ''), CURRENT_DATE::TEXT)
+  );
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.submit_employee_self_enrollment(
+  TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, INTEGER, BOOLEAN
+) TO anon, authenticated, service_role;
+
 -- =====================================================================
 -- 7. Web Push Subscriptions (WhatsApp-style PWA Background Notifications)
 -- =====================================================================

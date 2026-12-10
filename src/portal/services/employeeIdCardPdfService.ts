@@ -10,7 +10,30 @@ import {
  * Generates an official PaintKing industrial ID Card for an employee
  * Standard CR80 badge size (54mm x 85.6mm portrait badge)
  */
-export function generateEmployeeIdCardPDF(employee: Employee) {
+async function resolveAvatarDataUrl(avatarUrl?: string): Promise<string | null> {
+  if (!avatarUrl) return null;
+  if (avatarUrl.startsWith('data:image')) return avatarUrl;
+  if (!avatarUrl.startsWith('https://') && !avatarUrl.startsWith('http://')) return null;
+
+  try {
+    const normalizedUrl = avatarUrl.includes('res.cloudinary.com') && avatarUrl.includes('/image/upload/')
+      ? avatarUrl.replace('/image/upload/', '/image/upload/f_jpg,q_90/')
+      : avatarUrl;
+    const response = await fetch(normalizedUrl, { mode: 'cors' });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return await new Promise<string | null>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function generateEmployeeIdCardPDF(employee: Employee): Promise<void> {
   // CR80 badge dimensions in mm
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -58,9 +81,10 @@ export function generateEmployeeIdCardPDF(employee: Employee) {
   doc.setLineWidth(0.3);
   doc.roundedRect(photoX, photoY, photoSize, photoSize, 2, 2, 'FD');
 
-  if (employee.avatarUrl && employee.avatarUrl.startsWith('data:image')) {
+  const avatarDataUrl = await resolveAvatarDataUrl(employee.avatarUrl);
+  if (avatarDataUrl) {
     try {
-      doc.addImage(employee.avatarUrl, 'JPEG', photoX, photoY, photoSize, photoSize);
+      doc.addImage(avatarDataUrl, 'JPEG', photoX, photoY, photoSize, photoSize);
     } catch {
       drawAvatarFallback(doc, employee.name, photoX, photoY, photoSize);
     }

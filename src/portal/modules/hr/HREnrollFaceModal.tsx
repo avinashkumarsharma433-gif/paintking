@@ -45,6 +45,7 @@ interface HREnrollFaceModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaveFaceDescriptors: (empId: string, descriptors: number[][], avatarUrl?: string) => void;
+  skipInternalSuccessScreen?: boolean;
 }
 
 interface PoseInstruction {
@@ -63,6 +64,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
   isOpen,
   onClose,
   onSaveFaceDescriptors,
+  skipInternalSuccessScreen = false,
 }) => {
   if (!employee || !employee.id) return null;
 
@@ -381,6 +383,13 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
 
     const combinedDescriptors = [masterVector, ...rawDescriptors];
     const avatarUrl = allPoses[0].imgDataUrl;
+
+    if (skipInternalSuccessScreen) {
+      playAttendanceConfirmationChime();
+      onSaveFaceDescriptors(employee.id, combinedDescriptors, avatarUrl);
+      onClose();
+      return;
+    }
 
     setIsSuccessModalOpen(true);
     playAttendanceConfirmationChime();

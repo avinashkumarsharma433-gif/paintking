@@ -12,6 +12,8 @@ import {
   X,
   Plus,
   Download,
+  Share2,
+  Check,
 } from 'lucide-react';
 import {
   AttendanceRecord,
@@ -80,6 +82,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
   const [enrollFilter, setEnrollFilter] = useState<'ALL' | 'ENROLLED' | 'PENDING'>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [copiedEnrollLink, setCopiedEnrollLink] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [viewingEmployee, setViewingEmployee] = useState<Employee | null>(null);
 
@@ -211,6 +214,19 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
 
   const totalEnrolled = employees.filter(e => e.faceEnrolled).length;
 
+  const handleCopyEnrollLink = async () => {
+    const baseUrl = window.location.origin;
+    const plantParam = activePlant && activePlant !== 'ALL' ? `&plant=${encodeURIComponent(activePlant)}` : '';
+    const enrollUrl = `${baseUrl}/?enroll=1${plantParam}`;
+    try {
+      await navigator.clipboard.writeText(enrollUrl);
+      setCopiedEnrollLink(true);
+      setTimeout(() => setCopiedEnrollLink(false), 2500);
+    } catch {
+      window.prompt('Copy Employee Self-Enrollment Link:', enrollUrl);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Compact Header & Toolbar */}
@@ -224,6 +240,19 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleCopyEnrollLink()}
+              className={`h-8 px-3 rounded-full border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 active:scale-95 ${
+                copiedEnrollLink
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
+              }`}
+              title="Copy shareable onboarding link for WhatsApp / SMS"
+            >
+              {copiedEnrollLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5 text-[#c09748]" />}
+              <span>{copiedEnrollLink ? 'Link Copied' : 'Enroll Link'}</span>
+            </button>
             {unlinkedPortalStaff.length > 0 && (
               <button
                 type="button"

@@ -18,17 +18,22 @@ import { ContactUs } from './pages/ContactUs';
 import { Blog } from './pages/Blog';
 import { Careers } from './pages/Careers';
 import { PortalApp } from './portal/PortalApp';
+import { EmployeeSelfEnrollmentPage } from './portal/modules/hr/EmployeeSelfEnrollmentPage';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowUp } from 'lucide-react';
 
 const getInitialPage = (): string => {
   try {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('enroll') === '1' || urlParams.get('page') === 'enroll') {
+      return 'enroll';
+    }
+
     const isStandaloneApp =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
     if (isStandaloneApp) return 'portal';
 
-    const urlParams = new URLSearchParams(window.location.search);
     const pageParam = urlParams.get('page');
     if (pageParam) return pageParam;
     if (urlParams.get('kiosk') === '1' || urlParams.get('autostart') === '1') return 'portal';
@@ -52,6 +57,10 @@ const App: React.FC = () => {
   useEffect(() => {
     const handlePopState = () => {
       const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('enroll') === '1') {
+        setActivePage('enroll');
+        return;
+      }
       const pageParam = urlParams.get('page');
       const hash = window.location.hash.replace(/^#\/?/, '');
       const target = pageParam || hash || localStorage.getItem('pk_active_page') || 'home';
@@ -95,7 +104,10 @@ const App: React.FC = () => {
       if (page === 'home') {
         url.searchParams.delete('page');
         url.searchParams.delete('tab');
+        url.searchParams.delete('enroll');
+        url.searchParams.delete('plant');
       } else {
+        url.searchParams.delete('enroll');
         url.searchParams.set('page', page);
       }
       window.history.replaceState(null, '', url.toString());
@@ -119,11 +131,17 @@ const App: React.FC = () => {
       'contact': 'Request Free Sample & Bulk Estimate | PaintKing',
       'blog': 'Industrial Coating and Finishing Blogs Feed | PaintKing',
       'careers': 'Careers & Technical Operator Vacancies | PaintKing',
-      'portal': 'Operations OS & Employee Admin Portal | PaintKing'
+      'portal': 'Operations OS & Employee Admin Portal | PaintKing',
+      'enroll': 'Employee Self-Enrollment & Face Setup | PaintKing'
     };
 
     document.title = pageTitles[activePage] || 'PaintKing Website';
   }, [activePage]);
+
+  // If viewing the public employee self-enrollment onboarding link, render standalone flow
+  if (activePage === 'enroll') {
+    return <EmployeeSelfEnrollmentPage onBackToWebsite={() => navigateTo('home')} />;
+  }
 
   // If viewing the internal Operations SaaS Portal, render full-screen portal shell
   if (activePage === 'portal') {

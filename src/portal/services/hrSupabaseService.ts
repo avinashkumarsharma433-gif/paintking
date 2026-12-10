@@ -479,3 +479,90 @@ export function subscribeHrRealtime(handlers: {
     void supabase.removeChannel(channel);
   };
 }
+
+export interface SelfEnrollmentSubmissionPayload {
+  name: string;
+  designation: string;
+  department: Employee['department'];
+  shift: Employee['shift'];
+  phone: string;
+  email: string;
+  joinDate: string;
+  plant: string;
+  avatarUrl: string;
+  faceDescriptors: number[][];
+  embeddingDimensions: 128 | 512;
+  wearsGlasses: boolean;
+}
+
+export interface SelfEnrollmentResult {
+  id: string;
+  name: string;
+  designation: string;
+  department: string;
+  shift: string;
+  plant: string;
+  avatarUrl: string;
+  joinDate: string;
+}
+
+/**
+ * Persists a self-enrolled employee (Cloudinary avatar URL + face descriptors) to Supabase.
+ * Prefers the `self-enroll` Edge Function (which adds server-side duplicate-face check) and
+ * cleanly falls back to the `submit_employee_self_enrollment` SECURITY DEFINER RPC.
+ */
+export async function submitEmployeeSelfEnrollment(
+  payload: SelfEnrollmentSubmissionPayload
+): Promise<SelfEnrollmentResult> {
+  if (!payload.avatarUrl.startsWith('https://res.cloudinary.com/')) {
+    throw new Error('Profile photo must be stored on Cloudinary before saving to Supabase.');
+  }
+
+  // 1. Try Edge Function first
+  try {
+    const { data, error } = await supabase.functions.invoke('self-enroll', {
+      body: payload,
+    });
+    if (!error && data && (data as { employee?: SelfEnrollmentResult }).employee) {
+      return (data as { employee: SelfEnrollmentResult }).employee;
+    }
+    if (data && typeof (data as { error?: string }).error === 'string') {
+      throw new Error((data as { error: string }).error);
+    }
+    if (error && 'context' in error && error.context instanceof Response) {
+      const errBody = (await error.context.json().catch(() => null)) as { error?: string } | null;
+      if (errBody?.error && error.context.status === 409) {
+        throw new Error(errBody.error);
+      }
+    }
+  } catch (err) {
+    // Re-throw genuine validation/duplicate errors (400/409) instead of bypassing them
+    if (err instanceof Error && err.message.toLowerCase().includes('duplicate')) {
+      throw err;
+    }
+  }
+
+  // 2. Fallback to Postgres SECURITY DEFINER RPC
+  const { data: rpcData, error: rpcError } = await supabase.rpc('submit_employee_self_enrollment', {
+    p_name: payload.name,
+    p_designation: payload.designation,
+    p_department: payload.department,
+    p_shift: payload.shift,
+    p_phone: payload.phone,
+    p_email: payload.email,
+    p_join_date: payload.joinDate,
+    p_plant: payload.plant,
+    p_avatar_url: payload.avatarUrl,
+    p_face_descriptors: payload.faceDescriptors,
+    p_embedding_dimensions: payload.embeddingDimensions,
+    p_wears_glasses: payload.wearsGlasses,
+  });
+
+  if (rpcError || !rpcData) {
+    throw new Error(
+      rpcError?.message || 'Unable to save enrollment to Supabase. Ensure self-enroll schema/function is deployed.'
+    );
+  }
+
+  return rpcData as SelfEnrollmentResult;
+}
