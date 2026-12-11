@@ -80,23 +80,18 @@ export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
     const floatArr = new Float32Array(3 * targetSize * targetSize);
     const planeSize = targetSize * targetSize;
 
-    // Measure crop luminance statistics for gentle illumination normalization
+    // Gentle brightness recovery only when extreme shadow (<75) or overexposed (>185) occurs
     let lumSum = 0;
-    let lumSqSum = 0;
     for (let i = 0; i < planeSize; i++) {
-      const y = 0.299 * imgData[i * 4] + 0.587 * imgData[i * 4 + 1] + 0.114 * imgData[i * 4 + 2];
-      lumSum += y;
-      lumSqSum += y * y;
+      lumSum += 0.299 * imgData[i * 4] + 0.587 * imgData[i * 4 + 1] + 0.114 * imgData[i * 4 + 2];
     }
     const lumMean = lumSum / planeSize;
-    const lumStd = Math.max(12, Math.sqrt(Math.max(0, lumSqSum / planeSize - lumMean * lumMean)));
-    const contrastGain = Math.max(0.75, Math.min(1.45, 52 / lumStd));
-    const brightShift = (128 - lumMean) * 0.45;
+    const brightShift = lumMean < 75 ? (95 - lumMean) * 0.55 : lumMean > 185 ? (165 - lumMean) * 0.45 : 0;
 
     for (let i = 0; i < planeSize; i++) {
-      const r = Math.max(0, Math.min(255, (imgData[i * 4] - lumMean) * contrastGain + lumMean + brightShift));
-      const g = Math.max(0, Math.min(255, (imgData[i * 4 + 1] - lumMean) * contrastGain + lumMean + brightShift));
-      const b = Math.max(0, Math.min(255, (imgData[i * 4 + 2] - lumMean) * contrastGain + lumMean + brightShift));
+      const r = Math.max(0, Math.min(255, imgData[i * 4] + brightShift));
+      const g = Math.max(0, Math.min(255, imgData[i * 4 + 1] + brightShift));
+      const b = Math.max(0, Math.min(255, imgData[i * 4 + 2] + brightShift));
 
       // Standard ArcFace normalization: (x - 127.5) / 128.0
       floatArr[i] = (r - 127.5) / 128.0;

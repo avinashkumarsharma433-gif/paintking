@@ -79,17 +79,14 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       const saved = localStorage.getItem('pk_terminal_config');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (!parsed.minRecognitionConfidence || parsed.minRecognitionConfidence > 0.52) {
-          parsed.minRecognitionConfidence = 0.42; // Calibrated strict threshold for MobileFaceNet 512-D
-        }
-        if (parsed.minRecognitionConfidence < 0.41) {
-          parsed.minRecognitionConfidence = 0.42; // Upgrade legacy 0.38 unaligned threshold so multi-angle poses match
+        if (!parsed.minRecognitionConfidence || parsed.minRecognitionConfidence < 0.50 || parsed.minRecognitionConfidence > 0.68) {
+          parsed.minRecognitionConfidence = 0.58; // Natural free-movement tolerance for MobileFaceNet 512-D
         }
         if (!parsed.minRecognitionMargin || parsed.minRecognitionMargin < 0.03) {
           parsed.minRecognitionMargin = 0.03;
         }
-        if (!parsed.requiredConsecutiveFrames || parsed.requiredConsecutiveFrames < 5) {
-          parsed.requiredConsecutiveFrames = 5; // 5 continuous frames (~1.8s hold)
+        if (!parsed.requiredConsecutiveFrames || parsed.requiredConsecutiveFrames > 4) {
+          parsed.requiredConsecutiveFrames = 3; // Fast ~1s smooth multi-frame lock
         }
         if (!parsed.minPunchGapMinutes || parsed.minPunchGapMinutes < MIN_PUNCH_WAIT_MINUTES) {
           parsed.minPunchGapMinutes = MIN_PUNCH_WAIT_MINUTES;
@@ -104,9 +101,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       activeLocationId: 'mumbai-hq',
       strictGeofence: false, // Default false so camera and face attendance punch works smoothly everywhere
       bypassGeofenceForDev: true, // Default true for testing and mobile deployment
-      minRecognitionConfidence: 0.42, // Calibrated strict threshold across all poses for MobileFaceNet 512-D
+      minRecognitionConfidence: 0.58, // Natural free-movement threshold (rejects imposters at 1.15+)
       cooldownMinutes: MIN_PUNCH_WAIT_MINUTES,
-      requiredConsecutiveFrames: 5, // 5 continuous confirmed frames (~1.8s hold) for reliable multi-pose match
+      requiredConsecutiveFrames: 3, // Fast ~1s confirmed hold so normal posture movement locks smoothly
       minRecognitionMargin: 0.03,
       terminalMode: 'AUTO',
       minPunchGapMinutes: MIN_PUNCH_WAIT_MINUTES,
@@ -127,10 +124,14 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           ...remoteCfg,
           minRecognitionConfidence:
             !remoteCfg.minRecognitionConfidence ||
-            remoteCfg.minRecognitionConfidence < 0.41 ||
-            remoteCfg.minRecognitionConfidence > 0.52
-              ? 0.42
+            remoteCfg.minRecognitionConfidence < 0.50 ||
+            remoteCfg.minRecognitionConfidence > 0.68
+              ? 0.58
               : remoteCfg.minRecognitionConfidence,
+          requiredConsecutiveFrames:
+            !remoteCfg.requiredConsecutiveFrames || remoteCfg.requiredConsecutiveFrames > 4
+              ? 3
+              : remoteCfg.requiredConsecutiveFrames,
           minPunchGapMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES),
           cooldownMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.cooldownMinutes ?? MIN_PUNCH_WAIT_MINUTES),
         });
@@ -158,7 +159,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     completed: boolean;
   } | null>(null);
   const livenessSessionRef = useRef<ActiveLivenessSession | null>(null);
-  const [securityPreset, setSecurityPreset] = useState<'STRICT' | 'NORMAL' | 'FAST'>('STRICT');
+  const [securityPreset, setSecurityPreset] = useState<'STRICT' | 'NORMAL' | 'FAST'>('NORMAL');
 
   // Geofence & Location State
   const [locationStamp, setLocationStamp] = useState<LocationStamp | null>(null);
@@ -306,12 +307,12 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     }).catch(() => {});
   }, []);
 
-  // Preset security threshold adjustments (calibrated for real MobileFaceNet 512-D distances)
+  // Preset security threshold adjustments (calibrated for real MobileFaceNet 512-D natural pose variation)
   const handlePresetChange = (preset: 'STRICT' | 'NORMAL' | 'FAST') => {
     setSecurityPreset(preset);
-    if (preset === 'STRICT') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.42 }));
-    else if (preset === 'NORMAL') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.46 }));
-    else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.50 }));
+    if (preset === 'STRICT') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.52, requiredConsecutiveFrames: 4 }));
+    else if (preset === 'NORMAL') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.58, requiredConsecutiveFrames: 3 }));
+    else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.64, requiredConsecutiveFrames: 2 }));
   };
 
   // 3. Start Camera Stream (with mobile portrait fallbacks, scheduled auto-stop & HTTPS checks)
@@ -509,7 +510,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           }
         });
 
-        const requiredFrames = config.requiredConsecutiveFrames || 5;
+        const requiredFrames = config.requiredConsecutiveFrames || 3;
 
         // Augment detected faces with live holding progress (0% to 100%)
         const facesWithProgress = updatedDetected.map((face) => {
@@ -554,7 +555,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 const avgDist = nextStreak.reduce((acc, f) => acc + f.distance, 0) / nextStreak.length;
                 const avgMargin = nextStreak.reduce((acc, f) => acc + f.margin, 0) / nextStreak.length;
 
-                if (avgDist <= config.minRecognitionConfidence && (avgDist <= 0.40 || avgMargin >= (config.minRecognitionMargin || 0.03))) {
+                if (avgDist <= config.minRecognitionConfidence && (avgDist <= 0.54 || avgMargin >= (config.minRecognitionMargin || 0.03))) {
                   // Phase 3: Shift-Aware Punch Resolution (15-min minimum wait after IN or OUT)
                   const resolution = resolveShiftPunch(emp, attendanceRecords, config, new Date());
                   if (!resolution.allowed || resolution.action === 'REJECT') {

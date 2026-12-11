@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-11: True 5-Pt Umeyama Procrustes Alignment & Natural Free-Movement Kiosk Calibration (`0.58`, `3` Frames) (`ArcFace512EmbeddingCalculator.ts`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `src/portal/services/faceRecognitionService.ts` (`extractAlignedArcFaceCrop`, `findBestFaceMatch`, search `Umeyama`): Replaced 2-eye-only scaling (which zoomed 1.5× and clipped chin/mouth on `Left ~15°` yaw turns, causing `1.21` distance on `PK-EMP-0101`) with closed-form 5-point Umeyama similarity fit across left eye, right eye, nose tip, and mouth corners; widened natural `maxAllowedDistance` range to `0.48–0.70`.
+    - `src/portal/face-engine/ArcFace512EmbeddingCalculator.ts` (`preprocessFace`, search `brightShift`): Replaced aggressive per-crop `contrastGain` scaling with clean standard `(x - 127.5) / 128.0` plus gentle extreme-exposure centering (`lumMean < 75` or `> 185`).
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx`: Switched default preset to `BALANCED` (`0.58`, `3` frames ~1s lock; `STRICT 0.52`, `FAST 0.64`) and auto-upgraded stale `0.42`/`7`-frame cloud/local configs.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`10.04s`), and Chromium 5-pt Umeyama check across extreme yaw/pitch/tilts.
+
 - 2026-12-11: Multi-Pose Calibration Across All Angles (`0.42` STRICT, `EAR > 0.05` Down-Gaze Liveness, Streak Grace Window & `.mjs` ONNX Loaders) (`public/ort-wasm*.mjs`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
   - Files touched:
     - `public/ort-wasm-simd-threaded*.mjs` (`4` files from `node_modules/onnxruntime-web/dist/`): Fixed HTTP `404` on `/ort-wasm-simd-threaded.jsep.mjs` so real `MobileFaceNet ArcFace 512-D` ONNX engine initializes cleanly (`engineReady: true`).
