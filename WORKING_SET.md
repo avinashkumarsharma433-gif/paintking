@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-11: Trim Face Enrollment Poses (9 Standard / 15 with Glasses) & Fix Inverted UP/DOWN Pitch Detection (`faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
+  - Files touched:
+    - `src/portal/services/faceRecognitionService.ts` (`extractBiometricBaseline`, `estimateHeadPoseFromLandmarks`, `assessEnrollmentQuality`, search `isPitchUp`): Fixed inverted pitch sign (`distNoseChinRatio - 1.35` so chin-UP is positive `pitchDelta >= 0.05` and chin-DOWN is negative `pitchDelta <= -0.05`, fixing both `Looking Up`/`Down` and `Glasses Up`/`Down` + `AI Sees` badge), and removed dead branches for steps 10, 11, 12, 19, 20.
+    - `src/portal/modules/hr/HREnrollFaceModal.tsx` (`ALL_20_POSE_STEPS`, search `Tilt Right`): Removed poses `10` (Left+Up), `11` (Right+Up), `12` (Left+Down), `19` (Alternate Lighting), `20` (Natural Appearance) along with unused Lucide imports & guide overlays (`9` poses without glasses, `15` with glasses).
+    - `src/portal/modules/hr/EmployeeSelfEnrollmentPage.tsx`: Updated `"4 angle prompts"` copy to `"guided angle prompts"`.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build` (`8.10s`).
+
 - 2026-12-11: Instant Step-1 Server Duplicate Face Block on Self-Enrollment Link (`/?enroll=1`) (`self-enroll/index.ts`, `hrSupabaseService.ts`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
   - Files touched:
     - `supabase/functions/self-enroll/index.ts` (`action: 'check_duplicate'`, `loadActiveFaceCandidates`, `findMatchingEmployee`, search `check_duplicate`): Added public-safe Step-1 duplicate check checking both `pk_employees` and `pk_hr_employees` (`<= 0.38` Euclidean threshold) without exposing staff descriptors/details to anon clients.

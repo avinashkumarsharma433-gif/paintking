@@ -398,7 +398,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                   Face Enrollment & Photo Capture
                 </h2>
                 <p className="text-xs text-[#777b86] mt-1 max-w-md mx-auto">
-                  Look directly into the camera for Step 1 to generate your profile photo, then follow the 4 angle prompts.
+                  Look directly into the camera for Step 1 to generate your profile photo, then follow the guided angle prompts.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

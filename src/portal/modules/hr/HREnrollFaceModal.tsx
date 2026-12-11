@@ -14,12 +14,7 @@ import {
   ArrowDown,
   CornerDownLeft,
   CornerDownRight,
-  ArrowUpLeft,
-  ArrowUpRight,
-  ArrowDownLeft,
-  UserCheck, 
-  Sparkles, 
-  Sun,
+  UserCheck,
   CheckCircle2,
   AlertTriangle,
   ShieldAlert,
@@ -205,33 +200,6 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       category: 'STANDARD',
     },
     {
-      id: 10,
-      title: 'Left + Up',
-      subtitle: 'Turn slightly left and tilt chin up',
-      hindiInstruction: 'थोड़ा बायीं ओर ऊपर देखें (Left + Up)',
-      icon: <ArrowUpLeft size={24} className="text-[#c09748]" />,
-      guideVisual: 'ARROW_LEFT_UP',
-      category: 'STANDARD',
-    },
-    {
-      id: 11,
-      title: 'Right + Up',
-      subtitle: 'Turn slightly right and tilt chin up',
-      hindiInstruction: 'थोड़ा दायीं ओर ऊपर देखें (Right + Up)',
-      icon: <ArrowUpRight size={24} className="text-[#c09748]" />,
-      guideVisual: 'ARROW_RIGHT_UP',
-      category: 'STANDARD',
-    },
-    {
-      id: 12,
-      title: 'Left + Down',
-      subtitle: 'Turn slightly left and look downward',
-      hindiInstruction: 'थोड़ा बायीं ओर नीचे देखें (Left + Down)',
-      icon: <ArrowDownLeft size={24} className="text-[#c09748]" />,
-      guideVisual: 'ARROW_LEFT_DOWN',
-      category: 'STANDARD',
-    },
-    {
       id: 13,
       title: 'Glasses – Straight Front',
       subtitle: 'Straight front with everyday spectacles',
@@ -284,24 +252,6 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       icon: <Glasses size={24} className="text-[#c09748]" />,
       guideVisual: 'TILT_GLASSES',
       category: 'SPECTACLES',
-    },
-    {
-      id: 19,
-      title: 'Alternate Lighting',
-      subtitle: 'Front-facing under ambient / diffuse light',
-      hindiInstruction: 'हल्की अलग रोशनी में सीधा देखें (Alternate Light)',
-      icon: <Sun size={24} className="text-[#c09748]" />,
-      guideVisual: 'CENTER_LIGHT',
-      category: 'APPEARANCE',
-    },
-    {
-      id: 20,
-      title: 'Natural Appearance',
-      subtitle: 'Everyday normal hairstyle and expression',
-      hindiInstruction: 'सामान्य प्राकृतिक रूप (Natural Appearance)',
-      icon: <Sparkles size={24} className="text-[#c09748]" />,
-      guideVisual: 'CENTER_NATURAL',
-      category: 'APPEARANCE',
     },
   ];
 
@@ -914,45 +864,10 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
               </div>
             )}
 
-            {currentPose.guideVisual === 'ARROW_LEFT_UP' && (
-              <div className="absolute -left-14 -top-8 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <ArrowUpLeft size={16} />
-                <span>Left + Up</span>
-              </div>
-            )}
-
-            {currentPose.guideVisual === 'ARROW_RIGHT_UP' && (
-              <div className="absolute -right-14 -top-8 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <span>Right + Up</span>
-                <ArrowUpRight size={16} />
-              </div>
-            )}
-
-            {currentPose.guideVisual === 'ARROW_LEFT_DOWN' && (
-              <div className="absolute -left-14 -bottom-8 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <ArrowDownLeft size={16} />
-                <span>Left + Down</span>
-              </div>
-            )}
-
             {(currentPose.guideVisual === 'CENTER_GLASSES' || currentPose.category === 'SPECTACLES') && (
               <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-cyan-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-cyan-400 animate-pulse shadow-lg">
                 <Glasses size={16} />
                 <span>Wear Glasses</span>
-              </div>
-            )}
-
-            {currentPose.guideVisual === 'CENTER_LIGHT' && (
-              <div className="absolute -bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <Sun size={16} />
-                <span>Diffuse Light</span>
-              </div>
-            )}
-
-            {currentPose.guideVisual === 'CENTER_NATURAL' && (
-              <div className="absolute -bottom-10 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <Sparkles size={16} />
-                <span>Natural Look</span>
               </div>
             )}
           </div>

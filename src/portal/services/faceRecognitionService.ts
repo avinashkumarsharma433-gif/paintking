@@ -224,7 +224,7 @@ export function extractBiometricBaseline(landmarks: faceapi.FaceLandmarks68): En
   const distEyeNose = Math.max(1, noseTip.y - eyeMidY);
   const distNoseChin = Math.max(1, chin.y - noseTip.y);
   const distNoseChinRatio = Number((distNoseChin / distEyeNose).toFixed(3));
-  const pitch = Number((1.10 - distNoseChinRatio).toFixed(3));
+  const pitch = Number((distNoseChinRatio - 1.35).toFixed(3));
 
   return {
     mouthWidth,
@@ -281,10 +281,10 @@ export function estimateHeadPoseFromLandmarks(
   // Overall effective yaw
   const yaw = eyeNoseYaw;
 
-  // 3. Pitch calculation (Up / Down)
+  // 3. Pitch calculation (Up = positive, Down = negative: chin up shrinks eye-nose projection so nose-chin/eye-nose ratio increases)
   const distEyeNose = Math.max(1, noseTip.y - eyeMidY);
   const distNoseChin = Math.max(1, chin.y - noseTip.y);
-  const pitch = Number(((1.10 - (distNoseChin / distEyeNose))).toFixed(3));
+  const pitch = Number(((distNoseChin / distEyeNose) - 1.35).toFixed(3));
 
   // 4. Roll (Eye level tilt in degrees)
   const roll = Number((Math.atan2(rightEyeCenter.y - leftEyeCenter.y, rightEyeCenter.x - leftEyeCenter.x) * (180 / Math.PI)).toFixed(1));
@@ -350,7 +350,7 @@ export function assessEnrollmentQuality(
   ctx: CanvasRenderingContext2D,
   frameWidth: number,
   frameHeight: number,
-  requestedStepId: number, // 1 to 20
+  requestedStepId: number, // 1 to 18 (active enrollment poses)
   baseline?: EnrollmentBaseline | null
 ): EnrollmentQualityDetails {
   const box = detection.detection.box;
@@ -391,12 +391,14 @@ export function assessEnrollmentQuality(
   const effectiveJawYaw = pose.jawYaw;
   const yawMag = Math.max(Math.abs(effectiveYaw), Math.abs(effectiveJawYaw) * 0.7);
   const pitchDelta = baseline ? (pose.pitch - baseline.pitch) : pose.pitch;
+  const isPitchUp = baseline ? pitchDelta >= 0.05 : pose.pitch >= 0.28;
+  const isPitchDown = baseline ? pitchDelta <= -0.05 : pose.pitch <= -0.18;
 
   if (pose.isSmiling) {
     detectedPose = 'SMILE';
-  } else if (pitchDelta >= 0.035 || pose.pitch >= -0.08) {
+  } else if (isPitchUp) {
     detectedPose = 'UP';
-  } else if (pitchDelta <= -0.035 || (distNoseChin / distEyeNose >= 1.25)) {
+  } else if (isPitchDown) {
     detectedPose = 'DOWN';
   } else if (Math.abs(pose.roll) >= 4) {
     detectedPose = 'TILT';
@@ -407,13 +409,13 @@ export function assessEnrollmentQuality(
     detectedPose = 'NEUTRAL';
   }
 
-  // 5. Intelligent Step-by-Step Pose Verification (1 to 20)
-  if (requestedStepId === 1 || requestedStepId === 13 || requestedStepId === 19 || requestedStepId === 20) {
-    // 1: Straight Front, 13: Glasses Straight, 19: Alternate Lighting, 20: Natural Appearance
+  // 5. Intelligent Step-by-Step Pose Verification (1 to 18)
+  if (requestedStepId === 1 || requestedStepId === 13) {
+    // 1: Straight Front, 13: Glasses Straight
     if (Math.abs(effectiveYaw) > 0.08 || Math.abs(effectiveJawYaw) > 0.12) {
       reasons.push('Look directly straight at the camera.');
     }
-    if (pose.pitch > 0.25 || pose.pitch < -0.45) {
+    if (pose.pitch > 0.45 || pose.pitch < -0.45) {
       reasons.push('Keep head level (not tilted up/down).');
     }
   } else if (requestedStepId === 2 || requestedStepId === 14) {
@@ -444,14 +446,12 @@ export function assessEnrollmentQuality(
     }
   } else if (requestedStepId === 6 || requestedStepId === 16) {
     // 6: Looking Up (~10°) / 16: Glasses Up
-    const isChinUp = (pitchDelta >= 0.035) || (pose.pitch >= -0.08);
-    if (!isChinUp) {
+    if (!isPitchUp) {
       reasons.push('Tilt chin slightly upward (ठोड़ी को थोड़ा ऊपर उठाएं ~10°).');
     }
   } else if (requestedStepId === 7 || requestedStepId === 17) {
     // 7: Looking Down (~10°) / 17: Glasses Down
-    const isChinDown = (pitchDelta <= -0.035) || (distNoseChin / distEyeNose >= 1.25);
-    if (!isChinDown) {
+    if (!isPitchDown) {
       reasons.push('Tilt chin slightly downward (ठोड़ी को थोड़ा नीचे झुकाएं ~10°).');
     }
   } else if (requestedStepId === 8 || requestedStepId === 18) {
@@ -465,27 +465,6 @@ export function assessEnrollmentQuality(
     // Tilting to RIGHT shoulder lowers right eye (leftEyeCenter in raw image), making atan2 negative
     if (pose.roll > -4) {
       reasons.push('Tilt head towards right shoulder (सिर को दायीं तरफ झुकाएं ~10°).');
-    }
-  } else if (requestedStepId === 10) {
-    // 10: Left + Up
-    const isLeft = (effectiveYaw >= 0.016) || (effectiveJawYaw >= 0.018);
-    const isUp = (pitchDelta >= 0.025) || (pose.pitch >= -0.10);
-    if (!isLeft || !isUp) {
-      reasons.push('Turn slightly left and tilt chin up (थोड़ा बायीं ओर ऊपर देखें).');
-    }
-  } else if (requestedStepId === 11) {
-    // 11: Right + Up
-    const isRight = (effectiveYaw <= -0.016) || (effectiveJawYaw <= -0.018);
-    const isUp = (pitchDelta >= 0.025) || (pose.pitch >= -0.10);
-    if (!isRight || !isUp) {
-      reasons.push('Turn slightly right and tilt chin up (थोड़ा दायीं ओर ऊपर देखें).');
-    }
-  } else if (requestedStepId === 12) {
-    // 12: Left + Down
-    const isLeft = (effectiveYaw >= 0.016) || (effectiveJawYaw >= 0.018);
-    const isDown = (pitchDelta <= -0.025) || (distNoseChin / distEyeNose >= 1.20);
-    if (!isLeft || !isDown) {
-      reasons.push('Turn slightly left and look downward (थोड़ा बायीं ओर नीचे देखें).');
     }
   }
 
