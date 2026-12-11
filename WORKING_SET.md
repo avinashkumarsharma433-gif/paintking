@@ -1,9 +1,9 @@
 # WORKING SET
 
-- 2026-12-11: Kiosk PaintKing Gold Face Reticles & Independent Multi-Face Keys (`HRAttendanceTerminal.tsx`)
+- 2026-12-11: Sharp 90° Suprema-Style PaintKing Gold Face Reticles & Independent Tracking Keys (`HRAttendanceTerminal.tsx`)
   - Files touched:
-    - `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`detectedFaces`, search `Flush Precision Corner Reticles`): Replaced `key={index}` + `transition-all duration-300` with stable `emp-<id>` / quantized `anon-*` keys so independent face boxes never glide between people, and restyled brackets & status/hold pills to PaintKing Charcoal (`#17191c`) + Gold (`#c09748`) + Champagne (`#f4e5be`).
-  - Status: Verified with `npm run lint` (`0` errors).
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`detectedFaces`, search `Sharp 90-Degree Open Optical Corner Reticles`): Removed closed rounded rectangle and round floating capsules; implemented sharp 90° PaintKing Gold (`#c09748`) / Emerald L-brackets with drop-shadow contrast halo, crosshair edge ticks, sharp Charcoal (`#17191c/92`) telemetry header plate, integrated 2.5px bottom scan line, and stable independent `emp-<id>` / quantized `anon-*` keys.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build` (`11.14s`).
 
 - 2026-12-11: Trim Face Enrollment Poses (9 Standard / 15 with Glasses) & Fix Inverted UP/DOWN Pitch Detection (`faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
   - Files touched:
