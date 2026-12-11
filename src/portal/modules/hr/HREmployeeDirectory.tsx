@@ -48,13 +48,6 @@ const DEPARTMENTS: Employee['department'][] = [
   'Maintenance',
 ];
 
-const SHIFTS: Employee['shift'][] = [
-  'General (09:00 - 18:00)',
-  'Morning Shift A (06:00 - 14:30)',
-  'Evening Shift B (14:00 - 22:30)',
-  'Night Shift C (22:00 - 06:30)',
-];
-
 const PLANTS = ['Haridwar', 'Mumbai', 'Vapi', 'Vasai'];
 
 function inferDepartmentFromRole(role: string): Employee['department'] {
@@ -89,7 +82,6 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
   const [name, setName] = useState('');
   const [designation, setDesignation] = useState('');
   const [department, setDepartment] = useState<Employee['department']>('Liquid Coating');
-  const [shift, setShift] = useState<Employee['shift']>('General (09:00 - 18:00)');
   const [plant, setPlant] = useState<string>(activePlant === 'ALL' ? 'Haridwar' : activePlant);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -104,7 +96,6 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setName('');
     setDesignation('');
     setDepartment('Liquid Coating');
-    setShift('General (09:00 - 18:00)');
     setPlant(activePlant === 'ALL' ? 'Haridwar' : activePlant);
     setPhone('');
     setEmail('');
@@ -121,7 +112,6 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setName(emp.name);
     setDesignation(emp.designation);
     setDepartment(emp.department);
-    setShift(emp.shift);
     setPlant(emp.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant));
     setPhone(emp.phone);
     setEmail(emp.email);
@@ -187,7 +177,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
       name: name.trim(),
       designation: designation.trim() || 'Production Operator',
       department,
-      shift,
+      shift: editingEmployee?.shift || 'General (09:00 - 18:00)',
       plant,
       locationId: resolveLocationIdForPlant(plant),
       phone: phone.trim() || '+91 98000 00000',
@@ -327,7 +317,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
           <thead>
             <tr className="bg-[#f2f2f3] border-b border-[#dcdfe4] text-[11px] font-semibold text-[#17191c] uppercase tracking-wider">
               <th className="py-2.5 px-3.5">Employee &amp; ID</th>
-              <th className="py-2.5 px-3">Dept &amp; Shift</th>
+              <th className="py-2.5 px-3">Department &amp; Role</th>
               <th className="py-2.5 px-3">Rate &amp; Biometric</th>
               <th className="py-2.5 px-3.5 text-right">Actions</th>
             </tr>
@@ -358,7 +348,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                 <td className="py-2.5 px-3">
                   <div className="font-medium text-[#17191c]">{emp.department}</div>
                   <div className="text-[10.5px] text-[#777b86] truncate max-w-[200px]">
-                    {emp.designation} • {emp.shift.split('(')[0].trim()}
+                    {emp.designation}
                   </div>
                 </td>
 
@@ -557,8 +547,8 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                   <strong className="text-[#17191c]">{viewingEmployee.designation}</strong>
                 </div>
                 <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Shift</span>
-                  <strong className="text-[#17191c]">{viewingEmployee.shift.split('(')[0].trim()}</strong>
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Plant</span>
+                  <strong className="text-[#17191c]">{viewingEmployee.plant || 'Haridwar'}</strong>
                 </div>
                 <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
                   <span className="text-[10px] font-mono uppercase text-[#777b86] block">Wage &amp; OT</span>
@@ -779,30 +769,16 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Assigned Shift</label>
-                  <select
-                    value={shift}
-                    onChange={e => setShift(e.target.value as Employee['shift'])}
-                    className="w-full px-2.5 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                  >
-                    {SHIFTS.map(s => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Daily Rate (₹) *</label>
-                  <input
-                    type="number"
-                    min="100"
-                    step="50"
-                    value={dailyRate}
-                    onChange={e => setDailyRate(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] font-mono font-bold focus:outline-none focus:border-[#c09748]"
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Daily Rate (₹) *</label>
+                <input
+                  type="number"
+                  min="100"
+                  step="50"
+                  value={dailyRate}
+                  onChange={e => setDailyRate(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] font-mono font-bold focus:outline-none focus:border-[#c09748]"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

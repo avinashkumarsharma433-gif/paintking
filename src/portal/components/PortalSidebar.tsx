@@ -778,7 +778,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
         { label: 'Employees', subTab: 'DIRECTORY', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
         { label: 'Leave Sanctions', subTab: 'LEAVE' },
         { label: 'Payroll & OT', subTab: 'PAYROLL', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
-        { label: 'Shift Rules', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
+        { label: 'Holidays', subTab: 'SHIFTS', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] },
         { label: 'Face Terminal', subTab: 'TERMINAL' },
         { label: 'Face Lab', subTab: 'LAB', allowedRoles: ['DIRECTOR', 'PLANT_HEAD', 'HR'] }
       ]

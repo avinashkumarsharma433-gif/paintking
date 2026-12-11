@@ -3,8 +3,8 @@ import {
   ScanFace,
   Users,
   CalendarCheck,
+  Calendar,
   FileText,
-  Clock,
   Activity,
   DollarSign,
   Cloud,
@@ -25,7 +25,6 @@ import {
   AttendanceRecord,
   LocationStamp,
   PunchEvidenceMetadata,
-  PlantShiftDefinition,
   PlantHoliday,
   HrStaffProfileSummary,
 } from '../types/hrAttendanceTypes';
@@ -46,53 +45,6 @@ import {
 import { getLocalIsoDate } from '../types/portalTypes';
 
 type HrTabKey = 'REGISTER' | 'DIRECTORY' | 'LEAVE' | 'PAYROLL' | 'SHIFTS' | 'TERMINAL' | 'LAB';
-
-const DEFAULT_SHIFTS: PlantShiftDefinition[] = [
-  {
-    id: 'SHIFT_GEN',
-    name: 'General Day Shift (Plant Operations)',
-    code: 'GEN-01',
-    startTime: '09:00',
-    endTime: '18:00',
-    graceMinutes: 15,
-    halfDayThresholdHours: 4.0,
-    isNightShift: false,
-    isActive: true,
-  },
-  {
-    id: 'SHIFT_A',
-    name: 'Morning Shift A (Liquid & Hydro Coating)',
-    code: 'SFT-A',
-    startTime: '06:00',
-    endTime: '14:30',
-    graceMinutes: 15,
-    halfDayThresholdHours: 4.0,
-    isNightShift: false,
-    isActive: true,
-  },
-  {
-    id: 'SHIFT_B',
-    name: 'Evening Shift B (UV Plotting & Baking)',
-    code: 'SFT-B',
-    startTime: '14:00',
-    endTime: '22:30',
-    graceMinutes: 15,
-    halfDayThresholdHours: 4.0,
-    isNightShift: false,
-    isActive: true,
-  },
-  {
-    id: 'SHIFT_C',
-    name: 'Night Shift C (Moulding & Cleanroom)',
-    code: 'SFT-C',
-    startTime: '22:00',
-    endTime: '06:30',
-    graceMinutes: 15,
-    halfDayThresholdHours: 4.0,
-    isNightShift: true,
-    isActive: true,
-  },
-];
 
 const DEFAULT_HOLIDAYS: PlantHoliday[] = [
   { id: 'HOL-1', name: 'Republic Day', date: '2026-01-26', isOptional: false },
@@ -145,15 +97,6 @@ export const HRSuiteView: React.FC = () => {
   const [needsSqlHint, setNeedsSqlHint] = useState<boolean>(false);
   const [portalStaff, setPortalStaff] = useState<HrStaffProfileSummary[]>([]);
 
-  const [plantShifts, setPlantShifts] = useState<PlantShiftDefinition[]>(() => {
-    try {
-      const saved = localStorage.getItem('pk_plant_shifts');
-      return saved ? JSON.parse(saved) : DEFAULT_SHIFTS;
-    } catch {
-      return DEFAULT_SHIFTS;
-    }
-  });
-
   const [plantHolidays, setPlantHolidays] = useState<PlantHoliday[]>(() => {
     try {
       const saved = localStorage.getItem('pk_plant_holidays');
@@ -198,16 +141,14 @@ export const HRSuiteView: React.FC = () => {
   const hydrateFromSupabase = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const [empRes, attRes, shifts, holidays, staff] = await Promise.all([
+      const [empRes, attRes, holidays, staff] = await Promise.all([
         loadHrEmployeesFromSupabase(),
         loadHrAttendanceFromSupabase(),
-        loadHrSettingFromSupabase<PlantShiftDefinition[]>('pk_plant_shifts', 'pk_plant_shifts', DEFAULT_SHIFTS),
         loadHrSettingFromSupabase<PlantHoliday[]>('pk_plant_holidays', 'pk_plant_holidays', DEFAULT_HOLIDAYS),
         canManageHrAdmin ? fetchPortalStaffRosterForHr(activePlant) : Promise.resolve([]),
       ]);
       setEmployees(empRes.employees);
       setAttendanceRecords(attRes.records);
-      setPlantShifts(shifts);
       setPlantHolidays(holidays);
       if (canManageHrAdmin) setPortalStaff(staff);
       setSyncMode(empRes.mode);
@@ -235,10 +176,7 @@ export const HRSuiteView: React.FC = () => {
         });
       },
       onSettingsChange: (key, data) => {
-        if (key === 'pk_plant_shifts' && Array.isArray(data)) {
-          setPlantShifts(data as PlantShiftDefinition[]);
-          localStorage.setItem('pk_plant_shifts', JSON.stringify(data));
-        } else if (key === 'pk_plant_holidays' && Array.isArray(data)) {
+        if (key === 'pk_plant_holidays' && Array.isArray(data)) {
           setPlantHolidays(data as PlantHoliday[]);
           localStorage.setItem('pk_plant_holidays', JSON.stringify(data));
         }
@@ -520,7 +458,7 @@ export const HRSuiteView: React.FC = () => {
     { key: 'DIRECTORY', label: 'Employees', icon: Users },
     { key: 'LEAVE', label: 'Leaves', icon: FileText },
     { key: 'PAYROLL', label: 'Payroll', icon: DollarSign },
-    { key: 'SHIFTS', label: 'Shifts', icon: Clock },
+    { key: 'SHIFTS', label: 'Holidays', icon: Calendar },
     { key: 'TERMINAL', label: 'Face Kiosk', icon: ScanFace },
     { key: 'LAB', label: 'Face Lab', icon: Activity },
   ];
@@ -655,19 +593,7 @@ export const HRSuiteView: React.FC = () => {
 
       {activeTab === 'SHIFTS' && (
         <HRShiftSettings
-          shifts={plantShifts}
           holidays={plantHolidays}
-          onSaveShifts={updatedShifts => {
-            setPlantShifts(updatedShifts);
-            void saveHrSettingToSupabase(
-              'pk_plant_shifts',
-              'SHIFTS',
-              'pk_plant_shifts',
-              updatedShifts,
-              activePlant,
-              currentUser.name || 'HR Admin'
-            );
-          }}
           onSaveHolidays={updatedHolidays => {
             setPlantHolidays(updatedHolidays);
             void saveHrSettingToSupabase(

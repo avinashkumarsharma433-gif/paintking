@@ -224,9 +224,9 @@ export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
     {
       id: 'hr_leave:shifts',
       subTabKey: 'SHIFTS',
-      shortLabel: 'Shifts',
-      label: 'Shift Rules & Holidays',
-      description: 'Plant shift timings & holiday calendar',
+      shortLabel: 'Holidays',
+      label: 'Holiday Calendar',
+      description: 'Factory public holidays calendar',
     },
     {
       id: 'hr_leave:terminal',

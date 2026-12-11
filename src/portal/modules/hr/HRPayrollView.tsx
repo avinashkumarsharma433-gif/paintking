@@ -381,7 +381,7 @@ export const HRPayrollView: React.FC<HRPayrollViewProps> = ({
           <div className="bg-white rounded-[24px] max-w-sm w-full p-4 space-y-3 shadow-2xl border border-[#ececec]">
             <h3 className="text-base font-serif text-[#17191c]">Update Rate: {editingRateEmp.name}</h3>
             <div>
-              <label className="text-xs font-semibold text-[#17191c] block mb-1">Daily Rate (₹ / 8h shift)</label>
+              <label className="text-xs font-semibold text-[#17191c] block mb-1">Daily Rate (₹ / 8h day)</label>
               <input
                 type="number"
                 value={newDailyRate}

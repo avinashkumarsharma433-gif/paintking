@@ -1112,7 +1112,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 <h3 className="text-xl font-serif">Attendance Camera Scheduled OFF</h3>
                 <p className="text-xs text-[#dcdfe4] max-w-md mt-1.5 leading-relaxed">
                   Daily schedule window: <strong className="text-[#f4e5be]">{config.scheduleStartTime || '08:00'}</strong> to{' '}
-                  <strong className="text-[#f4e5be]">{config.scheduleEndTime || '21:00'}</strong>. Camera aur face detection next shift par khud start ho jayega.
+                  <strong className="text-[#f4e5be]">{config.scheduleEndTime || '21:00'}</strong>. Camera aur face detection next active window par khud start ho jayega.
                 </p>
               </div>
             )}

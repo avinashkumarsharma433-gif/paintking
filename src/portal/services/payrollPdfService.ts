@@ -44,7 +44,7 @@ export function generateEmployeeSalarySlipPDF(summary: EmployeeMonthlyPayrollSum
   doc.setTextColor(119, 123, 134);
   doc.text(`ID: ${employee.id}  •  Dept: ${employee.department}`, 18, currentY + 12);
   doc.text(`Designation: ${employee.designation}`, 18, currentY + 18);
-  doc.text(`Shift: ${employee.shift}`, 18, currentY + 23);
+  doc.text(`Plant: ${employee.plant || 'Haridwar'}`, 18, currentY + 23);
 
   // Col 2
   doc.setFont('helvetica', 'bold');
@@ -54,7 +54,7 @@ export function generateEmployeeSalarySlipPDF(summary: EmployeeMonthlyPayrollSum
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
   doc.setTextColor(119, 123, 134);
-  doc.text(`Wage Rate: Rs ${dailyRate} / day  (8.0 hrs normal shift)`, 110, currentY + 12);
+  doc.text(`Wage Rate: Rs ${dailyRate} / day  (8.0 hrs standard day)`, 110, currentY + 12);
   doc.text(`Attendance: ${presentDays} Present | ${absentDays} Absent | ${leaveDays} Off/Leave`, 110, currentY + 18);
   doc.text(`OT Logged: ${totalOtHours} Hours  |  OT Rate: 1.5x`, 110, currentY + 23);
 

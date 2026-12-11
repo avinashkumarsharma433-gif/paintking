@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-11: Remove Multi-Shift Selection & Shift Rules UI Across HR & Admin (`HRSuiteView.tsx`, `HRShiftSettings.tsx`, `HREmployeeDirectory.tsx`, `HRAttendanceRegister.tsx`, `HRPayrollView.tsx`, `HRAttendanceTerminal.tsx`, `payrollPdfService.ts`, `employeeIdCardPdfService.ts`, `portalAuth.ts`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/views/HRSuiteView.tsx`, `src/portal/modules/hr/HRShiftSettings.tsx`, `src/portal/utils/portalAuth.ts`, `src/portal/components/PortalSidebar.tsx` (`hr_leave:shifts`, search `Plant Holiday Calendar`): Removed multi-shift rules UI (`DEFAULT_SHIFTS`, `plantShifts`, Shift cards/sub-tab) and turned the tab/sidebar label into `Holidays` (`Plant Holiday Calendar`) since the factory operates on a single schedule with punch IN/OUT-based OT.
+    - `src/portal/modules/hr/HREmployeeDirectory.tsx`, `HRAttendanceRegister.tsx`, `HRPayrollView.tsx`, `HRAttendanceTerminal.tsx`, `src/portal/services/payrollPdfService.ts`, `employeeIdCardPdfService.ts` (`handleExportCSV`, `generateEmployeeSalarySlipPDF`, `generateEmployeeIdCardPDF`): Removed Assigned Shift dropdown, table/profile/badge shift fields, and CSV Shift column (replacing card/slip metadata cleanly with `Plant`).
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build`.
+
 - 2026-12-10: Public Employee Self-Enrollment Link (`/?enroll=1`), Cloudinary Avatar Storage & Supabase Biometric Sync (`EmployeeSelfEnrollmentPage.tsx`, `imageCompression.ts`, `hrSupabaseService.ts`, `supabase_schema.sql`, `self-enroll/index.ts`, `HREnrollFaceModal.tsx`, `HREmployeeDirectory.tsx`, `HRSuiteView.tsx`, `employeeIdCardPdfService.ts`, `App.tsx`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts` (`uploadDataUrlToCloudinary`, `hr_avatars`, search `uploadDataUrlToCloudinary`): Uploads captured camera face avatar DataURLs directly to Cloudinary (`paintking/erp_portal/<plant>/hr_avatars/...`), returning permanent HTTPS URLs instead of storing base64 in Supabase.

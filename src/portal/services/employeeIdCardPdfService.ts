@@ -121,7 +121,7 @@ export async function generateEmployeeIdCardPDF(employee: Employee): Promise<voi
 
   drawRow('Designation:', employee.designation);
   drawRow('Dept:', employee.department);
-  drawRow('Shift:', employee.shift.split('(')[0].trim());
+  drawRow('Plant:', employee.plant || 'Haridwar');
   drawRow('Phone:', employee.phone);
   drawRow('Location:', employee.locationId ? employee.locationId.toUpperCase() : 'MUMBAI / HARIDWAR');
 

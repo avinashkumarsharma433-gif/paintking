@@ -2,53 +2,28 @@ import React, { useState, useEffect } from 'react';
 import {
   Plus,
   Trash2,
-  CheckCircle2,
-  Moon,
-  Sun,
-  Save,
 } from 'lucide-react';
-import { PlantShiftDefinition, PlantHoliday } from '../../types/hrAttendanceTypes';
+import { PlantHoliday } from '../../types/hrAttendanceTypes';
 import { PaintkingDatePicker } from '../../components/PaintkingDatePicker';
 import { formatDateDDMMYYYY } from '../../utils/pdfStandardHeader';
 
 interface HRShiftSettingsProps {
-  shifts: PlantShiftDefinition[];
   holidays: PlantHoliday[];
-  onSaveShifts: (shifts: PlantShiftDefinition[]) => void;
   onSaveHolidays: (holidays: PlantHoliday[]) => void;
 }
 
 export const HRShiftSettings: React.FC<HRShiftSettingsProps> = ({
-  shifts,
   holidays,
-  onSaveShifts,
   onSaveHolidays,
 }) => {
-  const [activeTab, setActiveTab] = useState<'SHIFTS' | 'HOLIDAYS'>('SHIFTS');
-  const [localShifts, setLocalShifts] = useState<PlantShiftDefinition[]>(shifts);
   const [localHolidays, setLocalHolidays] = useState<PlantHoliday[]>(holidays);
-  const [savedSuccess, setSavedSuccess] = useState(false);
 
   const [newHolidayName, setNewHolidayName] = useState('');
   const [newHolidayDate, setNewHolidayDate] = useState('');
 
   useEffect(() => {
-    setLocalShifts(shifts);
-  }, [shifts]);
-
-  useEffect(() => {
     setLocalHolidays(holidays);
   }, [holidays]);
-
-  const handleUpdateShift = (id: string, updates: Partial<PlantShiftDefinition>) => {
-    setLocalShifts(prev => prev.map(s => (s.id === id ? { ...s, ...updates } : s)));
-  };
-
-  const handleSaveAllShifts = () => {
-    onSaveShifts(localShifts);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
-  };
 
   const handleAddHoliday = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,136 +49,20 @@ export const HRShiftSettings: React.FC<HRShiftSettingsProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* Compact Header & Toggle */}
+      {/* Compact Header */}
       <div className="bg-white p-3 sm:p-4 rounded-[20px] border border-[#ececec] shadow-2xs flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm sm:text-base font-serif text-[#17191c]">Shift Rules &amp; Holidays</h2>
-
-        <div className="flex items-center gap-1 p-0.5 bg-[#fafafb] border border-[#ececec] rounded-full">
-          <button
-            type="button"
-            onClick={() => setActiveTab('SHIFTS')}
-            className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'SHIFTS'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold'
-                : 'text-[#777b86] hover:text-[#17191c]'
-            }`}
-          >
-            Shifts ({localShifts.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('HOLIDAYS')}
-            className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer ${
-              activeTab === 'HOLIDAYS'
-                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold'
-                : 'text-[#777b86] hover:text-[#17191c]'
-            }`}
-          >
-            Holidays ({localHolidays.length})
-          </button>
+        <div className="flex items-center gap-2">
+          <h2 className="text-sm sm:text-base font-serif text-[#17191c]">Plant Holiday Calendar</h2>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+            {localHolidays.length} Holidays
+          </span>
         </div>
+        <span className="text-[11px] text-[#777b86]">
+          Single factory schedule • OT calculated directly from IN &amp; OUT punch hours
+        </span>
       </div>
 
-      {savedSuccess && (
-        <div className="px-3.5 py-2 rounded-[14px] bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 size={14} />
-          <span>Shift rules saved to Supabase.</span>
-        </div>
-      )}
-
-      {activeTab === 'SHIFTS' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {localShifts.map(shift => (
-              <div
-                key={shift.id}
-                className="p-3.5 bg-white rounded-[20px] border border-[#ececec] shadow-2xs space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#f2f2f3]">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="h-8 w-8 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] flex items-center justify-center shrink-0">
-                      {shift.isNightShift ? <Moon size={15} /> : <Sun size={15} />}
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-xs sm:text-sm font-semibold text-[#17191c] truncate">{shift.name}</h3>
-                      <span className="text-[10px] font-mono text-[#c09748]">{shift.code}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateShift(shift.id, { isActive: !shift.isActive })}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer ${
-                      shift.isActive
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                        : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
-                    }`}
-                  >
-                    {shift.isActive ? 'Active' : 'Off'}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[#777b86] mb-1">Start</label>
-                    <input
-                      type="time"
-                      value={shift.startTime}
-                      onChange={e => handleUpdateShift(shift.id, { startTime: e.target.value })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[12px] font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[#777b86] mb-1">End</label>
-                    <input
-                      type="time"
-                      value={shift.endTime}
-                      onChange={e => handleUpdateShift(shift.id, { endTime: e.target.value })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[12px] font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[#777b86] mb-1">Grace (m)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="60"
-                      value={shift.graceMinutes}
-                      onChange={e => handleUpdateShift(shift.id, { graceMinutes: parseInt(e.target.value, 10) || 0 })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[12px] font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-mono uppercase text-[#777b86] mb-1">Half Day (h)</label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="8"
-                      step="0.5"
-                      value={shift.halfDayThresholdHours}
-                      onChange={e => handleUpdateShift(shift.id, { halfDayThresholdHours: parseFloat(e.target.value) || 4 })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-[#fafafb] border border-[#ececec] rounded-[12px] font-mono"
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={handleSaveAllShifts}
-              className="h-8 px-4 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold rounded-full shadow-2xs transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-            >
-              <Save size={13} />
-              <span>Save Shifts</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'HOLIDAYS' && (
-        <div className="space-y-3">
+      <div className="space-y-3">
           <form
             onSubmit={handleAddHoliday}
             className="p-3 sm:p-4 bg-white rounded-[20px] border border-[#ececec] shadow-2xs flex flex-col sm:flex-row items-end gap-2.5"
@@ -302,8 +161,7 @@ export const HRShiftSettings: React.FC<HRShiftSettingsProps> = ({
               </div>
             ))}
           </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 };

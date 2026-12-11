@@ -123,14 +123,13 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
   };
 
   const handleExportCSV = () => {
-    const headers = ['ID', 'Emp ID', 'Name', 'Dept', 'Date', 'Shift', 'In', 'Out', 'Status', 'Location', 'Override'];
+    const headers = ['ID', 'Emp ID', 'Name', 'Dept', 'Date', 'In', 'Out', 'Status', 'Location', 'Override'];
     const rows = filteredRecords.map(r => [
       r.id,
       r.employeeId,
       `"${r.employeeName}"`,
       `"${r.department}"`,
       r.date,
-      `"${r.shiftName}"`,
       r.inTime || '-',
       r.outTime || '-',
       r.status,
