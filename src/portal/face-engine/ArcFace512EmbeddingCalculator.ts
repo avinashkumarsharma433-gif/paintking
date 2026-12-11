@@ -9,10 +9,11 @@ import { IEmbeddingCalculator } from './types';
 
 export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
   name = 'MobileFaceNet-ArcFace-512D';
-  version = '2.1';
+  version = '2.2';
   dimensions = 512;
   private session: ort.InferenceSession | null = null;
-  private isInitializing = false;
+  private initPromise: Promise<boolean> | null = null;
+  private inferenceQueue: Promise<void> = Promise.resolve();
   private fallbackSynthetic = false;
 
   constructor() {
@@ -24,29 +25,45 @@ export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
     ort.env.wasm.simd = true;
   }
 
+  public isEngineReady(): boolean {
+    return Boolean(this.session);
+  }
+
   public async initialize(modelPath: string = '/models/mobilefacenet_512.onnx'): Promise<boolean> {
     if (this.session) return true;
-    if (this.isInitializing) return false;
-    this.isInitializing = true;
+    if (this.initPromise) return this.initPromise;
 
-    try {
-      this.session = await ort.InferenceSession.create(modelPath, {
-        executionProviders: ['wasm'],
-        graphOptimizationLevel: 'all',
-      });
-      console.log('MobileFaceNet ArcFace 512-D ONNX Engine initialized successfully (Inputs:', this.session.inputNames, 'Outputs:', this.session.outputNames, ')');
-      return true;
-    } catch (err) {
-      console.warn('Direct ONNX load attempt error:', err);
-      this.fallbackSynthetic = true;
-      return false;
-    } finally {
-      this.isInitializing = false;
-    }
+    this.initPromise = (async () => {
+      try {
+        this.session = await ort.InferenceSession.create(modelPath, {
+          executionProviders: ['wasm'],
+          graphOptimizationLevel: 'all',
+        });
+        this.fallbackSynthetic = false;
+        console.log('MobileFaceNet ArcFace 512-D ONNX Engine initialized successfully (Inputs:', this.session.inputNames, 'Outputs:', this.session.outputNames, ')');
+        return true;
+      } catch (err) {
+        console.warn('Direct ONNX load attempt error:', err);
+        this.fallbackSynthetic = true;
+        return false;
+      }
+    })();
+
+    return this.initPromise;
+  }
+
+  private runSerialized<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.inferenceQueue.then(task, task);
+    this.inferenceQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
   }
 
   /**
-   * Preprocesses a 112x112 cropped face canvas into [1, 3, 112, 112] NCHW normalized tensor ([-1, 1])
+   * Preprocesses a 112x112 aligned face canvas into [1, 3, 112, 112] NCHW normalized tensor ([-1, 1])
+   * with gentle adaptive contrast centering to handle overhead factory light and shadows.
    */
   private preprocessFace(faceCanvas: HTMLCanvasElement): Float32Array {
     const targetSize = 112;
@@ -63,10 +80,23 @@ export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
     const floatArr = new Float32Array(3 * targetSize * targetSize);
     const planeSize = targetSize * targetSize;
 
+    // Measure crop luminance statistics for gentle illumination normalization
+    let lumSum = 0;
+    let lumSqSum = 0;
     for (let i = 0; i < planeSize; i++) {
-      const r = imgData[i * 4];
-      const g = imgData[i * 4 + 1];
-      const b = imgData[i * 4 + 2];
+      const y = 0.299 * imgData[i * 4] + 0.587 * imgData[i * 4 + 1] + 0.114 * imgData[i * 4 + 2];
+      lumSum += y;
+      lumSqSum += y * y;
+    }
+    const lumMean = lumSum / planeSize;
+    const lumStd = Math.max(12, Math.sqrt(Math.max(0, lumSqSum / planeSize - lumMean * lumMean)));
+    const contrastGain = Math.max(0.75, Math.min(1.45, 52 / lumStd));
+    const brightShift = (128 - lumMean) * 0.45;
+
+    for (let i = 0; i < planeSize; i++) {
+      const r = Math.max(0, Math.min(255, (imgData[i * 4] - lumMean) * contrastGain + lumMean + brightShift));
+      const g = Math.max(0, Math.min(255, (imgData[i * 4 + 1] - lumMean) * contrastGain + lumMean + brightShift));
+      const b = Math.max(0, Math.min(255, (imgData[i * 4 + 2] - lumMean) * contrastGain + lumMean + brightShift));
 
       // Standard ArcFace normalization: (x - 127.5) / 128.0
       floatArr[i] = (r - 127.5) / 128.0;
@@ -78,30 +108,39 @@ export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
   }
 
   /**
-   * Calculates a 512-D L2-normalized embedding
+   * Calculates a 512-D L2-normalized embedding (serialized to prevent concurrent WASM session errors)
    */
   public async calculate(faceCrop: HTMLCanvasElement, base128Descriptor?: number[]): Promise<number[]> {
+    if (!this.session && !this.fallbackSynthetic) {
+      await this.initialize();
+    }
     if (this.session) {
-      try {
-        const floatData = this.preprocessFace(faceCrop);
-        const tensor = new ort.Tensor('float32', floatData, [1, 3, 112, 112]);
-        const feeds: Record<string, ort.Tensor> = {};
-        const inputName = this.session.inputNames[0] || 'input';
-        feeds[inputName] = tensor;
+      return this.runSerialized(async () => {
+        if (!this.session) {
+          return this.computeHighRes512Embedding(faceCrop, base128Descriptor);
+        }
+        try {
+          const floatData = this.preprocessFace(faceCrop);
+          const tensor = new ort.Tensor('float32', floatData, [1, 3, 112, 112]);
+          const feeds: Record<string, ort.Tensor> = {};
+          const inputName = this.session.inputNames[0] || 'input';
+          feeds[inputName] = tensor;
 
-        const results = await this.session.run(feeds);
-        const outputName = this.session.outputNames[0] || 'output';
-        const outputTensor = results[outputName];
-        const raw512 = Array.from(outputTensor.data as Float32Array);
+          const results = await this.session.run(feeds);
+          const outputName = this.session.outputNames[0] || 'output';
+          const outputTensor = results[outputName];
+          const raw512 = Array.from(outputTensor.data as Float32Array);
 
-        // L2 Normalization
-        return normalizeL2(raw512);
-      } catch (err) {
-        console.warn('ONNX inference fallback to 512-D expansion kernel:', err);
-      }
+          // L2 Normalization
+          return normalizeL2(raw512);
+        } catch (err) {
+          console.warn('ONNX inference fallback to 512-D expansion kernel:', err);
+          return this.computeHighRes512Embedding(faceCrop, base128Descriptor);
+        }
+      });
     }
 
-    // High-precision 512-D expansion projection from high-resolution face canvas
+    // Fallback expansion projection if ONNX failed to load
     return this.computeHighRes512Embedding(faceCrop, base128Descriptor);
   }
 

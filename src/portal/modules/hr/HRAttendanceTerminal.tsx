@@ -48,7 +48,7 @@ import {
   evaluatePassiveMicroLiveness,
   ChallengeEvaluationResult
 } from '../../services/antiSpoofService';
-import { resolveShiftPunch } from '../../services/shiftPunchService';
+import { MIN_PUNCH_WAIT_MINUTES, resolveShiftPunch } from '../../services/shiftPunchService';
 import { PunchEvidenceMetadata } from '../../types/hrAttendanceTypes';
 import { voiceEngine } from '../../services/voiceService';
 import { Volume2, VolumeX } from 'lucide-react';
@@ -88,6 +88,12 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
         if (!parsed.requiredConsecutiveFrames || parsed.requiredConsecutiveFrames < 7) {
           parsed.requiredConsecutiveFrames = 7; // 7 continuous frames (~2.5-2.8s)
         }
+        if (!parsed.minPunchGapMinutes || parsed.minPunchGapMinutes < MIN_PUNCH_WAIT_MINUTES) {
+          parsed.minPunchGapMinutes = MIN_PUNCH_WAIT_MINUTES;
+        }
+        if (!parsed.cooldownMinutes || parsed.cooldownMinutes < MIN_PUNCH_WAIT_MINUTES) {
+          parsed.cooldownMinutes = MIN_PUNCH_WAIT_MINUTES;
+        }
         return parsed;
       }
     } catch {}
@@ -96,11 +102,11 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       strictGeofence: false, // Default false so camera and face attendance punch works smoothly everywhere
       bypassGeofenceForDev: true, // Default true for testing and mobile deployment
       minRecognitionConfidence: 0.38, // Calibrated strict threshold (prevent accidental match on side profile)
-      cooldownMinutes: 1,
+      cooldownMinutes: MIN_PUNCH_WAIT_MINUTES,
       requiredConsecutiveFrames: 7, // 7 continuous confirmed frames (~2.5-2.8s hold) for 100% exact match
       minRecognitionMargin: 0.03,
       terminalMode: 'AUTO',
-      minPunchGapMinutes: 1,
+      minPunchGapMinutes: MIN_PUNCH_WAIT_MINUTES,
       maxShiftDurationHours: 16,
       autoScheduleEnabled: false,
       scheduleStartTime: '08:00',
@@ -114,7 +120,11 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   useEffect(() => {
     void loadHrSettingFromSupabase<TerminalConfig>('pk_terminal_config', 'pk_terminal_config', config).then(remoteCfg => {
       if (remoteCfg && typeof remoteCfg === 'object') {
-        setConfig(remoteCfg);
+        setConfig({
+          ...remoteCfg,
+          minPunchGapMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES),
+          cooldownMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.cooldownMinutes ?? MIN_PUNCH_WAIT_MINUTES),
+        });
       }
       terminalConfigHydratedRef.current = true;
     });
@@ -165,6 +175,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     confidence: number;
     isLive: boolean;
   } | null>(null);
+  const [punchCooldownToast, setPunchCooldownToast] = useState<{ name: string; reason: string } | null>(null);
 
   // Settings Panel Toggle
   const [showSettings, setShowSettings] = useState(false);
@@ -531,12 +542,19 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 const avgMargin = nextStreak.reduce((acc, f) => acc + f.margin, 0) / nextStreak.length;
 
                 if (avgDist <= config.minRecognitionConfidence && (avgDist <= 0.36 || avgMargin >= (config.minRecognitionMargin || 0.03))) {
-                  // Phase 3: Shift-Aware Punch Resolution
+                  // Phase 3: Shift-Aware Punch Resolution (15-min minimum wait after IN or OUT)
                   const resolution = resolveShiftPunch(emp, attendanceRecords, config, new Date());
                   if (!resolution.allowed || resolution.action === 'REJECT') {
-                    // Suppress rapid repeat notifications for rejected state
-                    lastPunchCooldownRef.current.set(emp.id, nowMs - cooldownMs + 6000);
-                    return;
+                    // Suppress rapid repeat notifications cleanly for this employee only (never block other faces in frame!)
+                    lastPunchCooldownRef.current.set(emp.id, nowMs - cooldownMs + 8000);
+                    matchHistoryRef.current.delete(emp.id);
+                    if (resolution.reason) {
+                      setPunchCooldownToast({ name: emp.name, reason: resolution.reason });
+                      setTimeout(() => {
+                        setPunchCooldownToast(prev => (prev?.name === emp.name ? null : prev));
+                      }, 4000);
+                    }
+                    continue;
                   }
 
                   lastPunchCooldownRef.current.set(emp.id, nowMs);
@@ -854,26 +872,36 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               </label>
               <input
                 type="number"
-                min="0.5"
-                step="0.5"
-                max="60"
-                value={config.cooldownMinutes}
-                onChange={(e) => setConfig({ ...config, cooldownMinutes: parseFloat(e.target.value) || 1 })}
+                min={MIN_PUNCH_WAIT_MINUTES}
+                step="1"
+                max="120"
+                value={Math.max(MIN_PUNCH_WAIT_MINUTES, config.cooldownMinutes)}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    cooldownMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, parseFloat(e.target.value) || MIN_PUNCH_WAIT_MINUTES),
+                  })
+                }
                 className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                Min Gap Between IN & OUT (Minutes)
+                Min Wait After Punch IN / OUT (Min {MIN_PUNCH_WAIT_MINUTES}m)
               </label>
               <input
                 type="number"
-                min="0"
-                step="0.5"
-                max="120"
-                value={config.minPunchGapMinutes ?? 2}
-                onChange={(e) => setConfig({ ...config, minPunchGapMinutes: parseFloat(e.target.value) || 0 })}
+                min={MIN_PUNCH_WAIT_MINUTES}
+                step="1"
+                max="180"
+                value={Math.max(MIN_PUNCH_WAIT_MINUTES, config.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES)}
+                onChange={(e) =>
+                  setConfig({
+                    ...config,
+                    minPunchGapMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, parseFloat(e.target.value) || MIN_PUNCH_WAIT_MINUTES),
+                  })
+                }
                 className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748]"
               />
             </div>
@@ -1200,6 +1228,18 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                           style={{ width: `${activeChallengeState.progress}%` }}
                         />
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {punchCooldownToast && !recentPunch && (
+                  <div className="self-center z-20 pointer-events-none">
+                    <div className="bg-[#17191c]/90 border border-[#c09748]/70 rounded-[16px] px-4 py-2 shadow-xl backdrop-blur-md flex items-center gap-2.5 text-white text-xs">
+                      <Clock size={14} className="text-[#c09748] shrink-0" />
+                      <span>
+                        <strong className="font-semibold text-[#f4e5be]">{punchCooldownToast.name}:</strong>{' '}
+                        {punchCooldownToast.reason}
+                      </span>
                     </div>
                   </div>
                 )}

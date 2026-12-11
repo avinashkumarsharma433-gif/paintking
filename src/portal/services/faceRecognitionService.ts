@@ -346,7 +346,7 @@ export function estimateHeadPoseFromLandmarks(
  * Enrollment Quality Gate: Evaluates detection confidence, face dimensions, blur, lighting, eyes open, and pose compliance
  */
 export function assessEnrollmentQuality(
-  detection: faceapi.WithFaceLandmarks<{ detection: faceapi.FaceDetection }>,
+  detection: TiltAwareFaceDetection,
   ctx: CanvasRenderingContext2D,
   frameWidth: number,
   frameHeight: number,
@@ -356,7 +356,7 @@ export function assessEnrollmentQuality(
   const box = detection.detection.box;
   const score = detection.detection.score;
   const landmarks = detection.landmarks;
-  const expressions = (detection as any).expressions as faceapi.FaceExpressions | undefined;
+  const expressions = detection.expressions;
 
   const ear = calculateEyeAspectRatio(landmarks);
   const pose = estimateHeadPoseFromLandmarks(landmarks, expressions, baseline);
@@ -680,34 +680,314 @@ export function findBestFaceMatch(
 }
 
 /**
- * Generates true 512-D ArcFace / MobileFaceNet embedding vector from face canvas / video
+ * Warps a 112x112 canonical ArcFace upright crop from original full-resolution input using 68-pt landmarks.
+ * Aligns left/right eye centroids onto standard ArcFace coordinates (38.2946, 51.6963) and (73.5318, 51.5014),
+ * guaranteeing 0-degree upright orientation even when the head is tilted +/-40 degrees.
+ */
+function extractAlignedArcFaceCrop(
+  input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
+  box: { x: number; y: number; width: number; height: number },
+  landmarks?: faceapi.FaceLandmarks68
+): HTMLCanvasElement {
+  const cropCanvas = document.createElement('canvas');
+  cropCanvas.width = 112;
+  cropCanvas.height = 112;
+  const ctx = cropCanvas.getContext('2d');
+  if (!ctx) return cropCanvas;
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 112, 112);
+
+  if (landmarks && landmarks.positions && landmarks.positions.length >= 48) {
+    const pts = landmarks.positions;
+    let lx = 0;
+    let ly = 0;
+    for (let i = 36; i <= 41; i++) {
+      lx += pts[i].x;
+      ly += pts[i].y;
+    }
+    lx /= 6;
+    ly /= 6;
+
+    let rx = 0;
+    let ry = 0;
+    for (let i = 42; i <= 47; i++) {
+      rx += pts[i].x;
+      ry += pts[i].y;
+    }
+    rx /= 6;
+    ry /= 6;
+
+    const srcDx = rx - lx;
+    const srcDy = ry - ly;
+    const srcEyeDist = Math.hypot(srcDx, srcDy);
+
+    if (srcEyeDist >= 4) {
+      const dstLx = 38.2946;
+      const dstLy = 51.6963;
+      const dstRx = 73.5318;
+      const dstRy = 51.5014;
+      const dstDx = dstRx - dstLx;
+      const dstDy = dstRy - dstLy;
+      const dstEyeDist = Math.hypot(dstDx, dstDy);
+
+      const scale = dstEyeDist / srcEyeDist;
+      const angle = Math.atan2(dstDy, dstDx) - Math.atan2(srcDy, srcDx);
+      const u = scale * Math.cos(angle);
+      const v = scale * Math.sin(angle);
+      const tx = dstLx - (u * lx - v * ly);
+      const ty = dstLy - (v * lx + u * ly);
+
+      ctx.save();
+      ctx.setTransform(u, v, -v, u, tx, ty);
+      ctx.drawImage(input, 0, 0);
+      ctx.restore();
+      return cropCanvas;
+    }
+  }
+
+  const bx = Math.max(0, Math.floor(box.x));
+  const by = Math.max(0, Math.floor(box.y));
+  const bw = Math.max(10, Math.floor(box.width));
+  const bh = Math.max(10, Math.floor(box.height));
+  ctx.drawImage(input, bx, by, bw, bh, 0, 0, 112, 112);
+  return cropCanvas;
+}
+
+/**
+ * Generates true 512-D ArcFace / MobileFaceNet embedding vector from aligned face crop
  */
 export async function generateFaceEmbedding512(
-  input: HTMLCanvasElement | HTMLVideoElement,
+  input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
   box: { x: number; y: number; width: number; height: number },
-  base128Descriptor?: number[]
+  base128Descriptor?: number[],
+  landmarks?: faceapi.FaceLandmarks68
 ): Promise<number[]> {
   try {
-    const cropCanvas = document.createElement('canvas');
-    cropCanvas.width = 112;
-    cropCanvas.height = 112;
-    const ctx = cropCanvas.getContext('2d');
-    if (ctx) {
-      const bx = Math.max(0, Math.floor(box.x));
-      const by = Math.max(0, Math.floor(box.y));
-      const bw = Math.max(10, Math.floor(box.width));
-      const bh = Math.max(10, Math.floor(box.height));
-      ctx.drawImage(input, bx, by, bw, bh, 0, 0, 112, 112);
-    }
-    return await arcFace512.calculate(cropCanvas, base128Descriptor);
+    const alignedCrop = extractAlignedArcFaceCrop(input, box, landmarks);
+    return await arcFace512.calculate(alignedCrop, base128Descriptor);
   } catch (err) {
     console.warn('512-D embedding fallback:', err);
     return arcFace512.calculate(input as HTMLCanvasElement, base128Descriptor);
   }
 }
 
+export interface TiltAwareFaceDetection {
+  detection: faceapi.FaceDetection;
+  landmarks: faceapi.FaceLandmarks68;
+  expressions?: faceapi.FaceExpressions;
+  descriptor?: Float32Array;
+}
+
+function getSourceDimensions(input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement): {
+  width: number;
+  height: number;
+} {
+  if (input instanceof HTMLVideoElement) {
+    return { width: input.videoWidth || 640, height: input.videoHeight || 480 };
+  }
+  if (input instanceof HTMLImageElement) {
+    return { width: input.naturalWidth || input.width || 640, height: input.naturalHeight || input.height || 480 };
+  }
+  return { width: input.width || 640, height: input.height || 480 };
+}
+
+async function runSsdPass(
+  canvas: HTMLCanvasElement,
+  minConfidence: number,
+  includeExpressions: boolean,
+  includeDescriptors: boolean
+): Promise<TiltAwareFaceDetection[]> {
+  const opts = new faceapi.SsdMobilenetv1Options({ minConfidence });
+  const baseTask = faceapi.detectAllFaces(canvas, opts).withFaceLandmarks();
+
+  if (includeExpressions && includeDescriptors) {
+    return (await baseTask.withFaceExpressions().withFaceDescriptors()) as TiltAwareFaceDetection[];
+  }
+  if (includeExpressions) {
+    return (await baseTask.withFaceExpressions()) as TiltAwareFaceDetection[];
+  }
+  if (includeDescriptors) {
+    return (await baseTask.withFaceDescriptors()) as TiltAwareFaceDetection[];
+  }
+  return (await baseTask) as TiltAwareFaceDetection[];
+}
+
+function mapRotatedDetectionToOriginal(
+  det: TiltAwareFaceDetection,
+  angleDeg: number,
+  rotDim: number,
+  detW: number,
+  detH: number,
+  scale: number,
+  origW: number,
+  origH: number
+): TiltAwareFaceDetection {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  const mapPt = (rx: number, ry: number) => {
+    const rdx = rx - rotDim / 2;
+    const rdy = ry - rotDim / 2;
+    const detX = detW / 2 + rdx * cos + rdy * sin;
+    const detY = detH / 2 - rdx * sin + rdy * cos;
+    return {
+      x: Math.max(0, Math.min(origW, detX / scale)),
+      y: Math.max(0, Math.min(origH, detY / scale)),
+    };
+  };
+
+  const b = det.detection.box;
+  const corners = [
+    mapPt(b.x, b.y),
+    mapPt(b.x + b.width, b.y),
+    mapPt(b.x, b.y + b.height),
+    mapPt(b.x + b.width, b.y + b.height),
+  ];
+  const minX = Math.max(0, Math.min(...corners.map((c) => c.x)));
+  const minY = Math.max(0, Math.min(...corners.map((c) => c.y)));
+  const maxX = Math.min(origW, Math.max(...corners.map((c) => c.x)));
+  const maxY = Math.min(origH, Math.max(...corners.map((c) => c.y)));
+
+  const relBox = new faceapi.Rect(
+    minX / (origW || 1),
+    minY / (origH || 1),
+    Math.max(1, maxX - minX) / (origW || 1),
+    Math.max(1, maxY - minY) / (origH || 1)
+  );
+  const remappedDetection = new faceapi.FaceDetection(det.detection.score, relBox, {
+    width: origW,
+    height: origH,
+  });
+
+  const relPoints = det.landmarks.positions.map((pt) => {
+    const mapped = mapPt(pt.x, pt.y);
+    return new faceapi.Point(mapped.x / (origW || 1), mapped.y / (origH || 1));
+  });
+  const remappedLandmarks = new faceapi.FaceLandmarks68(relPoints, {
+    width: origW,
+    height: origH,
+  });
+
+  return {
+    detection: remappedDetection,
+    landmarks: remappedLandmarks,
+    expressions: det.expressions,
+    descriptor: det.descriptor,
+  };
+}
+
 /**
- * Real Deep Learning Multi-Face Detection with Anti-Spoofing & Liveness
+ * Downscales input cleanly for fast SSD inference while trying +/-24 & +/-40 degree rotated passes
+ * whenever a strongly tilted head causes the upright pass to miss. Maps boxes & 68 landmarks back
+ * into full-resolution input coordinates.
+ */
+async function detectFacesWithTiltFallback(
+  input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
+  options: {
+    minConfidence: number;
+    maxDetectWidth?: number;
+    includeExpressions?: boolean;
+    includeDescriptors?: boolean;
+    allowRotationFallback?: boolean;
+  }
+): Promise<TiltAwareFaceDetection[]> {
+  const { width: origW, height: origH } = getSourceDimensions(input);
+  const maxW = options.maxDetectWidth ?? 960;
+  const scale = origW > maxW ? maxW / origW : 1;
+  const detW = Math.max(64, Math.round(origW * scale));
+  const detH = Math.max(64, Math.round(origH * scale));
+
+  let detCanvas: HTMLCanvasElement;
+  if (input instanceof HTMLCanvasElement && scale === 1) {
+    detCanvas = input;
+  } else {
+    detCanvas = document.createElement('canvas');
+    detCanvas.width = detW;
+    detCanvas.height = detH;
+    const dctx = detCanvas.getContext('2d');
+    if (dctx) {
+      dctx.drawImage(input, 0, 0, detW, detH);
+    }
+  }
+
+  const includeExpr = Boolean(options.includeExpressions);
+  const includeDesc = Boolean(options.includeDescriptors);
+
+  // 1. Primary 0-degree upright pass (zero overhead on normal head angles)
+  const uprightRaw = await runSsdPass(detCanvas, options.minConfidence, includeExpr, includeDesc);
+  if (uprightRaw.length > 0) {
+    if (scale === 1) return uprightRaw;
+    return faceapi.resizeResults(uprightRaw as never, { width: origW, height: origH }) as unknown as TiltAwareFaceDetection[];
+  }
+
+  if (options.allowRotationFallback === false) {
+    return [];
+  }
+
+  // 2. Rotated pass fallback for strong head tilts (+/-24 deg then +/-40 deg)
+  const rotDim = Math.ceil(Math.hypot(detW, detH));
+  const rotCanvas = document.createElement('canvas');
+  rotCanvas.width = rotDim;
+  rotCanvas.height = rotDim;
+  const rctx = rotCanvas.getContext('2d');
+  if (!rctx) return [];
+
+  for (const angleDeg of [-24, 24, -40, 40]) {
+    const rad = (angleDeg * Math.PI) / 180;
+    rctx.setTransform(1, 0, 0, 1, 0, 0);
+    rctx.fillStyle = '#000000';
+    rctx.fillRect(0, 0, rotDim, rotDim);
+    rctx.translate(rotDim / 2, rotDim / 2);
+    rctx.rotate(rad);
+    rctx.drawImage(detCanvas, -detW / 2, -detH / 2);
+
+    const rotRaw = await runSsdPass(rotCanvas, Math.max(0.16, options.minConfidence - 0.08), includeExpr, includeDesc);
+    if (rotRaw.length > 0) {
+      return rotRaw.map((d) =>
+        mapRotatedDetectionToOriginal(d, angleDeg, rotDim, detW, detH, scale, origW, origH)
+      );
+    }
+  }
+
+  return [];
+}
+
+/**
+ * Single-face tilt-aware detector for Enrollment Modal (supports head tilts up to +/-45 degrees).
+ */
+export async function detectSingleFaceWithTiltSupport(
+  input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
+  options: {
+    minConfidence?: number;
+    includeExpressions?: boolean;
+    allowRotationFallback?: boolean;
+  } = {}
+): Promise<TiltAwareFaceDetection | null> {
+  await loadFaceModels();
+  if (!modelsLoaded) return null;
+
+  const needBase128 = !arcFace512.isEngineReady();
+  const list = await detectFacesWithTiltFallback(input, {
+    minConfidence: options.minConfidence ?? 0.18,
+    maxDetectWidth: 720,
+    includeExpressions: options.includeExpressions,
+    includeDescriptors: needBase128,
+    allowRotationFallback: options.allowRotationFallback !== false,
+  });
+  if (list.length === 0) return null;
+
+  // Pick largest/most centered face
+  return list.reduce((best, cur) => {
+    const bestArea = best.detection.box.width * best.detection.box.height;
+    const curArea = cur.detection.box.width * cur.detection.box.height;
+    return curArea > bestArea ? cur : best;
+  });
+}
+
+/**
+ * Real Deep Learning Multi-Face Detection with 5-Pt Alignment, Rotation Fallback & Liveness
  */
 export async function detectMultipleFacesFromCanvas(
   input: HTMLCanvasElement | HTMLVideoElement,
@@ -719,19 +999,22 @@ export async function detectMultipleFacesFromCanvas(
   await loadFaceModels();
   if (!modelsLoaded) return [];
 
-  const detections = await faceapi
-    .detectAllFaces(input, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.50 }))
-    .withFaceLandmarks()
-    .withFaceDescriptors();
+  const needBase128 = !arcFace512.isEngineReady();
+  const detections = await detectFacesWithTiltFallback(input, {
+    minConfidence: 0.45,
+    maxDetectWidth: 960,
+    includeExpressions: false,
+    includeDescriptors: needBase128,
+    allowRotationFallback: true,
+  });
 
-  const width = input instanceof HTMLVideoElement ? input.videoWidth || 640 : input.width;
-  const height = input instanceof HTMLVideoElement ? input.videoHeight || 480 : input.height;
+  const { width, height } = getSourceDimensions(input);
 
   return await Promise.all(
     detections.map(async (det) => {
       const box = det.detection.box;
-      const base128 = Array.from(det.descriptor);
-      const descriptor = await generateFaceEmbedding512(input, box, base128);
+      const base128 = det.descriptor ? Array.from(det.descriptor) : undefined;
+      const descriptor = await generateFaceEmbedding512(input, box, base128, det.landmarks);
       const ear = calculateEyeAspectRatio(det.landmarks);
 
       // Long-Range Distance Gate: Supports 5MP (2560x1920) deep optical detection down to 24px face crop
@@ -785,59 +1068,59 @@ export async function runRecognitionBenchmark(
   const t0 = performance.now();
   await faceapi.detectAllFaces(
     input,
-    new faceapi.SsdMobilenetv1Options({ minConfidence: 0.50 })
+    new faceapi.SsdMobilenetv1Options({ minConfidence: 0.45 })
   );
   const t1 = performance.now();
   const detectionMs = Number((t1 - t0).toFixed(2));
 
-  // Stage 2: Facial Landmarks (Detection + 68-pt landmarks)
+  // Stage 2: Facial Landmarks + Tilt Recovery
   const landmarksStart = performance.now();
-  await faceapi
-    .detectAllFaces(input, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.50 }))
-    .withFaceLandmarks();
+  const detectedWithLandmarks = await detectFacesWithTiltFallback(input, {
+    minConfidence: 0.45,
+    maxDetectWidth: 960,
+    includeDescriptors: !arcFace512.isEngineReady(),
+    allowRotationFallback: true,
+  });
   const landmarksEnd = performance.now();
   const landmarksMs = Number(Math.max(1, (landmarksEnd - landmarksStart) - detectionMs).toFixed(2));
 
-  // Stage 3: Embedding Computation (512-D ArcFace descriptors)
+  // Stage 3: Aligned 512-D ArcFace Embedding Computation
   const embedStart = performance.now();
-  const withDescriptors = await faceapi
-    .detectAllFaces(input, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.50 }))
-    .withFaceLandmarks()
-    .withFaceDescriptors();
+  const { width, height } = getSourceDimensions(input);
+  const rawEmbeddings = await Promise.all(
+    detectedWithLandmarks.map(async (item) => {
+      const base128 = item.descriptor ? Array.from(item.descriptor) : undefined;
+      return generateFaceEmbedding512(input, item.detection.box, base128, item.landmarks);
+    })
+  );
   const embedEnd = performance.now();
-  const embeddingMs = Number(Math.max(1, (embedEnd - embedStart) - (landmarksEnd - landmarksStart)).toFixed(2));
+  const embeddingMs = Number(Math.max(1, embedEnd - embedStart).toFixed(2));
 
   // Stage 4: 1:N Face Collection Matching & Margin
   const matchStart = performance.now();
-  const width = input instanceof HTMLVideoElement ? input.videoWidth || 640 : input.width;
-  const height = input instanceof HTMLVideoElement ? input.videoHeight || 480 : input.height;
+  const slots: DetectedFaceSlot[] = detectedWithLandmarks.map((item, idx) => {
+    const box = item.detection.box;
+    const rawDesc = rawEmbeddings[idx];
+    const lm = item.landmarks;
+    const ear = calculateEyeAspectRatio(lm);
+    const match = findBestFaceMatch(rawDesc, enrolledEmployees, threshold, true, 0.04);
 
-  const slots: DetectedFaceSlot[] = await Promise.all(
-    withDescriptors.map(async (item) => {
-      const base128 = Array.from(item.descriptor) as number[];
-      const box = item.detection.box;
-      const rawDesc = await generateFaceEmbedding512(input, box, base128);
-      const lm = item.landmarks;
-      const ear = calculateEyeAspectRatio(lm);
-      const match = findBestFaceMatch(rawDesc, enrolledEmployees, threshold, true, 0.04);
-
-      return {
-        box: {
-          x: Math.round((box.x / width) * 100),
-          y: Math.round((box.y / height) * 100),
-          width: Math.round((box.width / width) * 100),
-          height: Math.round((box.height / height) * 100),
-        },
-        descriptor: rawDesc,
-        matchResult: {
-          ...match,
-          eyeAspectRatio: Number(ear.toFixed(3)),
-        },
-        status: match.isMatch ? 'RECOGNIZED' : 'UNKNOWN',
-        landmarks: lm,
-      };
-    })
-  );
+    return {
+      box: {
+        x: Math.round((box.x / width) * 100),
+        y: Math.round((box.y / height) * 100),
+        width: Math.round((box.width / width) * 100),
+        height: Math.round((box.height / height) * 100),
+      },
+      descriptor: rawDesc,
+      matchResult: {
+        ...match,
+        eyeAspectRatio: Number(ear.toFixed(3)),
+      },
+      status: match.isMatch ? 'RECOGNIZED' : 'UNKNOWN',
+      landmarks: lm,
+    };
+  });
   const matchEnd = performance.now();
   const matchingMs = Number((matchEnd - matchStart).toFixed(2));
 
@@ -856,22 +1139,18 @@ export async function runRecognitionBenchmark(
 }
 
 /**
- * Extracts true 128-D neural network face descriptor from a single face image/canvas
+ * Extracts 5-pt aligned 512-D face descriptor from a single face image/canvas
  */
 export async function extractFaceDescriptorFromCanvas(
   input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement
 ): Promise<number[] | null> {
-  await loadFaceModels();
-  if (!modelsLoaded) return null;
-
-  const detection = await faceapi
-    .detectSingleFace(input, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.50 }))
-    .withFaceLandmarks()
-    .withFaceDescriptor();
-
+  const detection = await detectSingleFaceWithTiltSupport(input, {
+    minConfidence: 0.45,
+    allowRotationFallback: true,
+  });
   if (!detection) return null;
-  const base128 = Array.from(detection.descriptor);
-  return generateFaceEmbedding512(input as HTMLCanvasElement, detection.detection.box, base128);
+  const base128 = detection.descriptor ? Array.from(detection.descriptor) : undefined;
+  return generateFaceEmbedding512(input, detection.detection.box, base128, detection.landmarks);
 }
 
 /**

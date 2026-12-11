@@ -49,6 +49,8 @@ function parseLocalPunchDate(isoDate: string, timeStr: string): Date {
 /**
  * Resolve whether a punch is an IN or OUT or REJECT.
  */
+export const MIN_PUNCH_WAIT_MINUTES = 15;
+
 export function resolveShiftPunch(
   employee: Employee,
   existingRecords: AttendanceRecord[],
@@ -58,7 +60,7 @@ export function resolveShiftPunch(
   const nowMs = now.getTime();
   const shiftName = employee.shift || 'General (09:00 - 18:00)';
   const operationalDate = getOperationalShiftDate(now, shiftName);
-  const minGapMinutes = config.minPunchGapMinutes ?? 15;
+  const minGapMinutes = Math.max(MIN_PUNCH_WAIT_MINUTES, config.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES);
   const maxShiftHours = config.maxShiftDurationHours ?? 16;
   const terminalMode = config.terminalMode || 'AUTO';
 
@@ -135,20 +137,38 @@ export function resolveShiftPunch(
     };
   }
 
-  // Record has IN, now updating/extending OUT punch
+  // Record has IN, enforce strict minimum 15-min gap from last IN or last OUT punch
   if (currentRecord.inTime) {
     const inDate = parseLocalPunchDate(currentRecord.date, currentRecord.inTime);
     const elapsedMinutes = (nowMs - inDate.getTime()) / (1000 * 60);
 
-    // Minimum gap to avoid immediate double trigger (e.g. standing in front of camera)
-    if (elapsedMinutes < minGapMinutes && !currentRecord.outTime) {
+    // Prevent immediate double trigger right after Punch IN
+    if (!currentRecord.outTime && elapsedMinutes >= 0 && elapsedMinutes < minGapMinutes) {
       const waitRemaining = Math.ceil(minGapMinutes - elapsedMinutes);
       return {
         allowed: false,
         action: 'REJECT',
-        reason: `Minimum punch cooldown (${minGapMinutes}m). Please wait ${waitRemaining} more minute(s).`,
+        reason: `Punched IN at ${currentRecord.inTime}. Wait ${waitRemaining}m before Punch OUT.`,
         shiftDate: currentRecord.date,
       };
+    }
+
+    // Once Punch OUT is already marked on this shift, require minimum 15-min wait before any repeat same-day punch
+    if (currentRecord.outTime) {
+      const outDate = parseLocalPunchDate(currentRecord.date, currentRecord.outTime);
+      if (outDate.getTime() < inDate.getTime()) {
+        outDate.setDate(outDate.getDate() + 1);
+      }
+      const minsSinceOut = (nowMs - outDate.getTime()) / (1000 * 60);
+      if (minsSinceOut >= 0 && minsSinceOut < minGapMinutes) {
+        const waitRemaining = Math.ceil(minGapMinutes - minsSinceOut);
+        return {
+          allowed: false,
+          action: 'REJECT',
+          reason: `Already punched OUT at ${currentRecord.outTime}. Wait ${waitRemaining}m before next punch.`,
+          shiftDate: currentRecord.date,
+        };
+      }
     }
 
     if (elapsedMinutes > maxShiftHours * 60) {

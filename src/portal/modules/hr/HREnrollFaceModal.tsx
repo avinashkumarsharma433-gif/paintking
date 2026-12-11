@@ -30,9 +30,9 @@ import {
   extractBiometricBaseline,
   estimateHeadPoseFromLandmarks,
   EnrollmentBaseline,
-  generateFaceEmbedding512
+  generateFaceEmbedding512,
+  detectSingleFaceWithTiltSupport
 } from '../../services/faceRecognitionService';
-import * as faceapi from '@vladmandic/face-api';
 
 interface ServerDuplicateCheckMatch {
   isDuplicate: boolean;
@@ -436,20 +436,11 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
         return;
       }
 
-      let detection = await faceapi
-        .detectSingleFace(canvas, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.18 }))
-        .withFaceLandmarks()
-        .withFaceExpressions()
-        .withFaceDescriptor();
-
-      if (!detection) {
-        // Fallback with lower threshold to ensure budget webcams are never dropped
-        detection = await faceapi
-          .detectSingleFace(canvas, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.12 }))
-          .withFaceLandmarks()
-          .withFaceExpressions()
-          .withFaceDescriptor();
-      }
+      const detection = await detectSingleFaceWithTiltSupport(canvas, {
+        minConfidence: 0.16,
+        includeExpressions: true,
+        allowRotationFallback: true,
+      });
 
       if (!detection) {
         setTopErrorMessage('चेहरा नहीं दिखा (Face not detected). कृपया कैमरे के ठीक सामने आएं और दोबारा क्लिक करें।');
@@ -474,9 +465,14 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
         return;
       }
 
-      // Pose Approved! Generate 512-D embedding
-      const base128 = Array.from(detection.descriptor);
-      const descriptor = await generateFaceEmbedding512(canvas, detection.detection.box, base128);
+      // Pose Approved! Generate 5-pt aligned 512-D embedding
+      const base128 = detection.descriptor ? Array.from(detection.descriptor) : undefined;
+      const descriptor = await generateFaceEmbedding512(
+        canvas,
+        detection.detection.box,
+        base128,
+        detection.landmarks
+      );
       const imgDataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
       const newPose = {
@@ -595,11 +591,11 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
         const activeIdx = currentStepIndexRef.current;
         const targetPose = POSE_STEPS[Math.min(activeIdx, POSE_STEPS.length - 1)] || POSE_STEPS[0];
 
-        const det = await faceapi
-          .detectSingleFace(offscreen, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.18 }))
-          .withFaceLandmarks()
-          .withFaceExpressions()
-          .withFaceDescriptor();
+        const det = await detectSingleFaceWithTiltSupport(offscreen, {
+          minConfidence: 0.18,
+          includeExpressions: true,
+          allowRotationFallback: true,
+        });
 
         if (det) {
           const box = det.detection.box;

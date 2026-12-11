@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-11: Face Engine Upgrade (5-Pt Affine Alignment, Serialized ONNX, Rotated Tilt Fallback) & Strict 15-Min Punch IN/OUT Cooldown (`ArcFace512EmbeddingCalculator.ts`, `faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `shiftPunchService.ts`, `HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `src/portal/face-engine/ArcFace512EmbeddingCalculator.ts` (`runSerialized`, `preprocessFace`, `isEngineReady`, search `runSerialized`): Serialized ONNX WASM inference queue to prevent multi-face collision fallback, added gentle adaptive illumination normalization, and de-duplicated `initialize()` promise.
+    - `src/portal/services/faceRecognitionService.ts` (`extractAlignedArcFaceCrop`, `detectFacesWithTiltFallback`, `detectSingleFaceWithTiltSupport`, search `extractAlignedArcFaceCrop`): Added eye-leveled 5-pt ArcFace `112×112` similarity alignment, fast `960px` detection downscale with `±24°/±40°` rotated-canvas tilt recovery mapped back to full-res coordinates, and skipped redundant ResNet-128 extraction when ONNX 512-D is ready.
+    - `src/portal/modules/hr/HREnrollFaceModal.tsx`: Switched capture & live tracker to `detectSingleFaceWithTiltSupport` + landmark-aligned 512-D extraction.
+    - `src/portal/services/shiftPunchService.ts`, `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`MIN_PUNCH_WAIT_MINUTES`, `resolveShiftPunch`, search `MIN_PUNCH_WAIT_MINUTES`): Enforced strict minimum **15-minute wait** after both Punch IN and Punch OUT (fixing immediate post-OUT 1-min repeat punches), clamped stored/cloud configs `>= 15m`, added `punchCooldownToast`, and fixed multi-face loop `return;` -> `continue;`.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`9.46s`), and Playwright (`?page=portal` & `?enroll=1` `overflow=False, errors=0`).
+
 - 2026-12-11: Sharp 90° Suprema-Style PaintKing Gold Face Reticles & Independent Tracking Keys (`HRAttendanceTerminal.tsx`)
   - Files touched:
     - `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`detectedFaces`, search `Sharp 90-Degree Open Optical Corner Reticles`): Removed closed rounded rectangle and round floating capsules; implemented sharp 90° PaintKing Gold (`#c09748`) / Emerald L-brackets with drop-shadow contrast halo, crosshair edge ticks, sharp Charcoal (`#17191c/92`) telemetry header plate, integrated 2.5px bottom scan line, and stable independent `emp-<id>` / quantized `anon-*` keys.
