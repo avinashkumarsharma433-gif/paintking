@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-11: Kiosk PaintKing Gold Face Reticles & Independent Multi-Face Keys (`HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`detectedFaces`, search `Flush Precision Corner Reticles`): Replaced `key={index}` + `transition-all duration-300` with stable `emp-<id>` / quantized `anon-*` keys so independent face boxes never glide between people, and restyled brackets & status/hold pills to PaintKing Charcoal (`#17191c`) + Gold (`#c09748`) + Champagne (`#f4e5be`).
+  - Status: Verified with `npm run lint` (`0` errors).
+
 - 2026-12-11: Trim Face Enrollment Poses (9 Standard / 15 with Glasses) & Fix Inverted UP/DOWN Pitch Detection (`faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
   - Files touched:
     - `src/portal/services/faceRecognitionService.ts` (`extractBiometricBaseline`, `estimateHeadPoseFromLandmarks`, `assessEnrollmentQuality`, search `isPitchUp`): Fixed inverted pitch sign (`distNoseChinRatio - 1.35` so chin-UP is positive `pitchDelta >= 0.05` and chin-DOWN is negative `pitchDelta <= -0.05`, fixing both `Looking Up`/`Down` and `Glasses Up`/`Down` + `AI Sees` badge), and removed dead branches for steps 10, 11, 12, 19, 20.

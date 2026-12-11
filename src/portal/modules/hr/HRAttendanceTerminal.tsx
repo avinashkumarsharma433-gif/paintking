@@ -1206,81 +1206,129 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
                 {/* DYNAMIC MULTI-FACE BOUNDING BOXES */}
                 <div className="absolute inset-0 pointer-events-none">
-                  {detectedFaces.map((slot, index) => {
-                    const isRecognized = slot.status === 'RECOGNIZED';
-                    const isSpoof = slot.status === 'SPOOF_SUSPECTED';
-                    const empName = slot.matchResult.matchedEmployee?.name;
-                    const progress = slot.holdingProgress || 0;
+                  {(() => {
+                    const seenSlotKeys = new Set<string>();
+                    return detectedFaces.map((slot) => {
+                      const isRecognized = slot.status === 'RECOGNIZED';
+                      const isSpoof = slot.status === 'SPOOF_SUSPECTED';
+                      const matchedEmp = slot.matchResult.matchedEmployee;
+                      const empName = matchedEmp?.name;
+                      const progress = slot.holdingProgress || 0;
+                      const isConfirmed = progress >= 100;
 
-                    // Mirror-align X coordinate with CSS scale-x-[-1] video preview
-                    const mirroredLeft = Math.max(0, Math.min(100, 100 - slot.box.x - slot.box.width));
+                      // Mirror-align X coordinate with CSS scale-x-[-1] video preview
+                      const mirroredLeft = Math.max(0, Math.min(100, 100 - slot.box.x - slot.box.width));
 
-                    return (
-                      <div
-                        key={index}
-                        style={{
-                          left: `${mirroredLeft}%`,
-                          top: `${slot.box.y}%`,
-                          width: `${slot.box.width}%`,
-                          height: `${slot.box.height}%`,
-                        }}
-                        className={`absolute rounded-[16px] transition-all duration-300 border-2 ${
-                          isRecognized
-                            ? 'border-emerald-400 bg-emerald-500/10 shadow-[0_0_15px_rgba(52,211,153,0.3)]'
-                            : isSpoof
-                            ? 'border-amber-400 bg-amber-500/15 shadow-[0_0_15px_rgba(251,191,36,0.4)]'
-                            : 'border-rose-400 bg-rose-500/10 shadow-[0_0_15px_rgba(251,113,133,0.3)]'
-                        }`}
-                      >
-                        {/* Status Label on Top of Face */}
-                        <div className={`absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold flex items-center gap-1.5 whitespace-nowrap shadow-md ${
-                          isRecognized
-                            ? 'bg-emerald-600 text-white'
-                            : isSpoof
-                            ? 'bg-amber-600 text-white animate-bounce'
-                            : 'bg-rose-600 text-white animate-pulse'
-                        }`}>
-                          {isRecognized ? (
-                            <>
-                              <CheckCircle2 size={11} />
-                              <span>{empName} ({slot.matchResult.confidence}%)</span>
-                            </>
-                          ) : isSpoof ? (
-                            <>
-                              <AlertTriangle size={11} />
-                              <span>Liveness Check Failed (Spoof Suspected)</span>
-                            </>
-                          ) : (
-                            <>
-                              <UserX size={11} />
-                              <span>Unknown (Unregistered Face)</span>
-                            </>
+                      // Stable independent identity key so boxes never slide/jump between two faces
+                      const baseKey =
+                        isRecognized && matchedEmp?.id
+                          ? `emp-${matchedEmp.id}`
+                          : `anon-${slot.status}-${Math.round(mirroredLeft / 12)}-${Math.round(slot.box.y / 12)}`;
+                      let uniqueKey = baseKey;
+                      let dupIdx = 1;
+                      while (seenSlotKeys.has(uniqueKey)) {
+                        uniqueKey = `${baseKey}-${dupIdx}`;
+                        dupIdx += 1;
+                      }
+                      seenSlotKeys.add(uniqueKey);
+
+                      const cornerTone = isRecognized
+                        ? isConfirmed
+                          ? 'border-emerald-400'
+                          : 'border-[#c09748]'
+                        : isSpoof
+                          ? 'border-amber-400'
+                          : 'border-white/80';
+
+                      const frameTint = isRecognized
+                        ? isConfirmed
+                          ? 'border-emerald-400/35 bg-emerald-500/[0.04]'
+                          : 'border-[#c09748]/30 bg-[#c09748]/[0.04]'
+                        : isSpoof
+                          ? 'border-amber-400/35 bg-amber-500/[0.05]'
+                          : 'border-white/20 bg-black/[0.04]';
+
+                      return (
+                        <div
+                          key={uniqueKey}
+                          style={{
+                            left: `${mirroredLeft}%`,
+                            top: `${slot.box.y}%`,
+                            width: `${slot.box.width}%`,
+                            height: `${slot.box.height}%`,
+                          }}
+                          className={`absolute rounded-[14px] border transition-colors duration-150 ${frameTint}`}
+                        >
+                          {/* Flush Precision Corner Reticles */}
+                          <div className={`absolute top-0 left-0 w-4 h-4 sm:w-5 sm:h-5 border-t-[2.5px] border-l-[2.5px] rounded-tl-[13px] ${cornerTone}`} />
+                          <div className={`absolute top-0 right-0 w-4 h-4 sm:w-5 sm:h-5 border-t-[2.5px] border-r-[2.5px] rounded-tr-[13px] ${cornerTone}`} />
+                          <div className={`absolute bottom-0 left-0 w-4 h-4 sm:w-5 sm:h-5 border-b-[2.5px] border-l-[2.5px] rounded-bl-[13px] ${cornerTone}`} />
+                          <div className={`absolute bottom-0 right-0 w-4 h-4 sm:w-5 sm:h-5 border-b-[2.5px] border-r-[2.5px] rounded-br-[13px] ${cornerTone}`} />
+
+                          {/* Executive PaintKing Frosted Charcoal Identity Pill */}
+                          <div
+                            className={`absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-[#17191c]/88 backdrop-blur-md border text-[11px] font-medium flex items-center gap-1.5 whitespace-nowrap shadow-sm ${
+                              isRecognized
+                                ? isConfirmed
+                                  ? 'border-emerald-400/60 text-white'
+                                  : 'border-[#c09748]/60 text-white'
+                                : isSpoof
+                                  ? 'border-amber-400/60 text-amber-200'
+                                  : 'border-white/20 text-white/90'
+                            }`}
+                          >
+                            {isRecognized ? (
+                              <>
+                                <CheckCircle2
+                                  size={11}
+                                  className={isConfirmed ? 'text-emerald-400 shrink-0' : 'text-[#c09748] shrink-0'}
+                                />
+                                <span className="font-semibold tracking-tight">{empName}</span>
+                                <span className="text-[10px] font-mono text-[#f4e5be]">
+                                  {slot.matchResult.confidence}%
+                                </span>
+                              </>
+                            ) : isSpoof ? (
+                              <>
+                                <AlertTriangle size={11} className="text-amber-400 shrink-0" />
+                                <span>Liveness Check Required</span>
+                              </>
+                            ) : (
+                              <>
+                                <UserX size={11} className="text-rose-400 shrink-0" />
+                                <span>Unregistered</span>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Slim Anchored Biometric Hold Progress Pill */}
+                          {isRecognized && (
+                            <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 min-w-[116px] bg-[#17191c]/88 backdrop-blur-md px-2 py-1 rounded-full border border-[#c09748]/45 shadow-sm flex items-center gap-1.5">
+                              <div className="flex-1 bg-white/15 rounded-full h-1 overflow-hidden">
+                                <div
+                                  className={`h-full transition-[width] duration-150 rounded-full ${
+                                    isConfirmed
+                                      ? 'bg-emerald-400'
+                                      : 'bg-gradient-to-r from-[#c09748] to-[#f4e5be]'
+                                  }`}
+                                  style={{ width: `${progress}%` }}
+                                />
+                              </div>
+                              <span
+                                className={`text-[9px] font-mono font-semibold whitespace-nowrap ${
+                                  isConfirmed ? 'text-emerald-300' : 'text-[#f4e5be]'
+                                }`}
+                              >
+                                {isConfirmed
+                                  ? 'Verified'
+                                  : `${Math.max(1, Math.ceil((100 - progress) / 33))}s`}
+                              </span>
+                            </div>
                           )}
                         </div>
-
-                        {/* Continuous 3-Sec Hold Progress Ring / Bar for Recognized Face */}
-                        {isRecognized && (
-                          <div className="absolute -bottom-6 left-1/2 -translate-x-1/2 w-32 bg-[#17191c]/80 backdrop-blur-sm p-1 rounded-full border border-emerald-400/50 shadow-md flex items-center gap-1.5">
-                            <div className="w-full bg-white/20 rounded-full h-1.5 overflow-hidden">
-                              <div
-                                className="bg-emerald-400 h-full transition-all duration-300 rounded-full"
-                                style={{ width: `${progress}%` }}
-                              />
-                            </div>
-                            <span className="text-[8px] font-mono font-bold text-emerald-300 whitespace-nowrap pr-1">
-                              {progress >= 100 ? 'CONFIRMED' : `HOLD ${Math.max(1, Math.ceil((100 - progress) / 33))}s`}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Four Corner Target Brackets */}
-                        <div className={`absolute -top-1 -left-1 w-3 h-3 border-t-2 border-l-2 ${isRecognized ? 'border-emerald-300' : isSpoof ? 'border-amber-300' : 'border-rose-300'}`} />
-                        <div className={`absolute -top-1 -right-1 w-3 h-3 border-t-2 border-r-2 ${isRecognized ? 'border-emerald-300' : isSpoof ? 'border-amber-300' : 'border-rose-300'}`} />
-                        <div className={`absolute -bottom-1 -left-1 w-3 h-3 border-b-2 border-l-2 ${isRecognized ? 'border-emerald-300' : isSpoof ? 'border-amber-300' : 'border-rose-300'}`} />
-                        <div className={`absolute -bottom-1 -right-1 w-3 h-3 border-b-2 border-r-2 ${isRecognized ? 'border-emerald-300' : isSpoof ? 'border-amber-300' : 'border-rose-300'}`} />
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
 
                   {/* Fallback Static Gold Frame (Hidden in Pure Live Camera Full Screen) */}
                   {detectedFaces.length === 0 && !isPureKiosk && (
