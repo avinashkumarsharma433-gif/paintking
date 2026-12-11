@@ -17,6 +17,7 @@ import { Employee } from '../../types/hrAttendanceTypes';
 import { HREnrollFaceModal } from './HREnrollFaceModal';
 import { compressStaffAvatar } from '../../utils/imageCompression';
 import {
+  checkDuplicateFaceOnServer,
   submitEmployeeSelfEnrollment,
   SelfEnrollmentResult,
 } from '../../services/hrSupabaseService';
@@ -552,6 +553,8 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
           onClose={() => setIsFaceModalOpen(false)}
           onSaveFaceDescriptors={handleFaceCaptured}
           skipInternalSuccessScreen
+          onCheckServerDuplicate={checkDuplicateFaceOnServer}
+          allowDuplicateOverride={false}
         />
       )}
     </div>

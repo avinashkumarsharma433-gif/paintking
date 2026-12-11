@@ -550,6 +550,43 @@ export async function uploadEmployeeAvatarToSupabase(
   return pub.publicUrl;
 }
 
+export interface ServerDuplicateCheckResult {
+  isDuplicate: boolean;
+  duplicateEmployeeId?: string;
+  duplicateEmployeeName?: string;
+  duplicateDesignation?: string;
+  duplicateDepartment?: string;
+  distance?: number;
+}
+
+/**
+ * Queries the `self-enroll` Edge Function on Step 1 capture to block duplicate faces
+ * immediately before running multi-angle poses without leaking staff records to anon clients.
+ */
+export async function checkDuplicateFaceOnServer(
+  descriptor: number[]
+): Promise<ServerDuplicateCheckResult | null> {
+  if (!Array.isArray(descriptor) || descriptor.length === 0) return null;
+  try {
+    const { data, error } = await supabase.functions.invoke('self-enroll', {
+      body: { action: 'check_duplicate', descriptor },
+    });
+    if (error || !data || typeof data !== 'object') return null;
+    const obj = data as Record<string, unknown>;
+    if (obj.isDuplicate !== true) return { isDuplicate: false };
+    return {
+      isDuplicate: true,
+      duplicateEmployeeId: typeof obj.duplicateEmployeeId === 'string' ? obj.duplicateEmployeeId : undefined,
+      duplicateEmployeeName: typeof obj.duplicateEmployeeName === 'string' ? obj.duplicateEmployeeName : undefined,
+      duplicateDesignation: typeof obj.duplicateDesignation === 'string' ? obj.duplicateDesignation : undefined,
+      duplicateDepartment: typeof obj.duplicateDepartment === 'string' ? obj.duplicateDepartment : undefined,
+      distance: typeof obj.distance === 'number' ? obj.distance : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Persists a self-enrolled employee (500x500 WebP avatar -> Supabase staff-avatars + face vectors).
  * Sends payload to `self-enroll` Edge Function which uploads the avatar to `staff-avatars` via

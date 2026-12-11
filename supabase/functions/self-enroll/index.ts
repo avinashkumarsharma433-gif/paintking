@@ -7,6 +7,8 @@ const corsHeaders = {
 };
 
 interface SelfEnrollPayload {
+  action?: 'enroll' | 'check_duplicate';
+  descriptor?: number[];
   name?: string;
   designation?: string;
   department?: string;
@@ -84,6 +86,115 @@ function euclideanDistance(a: number[], b: number[]): number {
   return Math.sqrt(sum);
 }
 
+interface EnrolledCandidate {
+  id: string;
+  name: string;
+  designation: string;
+  department: string;
+  plant: string;
+  faceDescriptors: number[][];
+}
+
+async function loadActiveFaceCandidates(
+  adminClient: ReturnType<typeof createClient>
+): Promise<{ candidates: EnrolledCandidate[]; maxEmployeeNum: number }> {
+  const { data: existingRows, error: fetchErr } = await adminClient
+    .from('pk_employees')
+    .select('id, name, designation, department, plant, face_descriptors, is_active');
+
+  if (fetchErr) {
+    throw new Error(fetchErr.message);
+  }
+
+  const byId = new Map<string, EnrolledCandidate>();
+  let maxNum = 100;
+
+  const trackRow = (
+    idRaw: unknown,
+    nameRaw: unknown,
+    desigRaw: unknown,
+    deptRaw: unknown,
+    plantRaw: unknown,
+    vecsRaw: unknown,
+    activeFlag: boolean
+  ) => {
+    const id = String(idRaw || '').trim();
+    if (!id) return;
+    const m = id.match(/PK-EMP-(\d+)/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxNum) maxNum = n;
+    }
+    if (!activeFlag) return;
+    const vecs = Array.isArray(vecsRaw) ? (vecsRaw as number[][]) : [];
+    byId.set(id, {
+      id,
+      name: String(nameRaw || 'Staff'),
+      designation: String(desigRaw || 'Staff'),
+      department: String(deptRaw || 'Operations'),
+      plant: String(plantRaw || 'Haridwar'),
+      faceDescriptors: vecs,
+    });
+  };
+
+  for (const row of Array.isArray(existingRows) ? existingRows : []) {
+    trackRow(
+      row?.id,
+      row?.name,
+      row?.designation,
+      row?.department,
+      row?.plant,
+      row?.face_descriptors,
+      row?.is_active !== false
+    );
+  }
+
+  // Fallback check on pk_hr_employees in pk_portal_state in case any staff were enrolled via state mode
+  const { data: stateRow } = await adminClient
+    .from('pk_portal_state')
+    .select('data')
+    .eq('key', 'pk_hr_employees')
+    .maybeSingle();
+  if (stateRow && Array.isArray(stateRow.data)) {
+    for (const emp of stateRow.data as Array<Record<string, unknown>>) {
+      const empId = String(emp?.id || '').trim();
+      if (!empId || byId.has(empId)) continue;
+      trackRow(
+        empId,
+        emp?.name,
+        emp?.designation || emp?.role,
+        emp?.department,
+        emp?.plant,
+        emp?.faceDescriptors,
+        emp?.status !== 'INACTIVE' && emp?.isActive !== false
+      );
+    }
+  }
+
+  return { candidates: Array.from(byId.values()), maxEmployeeNum: maxNum };
+}
+
+function findMatchingEmployee(
+  probeVec: number[],
+  candidates: EnrolledCandidate[],
+  threshold = 0.38
+): { matched: EnrolledCandidate; distance: number } | null {
+  let closestDist = 999;
+  let closestEmp: EnrolledCandidate | null = null;
+
+  for (const emp of candidates) {
+    for (const vec of emp.faceDescriptors) {
+      const d = euclideanDistance(probeVec, vec);
+      if (d <= threshold && d < closestDist) {
+        closestDist = d;
+        closestEmp = emp;
+      }
+    }
+  }
+
+  return closestEmp ? { matched: closestEmp, distance: closestDist } : null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -103,6 +214,39 @@ Deno.serve(async (req: Request) => {
     if (!body) {
       return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
         status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    if (body.action === 'check_duplicate') {
+      const probeVec = Array.isArray(body.descriptor) ? body.descriptor : [];
+      if (probeVec.length === 0) {
+        return new Response(JSON.stringify({ isDuplicate: false }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const { candidates } = await loadActiveFaceCandidates(adminClient);
+      const hit = findMatchingEmployee(probeVec, candidates, 0.38);
+      if (hit) {
+        return new Response(
+          JSON.stringify({
+            isDuplicate: true,
+            duplicateEmployeeId: hit.matched.id,
+            duplicateEmployeeName: hit.matched.name,
+            duplicateDesignation: hit.matched.designation,
+            duplicateDepartment: hit.matched.department,
+            distance: hit.distance,
+          }),
+          { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ isDuplicate: false }), {
+        status: 200,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
@@ -142,51 +286,23 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { data: existingRows, error: fetchErr } = await adminClient
-      .from('pk_employees')
-      .select('id, name, face_descriptors, is_active');
-
-    if (fetchErr) {
-      return new Response(JSON.stringify({ error: fetchErr.message }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const existingList = Array.isArray(existingRows) ? existingRows : [];
+    const { candidates, maxEmployeeNum } = await loadActiveFaceCandidates(adminClient);
     const probeVec = descriptors[0];
 
-    // Server-side duplicate face guard (strict < 0.35 Euclidean threshold)
-    for (const row of existingList) {
-      if (row?.is_active === false) continue;
-      const vecs = Array.isArray(row?.face_descriptors) ? (row.face_descriptors as number[][]) : [];
-      for (const vec of vecs) {
-        if (euclideanDistance(probeVec, vec) < 0.35) {
-          return new Response(
-            JSON.stringify({
-              error: `Duplicate face detected! Already registered under ${row.name} (${row.id}). Please contact HR.`,
-              duplicateEmployeeId: row.id,
-              duplicateEmployeeName: row.name,
-            }),
-            { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-          );
-        }
-      }
+    // Server-side duplicate face guard (strict <= 0.38 Euclidean threshold)
+    const dupHit = findMatchingEmployee(probeVec, candidates, 0.38);
+    if (dupHit) {
+      return new Response(
+        JSON.stringify({
+          error: `Duplicate face detected! Already registered under ${dupHit.matched.name} (${dupHit.matched.id}). Please contact HR.`,
+          duplicateEmployeeId: dupHit.matched.id,
+          duplicateEmployeeName: dupHit.matched.name,
+        }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
     }
 
-    let maxNum = 100;
-    for (const row of existingList) {
-      const m = String(row?.id || '').match(/PK-EMP-(\d+)/i);
-      if (m) {
-        const n = parseInt(m[1], 10);
-        if (!isNaN(n) && n > maxNum) maxNum = n;
-      }
-    }
-    const newId = `PK-EMP-${String(maxNum + 1).padStart(4, '0')}`;
+    const newId = `PK-EMP-${String(maxEmployeeNum + 1).padStart(4, '0')}`;
     const embeddingDimensions = probeVec.length === 512 ? 512 : 128;
     const storedAvatarUrl = await uploadAvatarToStaffAvatarsBucket(adminClient, newId, avatarUrl);
 

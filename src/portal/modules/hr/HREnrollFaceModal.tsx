@@ -39,6 +39,15 @@ import {
 } from '../../services/faceRecognitionService';
 import * as faceapi from '@vladmandic/face-api';
 
+interface ServerDuplicateCheckMatch {
+  isDuplicate: boolean;
+  duplicateEmployeeId?: string;
+  duplicateEmployeeName?: string;
+  duplicateDesignation?: string;
+  duplicateDepartment?: string;
+  distance?: number;
+}
+
 interface HREnrollFaceModalProps {
   employee: Employee;
   allEmployees?: Employee[];
@@ -46,6 +55,8 @@ interface HREnrollFaceModalProps {
   onClose: () => void;
   onSaveFaceDescriptors: (empId: string, descriptors: number[][], avatarUrl?: string) => void;
   skipInternalSuccessScreen?: boolean;
+  onCheckServerDuplicate?: (descriptor: number[]) => Promise<ServerDuplicateCheckMatch | null>;
+  allowDuplicateOverride?: boolean;
 }
 
 interface PoseInstruction {
@@ -65,6 +76,8 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
   onClose,
   onSaveFaceDescriptors,
   skipInternalSuccessScreen = false,
+  onCheckServerDuplicate,
+  allowDuplicateOverride = true,
 }) => {
   const [wearsGlasses, setWearsGlasses] = useState<boolean>(() => {
     return employee?.wearsGlasses ?? false;
@@ -524,17 +537,39 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       };
 
       // Strict Duplicate Face Check on Step 1 (Frontal Neutral): Blocks early if face belongs to another employee
-      if (!bypassDuplicateCheckRef.current && allEmployees.length > 0 && activeIdx === 0) {
-        const dup = checkDuplicateFace(descriptor, allEmployees, employee.id, 0.35);
-        if (dup.isDuplicate && dup.matchedEmployee) {
-          const similarity = Math.round(Math.max(70, Math.min(99, (1 - dup.distance / 0.40) * 30 + 70)));
-          setDuplicateError({
-            matchedEmployee: dup.matchedEmployee,
-            distance: dup.distance,
-            similarity,
-            pendingPose: newPose,
-          });
-          return; // Strictly abort and block saving!
+      if (!bypassDuplicateCheckRef.current && activeIdx === 0) {
+        if (allEmployees.length > 0) {
+          const dup = checkDuplicateFace(descriptor, allEmployees, employee.id, 0.35);
+          if (dup.isDuplicate && dup.matchedEmployee) {
+            const similarity = Math.round(Math.max(70, Math.min(99, (1 - dup.distance / 0.40) * 30 + 70)));
+            setDuplicateError({
+              matchedEmployee: dup.matchedEmployee,
+              distance: dup.distance,
+              similarity,
+              pendingPose: newPose,
+            });
+            return; // Strictly abort and block saving!
+          }
+        }
+        if (onCheckServerDuplicate) {
+          const serverDup = await onCheckServerDuplicate(descriptor);
+          if (serverDup?.isDuplicate && serverDup.duplicateEmployeeName) {
+            const dist = typeof serverDup.distance === 'number' ? serverDup.distance : 0.25;
+            const similarity = Math.round(Math.max(70, Math.min(99, (1 - dist / 0.40) * 30 + 70)));
+            setDuplicateError({
+              matchedEmployee: {
+                ...employee,
+                id: serverDup.duplicateEmployeeId || 'PK-EMP-EXISTING',
+                name: serverDup.duplicateEmployeeName,
+                designation: serverDup.duplicateDesignation || 'Registered Staff',
+                department: (serverDup.duplicateDepartment as Employee['department']) || employee.department,
+              },
+              distance: dist,
+              similarity,
+              pendingPose: newPose,
+            });
+            return; // Strictly abort on Step 1 before scanning extra angles!
+          }
         }
       }
 
@@ -590,7 +625,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       isProcessingRef.current = false;
       setIsProcessing(false);
     }
-  }, [allEmployees, employee.id, POSE_STEPS, drawFrameToCanvas]);
+  }, [allEmployees, employee, POSE_STEPS, drawFrameToCanvas, onCheckServerDuplicate]);
 
   // Live Face Detection Tracker Loop (runs every 180ms - purely visual tracking, NEVER auto-captures)
   useEffect(() => {
@@ -998,13 +1033,15 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
 
             {/* Primary Action Buttons */}
             <div className="mt-5 flex flex-col gap-2.5 w-full max-w-sm">
-              <button
-                onClick={handleForceReassignToCurrent}
-                className="w-full py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-95 cursor-pointer shadow-md flex items-center justify-center gap-1.5"
-              >
-                <Check size={14} />
-                <span>Reassign / Overwrite to {employee.name}</span>
-              </button>
+              {allowDuplicateOverride && (
+                <button
+                  onClick={handleForceReassignToCurrent}
+                  className="w-full py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-95 cursor-pointer shadow-md flex items-center justify-center gap-1.5"
+                >
+                  <Check size={14} />
+                  <span>Reassign / Overwrite to {employee.name}</span>
+                </button>
+              )}
 
               <div className="flex items-center gap-2">
                 <button

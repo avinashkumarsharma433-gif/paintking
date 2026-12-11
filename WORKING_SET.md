@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-11: Instant Step-1 Server Duplicate Face Block on Self-Enrollment Link (`/?enroll=1`) (`self-enroll/index.ts`, `hrSupabaseService.ts`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
+  - Files touched:
+    - `supabase/functions/self-enroll/index.ts` (`action: 'check_duplicate'`, `loadActiveFaceCandidates`, `findMatchingEmployee`, search `check_duplicate`): Added public-safe Step-1 duplicate check checking both `pk_employees` and `pk_hr_employees` (`<= 0.38` Euclidean threshold) without exposing staff descriptors/details to anon clients.
+    - `src/portal/services/hrSupabaseService.ts`, `src/portal/modules/hr/EmployeeSelfEnrollmentPage.tsx` (`checkDuplicateFaceOnServer`, search `checkDuplicateFaceOnServer`): Wired `onCheckServerDuplicate` and disabled `allowDuplicateOverride` on public self-enrollment.
+    - `src/portal/modules/hr/HREnrollFaceModal.tsx` (`onCheckServerDuplicate`, `allowDuplicateOverride`, search `onCheckServerDuplicate`): Immediately shows the `"Duplicate Face Detected"` screen on Step 1 before advancing to multi-angle poses.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`9.01s`), live `self-enroll` Supabase deploy, and live `check_duplicate` probe (`200 {"isDuplicate":false}`).
+
 - 2026-12-11: Upload Attendance IN/OUT Camera Snapshots to Cloudinary (`imageCompression.ts`, `HRSuiteView.tsx`, `hrSupabaseService.ts`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts` (`CloudinaryProofCategory`, `uploadDataUrlToCloudinary`, search `hr_attendance`): Added `'hr_attendance'` Cloudinary folder category (`paintking/erp_portal/<plant>/hr_attendance/<YYYY-MM>/<empId>/punch_in|punch_out_*.jpg`).
