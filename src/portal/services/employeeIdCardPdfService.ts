@@ -10,9 +10,36 @@ import {
  * Generates an official PaintKing industrial ID Card for an employee
  * Standard CR80 badge size (54mm x 85.6mm portrait badge)
  */
+async function rasterizeDataUrlToJpeg(dataUrl: string): Promise<string | null> {
+  if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
+    return dataUrl;
+  }
+  return await new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || img.width || 500;
+      const h = img.naturalHeight || img.height || 500;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', 0.92));
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
 async function resolveAvatarDataUrl(avatarUrl?: string): Promise<string | null> {
   if (!avatarUrl) return null;
-  if (avatarUrl.startsWith('data:image')) return avatarUrl;
+  if (avatarUrl.startsWith('data:image')) return rasterizeDataUrlToJpeg(avatarUrl);
   if (!avatarUrl.startsWith('https://') && !avatarUrl.startsWith('http://')) return null;
 
   try {
@@ -22,12 +49,13 @@ async function resolveAvatarDataUrl(avatarUrl?: string): Promise<string | null> 
     const response = await fetch(normalizedUrl, { mode: 'cors' });
     if (!response.ok) return null;
     const blob = await response.blob();
-    return await new Promise<string | null>((resolve) => {
+    const rawDataUrl = await new Promise<string | null>((resolve) => {
       const reader = new FileReader();
       reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
       reader.onerror = () => resolve(null);
       reader.readAsDataURL(blob);
     });
+    return rawDataUrl ? rasterizeDataUrlToJpeg(rawDataUrl) : null;
   } catch {
     return null;
   }

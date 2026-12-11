@@ -29,7 +29,7 @@ import {
   HrStaffProfileSummary,
 } from '../types/hrAttendanceTypes';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
-import { uploadDataUrlToCloudinary } from '../utils/imageCompression';
+import { compressStaffAvatar } from '../utils/imageCompression';
 import {
   loadHrEmployeesFromSupabase,
   saveHrEmployeeToSupabase,
@@ -40,6 +40,7 @@ import {
   saveHrSettingToSupabase,
   fetchPortalStaffRosterForHr,
   subscribeHrRealtime,
+  uploadEmployeeAvatarToSupabase,
   HrSyncMode,
 } from '../services/hrSupabaseService';
 import { getLocalIsoDate } from '../types/portalTypes';
@@ -274,14 +275,10 @@ export const HRSuiteView: React.FC = () => {
     let resolvedAvatarUrl = avatarUrl;
     if (avatarUrl && avatarUrl.startsWith('data:image')) {
       try {
-        resolvedAvatarUrl = await uploadDataUrlToCloudinary(avatarUrl, {
-          plant: targetEmp?.plant || 'Mumbai',
-          category: 'hr_avatars',
-          referenceNo: empId,
-          proofType: 'avatar',
-        });
+        resolvedAvatarUrl = await compressStaffAvatar(avatarUrl, 500, 0.85);
+        resolvedAvatarUrl = await uploadEmployeeAvatarToSupabase(resolvedAvatarUrl, empId);
       } catch {
-        // Retain local DataURL only if Cloudinary upload fails offline
+        // Retain 500x500 compressed local DataURL only if Supabase Storage upload fails offline
       }
     }
 

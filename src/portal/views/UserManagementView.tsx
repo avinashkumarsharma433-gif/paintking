@@ -43,6 +43,7 @@ import {
   STORE_QA_GATE_IDS,
 } from '../utils/portalAuth';
 import { PKDropdown, PKDropdownOption } from '../components/PKDropdown';
+import { compressStaffAvatar } from '../utils/imageCompression';
 import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow } from '../components/RecordDetailsModal';
 import { AttendanceRecord, Employee } from '../types/hrAttendanceTypes';
 import {
@@ -103,44 +104,6 @@ const getNameInitials = (name: string): string => {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 };
-
-const compressStaffAvatar = (file: File): Promise<string> =>
-  new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('Please select a valid PNG, JPG, or WebP image file.'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid or corrupted image file.'));
-      img.onload = () => {
-        const size = 200;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas compression unavailable in this browser.'));
-          return;
-        }
-        const minSide = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-        const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - minSide) / 2));
-        const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - minSide) / 2));
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-
-        const webpUrl = canvas.toDataURL('image/webp', 0.82);
-        if (webpUrl.startsWith('data:image/webp')) {
-          resolve(webpUrl);
-          return;
-        }
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
 
 const generateSecurePassword = (): string => {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';

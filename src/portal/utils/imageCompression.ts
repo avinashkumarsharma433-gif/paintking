@@ -250,3 +250,71 @@ export const uploadDataUrlToCloudinary = async (
     quality: options.quality ?? 0.88,
   });
 };
+
+/**
+ * Center-crops and scales a File or image DataURL/URL to a crisp 500x500 square WebP DataURL
+ * (with JPEG fallback) for standardized HR Employee & ERP User profile avatars.
+ */
+export const compressStaffAvatar = (
+  source: File | string,
+  size = 500,
+  quality = 0.85
+): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const drawFromSrc = (imgSrc: string) => {
+      const img = new Image();
+      if (imgSrc.startsWith('http://') || imgSrc.startsWith('https://')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onerror = () => reject(new Error('Invalid or corrupted image file.'));
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const minSide = Math.min(w, h);
+        if (minSide <= 0) {
+          reject(new Error('Invalid image dimensions.'));
+          return;
+        }
+        const sx = Math.max(0, Math.floor((w - minSide) / 2));
+        const sy = Math.max(0, Math.floor((h - minSide) / 2));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas compression unavailable in this browser.'));
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        const webpUrl = canvas.toDataURL('image/webp', quality);
+        if (webpUrl.startsWith('data:image/webp')) {
+          resolve(webpUrl);
+          return;
+        }
+        resolve(canvas.toDataURL('image/jpeg', 0.88));
+      };
+      img.src = imgSrc;
+    };
+
+    if (typeof source === 'string') {
+      if (!source.trim()) {
+        reject(new Error('Empty profile photo source.'));
+        return;
+      }
+      drawFromSrc(source.trim());
+      return;
+    }
+
+    if (!source.type.startsWith('image/')) {
+      reject(new Error('Please select a valid PNG, JPG, or WebP image file.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => drawFromSrc(String(reader.result || ''));
+    reader.readAsDataURL(source);
+  });

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Employee } from '../../types/hrAttendanceTypes';
 import { HREnrollFaceModal } from './HREnrollFaceModal';
-import { uploadDataUrlToCloudinary } from '../../utils/imageCompression';
+import { compressStaffAvatar } from '../../utils/imageCompression';
 import {
   submitEmployeeSelfEnrollment,
   SelfEnrollmentResult,
@@ -93,16 +93,9 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
     setSaveError(null);
 
     try {
-      setSaveStageText('Uploading profile photo to Cloudinary...');
-      const cloudinaryAvatarUrl = await uploadDataUrlToCloudinary(avatarDataUrl, {
-        plant,
-        category: 'hr_avatars',
-        referenceNo: name.trim() || 'employee',
-        proofType: 'profile_avatar',
-        tags: ['self_enroll', plant],
-      });
+      setSaveStageText('Optimizing 500×500 profile photo & saving to Supabase...');
+      const standardizedAvatarDataUrl = await compressStaffAvatar(avatarDataUrl, 500, 0.85);
 
-      setSaveStageText('Saving employee profile & face template to Supabase...');
       const dimensions: 128 | 512 = descriptors[0]?.length === 512 ? 512 : 128;
       const result = await submitEmployeeSelfEnrollment({
         name: name.trim(),
@@ -113,7 +106,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
         email: '',
         joinDate: getLocalIsoDate(),
         plant,
-        avatarUrl: cloudinaryAvatarUrl,
+        avatarUrl: standardizedAvatarDataUrl,
         faceDescriptors: descriptors,
         embeddingDimensions: dimensions,
         wearsGlasses,
@@ -427,7 +420,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
             </div>
           )}
 
-          {/* Step 2.5: Saving to Cloudinary + Supabase */}
+          {/* Step 2.5: Saving to Supabase Storage & Database */}
           {phase === 'saving' && (
             <div className="bg-white border border-[#ececec] rounded-[24px] p-6 sm:p-8 text-center space-y-4 shadow-2xs">
               {!saveError ? (
@@ -480,7 +473,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
             </div>
           )}
 
-          {/* Step 3: Confirmed Success Card (shown ONLY after Cloudinary + Supabase succeed) */}
+          {/* Step 3: Confirmed Success Card (shown ONLY after Supabase Storage + DB succeed) */}
           {phase === 'success' && savedEmployee && (
             <div className="bg-white border border-emerald-200 rounded-[24px] p-5 sm:p-7 space-y-5 shadow-2xs">
               <div className="flex flex-col sm:flex-row items-center gap-4 pb-4 border-b border-[#f2f2f3]">
@@ -492,7 +485,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                 <div className="text-center sm:text-left space-y-1 flex-1">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">
                     <ShieldCheck size={12} />
-                    <span>Saved to Supabase & Cloudinary</span>
+                    <span>Saved to Supabase</span>
                   </span>
                   <h2 className="text-lg sm:text-xl font-serif text-[#17191c]">
                     Enrollment Complete — {savedEmployee.name}

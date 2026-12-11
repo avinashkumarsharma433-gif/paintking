@@ -365,7 +365,7 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
--- Public Self-Enrollment RPC (Stores Cloudinary avatar URL + face vectors safely into pk_employees)
+-- Public Self-Enrollment RPC (Stores Supabase staff-avatars URL + face vectors safely into pk_employees)
 CREATE OR REPLACE FUNCTION public.submit_employee_self_enrollment(
   p_name TEXT,
   p_designation TEXT,
@@ -397,8 +397,8 @@ BEGIN
     RAISE EXCEPTION 'Name and Designation are required.';
   END IF;
 
-  IF v_clean_avatar NOT LIKE 'https://res.cloudinary.com/%' THEN
-    RAISE EXCEPTION 'Profile photo must be uploaded to Cloudinary (HTTPS URL required).';
+  IF v_clean_avatar NOT LIKE 'https://%/storage/v1/object/public/staff-avatars/%' THEN
+    RAISE EXCEPTION 'Profile photo must be uploaded to Supabase Storage staff-avatars bucket (HTTPS URL required).';
   END IF;
 
   IF p_face_descriptors IS NULL OR jsonb_typeof(p_face_descriptors) <> 'array' OR jsonb_array_length(p_face_descriptors) < 1 THEN
@@ -460,6 +460,30 @@ $$;
 GRANT EXECUTE ON FUNCTION public.submit_employee_self_enrollment(
   TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, INTEGER, BOOLEAN
 ) TO anon, authenticated, service_role;
+
+-- Unified Storage Bucket & RLS for HR Employee & ERP User 500x500 Avatars (staff-avatars)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('staff-avatars', 'staff-avatars', TRUE)
+ON CONFLICT (id) DO UPDATE SET public = TRUE;
+
+DROP POLICY IF EXISTS "Public read staff-avatars" ON storage.objects;
+CREATE POLICY "Public read staff-avatars" ON storage.objects
+  FOR SELECT
+  TO public
+  USING (bucket_id = 'staff-avatars');
+
+DROP POLICY IF EXISTS "Authenticated users upload staff-avatars" ON storage.objects;
+CREATE POLICY "Authenticated users upload staff-avatars" ON storage.objects
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (bucket_id = 'staff-avatars' AND public.is_active_portal_user());
+
+DROP POLICY IF EXISTS "Authenticated users update staff-avatars" ON storage.objects;
+CREATE POLICY "Authenticated users update staff-avatars" ON storage.objects
+  FOR UPDATE
+  TO authenticated
+  USING (bucket_id = 'staff-avatars' AND public.is_active_portal_user())
+  WITH CHECK (bucket_id = 'staff-avatars' AND public.is_active_portal_user());
 
 -- =====================================================================
 -- 7. Web Push Subscriptions (WhatsApp-style PWA Background Notifications)

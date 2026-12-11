@@ -1,4 +1,5 @@
 import { supabase, fetchRemoteState, persistRemoteState } from '../lib/supabaseClient';
+import { compressStaffAvatar } from '../utils/imageCompression';
 import {
   AttendanceRecord,
   Employee,
@@ -507,18 +508,65 @@ export interface SelfEnrollmentResult {
 }
 
 /**
- * Persists a self-enrolled employee (Cloudinary avatar URL + face descriptors) to Supabase.
- * Prefers the `self-enroll` Edge Function (which adds server-side duplicate-face check) and
- * cleanly falls back to the `submit_employee_self_enrollment` SECURITY DEFINER RPC.
+ * Standardizes any employee photo (File or captured DataURL) to 500x500 WebP and
+ * uploads it to the unified Supabase Storage bucket `staff-avatars/employees/<id>/...`.
+ */
+export async function uploadEmployeeAvatarToSupabase(
+  avatarSource: File | string,
+  employeeId: string
+): Promise<string> {
+  if (
+    typeof avatarSource === 'string' &&
+    avatarSource.includes('/storage/v1/object/public/staff-avatars/')
+  ) {
+    return avatarSource;
+  }
+
+  const compressedDataUrl = await compressStaffAvatar(avatarSource, 500, 0.85);
+  const res = await fetch(compressedDataUrl);
+  const blob = await res.blob();
+  const isWebp = compressedDataUrl.startsWith('data:image/webp');
+  const ext = isWebp ? 'webp' : 'jpg';
+  const contentType = isWebp ? 'image/webp' : 'image/jpeg';
+
+  const safeEmpId = (employeeId || 'emp')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 48) || 'emp';
+  const objectPath = `employees/${safeEmpId}/avatar-${Date.now()}.${ext}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from('staff-avatars')
+    .upload(objectPath, blob, { contentType, upsert: true });
+
+  if (uploadErr) {
+    throw new Error(uploadErr.message || 'Failed to upload profile photo to Supabase Storage.');
+  }
+
+  const { data: pub } = supabase.storage.from('staff-avatars').getPublicUrl(objectPath);
+  if (!pub?.publicUrl) {
+    throw new Error('Could not resolve public URL for uploaded staff avatar.');
+  }
+  return pub.publicUrl;
+}
+
+/**
+ * Persists a self-enrolled employee (500x500 WebP avatar -> Supabase staff-avatars + face vectors).
+ * Sends payload to `self-enroll` Edge Function which uploads the avatar to `staff-avatars` via
+ * service_role and runs server-side duplicate face checks before saving `pk_employees`.
  */
 export async function submitEmployeeSelfEnrollment(
   payload: SelfEnrollmentSubmissionPayload
 ): Promise<SelfEnrollmentResult> {
-  if (!payload.avatarUrl.startsWith('https://res.cloudinary.com/')) {
-    throw new Error('Profile photo must be stored on Cloudinary before saving to Supabase.');
+  const rawAvatar = (payload.avatarUrl || '').trim();
+  if (
+    !rawAvatar.startsWith('data:image/') &&
+    !rawAvatar.includes('/storage/v1/object/public/staff-avatars/')
+  ) {
+    throw new Error('Valid profile photo is required before saving to Supabase.');
   }
 
-  // 1. Try Edge Function first
+  // 1. Try Edge Function first (handles server-side upload to staff-avatars + duplicate guard)
   try {
     const { data, error } = await supabase.functions.invoke('self-enroll', {
       body: payload,
@@ -531,18 +579,26 @@ export async function submitEmployeeSelfEnrollment(
     }
     if (error && 'context' in error && error.context instanceof Response) {
       const errBody = (await error.context.json().catch(() => null)) as { error?: string } | null;
-      if (errBody?.error && error.context.status === 409) {
+      if (errBody?.error) {
         throw new Error(errBody.error);
       }
     }
   } catch (err) {
-    // Re-throw genuine validation/duplicate errors (400/409) instead of bypassing them
-    if (err instanceof Error && err.message.toLowerCase().includes('duplicate')) {
+    if (
+      err instanceof Error &&
+      (err.message.toLowerCase().includes('duplicate') ||
+        err.message.toLowerCase().includes('upload') ||
+        err.message.toLowerCase().includes('photo'))
+    ) {
       throw err;
     }
   }
 
-  // 2. Fallback to Postgres SECURITY DEFINER RPC
+  if (!rawAvatar.startsWith('https://')) {
+    throw new Error('Self-enrollment server upload unavailable. Please retry in a moment.');
+  }
+
+  // 2. Fallback to Postgres SECURITY DEFINER RPC when an HTTPS Supabase Storage URL is already resolved
   const { data: rpcData, error: rpcError } = await supabase.rpc('submit_employee_self_enrollment', {
     p_name: payload.name,
     p_designation: payload.designation,

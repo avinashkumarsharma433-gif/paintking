@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-11: Standardized 500×500 Square WebP Avatars in Unified Supabase Storage (`staff-avatars`) Across HR & ERP (`imageCompression.ts`, `UserManagementView.tsx`, `hrSupabaseService.ts`, `HRSuiteView.tsx`, `EmployeeSelfEnrollmentPage.tsx`, `employeeIdCardPdfService.ts`, `self-enroll/index.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `src/portal/utils/imageCompression.ts`, `src/portal/views/UserManagementView.tsx` (`compressStaffAvatar`, search `compressStaffAvatar`): Upgraded avatar compression to `500×500` square WebP (`0.85`, JPEG fallback) shared across ERP User uploads and HR enrollments.
+    - `src/portal/services/hrSupabaseService.ts`, `src/portal/views/HRSuiteView.tsx`, `src/portal/modules/hr/EmployeeSelfEnrollmentPage.tsx`, `supabase/functions/self-enroll/index.ts`, `supabase_schema.sql` (`uploadEmployeeAvatarToSupabase`, `uploadAvatarToStaffAvatarsBucket`, `submit_employee_self_enrollment`, search `staff-avatars`): Replaced Cloudinary HR avatar uploads with direct Supabase `staff-avatars` uploads (`employees/<id>/avatar-*.webp`), added `staff-avatars` storage RLS policies, updated `submit_employee_self_enrollment` RPC check, and applied HR relational/storage migration on Supabase (`iklgqagswphcuwhqgvwd`).
+    - `src/portal/services/employeeIdCardPdfService.ts` (`rasterizeDataUrlToJpeg`, search `rasterizeDataUrlToJpeg`): Rasterizes WebP Supabase avatars cleanly to JPEG for CR80 ID card PDF rendering.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`9.20s`), Supabase `self-enroll` deploy, remote DB/storage SQL migration (`emp_cols=3, storage_policies=3, hr_rpcs=2`), and Playwright (`?page=portal` & `?enroll=1` desktop/mobile `overflow=False, errors=0`).
+
 - 2026-12-11: HR-First Employee Picker in ERP User Creation & Smart Guard Attendance Coverage (`hrSupabaseService.ts`, `UserManagementView.tsx`, `DashboardView.tsx`, `PortalApp.tsx`, `push-notify/index.ts`)
   - Files touched:
     - `src/portal/services/hrSupabaseService.ts` (`linkHrEmployeeToPortalUser`, `resolveEmployeePresenceToday`, `getIstDateKey`, `buildSuggestedLoginHandle`, `normalizePortalPlant`, search `linkHrEmployeeToPortalUser`): Added 1-to-1 HR-to-ERP `portalUserId` linking helpers and today's IST attendance resolver.
