@@ -66,10 +66,8 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
   onSaveFaceDescriptors,
   skipInternalSuccessScreen = false,
 }) => {
-  if (!employee || !employee.id) return null;
-
   const [wearsGlasses, setWearsGlasses] = useState<boolean>(() => {
-    return employee.wearsGlasses ?? false;
+    return employee?.wearsGlasses ?? false;
   });
   const [cameraRotation, setCameraRotation] = useState<0 | 90 | 180 | 270>(0);
 
@@ -358,8 +356,6 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       }
     };
   }, [isOpen]);
-
-  if (!isOpen) return null;
 
   // Complete and save enrollment
   const finalizeEnrollment = (allPoses: typeof capturedPoses) => {
@@ -673,6 +669,8 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       default: return 'Positioning...';
     }
   };
+
+  if (!isOpen || !employee || !employee.id) return null;
 
   return (
     <div className="fixed inset-0 z-[9999] bg-black flex flex-col justify-between overflow-hidden select-none">

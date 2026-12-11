@@ -15,7 +15,6 @@ import {
 } from 'lucide-react';
 import { Employee } from '../../types/hrAttendanceTypes';
 import { HREnrollFaceModal } from './HREnrollFaceModal';
-import { PaintkingDatePicker } from '../../components/PaintkingDatePicker';
 import { uploadDataUrlToCloudinary } from '../../utils/imageCompression';
 import {
   submitEmployeeSelfEnrollment,
@@ -23,7 +22,6 @@ import {
 } from '../../services/hrSupabaseService';
 import { resolveLocationIdForPlant } from '../../services/geofenceService';
 import { generateEmployeeIdCardPDF } from '../../services/employeeIdCardPdfService';
-import { formatDateDDMMYYYY } from '../../utils/pdfStandardHeader';
 import { getLocalIsoDate } from '../../types/portalTypes';
 
 interface EmployeeSelfEnrollmentPageProps {
@@ -32,24 +30,8 @@ interface EmployeeSelfEnrollmentPageProps {
 
 type EnrollmentPhase = 'details' | 'face_scan' | 'saving' | 'success';
 
-const DEPARTMENTS: Employee['department'][] = [
-  'Liquid Coating',
-  'Hydrographics',
-  'UV Digital',
-  'Injection Moulding',
-  'Quality Assurance',
-  'Administration',
-  'HR',
-  'Maintenance',
-];
-
-const SHIFTS: Employee['shift'][] = [
-  'General (09:00 - 18:00)',
-  'Morning Shift A (06:00 - 14:30)',
-  'Evening Shift B (14:00 - 22:30)',
-  'Night Shift C (22:00 - 06:30)',
-];
-
+const DEFAULT_DEPARTMENT: Employee['department'] = 'Liquid Coating';
+const DEFAULT_SHIFT: Employee['shift'] = 'General (09:00 - 18:00)';
 const PLANTS = ['Haridwar', 'Mumbai', 'Vapi', 'Vasai'] as const;
 
 const getInitialPlantFromUrl = (): string => {
@@ -70,12 +52,8 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
   const [phase, setPhase] = useState<EnrollmentPhase>('details');
   const [name, setName] = useState('');
   const [designation, setDesignation] = useState('');
-  const [department, setDepartment] = useState<Employee['department']>('Liquid Coating');
   const [plant, setPlant] = useState<string>(getInitialPlantFromUrl);
-  const [shift, setShift] = useState<Employee['shift']>('General (09:00 - 18:00)');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [joinDate, setJoinDate] = useState<string>(() => getLocalIsoDate());
   const [wearsGlasses, setWearsGlasses] = useState(false);
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -96,18 +74,18 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
       id: 'PK-SELF-ENROLL',
       name: name.trim() || 'New Employee',
       designation: designation.trim() || 'Production Staff',
-      department,
-      shift,
+      department: DEFAULT_DEPARTMENT,
+      shift: DEFAULT_SHIFT,
       plant,
       locationId: resolveLocationIdForPlant(plant),
       phone: phone.trim(),
-      email: email.trim(),
-      joinDate,
+      email: '',
+      joinDate: getLocalIsoDate(),
       wearsGlasses,
       faceEnrolled: false,
       status: 'ACTIVE',
     }),
-    [name, designation, department, shift, plant, phone, email, joinDate, wearsGlasses]
+    [name, designation, plant, phone, wearsGlasses]
   );
 
   const persistEnrollment = async (descriptors: number[][], avatarDataUrl: string) => {
@@ -121,7 +99,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
         category: 'hr_avatars',
         referenceNo: name.trim() || 'employee',
         proofType: 'profile_avatar',
-        tags: ['self_enroll', department],
+        tags: ['self_enroll', plant],
       });
 
       setSaveStageText('Saving employee profile & face template to Supabase...');
@@ -129,11 +107,11 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
       const result = await submitEmployeeSelfEnrollment({
         name: name.trim(),
         designation: designation.trim(),
-        department,
-        shift,
+        department: DEFAULT_DEPARTMENT,
+        shift: DEFAULT_SHIFT,
         phone: phone.trim(),
-        email: email.trim(),
-        joinDate,
+        email: '',
+        joinDate: getLocalIsoDate(),
         plant,
         avatarUrl: cloudinaryAvatarUrl,
         faceDescriptors: descriptors,
@@ -205,11 +183,11 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
         id: savedEmployee.id,
         name: savedEmployee.name,
         designation: savedEmployee.designation,
-        department: (savedEmployee.department as Employee['department']) || department,
-        shift: (savedEmployee.shift as Employee['shift']) || shift,
+        department: (savedEmployee.department as Employee['department']) || DEFAULT_DEPARTMENT,
+        shift: (savedEmployee.shift as Employee['shift']) || DEFAULT_SHIFT,
         phone: phone.trim(),
-        email: email.trim(),
-        joinDate: savedEmployee.joinDate || joinDate,
+        email: '',
+        joinDate: savedEmployee.joinDate || getLocalIsoDate(),
         plant: savedEmployee.plant || plant,
         locationId: resolveLocationIdForPlant(savedEmployee.plant || plant),
         avatarUrl: savedEmployee.avatarUrl,
@@ -227,7 +205,6 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
     setName('');
     setDesignation('');
     setPhone('');
-    setEmail('');
     setWearsGlasses(false);
     setFormError(null);
     setSaveError(null);
@@ -360,23 +337,6 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
 
                 <div>
                   <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Department
-                  </label>
-                  <select
-                    value={department}
-                    onChange={e => setDepartment(e.target.value as Employee['department'])}
-                    className="w-full h-10 px-3 text-sm bg-[#fafafb] border border-[#dcdfe4] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] cursor-pointer"
-                  >
-                    {DEPARTMENTS.map(dep => (
-                      <option key={dep} value={dep}>
-                        {dep}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
                     Plant / Unit
                   </label>
                   <select
@@ -394,23 +354,6 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
 
                 <div>
                   <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Shift Timing
-                  </label>
-                  <select
-                    value={shift}
-                    onChange={e => setShift(e.target.value as Employee['shift'])}
-                    className="w-full h-10 px-3 text-sm bg-[#fafafb] border border-[#dcdfe4] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] cursor-pointer"
-                  >
-                    {SHIFTS.map(s => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
                     Mobile Number <span className="text-red-500">*</span>
                   </label>
                   <input
@@ -419,30 +362,6 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
                     placeholder="+91 98XXXXXXXX"
-                    className="w-full h-10 px-3.5 text-sm bg-[#fafafb] border border-[#dcdfe4] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Joining Date
-                  </label>
-                  <PaintkingDatePicker
-                    value={joinDate}
-                    onChange={setJoinDate}
-                    placeholder="DD-MM-YYYY"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                    Email (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    placeholder="name@paintking.in"
                     className="w-full h-10 px-3.5 text-sm bg-[#fafafb] border border-[#dcdfe4] rounded-[16px] text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
                   />
                 </div>
@@ -585,17 +504,11 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <div className="bg-[#fafafb] border border-[#ececec] rounded-[16px] p-2.5">
                   <p className="text-[10px] text-[#777b86] uppercase font-semibold">Designation</p>
                   <p className="font-semibold text-[#17191c] mt-0.5 truncate">
                     {savedEmployee.designation}
-                  </p>
-                </div>
-                <div className="bg-[#fafafb] border border-[#ececec] rounded-[16px] p-2.5">
-                  <p className="text-[10px] text-[#777b86] uppercase font-semibold">Department</p>
-                  <p className="font-semibold text-[#17191c] mt-0.5 truncate">
-                    {savedEmployee.department}
                   </p>
                 </div>
                 <div className="bg-[#fafafb] border border-[#ececec] rounded-[16px] p-2.5">
@@ -607,9 +520,9 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                   </p>
                 </div>
                 <div className="bg-[#fafafb] border border-[#ececec] rounded-[16px] p-2.5">
-                  <p className="text-[10px] text-[#777b86] uppercase font-semibold">Joined</p>
-                  <p className="font-semibold text-[#17191c] mt-0.5">
-                    {formatDateDDMMYYYY(savedEmployee.joinDate)}
+                  <p className="text-[10px] text-[#777b86] uppercase font-semibold">Mobile</p>
+                  <p className="font-semibold text-[#17191c] mt-0.5 truncate">
+                    {phone.trim()}
                   </p>
                 </div>
               </div>
@@ -639,13 +552,15 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
         </div>
       </main>
 
-      <HREnrollFaceModal
-        employee={draftEmployee}
-        isOpen={isFaceModalOpen}
-        onClose={() => setIsFaceModalOpen(false)}
-        onSaveFaceDescriptors={handleFaceCaptured}
-        skipInternalSuccessScreen
-      />
+      {isFaceModalOpen && (
+        <HREnrollFaceModal
+          employee={draftEmployee}
+          isOpen={isFaceModalOpen}
+          onClose={() => setIsFaceModalOpen(false)}
+          onSaveFaceDescriptors={handleFaceCaptured}
+          skipInternalSuccessScreen
+        />
+      )}
     </div>
   );
 };
