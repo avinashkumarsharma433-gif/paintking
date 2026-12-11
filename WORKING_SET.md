@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-11: Muster Roll CSV IN/OUT/OT Matrix & Register Shift Timing OT Filter (`musterRollExportService.ts`, `HRAttendanceRegister.tsx`)
+  - Files touched:
+    - `src/portal/services/musterRollExportService.ts` (`exportPlantMusterRollCSV`, `calculateShiftDurationMinutes`, `calculateOtMinutes`, search `PAINTKING MONTHLY MUSTER ROLL`): Rebuilt CSV export to output 4 rows per employee across `01..31` (`Status`, `IN Time`, `OUT Time`, `OT (Hrs)`) with summary totals (`Present`, `Half Days`, `Absent`, `Work Hrs`, `OT Hrs`) computed from worked duration minus configured shift duty hours.
+    - `src/portal/modules/hr/HRAttendanceRegister.tsx` (`handleShiftTimingChange`, `getRowTimingStats`, search `Shift Timing (OT Calc)`): Added persistent `Shift Timing (Start - End)` filter inputs in Attendance Register, live OT badges on register rows, and Work/OT hour columns in Daily CSV export.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`34.18s`).
+
 - 2026-12-11: Remove Multi-Shift Selection & Shift Rules UI Across HR & Admin (`HRSuiteView.tsx`, `HRShiftSettings.tsx`, `HREmployeeDirectory.tsx`, `HRAttendanceRegister.tsx`, `HRPayrollView.tsx`, `HRAttendanceTerminal.tsx`, `payrollPdfService.ts`, `employeeIdCardPdfService.ts`, `portalAuth.ts`, `PortalSidebar.tsx`)
   - Files touched:
     - `src/portal/views/HRSuiteView.tsx`, `src/portal/modules/hr/HRShiftSettings.tsx`, `src/portal/utils/portalAuth.ts`, `src/portal/components/PortalSidebar.tsx` (`hr_leave:shifts`, search `Plant Holiday Calendar`): Removed multi-shift rules UI (`DEFAULT_SHIFTS`, `plantShifts`, Shift cards/sub-tab) and turned the tab/sidebar label into `Holidays` (`Plant Holiday Calendar`) since the factory operates on a single schedule with punch IN/OUT-based OT.

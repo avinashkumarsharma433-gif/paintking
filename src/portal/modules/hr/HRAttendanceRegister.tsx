@@ -6,6 +6,7 @@ import {
   Plus,
   FileSpreadsheet,
   Camera,
+  Clock,
   X,
 } from 'lucide-react';
 import {
@@ -13,7 +14,14 @@ import {
   AttendanceRecord,
   AttendanceStatus,
 } from '../../types/hrAttendanceTypes';
-import { exportPlantMusterRollCSV } from '../../services/musterRollExportService';
+import {
+  exportPlantMusterRollCSV,
+  calculateShiftDurationMinutes,
+  calculateAttendanceMinutes,
+  calculateOtMinutes,
+  formatMinutesAsHours,
+  formatPunchTimeShort,
+} from '../../services/musterRollExportService';
 import { getLocalIsoDate } from '../../types/portalTypes';
 import { PaintkingDatePicker } from '../../components/PaintkingDatePicker';
 
@@ -35,6 +43,52 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+
+  const [shiftStart, setShiftStart] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('pk_factory_shift_timing');
+      const parsed = saved ? (JSON.parse(saved) as { startTime?: string }) : null;
+      return parsed?.startTime || '09:00';
+    } catch {
+      return '09:00';
+    }
+  });
+  const [shiftEnd, setShiftEnd] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('pk_factory_shift_timing');
+      const parsed = saved ? (JSON.parse(saved) as { endTime?: string }) : null;
+      return parsed?.endTime || '18:00';
+    } catch {
+      return '18:00';
+    }
+  });
+
+  const handleShiftTimingChange = (nextStart: string, nextEnd: string) => {
+    setShiftStart(nextStart);
+    setShiftEnd(nextEnd);
+    try {
+      localStorage.setItem(
+        'pk_factory_shift_timing',
+        JSON.stringify({ startTime: nextStart, endTime: nextEnd })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const shiftDurationMinutes = calculateShiftDurationMinutes(shiftStart, shiftEnd);
+  const shiftTiming = { startTime: shiftStart, endTime: shiftEnd };
+
+  const getRowTimingStats = (rec: AttendanceRecord) => {
+    const matchedEmp = employees.find(e => e.id === rec.employeeId);
+    const workMins = calculateAttendanceMinutes(rec);
+    const otMins = calculateOtMinutes(
+      workMins,
+      shiftDurationMinutes,
+      matchedEmp?.isOtEligible !== false
+    );
+    return { workMins, otMins };
+  };
 
   const [editingRecord, setEditingRecord] = useState<AttendanceRecord | null>(null);
   const [overrideInTime, setOverrideInTime] = useState('');
@@ -123,20 +177,40 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
   };
 
   const handleExportCSV = () => {
-    const headers = ['ID', 'Emp ID', 'Name', 'Dept', 'Date', 'In', 'Out', 'Status', 'Location', 'Override'];
-    const rows = filteredRecords.map(r => [
-      r.id,
-      r.employeeId,
-      `"${r.employeeName}"`,
-      `"${r.department}"`,
-      r.date,
-      r.inTime || '-',
-      r.outTime || '-',
-      r.status,
-      r.inLocation?.isHQVerified ? 'GPS Verified' : 'Manual/Remote',
-      r.isManualOverride ? `"${r.overrideReason || 'Yes'}"` : 'NO',
-    ]);
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+    const headers = [
+      'ID',
+      'Emp ID',
+      'Name',
+      'Dept',
+      'Date',
+      'IN Time',
+      'OUT Time',
+      'Work Hrs',
+      'OT Hrs',
+      'Status',
+      'Location',
+      'Override',
+    ];
+    const rows = filteredRecords.map(r => {
+      const { workMins, otMins } = getRowTimingStats(r);
+      return [
+        r.id,
+        r.employeeId,
+        `"${r.employeeName}"`,
+        `"${r.department}"`,
+        r.date,
+        formatPunchTimeShort(r.inTime),
+        formatPunchTimeShort(r.outTime),
+        workMins > 0 ? formatMinutesAsHours(workMins) : '0.00',
+        otMins > 0 ? formatMinutesAsHours(otMins) : '0.00',
+        r.status,
+        r.inLocation?.isHQVerified ? 'GPS Verified' : 'Manual/Remote',
+        r.isManualOverride ? `"${r.overrideReason || 'Yes'}"` : 'NO',
+      ];
+    });
+    const csvContent =
+      'data:text/csv;charset=utf-8,' +
+      [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
     const link = document.createElement('a');
     link.setAttribute('href', encodeURI(csvContent));
     link.setAttribute('download', `PaintKing_Attendance_${selectedDate}.csv`);
@@ -191,8 +265,18 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
 
             <button
               type="button"
-              onClick={() => exportPlantMusterRollCSV(employees, records, selectedDate.substring(0, 7), searchQuery)}
+              onClick={() =>
+                exportPlantMusterRollCSV(
+                  employees,
+                  records,
+                  selectedDate.substring(0, 7),
+                  searchQuery,
+                  shiftTiming,
+                  deptFilter
+                )
+              }
               className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+              title={`Download Muster Roll CSV (Shift ${shiftStart} - ${shiftEnd})`}
             >
               <FileSpreadsheet size={13} />
               <span>Muster Roll</span>
@@ -268,6 +352,39 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
             </select>
           </div>
         </div>
+
+        {/* Factory Shift Timing Filter for OT & Muster Roll Export */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#f2f2f3]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17191c]">
+              <Clock size={13} className="text-[#c09748]" />
+              <span>Shift Timing (OT Calc):</span>
+            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <input
+                type="time"
+                aria-label="Shift Start Time"
+                value={shiftStart}
+                onChange={e => handleShiftTimingChange(e.target.value, shiftEnd)}
+                className="h-7 px-2.5 text-xs font-mono font-semibold bg-[#fafafb] border border-[#ececec] rounded-full text-[#17191c] focus:outline-none focus:border-[#c09748]"
+              />
+              <span className="text-[11px] text-[#777b86]">to</span>
+              <input
+                type="time"
+                aria-label="Shift End Time"
+                value={shiftEnd}
+                onChange={e => handleShiftTimingChange(shiftStart, e.target.value)}
+                className="h-7 px-2.5 text-xs font-mono font-semibold bg-[#fafafb] border border-[#ececec] rounded-full text-[#17191c] focus:outline-none focus:border-[#c09748]"
+              />
+            </div>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+              {(shiftDurationMinutes / 60).toFixed(1)}h Duty
+            </span>
+          </div>
+          <span className="text-[10.5px] text-[#777b86]">
+            Worked Hrs above {(shiftDurationMinutes / 60).toFixed(1)}h count as OT in CSV &amp; log
+          </span>
+        </div>
       </div>
 
       {/* Desktop 4-Column Table */}
@@ -294,14 +411,28 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                   </td>
 
                   <td className="py-2.5 px-3 font-mono text-[11px]">
-                    <div className="text-[#17191c]">
-                      IN: <strong>{rec.inTime || '—'}</strong> • OUT: <strong>{rec.outTime || (rec.date < todayIso ? 'Missing' : 'Active')}</strong>
-                    </div>
-                    {rec.totalWorkMinutes !== undefined && rec.totalWorkMinutes > 0 && (
-                      <div className="text-[10px] text-[#8a6521]">
-                        {Math.floor(rec.totalWorkMinutes / 60)}h {rec.totalWorkMinutes % 60}m
-                      </div>
-                    )}
+                    {(() => {
+                      const { workMins, otMins } = getRowTimingStats(rec);
+                      return (
+                        <>
+                          <div className="text-[#17191c]">
+                            IN: <strong>{rec.inTime || '—'}</strong> • OUT: <strong>{rec.outTime || (rec.date < todayIso ? 'Missing' : 'Active')}</strong>
+                          </div>
+                          {workMins > 0 && (
+                            <div className="text-[10px] text-[#8a6521] flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {Math.floor(workMins / 60)}h {workMins % 60}m
+                              </span>
+                              {otMins > 0 && (
+                                <span className="px-1.5 py-0.2 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+                                  OT {(otMins / 60).toFixed(2)}h
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </td>
 
                   <td className="py-2.5 px-3">
@@ -327,9 +458,17 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                     <div className="inline-flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => exportPlantMusterRollCSV(employees, records, selectedDate.substring(0, 7), rec.employeeName)}
+                        onClick={() =>
+                          exportPlantMusterRollCSV(
+                            employees,
+                            records,
+                            selectedDate.substring(0, 7),
+                            rec.employeeName,
+                            shiftTiming
+                          )
+                        }
                         className="h-7 w-7 rounded-full text-[#8a6521] hover:bg-[#faf3e0] border border-[#f4e5be] inline-flex items-center justify-center cursor-pointer"
-                        title="Download Monthly Log"
+                        title="Download Monthly Log (IN/OUT/OT CSV)"
                       >
                         <FileSpreadsheet size={12} />
                       </button>
@@ -394,7 +533,19 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-mono text-[#777b86]">
-                <span>IN: {rec.inTime || '—'} • OUT: {rec.outTime || '—'}</span>
+                {(() => {
+                  const { otMins } = getRowTimingStats(rec);
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span>IN: {rec.inTime || '—'} • OUT: {rec.outTime || '—'}</span>
+                      {otMins > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
+                          OT {(otMins / 60).toFixed(2)}h
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div className="flex items-center gap-1">
                   {(rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl) && (
                     <button
