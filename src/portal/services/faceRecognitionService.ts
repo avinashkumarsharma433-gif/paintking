@@ -21,7 +21,8 @@ export interface DetectedFaceSlot {
   status: 'RECOGNIZED' | 'UNKNOWN' | 'SPOOF_SUSPECTED';
   landmarks?: faceapi.FaceLandmarks68;
   poseAngle?: { yaw: number; pitch: number; roll: number };
-  holdingProgress?: number; // 0% to 100% progress for 3-second consecutive hold
+  holdingProgress?: number; // 0% to 100% progress for consecutive-frame hold
+  spoofReason?: string;
 }
 
 let modelsLoaded = false;

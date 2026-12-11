@@ -46,6 +46,8 @@ import {
   ActiveLivenessSession,
   analyzePassiveSpoof,
   evaluatePassiveMicroLiveness,
+  resetPassiveMicroLiveness,
+  PassiveMicroLivenessResult,
   ChallengeEvaluationResult
 } from '../../services/antiSpoofService';
 import { MIN_PUNCH_WAIT_MINUTES, resolveShiftPunch } from '../../services/shiftPunchService';
@@ -443,26 +445,46 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           config.minRecognitionMargin || 0.04
         );
 
-        // Run Passive Reflection/Screen Glare Anti-Spoofing & Involuntary Micro-Motion Analysis
-        const updatedDetected = detected.map((face) => {
+        // Run Instant Passive Reflection/Bezel Anti-Spoofing & Zero-Friction Normalized 3D Micro-Liveness
+        const updatedDetected: DetectedFaceSlot[] = detected.map((face) => {
           const passive = analyzePassiveSpoof(canvas, face.box);
-          let microLive = { isLive: true };
+          const matchedId = face.matchResult.matchedEmployee?.id;
 
-          if (requireLiveness && face.status === 'RECOGNIZED' && face.matchResult.matchedEmployee && face.landmarks) {
-            microLive = evaluatePassiveMicroLiveness(face.matchResult.matchedEmployee.id, face.landmarks as any);
-          }
-
-          if ((!passive.isLive || !microLive.isLive) && face.status === 'RECOGNIZED') {
+          if (!passive.isLive && face.status === 'RECOGNIZED') {
+            if (matchedId) resetPassiveMicroLiveness(matchedId);
             return {
               ...face,
               status: 'SPOOF_SUSPECTED' as const,
+              spoofReason: passive.reasons[0] || 'Screen glare / photo detected',
+              holdingProgress: 0,
               matchResult: {
                 ...face.matchResult,
                 isLive: false,
                 isMatch: false,
+                matchedEmployee: undefined,
               },
             };
           }
+
+          if (requireLiveness && face.status === 'RECOGNIZED' && matchedId && face.landmarks) {
+            const microLive: PassiveMicroLivenessResult = evaluatePassiveMicroLiveness(matchedId, face.landmarks);
+
+            if (!microLive.isLive || microLive.status === 'SPOOF') {
+              return {
+                ...face,
+                status: 'SPOOF_SUSPECTED' as const,
+                spoofReason: microLive.reason,
+                holdingProgress: 0,
+                matchResult: {
+                  ...face.matchResult,
+                  isLive: false,
+                  isMatch: false,
+                  matchedEmployee: undefined,
+                },
+              };
+            }
+          }
+
           return face;
         });
 
@@ -573,6 +595,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
                   lastPunchCooldownRef.current.set(emp.id, nowMs);
                   matchHistoryRef.current.delete(emp.id); // Reset buffer on successful punch
+                  resetPassiveMicroLiveness(emp.id); // Require fresh liveness for next person
 
                   // Extract wide-angle evidence snapshot with strict 1:1 square aspect ratio
                   let snapshotDataUrl: string | undefined;
@@ -1266,7 +1289,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                       const isRecognized = slot.status === 'RECOGNIZED';
                       const isSpoof = slot.status === 'SPOOF_SUSPECTED';
                       const matchedEmp = slot.matchResult.matchedEmployee;
-                      const empName = matchedEmp?.name;
+                      const empName = isRecognized ? matchedEmp?.name : undefined;
                       const progress = slot.holdingProgress || 0;
                       const isConfirmed = progress >= 100;
 
@@ -1291,7 +1314,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                           ? 'border-emerald-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
                           : 'border-[#c09748] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
                         : isSpoof
-                          ? 'border-amber-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                          ? 'border-rose-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
                           : 'border-white/75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]';
 
                       const tickTone = isRecognized
@@ -1299,7 +1322,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                           ? 'bg-emerald-400/75'
                           : 'bg-[#f4e5be]/75'
                         : isSpoof
-                          ? 'bg-amber-400/75'
+                          ? 'bg-rose-400/80'
                           : 'bg-white/45';
 
                       const stripeTone = isRecognized
@@ -1307,7 +1330,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                           ? 'border-l-emerald-400'
                           : 'border-l-[#c09748]'
                         : isSpoof
-                          ? 'border-l-amber-400'
+                          ? 'border-l-rose-400'
                           : 'border-l-white/60';
 
                       return (
@@ -1349,8 +1372,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                               </>
                             ) : isSpoof ? (
                               <>
-                                <AlertTriangle size={11} className="text-amber-400 shrink-0" />
-                                <span className="text-amber-200 tracking-tight">Liveness Check</span>
+                                <AlertTriangle size={11} className="text-rose-400 shrink-0" />
+                                <span className="text-rose-200 tracking-tight">Photo / Screen Blocked</span>
                               </>
                             ) : (
                               <>

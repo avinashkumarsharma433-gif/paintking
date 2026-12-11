@@ -57,87 +57,145 @@ export const LIVENESS_CHALLENGES: LivenessChallenge[] = [
  * Photos / screens:
  *  - Static landmark coordinates across frames (variance < 0.0008, 0% natural micro-motion)
  */
+export type PassiveLivenessStatus = 'LIVE' | 'SPOOF';
+
+export interface PassiveMicroLivenessResult {
+  status: PassiveLivenessStatus;
+  isLive: boolean;
+  reason?: string;
+}
+
+interface MicroMotionSample {
+  ear: number;
+  noseX: number;
+  noseY: number;
+  mouthWidth: number;
+  lipGap: number;
+}
+
 interface MicroMotionRecord {
   lastSeen: number;
-  earHistory: number[];
-  positionsHistory: { x: number; y: number }[][];
+  samples: MicroMotionSample[];
 }
 
 const faceMotionCache = new Map<string, MicroMotionRecord>();
 
-export function evaluatePassiveMicroLiveness(
-  empId: string,
-  landmarks: faceapi.FaceLandmarks68
-): { isLive: boolean; reason?: string } {
-  const now = Date.now();
-  const ear = calculateEyeAspectRatio(landmarks);
-  const keyPoints = [
-    landmarks.positions[30], // nose tip
-    landmarks.positions[36], // left eye outer
-    landmarks.positions[45], // right eye outer
-    landmarks.positions[48], // mouth left
-    landmarks.positions[54], // mouth right
-    landmarks.positions[8],  // chin
-  ];
+export function resetPassiveMicroLiveness(trackingKey?: string): void {
+  if (trackingKey) {
+    faceMotionCache.delete(trackingKey);
+  } else {
+    faceMotionCache.clear();
+  }
+}
 
-  let record = faceMotionCache.get(empId);
-  if (!record || now - record.lastSeen > 3500) {
+/**
+ * Zero-friction passive 3D micro-liveness check using camera-shake-invariant normalized landmarks.
+ * Normalizes points by eye-line distance & rotation so hand-shaking a 2D phone photo produces
+ * near-zero normalized deformation. Allows instant normal recognition with zero "Blink Once" prompt,
+ * silently flagging completely rigid 2D cutouts/photos after 6+ frames.
+ */
+export function evaluatePassiveMicroLiveness(
+  trackingKey: string,
+  landmarks: faceapi.FaceLandmarks68
+): PassiveMicroLivenessResult {
+  const now = Date.now();
+  const pts = landmarks.positions;
+  if (!pts || pts.length < 68) {
+    return { status: 'LIVE', isLive: true };
+  }
+
+  const ear = calculateEyeAspectRatio(landmarks);
+
+  // Align to eye-line vector (outer eye corners 36 & 45) to cancel 2D photo translation, zoom, and hand tilt
+  const leftEye = pts[36];
+  const rightEye = pts[45];
+  const midX = (leftEye.x + rightEye.x) * 0.5;
+  const midY = (leftEye.y + rightEye.y) * 0.5;
+  const eyeDx = rightEye.x - leftEye.x;
+  const eyeDy = rightEye.y - leftEye.y;
+  const interOcular = Math.max(8, Math.hypot(eyeDx, eyeDy));
+  const cos = eyeDx / interOcular;
+  const sin = eyeDy / interOcular;
+
+  const normalizePt = (pt: { x: number; y: number }) => {
+    const dx = pt.x - midX;
+    const dy = pt.y - midY;
+    return {
+      x: (dx * cos + dy * sin) / interOcular,
+      y: (-dx * sin + dy * cos) / interOcular,
+    };
+  };
+
+  const nose = normalizePt(pts[30]);
+  const mouthL = normalizePt(pts[48]);
+  const mouthR = normalizePt(pts[54]);
+  const upperLip = normalizePt(pts[62]);
+  const lowerLip = normalizePt(pts[66]);
+
+  const sample: MicroMotionSample = {
+    ear,
+    noseX: nose.x,
+    noseY: nose.y,
+    mouthWidth: Math.hypot(mouthR.x - mouthL.x, mouthR.y - mouthL.y),
+    lipGap: Math.hypot(lowerLip.x - upperLip.x, lowerLip.y - upperLip.y),
+  };
+
+  let record = faceMotionCache.get(trackingKey);
+  if (!record || now - record.lastSeen > 2500) {
     record = {
       lastSeen: now,
-      earHistory: [ear],
-      positionsHistory: [keyPoints.map((p) => ({ x: p.x, y: p.y }))],
+      samples: [sample],
     };
-    faceMotionCache.set(empId, record);
-    // Allow initial recognition to start green while gathering rolling history
-    return { isLive: true };
+    faceMotionCache.set(trackingKey, record);
+    return { status: 'LIVE', isLive: true };
   }
 
   record.lastSeen = now;
-  record.earHistory.push(ear);
-  record.positionsHistory.push(keyPoints.map((p) => ({ x: p.x, y: p.y })));
+  record.samples.push(sample);
+  if (record.samples.length > 10) record.samples.shift();
 
-  if (record.earHistory.length > 8) record.earHistory.shift();
-  if (record.positionsHistory.length > 8) record.positionsHistory.shift();
-
-  // Need at least 4 rolling frames to detect complete freeze / static photo
-  if (record.positionsHistory.length < 4) {
-    return { isLive: true };
+  // Gather at least 6 frames before flagging a completely rigid 2D photo (no blink prompt friction)
+  if (record.samples.length < 6) {
+    return { status: 'LIVE', isLive: true };
   }
 
-  // 1. Natural Involuntary Eye Dynamics
-  const earMin = Math.min(...record.earHistory);
-  const earMax = Math.max(...record.earHistory);
-  const earDelta = earMax - earMin;
+  const ears = record.samples.map((s) => s.ear);
+  const earDelta = Math.max(...ears) - Math.min(...ears);
 
-  // 2. Multi-point coordinate jitter
-  let totalPositionShift = 0;
-  for (let f = 1; f < record.positionsHistory.length; f++) {
-    const prev = record.positionsHistory[f - 1];
-    const curr = record.positionsHistory[f];
-    for (let p = 0; p < keyPoints.length; p++) {
-      totalPositionShift += Math.hypot(curr[p].x - prev[p].x, curr[p].y - prev[p].y);
-    }
-  }
-  const avgShiftPerFrame = totalPositionShift / ((record.positionsHistory.length - 1) * keyPoints.length);
+  const noseXs = record.samples.map((s) => s.noseX);
+  const noseYs = record.samples.map((s) => s.noseY);
+  const mouthWidths = record.samples.map((s) => s.mouthWidth);
+  const lipGaps = record.samples.map((s) => s.lipGap);
 
-  // Dead photo check: 
-  // If eye variance is virtually ZERO (<0.002) AND position shift is virtually ZERO (<0.15px) across 4+ frames
-  const isCompletelyFrozen = earDelta < 0.002 && avgShiftPerFrame < 0.15;
+  const noseShiftX = Math.max(...noseXs) - Math.min(...noseXs);
+  const noseShiftY = Math.max(...noseYs) - Math.min(...noseYs);
+  const mouthDelta =
+    (Math.max(...mouthWidths) - Math.min(...mouthWidths)) +
+    (Math.max(...lipGaps) - Math.min(...lipGaps));
 
-  if (isCompletelyFrozen) {
+  const isRigid2DFrozen =
+    earDelta < 0.006 &&
+    noseShiftX < 0.012 &&
+    noseShiftY < 0.012 &&
+    mouthDelta < 0.012;
+
+  if (isRigid2DFrozen) {
     return {
+      status: 'SPOOF',
       isLive: false,
-      reason: 'Static 2D photo / screen detected (zero natural micro-motion across frames)',
+      reason: 'Static 2D photo / screen detected (zero natural 3D micro-motion)',
     };
   }
 
-  return { isLive: true };
+  return { status: 'LIVE', isLive: true };
 }
- /**
- * Passive texture & frequency analysis for screen / photo spoof detection.
+
+/**
+ * Passive texture, moiré & rectangular phone-bezel analysis for instant Frame-1 spoof detection.
  * Inspects:
- * 1. High frequency specular reflection patterns typical of mobile phone screens and glossy photo prints.
- * 2. Color saturation and standard deviation of color channels.
+ * 1. Specular glare & backlit highlight clipping inside the face box.
+ * 2. High-frequency adjacent pixel oscillation (LCD screen subpixel moiré / paper halftone).
+ * 3. Opposite-edge dark phone bezel framing a brighter backlit photo display (left+right or top+bottom).
  */
 export function analyzePassiveSpoof(
   canvas: HTMLCanvasElement,
@@ -153,34 +211,29 @@ export function analyzePassiveSpoof(
 
   const imgData = ctx.getImageData(bx, by, bw, bh);
   const data = imgData.data;
-  const numPixels = data.length / 4;
+  const numPixels = Math.max(1, data.length / 4);
 
-  let rSum = 0, gSum = 0, bSum = 0;
+  let lumaSum = 0;
   let brightPixelCount = 0;
   let flatColorPixelCount = 0;
   let highContrastEdgeCount = 0;
+  let moireOscillationCount = 0;
 
-  // Measure variance/flatness and high-frequency digital noise
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
 
-    rSum += r;
-    gSum += g;
-    bSum += b;
+    lumaSum += (r + g + b) / 3;
 
-    // Specular screen reflection / bright phone flashlight / glare (>240)
-    if (r > 240 && g > 240 && b > 240) {
+    if (r > 238 && g > 238 && b > 238) {
       brightPixelCount++;
     }
 
-    // Digital screens / printed photo color banding
     if (Math.abs(r - g) < 5 && Math.abs(g - b) < 5) {
       flatColorPixelCount++;
     }
 
-    // Check adjacent pixel contrast (sharp printed paper border / phone screen edge)
     if (i > 4) {
       const prevR = data[i - 4];
       const prevG = data[i - 3];
@@ -189,19 +242,106 @@ export function analyzePassiveSpoof(
       if (delta > 110) {
         highContrastEdgeCount++;
       }
+
+      if (i > 8) {
+        const prev2Luma = (data[i - 8] + data[i - 7] + data[i - 6]) / 3;
+        const prev1Luma = (prevR + prevG + prevB) / 3;
+        const currLuma = (r + g + b) / 3;
+        const d1 = prev1Luma - prev2Luma;
+        const d2 = currLuma - prev1Luma;
+        if (Math.abs(d1) > 14 && Math.abs(d2) > 14 && d1 * d2 < 0) {
+          moireOscillationCount++;
+        }
+      }
     }
   }
 
+  const avgFaceLuma = lumaSum / numPixels;
   const glareRatio = brightPixelCount / numPixels;
   const flatRatio = flatColorPixelCount / numPixels;
   const edgeRatio = highContrastEdgeCount / numPixels;
+  const moireRatio = moireOscillationCount / numPixels;
+
+  // Check outer 28% ring split by side (left/right/top/bottom) for rectangular phone bezel casing
+  let oppositeBezelDetected = false;
+  let bezelHaloDetected = false;
+  if (avgFaceLuma > 95 && bw >= 30 && bh >= 30) {
+    const padX = bw * 0.28;
+    const padY = bh * 0.28;
+    const ox = Math.max(0, Math.floor(bx - padX));
+    const oy = Math.max(0, Math.floor(by - padY));
+    const ow = Math.min(canvas.width - ox, Math.ceil(bw + padX * 2));
+    const oh = Math.min(canvas.height - oy, Math.ceil(bh + padY * 2));
+    if (ow > bw + 8 && oh > bh + 8) {
+      const outerData = ctx.getImageData(ox, oy, ow, oh).data;
+      const inLeft = bx - ox;
+      const inRight = inLeft + bw;
+      const inTop = by - oy;
+      const inBottom = inTop + bh;
+
+      let leftDark = 0, leftTotal = 0;
+      let rightDark = 0, rightTotal = 0;
+      let topDark = 0, topTotal = 0;
+      let bottomDark = 0, bottomTotal = 0;
+      let brightBorder = 0, borderTotal = 0;
+      let borderLumaSum = 0;
+
+      for (let py = 0; py < oh; py += 3) {
+        for (let px = 0; px < ow; px += 3) {
+          if (px >= inLeft && px <= inRight && py >= inTop && py <= inBottom) continue;
+          const idx = (py * ow + px) * 4;
+          const luma = (outerData[idx] + outerData[idx + 1] + outerData[idx + 2]) / 3;
+          borderTotal++;
+          borderLumaSum += luma;
+          if (luma > 230) brightBorder++;
+
+          if (px < inLeft) {
+            leftTotal++;
+            if (luma < 48) leftDark++;
+          } else if (px > inRight) {
+            rightTotal++;
+            if (luma < 48) rightDark++;
+          }
+          if (py < inTop) {
+            topTotal++;
+            if (luma < 48) topDark++;
+          } else if (py > inBottom) {
+            bottomTotal++;
+            if (luma < 48) bottomDark++;
+          }
+        }
+      }
+
+      if (borderTotal > 20) {
+        const avgBorderLuma = borderLumaSum / borderTotal;
+        const darkLeftRatio = leftTotal > 5 ? leftDark / leftTotal : 0;
+        const darkRightRatio = rightTotal > 5 ? rightDark / rightTotal : 0;
+        const darkTopRatio = topTotal > 5 ? topDark / topTotal : 0;
+        const darkBottomRatio = bottomTotal > 5 ? bottomDark / bottomTotal : 0;
+        const brightBorderRatio = brightBorder / borderTotal;
+
+        const hasOppositeDarkSides =
+          (darkLeftRatio > 0.34 && darkRightRatio > 0.34) ||
+          (darkTopRatio > 0.34 && darkBottomRatio > 0.34);
+
+        if (hasOppositeDarkSides && avgFaceLuma > avgBorderLuma + 28) {
+          oppositeBezelDetected = true;
+        }
+        if (brightBorderRatio > 0.28) {
+          bezelHaloDetected = true;
+        }
+      }
+    }
+  }
 
   const reasons: string[] = [];
   let spoofScore = 0;
 
-  // Real world lighting thresholds (avoids false-positive on human skin under office LED/tubelight):
-  if (glareRatio > 0.08) {
-    spoofScore += 0.45;
+  if (glareRatio > 0.14) {
+    spoofScore += 0.65;
+    reasons.push('Strong screen reflection / backlight glare detected');
+  } else if (glareRatio > 0.05) {
+    spoofScore += 0.35;
     reasons.push('Screen reflection / paper specular glare detected');
   }
 
@@ -210,9 +350,20 @@ export function analyzePassiveSpoof(
     reasons.push('Digital screen color banding detected');
   }
 
-  if (edgeRatio > 0.22) {
-    spoofScore += 0.35;
-    reasons.push('Screen moiré / print halftone artifact detected');
+  if (edgeRatio > 0.24 || moireRatio > 0.15) {
+    spoofScore += 0.45;
+    reasons.push('LCD subpixel moiré / print halftone artifact detected');
+  } else if (edgeRatio > 0.17 || moireRatio > 0.10) {
+    spoofScore += 0.30;
+    reasons.push('Digital display grid artifact detected');
+  }
+
+  if (oppositeBezelDetected) {
+    spoofScore += 0.65;
+    reasons.push('Phone screen bezel / rectangular casing detected');
+  } else if (bezelHaloDetected) {
+    spoofScore += 0.40;
+    reasons.push('Backlit screen halo border detected');
   }
 
   return {

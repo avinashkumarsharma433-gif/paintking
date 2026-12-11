@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-11: Zero-Friction Instant Phone-Bezel Anti-Spoof & Silent Normalized 3D Micro-Liveness (`antiSpoofService.ts`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `src/portal/services/antiSpoofService.ts` (`evaluatePassiveMicroLiveness`, `resetPassiveMicroLiveness`, `analyzePassiveSpoof`, search `hasOppositeDarkSides`): Removed `CHECKING` / `"Blink Once"` gate so real employees recognize with zero blink friction; silently flags rigid hand-shaken 2D photos at Frame 6+ using eye-line normalized landmarks (`interOcular`), and detects smartphone dark casing bezels on opposite edges (`left+right` / `top+bottom`) + LCD moiré / glare on Frame 1.
+    - `src/portal/services/faceRecognitionService.ts`, `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`updatedDetected`, `detectedFaces`, search `Photo / Screen Blocked`): Removed `LIVENESS_CHECK` / `Blink Once` HUD prompt while blocking spoofed faces cleanly as `SPOOF_SUSPECTED` (`Photo / Screen Blocked`).
+  - Status: Verified with `npm run lint`, `npm run build`, and live Chromium anti-spoof test.
+
 - 2026-12-11: True 5-Pt Umeyama Procrustes Alignment & Natural Free-Movement Kiosk Calibration (`0.58`, `3` Frames) (`ArcFace512EmbeddingCalculator.ts`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
   - Files touched:
     - `src/portal/services/faceRecognitionService.ts` (`extractAlignedArcFaceCrop`, `findBestFaceMatch`, search `Umeyama`): Replaced 2-eye-only scaling (which zoomed 1.5× and clipped chin/mouth on `Left ~15°` yaw turns, causing `1.21` distance on `PK-EMP-0101`) with closed-form 5-point Umeyama similarity fit across left eye, right eye, nose tip, and mouth corners; widened natural `maxAllowedDistance` range to `0.48–0.70`.
