@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-11: Upload Attendance IN/OUT Camera Snapshots to Cloudinary (`imageCompression.ts`, `HRSuiteView.tsx`, `hrSupabaseService.ts`)
+  - Files touched:
+    - `src/portal/utils/imageCompression.ts` (`CloudinaryProofCategory`, `uploadDataUrlToCloudinary`, search `hr_attendance`): Added `'hr_attendance'` Cloudinary folder category (`paintking/erp_portal/<plant>/hr_attendance/<YYYY-MM>/<empId>/punch_in|punch_out_*.jpg`).
+    - `src/portal/views/HRSuiteView.tsx` (`persistPunchWithCloudinarySnapshot`, `handleRecordPunch`, search `persistPunchWithCloudinarySnapshot`): Uploads IN & OUT camera snapshots asynchronously to Cloudinary without delaying instant kiosk punch feedback, then saves permanent HTTPS URLs to Supabase (`snapshot_url`, `in_evidence`, `out_evidence`).
+    - `src/portal/services/hrSupabaseService.ts` (`mapAttendanceToRow`, search `snapshot_url`): Populates `snapshot_url` from either `inEvidence.snapshotDataUrl` or `outEvidence.snapshotDataUrl`.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build` (`9.35s`).
+
 - 2026-12-11: Standardized 500×500 Square WebP Avatars in Unified Supabase Storage (`staff-avatars`) Across HR & ERP (`imageCompression.ts`, `UserManagementView.tsx`, `hrSupabaseService.ts`, `HRSuiteView.tsx`, `EmployeeSelfEnrollmentPage.tsx`, `employeeIdCardPdfService.ts`, `self-enroll/index.ts`, `supabase_schema.sql`)
   - Files touched:
     - `src/portal/utils/imageCompression.ts`, `src/portal/views/UserManagementView.tsx` (`compressStaffAvatar`, search `compressStaffAvatar`): Upgraded avatar compression to `500×500` square WebP (`0.85`, JPEG fallback) shared across ERP User uploads and HR enrollments.

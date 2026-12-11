@@ -29,7 +29,7 @@ import {
   HrStaffProfileSummary,
 } from '../types/hrAttendanceTypes';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
-import { compressStaffAvatar } from '../utils/imageCompression';
+import { compressStaffAvatar, uploadDataUrlToCloudinary } from '../utils/imageCompression';
 import {
   loadHrEmployeesFromSupabase,
   saveHrEmployeeToSupabase,
@@ -326,6 +326,46 @@ export const HRSuiteView: React.FC = () => {
     void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
   };
 
+  const persistPunchWithCloudinarySnapshot = async (
+    baseRec: AttendanceRecord,
+    evidence: PunchEvidenceMetadata | undefined,
+    proofType: 'punch_in' | 'punch_out',
+    fallbackSnapshot: AttendanceRecord[]
+  ) => {
+    let finalRec = baseRec;
+    let finalSnapshot = fallbackSnapshot;
+
+    if (evidence?.snapshotDataUrl?.startsWith('data:image')) {
+      try {
+        const cloudinaryUrl = await uploadDataUrlToCloudinary(evidence.snapshotDataUrl, {
+          plant: baseRec.plant || 'Mumbai',
+          category: 'hr_attendance',
+          referenceNo: baseRec.employeeId,
+          proofType,
+          customer: baseRec.employeeName,
+          date: baseRec.date,
+          maxDimension: 500,
+          quality: 0.82,
+          tags: [proofType, baseRec.employeeId],
+        });
+        const patchedEvidence: PunchEvidenceMetadata = {
+          ...evidence,
+          snapshotDataUrl: cloudinaryUrl,
+        };
+        finalRec =
+          proofType === 'punch_out'
+            ? { ...baseRec, outEvidence: patchedEvidence }
+            : { ...baseRec, inEvidence: patchedEvidence };
+        finalSnapshot = fallbackSnapshot.map(r => (r.id === finalRec.id ? finalRec : r));
+        setAttendanceRecords(prev => prev.map(r => (r.id === finalRec.id ? finalRec : r)));
+      } catch {
+        // Keep local snapshot DataURL only if Cloudinary upload fails offline
+      }
+    }
+
+    await saveHrAttendanceToSupabase(finalRec, finalSnapshot);
+  };
+
   const handleRecordPunch = (
     employee: Employee,
     type: 'IN' | 'OUT',
@@ -370,9 +410,10 @@ export const HRSuiteView: React.FC = () => {
       };
       const nextList = safePrev.map(r => (r.id === existing.id ? updatedRec : r));
       setAttendanceRecords(nextList);
-      void saveHrAttendanceToSupabase(updatedRec, nextList);
+      void persistPunchWithCloudinarySnapshot(updatedRec, evidence, 'punch_out', nextList);
     } else if (!existing || !existing.inTime) {
       const isLate = timeStr > '09:15:00';
+      const resolvedPlant = employee.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant);
       const newRecord: AttendanceRecord = {
         id: `REC-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         employeeId: employee.id,
@@ -384,11 +425,11 @@ export const HRSuiteView: React.FC = () => {
         inEvidence: evidence,
         status: isLate ? 'LATE' : 'PRESENT',
         shiftName: employee.shift || 'General (09:00 - 18:00)',
-        plant: employee.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+        plant: resolvedPlant,
       };
       const nextList = [newRecord, ...safePrev];
       setAttendanceRecords(nextList);
-      void saveHrAttendanceToSupabase(newRecord, nextList);
+      void persistPunchWithCloudinarySnapshot(newRecord, evidence, 'punch_in', nextList);
     }
   };
 

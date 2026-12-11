@@ -192,7 +192,7 @@ function mapAttendanceToRow(rec: AttendanceRecord): Record<string, unknown> {
     override_by: rec.overrideBy || null,
     confidence: rec.inEvidence?.similarity ? Number((rec.inEvidence.similarity * 100).toFixed(2)) : null,
     plant: rec.plant || rec.inLocation?.locationName || 'Haridwar',
-    snapshot_url: rec.inEvidence?.snapshotDataUrl || null,
+    snapshot_url: rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl || null,
   };
 }
 
