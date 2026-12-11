@@ -650,19 +650,18 @@ export function findBestFaceMatch(
   const confidence = distanceToConfidence(bestDistance);
 
   // Balanced Dual-Verification Gate:
-  // 1. bestDistance must be <= threshold (e.g. <= 0.44 allows normal expression/lighting changes)
-  // 2. masterDistance (centroid identity) must confirm <= threshold + 0.05 (<= 0.49)
-  // 3. Margin check between top 1 and top 2: if top 1 is very confident (<= 0.40), margin is not required.
-  //    If top 1 is borderline (0.40 - 0.44), require a gentle separation (minMargin) from top 2.
-  const maxAllowedDistance = Math.max(0.38, Math.min(0.48, threshold));
+  // 1. bestDistance must match any enrolled pose vector within threshold
+  // 2. masterDistance (centroid identity) confirms with headroom for side/up/down/tilted poses,
+  //    or strong per-pose match (<= threshold - 0.03) passes directly without penalizing multi-angle poses.
+  const maxAllowedDistance = Math.max(0.38, Math.min(0.54, threshold));
   const isCandidatePass =
     top1 !== undefined &&
     bestDistance <= maxAllowedDistance &&
-    masterDistance <= maxAllowedDistance + 0.05;
+    (bestDistance <= maxAllowedDistance - 0.03 || masterDistance <= maxAllowedDistance + 0.14);
 
   const isMarginPass =
     candidates.length <= 1 ||
-    bestDistance <= 0.40 ||
+    bestDistance <= maxAllowedDistance - 0.02 ||
     margin >= (minMargin || 0.02);
 
   const isMatch = isLive && isCandidatePass && isMarginPass;
@@ -878,6 +877,8 @@ function mapRotatedDetectionToOriginal(
   };
 }
 
+let lastMatchedRotationDeg: number | null = null;
+
 /**
  * Downscales input cleanly for fast SSD inference while trying +/-24 & +/-40 degree rotated passes
  * whenever a strongly tilted head causes the upright pass to miss. Maps boxes & 68 landmarks back
@@ -918,6 +919,7 @@ async function detectFacesWithTiltFallback(
   // 1. Primary 0-degree upright pass (zero overhead on normal head angles)
   const uprightRaw = await runSsdPass(detCanvas, options.minConfidence, includeExpr, includeDesc);
   if (uprightRaw.length > 0) {
+    lastMatchedRotationDeg = null;
     if (scale === 1) return uprightRaw;
     return faceapi.resizeResults(uprightRaw as never, { width: origW, height: origH }) as unknown as TiltAwareFaceDetection[];
   }
@@ -926,27 +928,45 @@ async function detectFacesWithTiltFallback(
     return [];
   }
 
-  // 2. Rotated pass fallback for strong head tilts (+/-24 deg then +/-40 deg)
-  const rotDim = Math.ceil(Math.hypot(detW, detH));
+  // 2. Rotated pass fallback for strong head tilts (compact 560px canvas for fast response)
+  const rotScale = origW > 560 ? 560 / origW : 1;
+  const rotSrcW = Math.max(64, Math.round(origW * rotScale));
+  const rotSrcH = Math.max(64, Math.round(origH * rotScale));
+  const rotSrcCanvas = document.createElement('canvas');
+  rotSrcCanvas.width = rotSrcW;
+  rotSrcCanvas.height = rotSrcH;
+  const rsCtx = rotSrcCanvas.getContext('2d');
+  if (rsCtx) {
+    rsCtx.drawImage(detCanvas, 0, 0, rotSrcW, rotSrcH);
+  }
+
+  const rotDim = Math.ceil(Math.hypot(rotSrcW, rotSrcH));
   const rotCanvas = document.createElement('canvas');
   rotCanvas.width = rotDim;
   rotCanvas.height = rotDim;
   const rctx = rotCanvas.getContext('2d');
   if (!rctx) return [];
 
-  for (const angleDeg of [-24, 24, -40, 40]) {
+  const baseAngles = [-24, 24, -40, 40];
+  const candidateAngles =
+    lastMatchedRotationDeg !== null
+      ? [lastMatchedRotationDeg, ...baseAngles.filter((a) => a !== lastMatchedRotationDeg)]
+      : baseAngles;
+
+  for (const angleDeg of candidateAngles) {
     const rad = (angleDeg * Math.PI) / 180;
     rctx.setTransform(1, 0, 0, 1, 0, 0);
     rctx.fillStyle = '#000000';
     rctx.fillRect(0, 0, rotDim, rotDim);
     rctx.translate(rotDim / 2, rotDim / 2);
     rctx.rotate(rad);
-    rctx.drawImage(detCanvas, -detW / 2, -detH / 2);
+    rctx.drawImage(rotSrcCanvas, -rotSrcW / 2, -rotSrcH / 2);
 
-    const rotRaw = await runSsdPass(rotCanvas, Math.max(0.16, options.minConfidence - 0.08), includeExpr, includeDesc);
+    const rotRaw = await runSsdPass(rotCanvas, Math.max(0.15, options.minConfidence - 0.08), includeExpr, includeDesc);
     if (rotRaw.length > 0) {
+      lastMatchedRotationDeg = angleDeg;
       return rotRaw.map((d) =>
-        mapRotatedDetectionToOriginal(d, angleDeg, rotDim, detW, detH, scale, origW, origH)
+        mapRotatedDetectionToOriginal(d, angleDeg, rotDim, rotSrcW, rotSrcH, rotScale, origW, origH)
       );
     }
   }
@@ -1001,7 +1021,7 @@ export async function detectMultipleFacesFromCanvas(
 
   const needBase128 = !arcFace512.isEngineReady();
   const detections = await detectFacesWithTiltFallback(input, {
-    minConfidence: 0.45,
+    minConfidence: 0.25,
     maxDetectWidth: 960,
     includeExpressions: false,
     includeDescriptors: needBase128,
@@ -1017,8 +1037,8 @@ export async function detectMultipleFacesFromCanvas(
       const descriptor = await generateFaceEmbedding512(input, box, base128, det.landmarks);
       const ear = calculateEyeAspectRatio(det.landmarks);
 
-      // Long-Range Distance Gate: Supports 5MP (2560x1920) deep optical detection down to 24px face crop
-      const isLive = !requireLiveness || (ear > 0.10 && box.width >= 24 && box.height >= 24);
+      // Looking Down naturally lowers EAR to ~0.06-0.10; 0.05 prevents downward gaze false spoofs
+      const isLive = !requireLiveness || (ear > 0.05 && box.width >= 24 && box.height >= 24);
       
       const match = findBestFaceMatch(descriptor, enrolledEmployees, threshold, isLive, minMargin);
 

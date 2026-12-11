@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-11: Multi-Pose Calibration Across All Angles (`0.42` STRICT, `EAR > 0.05` Down-Gaze Liveness, Streak Grace Window & `.mjs` ONNX Loaders) (`public/ort-wasm*.mjs`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `public/ort-wasm-simd-threaded*.mjs` (`4` files from `node_modules/onnxruntime-web/dist/`): Fixed HTTP `404` on `/ort-wasm-simd-threaded.jsep.mjs` so real `MobileFaceNet ArcFace 512-D` ONNX engine initializes cleanly (`engineReady: true`).
+    - `src/portal/services/faceRecognitionService.ts` (`findBestFaceMatch`, `detectFacesWithTiltFallback`, `detectMultipleFacesFromCanvas`, search `rotSrcCanvas`): Lowered Kiosk SSD threshold (`0.25` upright / `0.17` rotated) for side yaw & pitch poses, lowered `EAR > 0.05` so downward gaze (`Looking Down`) never false-fails as spoof, remembered `lastMatchedRotationDeg` cleanly, and relaxed `masterDistance` centroid gate (`+0.14` / bypassed on strong pose match) + `maxAllowedDistance` cap (`0.54`).
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx`: Calibrated presets (`STRICT 0.42`, `NORMAL 0.46`, `FAST 0.50`, `5` frames), upgraded legacy `0.38` configs, and added `1500ms` single-frame drop grace so angled/tilted streaks don't reset.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`8.92s`), full Chromium multi-pose benchmark (`upright`, `yaw`, `pitch`, `bright`, `tilt -32°`, `tilt +28°` all `rec=1` & imposter `unkDist >= 1.157`), and Chromium spectacles/glasses benchmark (`bareToGlasses=0.5861`, enrolled glasses `0°`/`-28° tilt rec=1`, `recDist=0.2378`, `spoofConfidence=0`).
+
 - 2026-12-11: Face Engine Upgrade (5-Pt Affine Alignment, Serialized ONNX, Rotated Tilt Fallback) & Strict 15-Min Punch IN/OUT Cooldown (`ArcFace512EmbeddingCalculator.ts`, `faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `shiftPunchService.ts`, `HRAttendanceTerminal.tsx`)
   - Files touched:
     - `src/portal/face-engine/ArcFace512EmbeddingCalculator.ts` (`runSerialized`, `preprocessFace`, `isEngineReady`, search `runSerialized`): Serialized ONNX WASM inference queue to prevent multi-face collision fallback, added gentle adaptive illumination normalization, and de-duplicated `initialize()` promise.

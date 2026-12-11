@@ -79,14 +79,17 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       const saved = localStorage.getItem('pk_terminal_config');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.minRecognitionConfidence > 0.40) {
-          parsed.minRecognitionConfidence = 0.38; // Strict threshold to prevent false matches
+        if (!parsed.minRecognitionConfidence || parsed.minRecognitionConfidence > 0.52) {
+          parsed.minRecognitionConfidence = 0.42; // Calibrated strict threshold for MobileFaceNet 512-D
+        }
+        if (parsed.minRecognitionConfidence < 0.41) {
+          parsed.minRecognitionConfidence = 0.42; // Upgrade legacy 0.38 unaligned threshold so multi-angle poses match
         }
         if (!parsed.minRecognitionMargin || parsed.minRecognitionMargin < 0.03) {
           parsed.minRecognitionMargin = 0.03;
         }
-        if (!parsed.requiredConsecutiveFrames || parsed.requiredConsecutiveFrames < 7) {
-          parsed.requiredConsecutiveFrames = 7; // 7 continuous frames (~2.5-2.8s)
+        if (!parsed.requiredConsecutiveFrames || parsed.requiredConsecutiveFrames < 5) {
+          parsed.requiredConsecutiveFrames = 5; // 5 continuous frames (~1.8s hold)
         }
         if (!parsed.minPunchGapMinutes || parsed.minPunchGapMinutes < MIN_PUNCH_WAIT_MINUTES) {
           parsed.minPunchGapMinutes = MIN_PUNCH_WAIT_MINUTES;
@@ -101,9 +104,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       activeLocationId: 'mumbai-hq',
       strictGeofence: false, // Default false so camera and face attendance punch works smoothly everywhere
       bypassGeofenceForDev: true, // Default true for testing and mobile deployment
-      minRecognitionConfidence: 0.38, // Calibrated strict threshold (prevent accidental match on side profile)
+      minRecognitionConfidence: 0.42, // Calibrated strict threshold across all poses for MobileFaceNet 512-D
       cooldownMinutes: MIN_PUNCH_WAIT_MINUTES,
-      requiredConsecutiveFrames: 7, // 7 continuous confirmed frames (~2.5-2.8s hold) for 100% exact match
+      requiredConsecutiveFrames: 5, // 5 continuous confirmed frames (~1.8s hold) for reliable multi-pose match
       minRecognitionMargin: 0.03,
       terminalMode: 'AUTO',
       minPunchGapMinutes: MIN_PUNCH_WAIT_MINUTES,
@@ -122,6 +125,12 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       if (remoteCfg && typeof remoteCfg === 'object') {
         setConfig({
           ...remoteCfg,
+          minRecognitionConfidence:
+            !remoteCfg.minRecognitionConfidence ||
+            remoteCfg.minRecognitionConfidence < 0.41 ||
+            remoteCfg.minRecognitionConfidence > 0.52
+              ? 0.42
+              : remoteCfg.minRecognitionConfidence,
           minPunchGapMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES),
           cooldownMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.cooldownMinutes ?? MIN_PUNCH_WAIT_MINUTES),
         });
@@ -297,12 +306,12 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     }).catch(() => {});
   }, []);
 
-  // Preset security threshold adjustments
+  // Preset security threshold adjustments (calibrated for real MobileFaceNet 512-D distances)
   const handlePresetChange = (preset: 'STRICT' | 'NORMAL' | 'FAST') => {
     setSecurityPreset(preset);
-    if (preset === 'STRICT') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.38 }));
-    else if (preset === 'NORMAL') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.44 }));
-    else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.48 }));
+    if (preset === 'STRICT') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.42 }));
+    else if (preset === 'NORMAL') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.46 }));
+    else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.50 }));
   };
 
   // 3. Start Camera Stream (with mobile portrait fallbacks, scheduled auto-stop & HTTPS checks)
@@ -489,14 +498,18 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           }
         }
 
-        // Strict Consecutive Streak: Reset streaks for employees who disappeared or failed recognition
-        for (const empId of Array.from(matchHistoryRef.current.keys())) {
+        // Grace-window Streak: allow 1-frame drop (<1500ms) so tilted/angled poses don't reset at 80%
+        const frameGraceNow = Date.now();
+        matchHistoryRef.current.forEach((entries, empId) => {
           if (!currentRecognizedEmpIds.has(String(empId))) {
-            matchHistoryRef.current.delete(empId);
+            const lastSeen = entries[entries.length - 1]?.time || 0;
+            if (frameGraceNow - lastSeen > 1500) {
+              matchHistoryRef.current.delete(empId);
+            }
           }
-        }
+        });
 
-        const requiredFrames = config.requiredConsecutiveFrames || 7;
+        const requiredFrames = config.requiredConsecutiveFrames || 5;
 
         // Augment detected faces with live holding progress (0% to 100%)
         const facesWithProgress = updatedDetected.map((face) => {
@@ -524,9 +537,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
             if (nowMs - lastPunchTime > cooldownMs) {
               const history = matchHistoryRef.current.get(emp.id) || [];
               
-              // Only keep strictly consecutive recent frames within 1000ms gap
+              // Only keep continuous recent frames within 1500ms gap
               const lastEntry = history[history.length - 1];
-              const isContinuous = !lastEntry || (nowMs - lastEntry.time < 1000);
+              const isContinuous = !lastEntry || (nowMs - lastEntry.time < 1500);
 
               const nextStreak = isContinuous ? [...history] : [];
               nextStreak.push({
@@ -541,7 +554,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 const avgDist = nextStreak.reduce((acc, f) => acc + f.distance, 0) / nextStreak.length;
                 const avgMargin = nextStreak.reduce((acc, f) => acc + f.margin, 0) / nextStreak.length;
 
-                if (avgDist <= config.minRecognitionConfidence && (avgDist <= 0.36 || avgMargin >= (config.minRecognitionMargin || 0.03))) {
+                if (avgDist <= config.minRecognitionConfidence && (avgDist <= 0.40 || avgMargin >= (config.minRecognitionMargin || 0.03))) {
                   // Phase 3: Shift-Aware Punch Resolution (15-min minimum wait after IN or OUT)
                   const resolution = resolveShiftPunch(emp, attendanceRecords, config, new Date());
                   if (!resolution.allowed || resolution.action === 'REJECT') {
