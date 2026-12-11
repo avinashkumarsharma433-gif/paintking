@@ -6,11 +6,13 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   Edit3,
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
@@ -42,6 +44,17 @@ import {
 } from '../utils/portalAuth';
 import { PKDropdown, PKDropdownOption } from '../components/PKDropdown';
 import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow } from '../components/RecordDetailsModal';
+import { AttendanceRecord, Employee } from '../types/hrAttendanceTypes';
+import {
+  buildSuggestedLoginHandle,
+  EmployeePresenceStatus,
+  getIstDateKey,
+  linkHrEmployeeToPortalUser,
+  loadHrAttendanceFromSupabase,
+  loadHrEmployeesFromSupabase,
+  normalizePortalPlant,
+  resolveEmployeePresenceToday,
+} from '../services/hrSupabaseService';
 
 const CONCRETE_PLANTS: Array<{ value: PlantLocation; label: string; sublabel: string }> = [
   { value: 'Mumbai', label: 'Mumbai Unit', sublabel: 'Head Office & Spray Unit' },
@@ -155,7 +168,7 @@ const generateSecurePassword = (): string => {
     .join('');
 };
 
-type StatusFilter = 'ALL' | 'ACTIVE' | 'SUSPENDED';
+type StatusFilter = 'ALL' | 'ACTIVE' | 'SUSPENDED' | 'ABSENT_TODAY';
 
 const VIEW_MODULE_COLUMNS: RecordDetailTableColumn[] = [
   { key: 'sr', label: 'SR NO.', widthClass: 'w-16', mono: true },
@@ -180,6 +193,9 @@ export const UserManagementView: React.FC = () => {
   const [busyActionUserId, setBusyActionUserId] = useState<string | null>(null);
   const [pushDeviceCounts, setPushDeviceCounts] = useState<Record<string, number>>({});
   const [testingPushUserId, setTestingPushUserId] = useState<string | null>(null);
+  const [hrEmployees, setHrEmployees] = useState<Employee[]>([]);
+  const [hrAttendance, setHrAttendance] = useState<AttendanceRecord[]>([]);
+  const [selectedHrEmployeeId, setSelectedHrEmployeeId] = useState<string>('');
 
   // Read-only details modal
   const [selectedUserForView, setSelectedUserForView] = useState<PortalUserAccount | null>(null);
@@ -210,9 +226,11 @@ export const UserManagementView: React.FC = () => {
   const loadUsers = async () => {
     setIsLoading(true);
     setLoadError(null);
-    const [res, counts] = await Promise.all([
+    const [res, counts, empRes, attRes] = await Promise.all([
       fetchAllPortalUsers(),
-      fetchPushSubscriptionCounts()
+      fetchPushSubscriptionCounts(),
+      loadHrEmployeesFromSupabase(),
+      loadHrAttendanceFromSupabase(),
     ]);
     if (res.error) {
       setLoadError(res.error);
@@ -220,6 +238,8 @@ export const UserManagementView: React.FC = () => {
       setUsers(res.users);
     }
     setPushDeviceCounts(counts);
+    setHrEmployees(empRes.employees);
+    setHrAttendance(attRes.records);
     setIsLoading(false);
   };
 
@@ -276,6 +296,7 @@ export const UserManagementView: React.FC = () => {
   const openCreateModal = () => {
     setEditingUser(null);
     setModalError(null);
+    setSelectedHrEmployeeId('');
     setFullName('');
     setLoginEmailInput('');
     setPasswordInput('');
@@ -295,6 +316,8 @@ export const UserManagementView: React.FC = () => {
   const openEditModal = (account: PortalUserAccount) => {
     setEditingUser(account);
     setModalError(null);
+    const matchedEmp = hrEmployees.find(e => e.portalUserId === account.id);
+    setSelectedHrEmployeeId(matchedEmp?.id || '');
     setFullName(account.fullName);
     setLoginEmailInput(account.email);
     setPasswordInput('');
@@ -313,6 +336,28 @@ export const UserManagementView: React.FC = () => {
     setAvatarInput(account.avatarUrl || undefined);
     setAvatarDirty(false);
     setShowUserModal(true);
+  };
+
+  const handleSelectHrEmployee = (empId: string) => {
+    setSelectedHrEmployeeId(empId);
+    if (!empId) return;
+    const emp = hrEmployees.find(e => e.id === empId);
+    if (!emp) return;
+
+    setFullName(emp.name);
+    if (emp.designation) {
+      setRoleTitleInput(emp.designation);
+    }
+    if (roleInput !== 'SUPER_ADMIN' && roleInput !== 'DIRECTOR' && emp.plant) {
+      setPlantInput(normalizePortalPlant(emp.plant));
+    }
+    if (emp.avatarUrl) {
+      setAvatarInput(emp.avatarUrl);
+      setAvatarDirty(true);
+    }
+    if (!editingUser && !loginEmailInput.trim()) {
+      setLoginEmailInput(buildSuggestedLoginHandle(emp.name));
+    }
   };
 
   const handleAvatarFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -471,11 +516,30 @@ export const UserManagementView: React.FC = () => {
         return;
       }
 
+      const returnedUserId =
+        editingUser?.id ||
+        (res.data && typeof res.data.user === 'object' && res.data.user !== null
+          ? String((res.data.user as { id?: unknown }).id || '')
+          : '');
+
+      if (returnedUserId) {
+        const prevLinkedEmpId = editingUser
+          ? hrEmployees.find(e => e.portalUserId === editingUser.id)?.id || ''
+          : '';
+        if (selectedHrEmployeeId !== prevLinkedEmpId) {
+          await linkHrEmployeeToPortalUser(
+            selectedHrEmployeeId || undefined,
+            returnedUserId,
+            hrEmployees
+          );
+        }
+      }
+
       setShowUserModal(false);
       showToast(
         editingUser
           ? `Updated permissions & profile for ${fullName.trim()}.`
-          : `Created login account ${normalizedEmail}.`
+          : `Created login account ${normalizedEmail}${selectedHrEmployeeId ? ' & linked HR profile' : ''}.`
       );
       await loadUsers();
     } finally {
@@ -529,6 +593,9 @@ export const UserManagementView: React.FC = () => {
         showToast(res.error || 'Unable to delete account.', 'rose');
         return;
       }
+      if (hrEmployees.some(e => e.portalUserId === account.id)) {
+        await linkHrEmployeeToPortalUser(undefined, account.id, hrEmployees);
+      }
       showToast(`Deleted account ${account.email}.`);
       setSelectedUserForView(prev => (prev && prev.id === account.id ? null : prev));
       await loadUsers();
@@ -537,15 +604,53 @@ export const UserManagementView: React.FC = () => {
     }
   };
 
+  const hrPresenceByUserId = useMemo(() => {
+    const todayKey = getIstDateKey();
+    const map: Record<string, EmployeePresenceStatus> = {};
+    for (const emp of hrEmployees) {
+      if (!emp.portalUserId) continue;
+      map[emp.portalUserId] = resolveEmployeePresenceToday(emp, hrAttendance, todayKey);
+    }
+    return map;
+  }, [hrEmployees, hrAttendance]);
+
+  const hrPickerOptions: PKDropdownOption[] = useMemo(() => {
+    const eligible = hrEmployees
+      .filter(emp => !emp.portalUserId || (editingUser && emp.portalUserId === editingUser.id))
+      .sort((a, b) => Number(b.status !== 'INACTIVE') - Number(a.status !== 'INACTIVE') || a.name.localeCompare(b.name));
+
+    return [
+      {
+        value: '',
+        label: 'Manual Entry (Unlinked ERP Login)',
+        sublabel: 'Enter staff name, plant & avatar manually without HR link',
+      },
+      ...eligible.map(emp => ({
+        value: emp.id,
+        label: emp.name,
+        sublabel: `${emp.designation || 'Staff'} • ${emp.plant || 'Mumbai'}`,
+        badge: emp.faceEnrolled ? 'FACE ID' : emp.id,
+      })),
+    ];
+  }, [hrEmployees, editingUser]);
+
   const statusCounts = useMemo(() => {
     let active = 0;
     let suspended = 0;
+    let absentToday = 0;
     for (const u of users) {
-      if (u.isActive) active += 1;
-      else suspended += 1;
+      if (u.isActive) {
+        active += 1;
+        const pres = hrPresenceByUserId[u.id];
+        if (pres && !pres.isPresentToday) {
+          absentToday += 1;
+        }
+      } else {
+        suspended += 1;
+      }
     }
-    return { all: users.length, active, suspended };
-  }, [users]);
+    return { all: users.length, active, suspended, absentToday };
+  }, [users, hrPresenceByUserId]);
 
   const plantFilterOptions: PKDropdownOption[] = useMemo(
     () => [
@@ -599,6 +704,10 @@ export const UserManagementView: React.FC = () => {
     return users.filter(u => {
       if (statusFilter === 'ACTIVE' && !u.isActive) return false;
       if (statusFilter === 'SUSPENDED' && u.isActive) return false;
+      if (statusFilter === 'ABSENT_TODAY') {
+        const pres = hrPresenceByUserId[u.id];
+        if (!u.isActive || !pres || pres.isPresentToday) return false;
+      }
       if (plantFilter !== 'ALL_FILTER' && u.plant !== plantFilter) return false;
       if (roleFilter !== 'ALL_ROLES' && u.role !== roleFilter) return false;
       if (!q) return true;
@@ -610,7 +719,7 @@ export const UserManagementView: React.FC = () => {
         u.plant.toLowerCase().includes(q)
       );
     });
-  }, [users, statusFilter, plantFilter, roleFilter, searchQuery]);
+  }, [users, statusFilter, plantFilter, roleFilter, searchQuery, hrPresenceByUserId]);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -716,6 +825,9 @@ export const UserManagementView: React.FC = () => {
               { id: 'ALL' as const, label: 'All Staff', count: statusCounts.all },
               { id: 'ACTIVE' as const, label: 'Active', count: statusCounts.active },
               { id: 'SUSPENDED' as const, label: 'Suspended', count: statusCounts.suspended },
+              ...(statusCounts.absentToday > 0 || statusFilter === 'ABSENT_TODAY'
+                ? [{ id: 'ABSENT_TODAY' as const, label: 'Absent Today', count: statusCounts.absentToday }]
+                : []),
             ]
           ).map(tab => {
             const isSelected = statusFilter === tab.id;
@@ -935,6 +1047,7 @@ export const UserManagementView: React.FC = () => {
                     const isBusy = busyActionUserId === account.id;
                     const modSummary = summarizeModules(account);
                     const isAdminTier = account.role === 'SUPER_ADMIN' || account.role === 'DIRECTOR';
+                    const presence = hrPresenceByUserId[account.id];
 
                     return (
                       <tr key={account.id} className="hover:bg-[#fafafb]/75 transition">
@@ -953,13 +1066,30 @@ export const UserManagementView: React.FC = () => {
                               </div>
                             )}
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-semibold text-[#17191c] text-[13px] truncate">
                                   {account.fullName}
                                 </span>
                                 {isSelf && (
                                   <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold">
                                     You
+                                  </span>
+                                )}
+                                {presence && (
+                                  <span
+                                    title={`HR ID: ${presence.employee.id} (${presence.employee.designation || 'Staff'})`}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                                      presence.isPresentToday
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                                    }`}
+                                  >
+                                    <Clock className="w-2.5 h-2.5" />
+                                    {presence.isPresentToday
+                                      ? `In ${presence.inTime || 'Today'}`
+                                      : presence.status === 'ON_LEAVE'
+                                        ? 'On Leave'
+                                        : 'Absent Today'}
                                   </span>
                                 )}
                               </div>
@@ -1123,6 +1253,7 @@ export const UserManagementView: React.FC = () => {
                 const isBusy = busyActionUserId === account.id;
                 const modSummary = summarizeModules(account);
                 const isAdminTier = account.role === 'SUPER_ADMIN' || account.role === 'DIRECTOR';
+                const presence = hrPresenceByUserId[account.id];
 
                 return (
                   <div
@@ -1192,6 +1323,22 @@ export const UserManagementView: React.FC = () => {
                           <Building2 className="w-3 h-3 text-[#c09748]" />
                           {getPlantDisplayLabel(account.plant)}
                         </span>
+                        {presence && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold ${
+                              presence.isPresentToday
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            <Clock className="w-2.5 h-2.5" />
+                            {presence.isPresentToday
+                              ? `In ${presence.inTime || 'Today'}`
+                              : presence.status === 'ON_LEAVE'
+                                ? 'On Leave'
+                                : 'Absent Today'}
+                          </span>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#777b86]">
                         <span className="font-semibold text-[#17191c]">{modSummary.headline}</span>
@@ -1337,6 +1484,19 @@ export const UserManagementView: React.FC = () => {
                   ? 'Director / Super Admin Multi-Unit Switcher'
                   : `${selectedUserForView.plant} Operations Only`,
             },
+            {
+              label: 'HR Attendance Today',
+              value: hrPresenceByUserId[selectedUserForView.id]
+                ? hrPresenceByUserId[selectedUserForView.id].isPresentToday
+                  ? `Present (${hrPresenceByUserId[selectedUserForView.id].inTime || 'Punched IN'}) • ${hrPresenceByUserId[selectedUserForView.id].employee.id}`
+                  : `${hrPresenceByUserId[selectedUserForView.id].status === 'ON_LEAVE' ? 'On Leave' : 'Absent / Not Punched IN'} • ${hrPresenceByUserId[selectedUserForView.id].employee.id}`
+                : 'Not linked to HR Employee Directory',
+              tone: hrPresenceByUserId[selectedUserForView.id]
+                ? hrPresenceByUserId[selectedUserForView.id].isPresentToday
+                  ? 'gold'
+                  : 'rose'
+                : 'neutral',
+            },
           ]}
           tableTitle="Authorized ERP Modules"
           tableTotalLabel={`${viewModalRows.length} Module(s)`}
@@ -1426,6 +1586,32 @@ export const UserManagementView: React.FC = () => {
                 <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-[#777b86]">
                   1. Login Identity & Password
                 </p>
+
+                {/* HR Employee Link Picker (Auto-fills Name, Designation, Plant & Face Photo) */}
+                <div className="p-3 rounded-[14px] bg-[#faf7ed]/80 border border-[#f4e5be] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="text-[11px] font-semibold text-[#17191c] inline-flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-[#c09748]" />
+                      <span>Select Registered HR Employee (Optional Auto-Fill)</span>
+                    </label>
+                    {selectedHrEmployeeId && (
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[10px] font-mono text-[#8a6521] font-semibold">
+                        Linked: {selectedHrEmployeeId}
+                      </span>
+                    )}
+                  </div>
+                  <PKDropdown
+                    value={selectedHrEmployeeId}
+                    onChange={handleSelectHrEmployee}
+                    options={hrPickerOptions}
+                    placeholder="Choose employee registered in HR & Admin..."
+                  />
+                  <p className="text-[10px] text-[#777b86]">
+                    {hrPickerOptions.length <= 1
+                      ? 'Abhi koi unlinked employee HR & Admin me nahi hai — pehle HR & Admin me enroll karein ya details niche manual type karein.'
+                      : 'Employee select karte hi Name, Plant, Designation & Face Photo auto-fill ho jayenge aur daily attendance ERP se link rahegi.'}
+                  </p>
+                </div>
 
                 {/* Optional Staff Avatar Uploader (Create & Edit Existing Accounts) */}
                 <div className="flex flex-wrap items-center gap-3.5 p-3 rounded-[14px] bg-white border border-[#ececec]">

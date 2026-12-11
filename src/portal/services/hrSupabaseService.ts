@@ -566,3 +566,114 @@ export async function submitEmployeeSelfEnrollment(
 
   return rpcData as SelfEnrollmentResult;
 }
+
+export interface EmployeePresenceStatus {
+  employee: Employee;
+  isPresentToday: boolean;
+  status: 'PRESENT' | 'HALF_DAY' | 'ON_LEAVE' | 'ABSENT';
+  inTime?: string;
+  outTime?: string;
+}
+
+export function getIstDateKey(now: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+export function normalizePortalPlant(rawPlant?: string): 'Mumbai' | 'Haridwar' | 'Vasai' | 'Vapi' {
+  const clean = (rawPlant || '').trim().toLowerCase();
+  if (clean.includes('haridwar')) return 'Haridwar';
+  if (clean.includes('vasai')) return 'Vasai';
+  if (clean.includes('vapi')) return 'Vapi';
+  return 'Mumbai';
+}
+
+export function buildSuggestedLoginHandle(fullName: string): string {
+  const slug = fullName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\s.]/g, '')
+    .replace(/\s+/g, '.')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^\.+|\.+$/g, '');
+  return (slug || 'staff.user').slice(0, 32);
+}
+
+export function resolveEmployeePresenceToday(
+  employee: Employee,
+  attendanceRecords: AttendanceRecord[],
+  todayDateKey: string = getIstDateKey()
+): EmployeePresenceStatus {
+  const todayLog = attendanceRecords.find(
+    r => r.employeeId === employee.id && r.date === todayDateKey
+  );
+
+  if (todayLog && todayLog.inTime && todayLog.status !== 'ABSENT' && todayLog.status !== 'ON_LEAVE') {
+    return {
+      employee,
+      isPresentToday: true,
+      status: todayLog.status === 'HALF_DAY' ? 'HALF_DAY' : 'PRESENT',
+      inTime: todayLog.inTime,
+      outTime: todayLog.outTime,
+    };
+  }
+
+  if (employee.status === 'ON_LEAVE' || todayLog?.status === 'ON_LEAVE') {
+    return {
+      employee,
+      isPresentToday: false,
+      status: 'ON_LEAVE',
+    };
+  }
+
+  return {
+    employee,
+    isPresentToday: false,
+    status: 'ABSENT',
+  };
+}
+
+/**
+ * Links (or unlinks when employeeId is empty) an HR Employee record to a Supabase pk_portal_users.id.
+ * Ensures a strict 1-to-1 portalUserId mapping across pk_employees / pk_hr_employees.
+ */
+export async function linkHrEmployeeToPortalUser(
+  employeeId: string | undefined,
+  portalUserId: string,
+  allEmployeesSnapshot?: Employee[]
+): Promise<Employee[]> {
+  const baseEmployees =
+    allEmployeesSnapshot && allEmployeesSnapshot.length > 0
+      ? allEmployeesSnapshot
+      : (await loadHrEmployeesFromSupabase()).employees;
+
+  const targetEmpId = (employeeId || '').trim();
+  const changed: Employee[] = [];
+  const nextEmployees = baseEmployees.map(emp => {
+    if (targetEmpId && emp.id === targetEmpId) {
+      if (emp.portalUserId === portalUserId) return emp;
+      const updated: Employee = { ...emp, portalUserId };
+      changed.push(updated);
+      return updated;
+    }
+    if (emp.portalUserId === portalUserId) {
+      const cleared: Employee = { ...emp, portalUserId: undefined };
+      changed.push(cleared);
+      return cleared;
+    }
+    return emp;
+  });
+
+  for (const item of changed) {
+    await saveHrEmployeeToSupabase(item, nextEmployees);
+  }
+  return nextEmployees;
+}

@@ -14,9 +14,17 @@ import {
   matchesDateRange
 } from '../components/ListFilterBar';
 import { RecordDetailsModal, RecordDetailBadge } from '../components/RecordDetailsModal';
-import { matchesPlant } from '../utils/portalAuth';
+import { canAccessPortalTab, matchesPlant, ROLE_PRESETS } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { isChemicalConsumable } from '../utils/stockEngine';
+import {
+  fetchPortalStaffRosterForHr,
+  getIstDateKey,
+  loadHrAttendanceFromSupabase,
+  loadHrEmployeesFromSupabase,
+  resolveEmployeePresenceToday
+} from '../services/hrSupabaseService';
+import { HrStaffProfileSummary } from '../types/hrAttendanceTypes';
 import {
   AlertTriangle,
   ArrowRight,
@@ -28,6 +36,8 @@ import {
   Moon,
   Search,
   Send,
+  ShieldAlert,
+  Users,
   X,
   Zap
 } from 'lucide-react';
@@ -135,6 +145,59 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
   const [listFilters, setListFilters] = useState<ListFilterState>(DEFAULT_LIST_FILTERS);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState<boolean>(false);
   const [toastState, setToastState] = useState<ToastNotificationState | null>(null);
+  const [absentLinkedStaff, setAbsentLinkedStaff] = useState<
+    Array<{ id: string; name: string; roleLabel: string; plant: string; status: 'ABSENT' | 'ON_LEAVE' }>
+  >([]);
+  const [hideAttendanceGuard, setHideAttendanceGuard] = useState<boolean>(false);
+
+  const isSupervisorRole =
+    currentUser.role === 'PLANT_HEAD' ||
+    currentUser.role === 'DIRECTOR' ||
+    currentUser.role === 'SUPER_ADMIN';
+
+  useEffect(() => {
+    if (!isSupervisorRole) {
+      setAbsentLinkedStaff([]);
+      return;
+    }
+    let cancelled = false;
+    const loadCoverage = async () => {
+      const [empRes, attRes, roster] = await Promise.all([
+        loadHrEmployeesFromSupabase(),
+        loadHrAttendanceFromSupabase(),
+        fetchPortalStaffRosterForHr(activePlant),
+      ]);
+      if (cancelled) return;
+      const rosterMap = new Map<string, HrStaffProfileSummary>(roster.map(r => [r.id, r]));
+      const todayKey = getIstDateKey();
+      const missing: Array<{ id: string; name: string; roleLabel: string; plant: string; status: 'ABSENT' | 'ON_LEAVE' }> = [];
+
+      for (const emp of empRes.employees) {
+        if (!emp.portalUserId || emp.status === 'INACTIVE') continue;
+        if (activePlant !== 'ALL' && !matchesPlant(emp.plant || 'Mumbai', activePlant)) continue;
+        const staffAccount = rosterMap.get(emp.portalUserId);
+        if (staffAccount && !staffAccount.isActive) continue;
+        const presence = resolveEmployeePresenceToday(emp, attRes.records, todayKey);
+        if (!presence.isPresentToday) {
+          const presetLabel = staffAccount
+            ? ROLE_PRESETS[staffAccount.role as keyof typeof ROLE_PRESETS]?.label || staffAccount.roleTitle
+            : emp.designation || 'Staff';
+          missing.push({
+            id: emp.id,
+            name: staffAccount?.fullName || emp.name,
+            roleLabel: presetLabel,
+            plant: emp.plant || 'Mumbai',
+            status: presence.status === 'ON_LEAVE' ? 'ON_LEAVE' : 'ABSENT',
+          });
+        }
+      }
+      setAbsentLinkedStaff(missing);
+    };
+    void loadCoverage();
+    return () => {
+      cancelled = true;
+    };
+  }, [isSupervisorRole, activePlant]);
 
   // Lock background page scroll while Priority Assignment modal is open
   useEffect(() => {
@@ -467,6 +530,74 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         <div className="px-4 py-2.5 rounded-[16px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
           <Moon className="w-3.5 h-3.5 text-rose-600 shrink-0" />
           <span>EOD Closed ({activePlant === 'ALL' ? 'All Plants' : activePlant}) — Floor priority actions resume next shift.</span>
+        </div>
+      )}
+
+      {isSupervisorRole && absentLinkedStaff.length > 0 && !hideAttendanceGuard && (
+        <div className="bg-[#faf7ed] border border-[#f4e5be] rounded-[20px] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0 mt-0.5">
+              <ShieldAlert className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-semibold text-[#17191c]">
+                  Smart Guard: {absentLinkedStaff.length} ERP Role Holder{absentLinkedStaff.length === 1 ? '' : 's'} Absent Today
+                </span>
+                <span className="text-[11px] text-[#777b86]">
+                  (No Face Punch IN yet — assign backup or cover pending lots)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {absentLinkedStaff.slice(0, 6).map(item => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white border border-rose-200 text-[11px] font-medium text-[#17191c]"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                    <span className="font-semibold">{item.name}</span>
+                    <span className="text-[#777b86]">({item.roleLabel})</span>
+                  </span>
+                ))}
+                {absentLinkedStaff.length > 6 && (
+                  <span className="text-[11px] text-[#8a6521] font-semibold">
+                    +{absentLinkedStaff.length - 6} more
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {canAccessPortalTab(currentUser, 'hr_leave') && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('hr_leave')}
+                className="px-3 py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#17191c] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+              >
+                <Clock className="w-3 h-3 text-[#c09748]" />
+                <span>HR Attendance</span>
+              </button>
+            )}
+            {currentUser.role === 'SUPER_ADMIN' && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('user_management')}
+                className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+              >
+                <Users className="w-3 h-3" />
+                <span>Users &amp; Backup</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setHideAttendanceGuard(true)}
+              title="Dismiss for now"
+              className="p-1.5 rounded-full hover:bg-[#f4e5be]/50 text-[#777b86] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

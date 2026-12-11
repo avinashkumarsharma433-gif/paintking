@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-11: HR-First Employee Picker in ERP User Creation & Smart Guard Attendance Coverage (`hrSupabaseService.ts`, `UserManagementView.tsx`, `DashboardView.tsx`, `PortalApp.tsx`, `push-notify/index.ts`)
+  - Files touched:
+    - `src/portal/services/hrSupabaseService.ts` (`linkHrEmployeeToPortalUser`, `resolveEmployeePresenceToday`, `getIstDateKey`, `buildSuggestedLoginHandle`, `normalizePortalPlant`, search `linkHrEmployeeToPortalUser`): Added 1-to-1 HR-to-ERP `portalUserId` linking helpers and today's IST attendance resolver.
+    - `src/portal/views/UserManagementView.tsx` (`handleSelectHrEmployee`, `hrPickerOptions`, `hrPresenceByUserId`, search `Select Registered HR Employee`): Added registered HR employee dropdown in Create/Edit Staff Account to auto-fill Name, Plant, Designation, Face Photo & login ID suggestion and auto-link/unlink on save/delete, plus `In <time>` / `Absent Today` / `On Leave` badges and `Absent Today` filter chip.
+    - `src/portal/views/DashboardView.tsx`, `src/portal/PortalApp.tsx` (`absentLinkedStaff`, `myPresenceWarning`, search `Smart Guard:`): Added Plant Head/Director/Super Admin Dashboard coverage alert for absent ERP role holders and non-blocking `Face Punch IN Pending Today` strip for linked staff.
+    - `supabase/functions/push-notify/index.ts` (`loadAbsentLinkedUserNamesToday`, search `loadAbsentLinkedUserNamesToday`): Added Smart Guard absent-role-holder backup alert lines (`Backup:` / `Backup Needed:`) on workflow push and reminders.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`12.47s`), Playwright desktop/mobile (`overflow=False`, `errors=0`), and live `push-notify` Supabase deploy (`iklgqagswphcuwhqgvwd`).
+
 - 2026-12-11: Muster Roll CSV IN/OUT/OT Matrix & Register Shift Timing OT Filter (`musterRollExportService.ts`, `HRAttendanceRegister.tsx`)
   - Files touched:
     - `src/portal/services/musterRollExportService.ts` (`exportPlantMusterRollCSV`, `calculateShiftDurationMinutes`, `calculateOtMinutes`, search `PAINTKING MONTHLY MUSTER ROLL`): Rebuilt CSV export to output 4 rows per employee across `01..31` (`Status`, `IN Time`, `OUT Time`, `OT (Hrs)`) with summary totals (`Present`, `Half Days`, `Absent`, `Work Hrs`, `OT Hrs`) computed from worked duration minus configured shift duty hours.

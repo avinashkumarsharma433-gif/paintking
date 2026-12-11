@@ -19,6 +19,13 @@ import { UserProfile } from './types/portalTypes';
 import { supabase, fetchMyPortalProfile } from './lib/supabaseClient';
 import { canAccessPortalTab, getDefaultTabForUser } from './utils/portalAuth';
 import { unregisterCurrentDevicePushSubscription } from './utils/pushNotifications';
+import {
+  getIstDateKey,
+  loadHrAttendanceFromSupabase,
+  loadHrEmployeesFromSupabase,
+  resolveEmployeePresenceToday,
+} from './services/hrSupabaseService';
+import { Clock, X } from 'lucide-react';
 
 interface PortalAppProps {
   onBackToWebsite: () => void;
@@ -137,8 +144,40 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   });
 
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [myPresenceWarning, setMyPresenceWarning] = useState<{ status: 'ABSENT' | 'ON_LEAVE'; empId: string } | null>(null);
+  const [dismissedPresenceBanner, setDismissedPresenceBanner] = useState<boolean>(false);
   const prevUserIdRef = useRef<string>(currentUser.id);
   const appliedDeepLinkRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDismissedPresenceBanner(false);
+    const checkMyPunch = async () => {
+      const [empRes, attRes] = await Promise.all([
+        loadHrEmployeesFromSupabase(),
+        loadHrAttendanceFromSupabase(),
+      ]);
+      if (cancelled) return;
+      const linked = empRes.employees.find(e => e.portalUserId === currentUser.id && e.status !== 'INACTIVE');
+      if (!linked) {
+        setMyPresenceWarning(null);
+        return;
+      }
+      const presence = resolveEmployeePresenceToday(linked, attRes.records, getIstDateKey());
+      if (presence.isPresentToday) {
+        setMyPresenceWarning(null);
+      } else {
+        setMyPresenceWarning({
+          status: presence.status === 'ON_LEAVE' ? 'ON_LEAVE' : 'ABSENT',
+          empId: linked.id,
+        });
+      }
+    };
+    void checkMyPunch();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser.id, activeTab]);
 
   useEffect(() => {
     if (appliedDeepLinkRef.current) return;
@@ -241,6 +280,38 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
         />
 
         <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
+          {myPresenceWarning && !dismissedPresenceBanner && (
+            <div className="mb-3.5 px-3.5 py-2 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#17191c] flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Clock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                <span className="truncate sm:whitespace-normal">
+                  <strong className="font-semibold text-[#8a6521]">
+                    {myPresenceWarning.status === 'ON_LEAVE' ? 'Marked On Leave Today' : 'Face Punch IN Pending Today'}:
+                  </strong>{' '}
+                  HR ID {myPresenceWarning.empId} par aaj punch record nahi hai — aap kaam continue kar sakte hain, par HR Kiosk me Punch IN zaroor karein.
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {canAccessPortalTab(currentUser, 'hr_leave') && (
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateTab('hr_leave')}
+                    className="px-2.5 py-1 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold cursor-pointer"
+                  >
+                    Open HR Kiosk
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDismissedPresenceBanner(true)}
+                  aria-label="Dismiss attendance notice"
+                  className="p-1 rounded-full hover:bg-[#f4e5be]/60 text-[#777b86] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
           <PortalErrorBoundary
             activeKey={activeTab}
             onReset={() => setActiveTab(getDefaultTabForUser(currentUser) as PortalTab)}

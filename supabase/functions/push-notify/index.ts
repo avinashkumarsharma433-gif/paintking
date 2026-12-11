@@ -163,6 +163,97 @@ function toIstDateKey(ms: number): string {
   return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+async function loadAbsentLinkedUserNamesToday(
+  // deno-lint-ignore no-explicit-any
+  adminClient: any,
+  todayIstDate: string
+): Promise<Map<string, string>> {
+  const absentMap = new Map<string, string>();
+  try {
+    const [{ data: stateRows }, { data: relEmps, error: relEmpErr }] = await Promise.all([
+      adminClient
+        .from('pk_portal_state')
+        .select('key, data')
+        .in('key', ['pk_hr_employees', 'pk_hr_attendance_records']),
+      adminClient
+        .from('pk_employees')
+        .select('id, name, portal_user_id, is_active, status'),
+    ]);
+
+    const stateByKey = new Map<string, unknown>();
+    if (Array.isArray(stateRows)) {
+      for (const r of stateRows as Array<{ key: string; data: unknown }>) {
+        stateByKey.set(r.key, r.data);
+      }
+    }
+
+    const employees: Array<{ id: string; name: string; portalUserId: string; isActive: boolean }> = [];
+    if (!relEmpErr && Array.isArray(relEmps) && relEmps.length > 0) {
+      for (const e of relEmps as Array<Record<string, unknown>>) {
+        if (typeof e.portal_user_id === 'string' && e.portal_user_id) {
+          employees.push({
+            id: String(e.id || ''),
+            name: String(e.name || 'Staff'),
+            portalUserId: e.portal_user_id,
+            isActive: e.is_active !== false,
+          });
+        }
+      }
+    } else {
+      const stateEmps = stateByKey.get('pk_hr_employees');
+      if (Array.isArray(stateEmps)) {
+        for (const e of stateEmps as Array<Record<string, unknown>>) {
+          if (typeof e.portalUserId === 'string' && e.portalUserId) {
+            employees.push({
+              id: String(e.id || ''),
+              name: String(e.name || 'Staff'),
+              portalUserId: e.portalUserId,
+              isActive: e.status !== 'INACTIVE' && e.isActive !== false,
+            });
+          }
+        }
+      }
+    }
+
+    if (employees.length === 0) return absentMap;
+
+    const presentEmpIds = new Set<string>();
+    const { data: relAtt, error: relAttErr } = await adminClient
+      .from('pk_attendance_logs')
+      .select('employee_id, in_time, status, punch_date')
+      .eq('punch_date', todayIstDate);
+
+    if (!relAttErr && Array.isArray(relAtt) && relAtt.length > 0) {
+      for (const a of relAtt as Array<Record<string, unknown>>) {
+        const st = String(a.status || 'PRESENT').toUpperCase();
+        if (a.employee_id && a.in_time && st !== 'ABSENT' && st !== 'LEAVE' && st !== 'ON_LEAVE') {
+          presentEmpIds.add(String(a.employee_id));
+        }
+      }
+    } else {
+      const stateAtt = stateByKey.get('pk_hr_attendance_records');
+      if (Array.isArray(stateAtt)) {
+        for (const a of stateAtt as Array<Record<string, unknown>>) {
+          const d = String(a.date || '');
+          const st = String(a.status || 'PRESENT').toUpperCase();
+          if (d === todayIstDate && a.employeeId && a.inTime && st !== 'ABSENT' && st !== 'LEAVE' && st !== 'ON_LEAVE') {
+            presentEmpIds.add(String(a.employeeId));
+          }
+        }
+      }
+    }
+
+    for (const emp of employees) {
+      if (emp.isActive && !presentEmpIds.has(emp.id)) {
+        absentMap.set(emp.portalUserId, emp.name);
+      }
+    }
+  } catch {
+    // Smart Guard presence enrichment is best-effort and must never break workflow notifications
+  }
+  return absentMap;
+}
+
 function getIstHour(ms: number): number {
   return new Date(ms + IST_OFFSET_MS).getUTCHours();
 }
@@ -374,6 +465,7 @@ async function runPendingReminders(params: {
   const currentIstHour = getIstHour(params.nowMs);
   const isDaytimeShift = currentIstHour >= 8 && currentIstHour < 22;
   const isMorningDigestWindow = currentIstHour >= 10 && currentIstHour < 12;
+  const absentTodayByUserId = await loadAbsentLinkedUserNamesToday(params.adminClient, todayIstDate);
 
   const toItem = (
     idRaw: unknown,
@@ -545,6 +637,7 @@ async function runPendingReminders(params: {
       }
 
       const recipientUserIds = new Set<string>();
+      const stageWorkerIds: string[] = [];
       for (const u of params.activeUsers) {
         if (!matchesUnit(u.plant, plant)) continue;
         if (u.role === 'PLANT_HEAD') {
@@ -556,10 +649,14 @@ async function runPendingReminders(params: {
           hasSubAccess(u, q.nextModuleId, q.nextSubTabId)
         ) {
           recipientUserIds.add(u.id);
+          stageWorkerIds.push(u.id);
         }
       }
 
       if (recipientUserIds.size === 0) continue;
+
+      const allStageWorkersAbsent =
+        stageWorkerIds.length > 0 && stageWorkerIds.every((id) => absentTodayByUserId.has(id));
 
       const relevantItems = morningDue
         ? list.filter((it) => it.istDate < todayIstDate || it.ageMinutes >= FIVE_HOUR_THRESHOLD_MINS)
@@ -569,6 +666,10 @@ async function runPendingReminders(params: {
       const visibleLines = sorted.slice(0, 4).map((it) => `${it.party} — ${formatHoursAgoLabel(it.ageMinutes)}`);
       if (sorted.length > 4) {
         visibleLines.push(`+${sorted.length - 4} more pending`);
+      }
+      if (allStageWorkersAbsent) {
+        const absentName = absentTodayByUserId.get(stageWorkerIds[0]) || 'Role Staff';
+        visibleLines.push(`Backup Needed: ${absentName} Absent`);
       }
 
       const tabParam = `&tab=${encodeURIComponent(q.targetTab)}`;
@@ -870,6 +971,9 @@ Deno.serve(async (req: Request) => {
       // Rule 2: Notify Next-Stage Workers (skipping actor & same-owner Inward-to-GRN pipelines)
       const nextModuleId = bodyJson.nextModuleId;
       const nextSubTabId = bodyJson.nextSubTabId;
+      const absentNamesForStage: string[] = [];
+      let matchedStageWorkersCount = 0;
+      let presentStageWorkersCount = 0;
 
       if (nextModuleId) {
         const actorOwnsNext = Boolean(
@@ -884,6 +988,10 @@ Deno.serve(async (req: Request) => {
         );
 
         if (!actorOwnsNext && !actorOwnsFullInwardToGrn) {
+          const absentTodayByUserId = await loadAbsentLinkedUserNamesToday(
+            adminClient,
+            toIstDateKey(Date.now())
+          );
           for (const u of activeUsers) {
             if (u.id === actor.id) continue;
             if (!matchesUnit(u.plant, eventPlant)) continue;
@@ -891,10 +999,29 @@ Deno.serve(async (req: Request) => {
               continue; // Plant Heads already notified above
             }
             if (hasSubAccess(u, nextModuleId, nextSubTabId)) {
+              matchedStageWorkersCount += 1;
               recipientUserIds.add(u.id);
+              const absentName = absentTodayByUserId.get(u.id);
+              if (absentName) {
+                absentNamesForStage.push(absentName);
+              } else {
+                presentStageWorkersCount += 1;
+              }
+            }
+          }
+          // If all matched stage role-holders are absent today, ensure Directors also get backup notice
+          if (matchedStageWorkersCount > 0 && presentStageWorkersCount === 0) {
+            for (const u of activeUsers) {
+              if (u.id !== actor.id && u.role === 'DIRECTOR' && matchesUnit(u.plant, eventPlant)) {
+                recipientUserIds.add(u.id);
+              }
             }
           }
         }
+      }
+
+      if (matchedStageWorkersCount > 0 && presentStageWorkersCount === 0 && absentNamesForStage.length > 0 && bodyJson.body) {
+        bodyJson.body = `${bodyJson.body}\nBackup: ${absentNamesForStage[0]} Absent Today`;
       }
     }
 
