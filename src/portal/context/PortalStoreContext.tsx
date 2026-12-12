@@ -46,6 +46,8 @@ import {
   JobCardProductionProgressLog,
   CoatingProcessStage,
   FinalisedVendor,
+  FinalisedVendorMaterial,
+  FinalisedCustomer,
   LearnedPartyDirectoryEntry,
   LearnedPartyMaterial,
   PaintingBooth,
@@ -131,6 +133,7 @@ import {
   createOriginalInwardSnapshot,
   formatAuditTimestamp,
   getInwardCorrectionAccess,
+  isHigherAuthorityRole,
   matchesPlant
 } from '../utils/portalAuth';
 import { buildWorkflowPushTemplate, dispatchWorkflowPushNotification } from '../utils/pushNotifications';
@@ -572,12 +575,16 @@ interface PortalContextType {
   addMaterialInwardRecord: (record: MaterialInwardRecord) => void;
   addMaterialOutwardRecord: (record: MaterialOutwardRecord) => void;
 
-  // Finalised Vendor Catalog (Internal Company) & Auto-Learned Party Directory
+  // Finalised Customer & Vendor Catalogs (Higher Authority Managed) & Legacy Learned Directory
   finalisedVendors: FinalisedVendor[];
+  finalisedCustomers: FinalisedCustomer[];
   learnedParties: LearnedPartyDirectoryEntry[];
   addFinalisedVendor: (vendor: Omit<FinalisedVendor, 'id' | 'updatedAt'>) => { success: boolean; vendor?: FinalisedVendor; error?: string };
   updateFinalisedVendor: (id: string, updates: Partial<Omit<FinalisedVendor, 'id'>>) => void;
   deleteFinalisedVendor: (id: string) => void;
+  addFinalisedCustomer: (customer: Omit<FinalisedCustomer, 'id' | 'updatedAt'>) => { success: boolean; customer?: FinalisedCustomer; error?: string };
+  updateFinalisedCustomer: (id: string, updates: Partial<Omit<FinalisedCustomer, 'id'>>) => void;
+  deleteFinalisedCustomer: (id: string) => void;
   updateLearnedParty: (id: string, updates: Partial<Omit<LearnedPartyDirectoryEntry, 'id'>>) => void;
   deleteLearnedParty: (id: string) => void;
 
@@ -860,6 +867,58 @@ function repairOrphanGenericPlant<T extends { plant?: string }>(
 
 const VENDOR_SEED_KEY = 'pk_vendor_seed_purchase_nov_26';
 const VENDOR_SEED_LOCAL_KEY = 'pk_vendor_seed_purchase_nov_26_local';
+const CUSTOMER_MIGRATE_KEY = 'pk_customer_catalog_seed_v1';
+const CUSTOMER_MIGRATE_LOCAL_KEY = 'pk_customer_catalog_seed_v1_local';
+
+function normalizeCatalogMaterials(
+  materials: FinalisedVendorMaterial[] | undefined,
+  prefix: string
+): FinalisedVendorMaterial[] {
+  return (materials || [])
+    .filter(m => m.materialName.trim())
+    .map((m, idx) => ({
+      ...m,
+      id: m.id || `${prefix}_${Date.now()}_${idx}`,
+      materialName: m.materialName.trim(),
+      itemCode: m.itemCode?.trim() || undefined
+    }));
+}
+
+function convertLearnedPartiesToCustomers(learned: LearnedPartyDirectoryEntry[]): FinalisedCustomer[] {
+  return learned
+    .filter(p => (p.partyName || '').trim().length > 0)
+    .map((p, idx) => ({
+      id: `CUS-MIG-${idx}-${Date.now()}`,
+      customerName: p.partyName.trim(),
+      plant: p.plant || 'ALL',
+      materials: (p.materials || [])
+        .filter(m => (m.materialName || '').trim().length > 0)
+        .map((m, mIdx) => ({
+          id: `cm_mig_${idx}_${mIdx}`,
+          materialName: m.materialName.trim(),
+          itemCode: m.itemCode?.trim() || undefined,
+          materialType: 'substrate' as const,
+          defaultUnit: m.defaultUnit || 'Pcs'
+        })),
+      updatedAt: p.lastInwardDate ? new Date(p.lastInwardDate).toISOString() : new Date().toISOString()
+    }));
+}
+
+function mergeSeededCustomersByPlant(
+  existing: FinalisedCustomer[],
+  seed: FinalisedCustomer[]
+): FinalisedCustomer[] {
+  const seen = new Set(
+    existing.map(c => `${(c.customerName || '').trim().toLowerCase()}::${c.plant || 'ALL'}`)
+  );
+  const additions = seed.filter(s => {
+    const key = `${s.customerName.trim().toLowerCase()}::${s.plant || 'ALL'}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return additions.length > 0 ? [...existing, ...additions] : existing;
+}
 
 function mergeSeededVendorsByPlant(
   existing: FinalisedVendor[],
@@ -891,6 +950,7 @@ export const PortalProvider: React.FC<{
   const inFlightWritesRef = useRef<Map<string, number>>(new Map());
   const lastLocalWriteAtRef = useRef<Map<string, number>>(new Map());
   const latestFinalisedVendorsRef = useRef<FinalisedVendor[]>([]);
+  const latestFinalisedCustomersRef = useRef<FinalisedCustomer[]>([]);
   const applyRemoteDataRef = useRef<
     (
       remoteData: Record<string, unknown>,
@@ -1360,6 +1420,35 @@ export const PortalProvider: React.FC<{
               remoteUpdatedAtRef.current.pk_finalised_vendors = saveVendorsRes.updatedAt;
             }
             await persistRemoteState(VENDOR_SEED_KEY, 'done', currentUser?.name);
+          }
+        }
+
+        // One-time non-destructive migration of legacy learned Customer entries into Finalised Customers
+        if (remote && remote[CUSTOMER_MIGRATE_KEY] !== 'done') {
+          const baseCustomers: FinalisedCustomer[] = Array.isArray(remote.pk_finalised_customers)
+            ? (remote.pk_finalised_customers as FinalisedCustomer[])
+            : latestFinalisedCustomersRef.current;
+          const sourceLearned: LearnedPartyDirectoryEntry[] = Array.isArray(remote.pk_learned_parties)
+            ? (remote.pk_learned_parties as LearnedPartyDirectoryEntry[])
+            : learnedParties;
+          const converted = convertLearnedPartiesToCustomers(sourceLearned);
+          const seededCustomers = mergeSeededCustomersByPlant(baseCustomers, converted);
+          latestFinalisedCustomersRef.current = seededCustomers;
+          setFinalisedCustomers(seededCustomers);
+          try {
+            const serializedCustomers = JSON.stringify(seededCustomers);
+            lastSyncedSerializedRef.current.set('pk_finalised_customers', serializedCustomers);
+            localStorage.setItem('pk_finalised_customers', serializedCustomers);
+            localStorage.setItem(CUSTOMER_MIGRATE_LOCAL_KEY, 'done');
+          } catch {
+            // ignore storage errors
+          }
+          const saveCustRes = await persistRemoteState('pk_finalised_customers', seededCustomers, currentUser?.name);
+          if (saveCustRes.ok) {
+            if (saveCustRes.updatedAt) {
+              remoteUpdatedAtRef.current.pk_finalised_customers = saveCustRes.updatedAt;
+            }
+            await persistRemoteState(CUSTOMER_MIGRATE_KEY, 'done', currentUser?.name);
           }
         }
       } catch (e) {
@@ -2708,9 +2797,34 @@ export const PortalProvider: React.FC<{
     }
   });
 
+  const [finalisedCustomers, setFinalisedCustomers] = useState<FinalisedCustomer[]>(() => {
+    try {
+      const s = localStorage.getItem('pk_finalised_customers');
+      const parsed = s ? JSON.parse(s) : [];
+      const valid = Array.isArray(parsed) ? (parsed as FinalisedCustomer[]) : [];
+      if (localStorage.getItem(CUSTOMER_MIGRATE_LOCAL_KEY) !== 'done') {
+        const rawLearned = localStorage.getItem('pk_learned_parties');
+        const learnedList = rawLearned ? (JSON.parse(rawLearned) as LearnedPartyDirectoryEntry[]) : [];
+        const converted = Array.isArray(learnedList) ? convertLearnedPartiesToCustomers(learnedList) : [];
+        const merged = mergeSeededCustomersByPlant(valid, converted);
+        localStorage.setItem('pk_finalised_customers', JSON.stringify(merged));
+        localStorage.setItem(CUSTOMER_MIGRATE_LOCAL_KEY, 'done');
+        return merged;
+      }
+      return valid;
+    } catch {
+      return [];
+    }
+  });
+  latestFinalisedCustomersRef.current = finalisedCustomers;
+
   useEffect(() => {
     syncState('pk_finalised_vendors', finalisedVendors);
   }, [finalisedVendors]);
+
+  useEffect(() => {
+    syncState('pk_finalised_customers', finalisedCustomers);
+  }, [finalisedCustomers]);
 
   useEffect(() => {
     syncState('pk_learned_parties', learnedParties);
@@ -3039,6 +3153,9 @@ export const PortalProvider: React.FC<{
     }
     if (Array.isArray(remoteData.pk_finalised_vendors)) {
       commitRemoteKey('pk_finalised_vendors', remoteData.pk_finalised_vendors, setFinalisedVendors);
+    }
+    if (Array.isArray(remoteData.pk_finalised_customers)) {
+      commitRemoteKey('pk_finalised_customers', remoteData.pk_finalised_customers, setFinalisedCustomers);
     }
     if (Array.isArray(remoteData.pk_learned_parties)) {
       commitRemoteKey('pk_learned_parties', remoteData.pk_learned_parties, setLearnedParties);
@@ -3556,9 +3673,15 @@ export const PortalProvider: React.FC<{
     });
   }, [materialInwardLogs]);
 
+  const authorityBlockedError =
+    'Sirf Plant Head / Director / Super Admin hi Master Customer/Vendor Catalog add ya edit kar sakte hain.';
+
   const addFinalisedVendor = (
     vendor: Omit<FinalisedVendor, 'id' | 'updatedAt'>
   ): { success: boolean; vendor?: FinalisedVendor; error?: string } => {
+    if (!isHigherAuthorityRole(currentUser.role)) {
+      return { success: false, error: authorityBlockedError };
+    }
     const cleanName = (vendor.vendorName || '').trim();
     if (!cleanName) {
       return { success: false, error: 'Vendor Name bharna zaroori hai.' };
@@ -3573,19 +3696,11 @@ export const PortalProvider: React.FC<{
         error: `Vendor "${cleanName}" pehle se ${targetPlant === 'ALL' ? 'Finalised Vendor' : targetPlant} list me maujood hai.`
       };
     }
-    const cleanMats = (vendor.materials || [])
-      .filter(m => m.materialName.trim())
-      .map((m, idx) => ({
-        ...m,
-        id: m.id || `vm_${Date.now()}_${idx}`,
-        materialName: m.materialName.trim(),
-        itemCode: m.itemCode?.trim() || undefined
-      }));
     const newVendor: FinalisedVendor = {
       ...vendor,
       id: `VND-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
       vendorName: cleanName,
-      materials: cleanMats,
+      materials: normalizeCatalogMaterials(vendor.materials, 'vm'),
       updatedAt: new Date().toISOString()
     };
     setFinalisedVendors(prev => [newVendor, ...prev]);
@@ -3593,6 +3708,7 @@ export const PortalProvider: React.FC<{
   };
 
   const updateFinalisedVendor = (id: string, updates: Partial<Omit<FinalisedVendor, 'id'>>) => {
+    if (!isHigherAuthorityRole(currentUser.role)) return;
     setFinalisedVendors(prev =>
       prev.map(v =>
         v.id === id
@@ -3602,14 +3718,7 @@ export const PortalProvider: React.FC<{
               vendorName: updates.vendorName !== undefined ? updates.vendorName.trim() : v.vendorName,
               materials:
                 updates.materials !== undefined
-                  ? updates.materials
-                      .filter(m => m.materialName.trim())
-                      .map((m, idx) => ({
-                        ...m,
-                        id: m.id || `vm_${Date.now()}_${idx}`,
-                        materialName: m.materialName.trim(),
-                        itemCode: m.itemCode?.trim() || undefined
-                      }))
+                  ? normalizeCatalogMaterials(updates.materials, 'vm')
                   : v.materials,
               updatedAt: new Date().toISOString()
             }
@@ -3619,14 +3728,73 @@ export const PortalProvider: React.FC<{
   };
 
   const deleteFinalisedVendor = (id: string) => {
+    if (!isHigherAuthorityRole(currentUser.role)) return;
     setFinalisedVendors(prev => prev.filter(v => v.id !== id));
   };
 
+  const addFinalisedCustomer = (
+    customer: Omit<FinalisedCustomer, 'id' | 'updatedAt'>
+  ): { success: boolean; customer?: FinalisedCustomer; error?: string } => {
+    if (!isHigherAuthorityRole(currentUser.role)) {
+      return { success: false, error: authorityBlockedError };
+    }
+    const cleanName = (customer.customerName || '').trim();
+    if (!cleanName) {
+      return { success: false, error: 'Customer Name bharna zaroori hai.' };
+    }
+    const targetPlant = customer.plant || 'ALL';
+    const exists = finalisedCustomers.some(
+      c => c.customerName.trim().toLowerCase() === cleanName.toLowerCase() && (c.plant || 'ALL') === targetPlant
+    );
+    if (exists) {
+      return {
+        success: false,
+        error: `Customer "${cleanName}" pehle se ${targetPlant === 'ALL' ? 'Finalised Customer' : targetPlant} list me maujood hai.`
+      };
+    }
+    const newCustomer: FinalisedCustomer = {
+      ...customer,
+      id: `CUS-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      customerName: cleanName,
+      materials: normalizeCatalogMaterials(customer.materials, 'cm'),
+      updatedAt: new Date().toISOString()
+    };
+    setFinalisedCustomers(prev => [newCustomer, ...prev]);
+    return { success: true, customer: newCustomer };
+  };
+
+  const updateFinalisedCustomer = (id: string, updates: Partial<Omit<FinalisedCustomer, 'id'>>) => {
+    if (!isHigherAuthorityRole(currentUser.role)) return;
+    setFinalisedCustomers(prev =>
+      prev.map(c =>
+        c.id === id
+          ? {
+              ...c,
+              ...updates,
+              customerName: updates.customerName !== undefined ? updates.customerName.trim() : c.customerName,
+              materials:
+                updates.materials !== undefined
+                  ? normalizeCatalogMaterials(updates.materials, 'cm')
+                  : c.materials,
+              updatedAt: new Date().toISOString()
+            }
+          : c
+      )
+    );
+  };
+
+  const deleteFinalisedCustomer = (id: string) => {
+    if (!isHigherAuthorityRole(currentUser.role)) return;
+    setFinalisedCustomers(prev => prev.filter(c => c.id !== id));
+  };
+
   const updateLearnedParty = (id: string, updates: Partial<Omit<LearnedPartyDirectoryEntry, 'id'>>) => {
+    if (!isHigherAuthorityRole(currentUser.role)) return;
     setLearnedParties(prev => prev.map(p => (p.id === id ? { ...p, ...updates } : p)));
   };
 
   const deleteLearnedParty = (id: string) => {
+    if (!isHigherAuthorityRole(currentUser.role)) return;
     setLearnedParties(prev => prev.filter(p => p.id !== id));
   };
 
@@ -8592,10 +8760,14 @@ export const PortalProvider: React.FC<{
         addMaterialInwardRecord,
         addMaterialOutwardRecord,
         finalisedVendors,
+        finalisedCustomers,
         learnedParties,
         addFinalisedVendor,
         updateFinalisedVendor,
         deleteFinalisedVendor,
+        addFinalisedCustomer,
+        updateFinalisedCustomer,
+        deleteFinalisedCustomer,
         updateLearnedParty,
         deleteLearnedParty,
 

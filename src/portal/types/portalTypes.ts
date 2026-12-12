@@ -2180,17 +2180,32 @@ export function getNextJobCardNo(
 // FINALISED VENDOR CATALOG & AUTO-LEARNED PARTY DIRECTORY (INWARD GUARDRAIL)
 // ============================================================================
 
+export type FinalisedPartyKind = 'CUSTOMER' | 'VENDOR';
+
+export type FinalisedCatalogUnit = 'Litres' | 'Kg' | 'Drums' | 'Boxes' | 'Pcs' | 'Rolls' | 'Packets';
+
 export interface FinalisedVendorMaterial {
   id: string;
   materialName: string;
   itemCode?: string;
   materialType: StockMaterialType;
-  defaultUnit: 'Litres' | 'Kg' | 'Drums' | 'Boxes' | 'Pcs' | 'Packets';
+  defaultUnit: FinalisedCatalogUnit;
 }
 
 export interface FinalisedVendor {
   id: string;
   vendorName: string;
+  contactPerson?: string;
+  phone?: string;
+  gstNo?: string;
+  plant?: PlantLocation | 'ALL';
+  materials: FinalisedVendorMaterial[];
+  updatedAt: string;
+}
+
+export interface FinalisedCustomer {
+  id: string;
+  customerName: string;
   contactPerson?: string;
   phone?: string;
   gstNo?: string;

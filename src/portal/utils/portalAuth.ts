@@ -906,3 +906,13 @@ export function buildInwardFieldDiffs(
 
   return diffs;
 }
+
+export const HIGHER_AUTHORITY_ROLES: ReadonlyArray<UserRole> = [
+  'SUPER_ADMIN',
+  'DIRECTOR',
+  'PLANT_HEAD',
+];
+
+export function isHigherAuthorityRole(role?: UserRole | null): boolean {
+  return Boolean(role && HIGHER_AUTHORITY_ROLES.includes(role));
+}

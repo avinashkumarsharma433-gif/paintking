@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
+import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import { downloadStandardGateInwardPdf, downloadStandardGateOutwardPdf, formatUnitBreakdown, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
 import {
@@ -11,6 +11,8 @@ import {
   StockMaterialType,
   FinalisedVendor,
   FinalisedVendorMaterial,
+  FinalisedCustomer,
+  FinalisedPartyKind,
   PlantLocation,
   getLocalIsoDate
 } from '../types/portalTypes';
@@ -61,110 +63,6 @@ import {
 import { composeGatePassEmailDraft, composeGateOutwardEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { matchesPlant } from '../utils/portalAuth';
 
-interface SmartSuggestOption {
-  value: string;
-  label: string;
-  sublabel?: string;
-  badge?: string;
-}
-
-interface SmartSuggestInputProps {
-  value: string;
-  onChange: (val: string) => void;
-  onSelectOption: (opt: SmartSuggestOption) => void;
-  options: SmartSuggestOption[];
-  placeholder?: string;
-  required?: boolean;
-  className?: string;
-  emptyHint?: string;
-  focusTrigger?: number;
-}
-
-const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
-  value,
-  onChange,
-  onSelectOption,
-  options,
-  placeholder,
-  required,
-  className = '',
-  emptyHint,
-  focusTrigger = 0
-}) => {
-  const [open, setOpen] = useState(false);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const query = value.trim().toLowerCase();
-
-  useEffect(() => {
-    if (focusTrigger > 0) {
-      setOpen(true);
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-      });
-    }
-  }, [focusTrigger]);
-
-  const filtered = query
-    ? options.filter(
-        o =>
-          o.label.toLowerCase().includes(query) ||
-          (o.sublabel && o.sublabel.toLowerCase().includes(query))
-      )
-    : options.slice(0, 12);
-
-  return (
-    <div className="relative">
-      <input
-        ref={inputRef}
-        type="text"
-        required={required}
-        value={value}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 160)}
-        onChange={e => {
-          onChange(e.target.value);
-          setOpen(true);
-        }}
-        placeholder={placeholder}
-        autoComplete="off"
-        className={className}
-      />
-      {open && (filtered.length > 0 || (emptyHint && query.length > 0)) && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-[16px] border border-[#f4e5be] shadow-xl max-h-56 overflow-y-auto divide-y divide-[#f2f2f3]">
-          {filtered.length > 0 ? (
-            filtered.map((opt, idx) => (
-              <button
-                key={`${opt.value}-${idx}`}
-                type="button"
-                onMouseDown={e => {
-                  e.preventDefault();
-                  onSelectOption(opt);
-                  setOpen(false);
-                }}
-                className="w-full px-3.5 py-2.5 text-left hover:bg-[#faf7ed] transition flex items-center justify-between gap-2 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#17191c] truncate">{opt.label}</div>
-                  {opt.sublabel && (
-                    <div className="text-[10.5px] text-[#777b86] font-mono truncate">{opt.sublabel}</div>
-                  )}
-                </div>
-                {opt.badge && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
-                    {opt.badge}
-                  </span>
-                )}
-              </button>
-            ))
-          ) : emptyHint ? (
-            <div className="px-3.5 py-2.5 text-[11px] text-[#777b86]">{emptyHint}</div>
-          ) : null}
-        </div>
-      )}
-    </div>
-  );
-};
-
 export const GatePassView: React.FC = () => {
   const { 
     gatePasses, 
@@ -175,12 +73,13 @@ export const GatePassView: React.FC = () => {
     addMaterialInwardRecord, 
     addMaterialOutwardRecord,
     finalisedVendors,
-    learnedParties,
+    finalisedCustomers,
     addFinalisedVendor,
     updateFinalisedVendor,
     deleteFinalisedVendor,
-    updateLearnedParty,
-    deleteLearnedParty,
+    addFinalisedCustomer,
+    updateFinalisedCustomer,
+    deleteFinalisedCustomer,
     billingInvoices,
     packingSlips,
     qualityReleases,
@@ -304,9 +203,16 @@ export const GatePassView: React.FC = () => {
   const matchesVendorPlant = (vendorPlant?: string | null, selectedPlant?: string | null) =>
     !vendorPlant || vendorPlant === 'ALL' || matchesPlant(vendorPlant, selectedPlant);
 
+  const isHigherAuthority = isHigherAuthorityRole(currentUser?.role);
+
   const plantFinalisedVendors = React.useMemo(
     () => finalisedVendors.filter(v => matchesVendorPlant(v.plant, activePlant)),
     [finalisedVendors, activePlant]
+  );
+
+  const plantFinalisedCustomers = React.useMemo(
+    () => finalisedCustomers.filter(c => matchesVendorPlant(c.plant, activePlant)),
+    [finalisedCustomers, activePlant]
   );
 
   // Stores-Dispatched FG Lots awaiting Security Outward Gate Pass (No Billing Dependency — Works directly with Tally workflow)
@@ -479,12 +385,9 @@ export const GatePassView: React.FC = () => {
     remarks: 'Outward verified at Gate. Dispatched to Customer.'
   });
 
-  const [categorySwitchTrigger, setCategorySwitchTrigger] = useState<number>(0);
-
   const openNewInwardModal = () => {
     setFormError(null);
     setInwardStep(1);
-    setCategorySwitchTrigger(0);
     setInwardHeader({
       challanNo: '',
       challanDate: new Date().toISOString().split('T')[0],
@@ -529,7 +432,6 @@ export const GatePassView: React.FC = () => {
         rawSubstrate: ''
       }
     ]);
-    setCategorySwitchTrigger(c => c + 1);
   };
 
   const handleAddItemRow = () => {
@@ -559,128 +461,182 @@ export const GatePassView: React.FC = () => {
     setInwardItems(prev => prev.map(item => item.id === id ? { ...item, [field]: value } : item));
   };
 
+  const findInwardPartyInCatalog = (
+    category: 'Party Material' | 'Internal Company',
+    partyName: string
+  ): { partyName: string; materials: FinalisedVendorMaterial[]; kind: FinalisedPartyKind } | undefined => {
+    const target = (partyName || '').trim().toLowerCase();
+    if (!target) return undefined;
+    if (category === 'Internal Company') {
+      const v = plantFinalisedVendors.find(x => x.vendorName.trim().toLowerCase() === target);
+      return v ? { partyName: v.vendorName, materials: v.materials, kind: 'VENDOR' } : undefined;
+    }
+    const c = plantFinalisedCustomers.find(x => x.customerName.trim().toLowerCase() === target);
+    return c ? { partyName: c.customerName, materials: c.materials, kind: 'CUSTOMER' } : undefined;
+  };
+
   const handleStep1Next = () => {
     if (!inwardHeader.challanNo.trim() || !inwardHeader.vehicleNo.trim() || !inwardHeader.partyName.trim()) {
       setFormError(
         inwardHeader.materialCategory === 'Internal Company'
-          ? 'Kripya Challan No, Vehicle No aur Vendor Name bharein!'
-          : 'Kripya Challan No, Vehicle No aur Customer Name bharein!'
+          ? 'Kripya Challan No, Vehicle No aur approved Vendor select karein!'
+          : 'Kripya Challan No, Vehicle No aur approved Customer select karein!'
       );
       return;
     }
-    if (inwardHeader.materialCategory === 'Internal Company') {
-      const vendorMatch = plantFinalisedVendors.find(
-        v => v.vendorName.trim().toLowerCase() === inwardHeader.partyName.trim().toLowerCase()
+    const isVendor = inwardHeader.materialCategory === 'Internal Company';
+    const activeCatalogList = isVendor ? plantFinalisedVendors : plantFinalisedCustomers;
+    if (activeCatalogList.length === 0) {
+      setFormError(
+        isVendor
+          ? 'Is plant ke liye koi Finalised Vendor registered nahi hai. Kripya Plant Head / Director / Super Admin se contact karein.'
+          : 'Is plant ke liye koi Finalised Customer registered nahi hai. Kripya Plant Head / Director / Super Admin se contact karein.'
       );
-      if (plantFinalisedVendors.length === 0) {
-        setFormError('Pehle "Vendors & Parties" me Finalised Vendor aur uske materials add karein.');
-        return;
-      }
-      if (!vendorMatch) {
-        setFormError('Vendor Inward ke liye sirf saved Finalised Vendor list me se Vendor select karein.');
-        return;
-      }
+      return;
+    }
+    const matched = findInwardPartyInCatalog(inwardHeader.materialCategory, inwardHeader.partyName);
+    if (!matched) {
+      setFormError(
+        isVendor
+          ? 'Vendor Inward ke liye sirf Finalised Vendor list me se Vendor select karein.'
+          : 'Customer Inward ke liye sirf Finalised Customer list me se Customer select karein.'
+      );
+      return;
+    }
+    if (matched.materials.length === 0) {
+      setFormError(
+        `${isVendor ? 'Vendor' : 'Customer'} "${matched.partyName}" ke catalog me abhi 0 approved materials hain. Kripya Higher Authority (Plant Head / Director / Super Admin) se materials add karwayein.`
+      );
+      return;
     }
     setFormError(null);
     setInwardStep(2);
   };
 
-  // Finalised Vendor Catalog Modal State
-  const [showVendorModal, setShowVendorModal] = useState<boolean>(false);
-  const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
-  const [vendorFormName, setVendorFormName] = useState<string>('');
-  const [vendorFormContact, setVendorFormContact] = useState<string>('');
-  const [vendorFormPhone, setVendorFormPhone] = useState<string>('');
-  const [vendorFormGst, setVendorFormGst] = useState<string>('');
-  const [vendorFormMaterials, setVendorFormMaterials] = useState<FinalisedVendorMaterial[]>([
-    { id: 'vm_init_1', materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
+  // Shared Finalised Customer & Vendor Catalog Modal State (Higher Authority Only)
+  const [showPartyCatalogModal, setShowPartyCatalogModal] = useState<boolean>(false);
+  const [partyCatalogKind, setPartyCatalogKind] = useState<FinalisedPartyKind>('VENDOR');
+  const [editingPartyCatalogId, setEditingPartyCatalogId] = useState<string | null>(null);
+  const [partyFormName, setPartyFormName] = useState<string>('');
+  const [partyFormContact, setPartyFormContact] = useState<string>('');
+  const [partyFormPhone, setPartyFormPhone] = useState<string>('');
+  const [partyFormGst, setPartyFormGst] = useState<string>('');
+  const [partyFormMaterials, setPartyFormMaterials] = useState<FinalisedVendorMaterial[]>([
+    { id: 'pm_init_1', materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
   ]);
-  const [vendorFormError, setVendorFormError] = useState<string | null>(null);
+  const [partyFormError, setPartyFormError] = useState<string | null>(null);
 
-  const openNewVendorModal = () => {
-    setEditingVendorId(null);
-    setVendorFormName('');
-    setVendorFormContact('');
-    setVendorFormPhone('');
-    setVendorFormGst('');
-    setVendorFormMaterials([
-      { id: `vm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
+  const openNewPartyCatalogModal = (kind: FinalisedPartyKind) => {
+    if (!isHigherAuthority) return;
+    setPartyCatalogKind(kind);
+    setEditingPartyCatalogId(null);
+    setPartyFormName('');
+    setPartyFormContact('');
+    setPartyFormPhone('');
+    setPartyFormGst('');
+    setPartyFormMaterials([
+      kind === 'CUSTOMER'
+        ? { id: `cm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
+        : { id: `vm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
     ]);
-    setVendorFormError(null);
-    setShowVendorModal(true);
+    setPartyFormError(null);
+    setShowPartyCatalogModal(true);
   };
 
-  const openEditVendorModal = (vendor: FinalisedVendor) => {
-    setEditingVendorId(vendor.id);
-    setVendorFormName(vendor.vendorName);
-    setVendorFormContact(vendor.contactPerson || '');
-    setVendorFormPhone(vendor.phone || '');
-    setVendorFormGst(vendor.gstNo || '');
-    setVendorFormMaterials(
-      vendor.materials.length > 0
-        ? vendor.materials.map(m => ({ ...m }))
-        : [{ id: `vm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }]
+  const openEditPartyCatalogModal = (
+    kind: FinalisedPartyKind,
+    entry: {
+      id: string;
+      name: string;
+      contactPerson?: string;
+      phone?: string;
+      gstNo?: string;
+      materials: FinalisedVendorMaterial[];
+    }
+  ) => {
+    if (!isHigherAuthority) return;
+    setPartyCatalogKind(kind);
+    setEditingPartyCatalogId(entry.id);
+    setPartyFormName(entry.name);
+    setPartyFormContact(entry.contactPerson || '');
+    setPartyFormPhone(entry.phone || '');
+    setPartyFormGst(entry.gstNo || '');
+    setPartyFormMaterials(
+      entry.materials.length > 0
+        ? entry.materials.map(m => ({ ...m }))
+        : [
+            kind === 'CUSTOMER'
+              ? { id: `cm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
+              : { id: `vm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
+          ]
     );
-    setVendorFormError(null);
-    setShowVendorModal(true);
+    setPartyFormError(null);
+    setShowPartyCatalogModal(true);
   };
 
-  const handleSaveVendorCatalog = (e: React.FormEvent) => {
+  const handleSavePartyCatalog = (e: React.FormEvent) => {
     e.preventDefault();
-    setVendorFormError(null);
-    if (!vendorFormName.trim()) {
-      setVendorFormError('Vendor Name bharna zaroori hai.');
+    if (!isHigherAuthority) {
+      setPartyFormError('Sirf Plant Head / Director / Super Admin hi catalog modify kar sakte hain.');
       return;
     }
-    const validMats = vendorFormMaterials.filter(m => m.materialName.trim());
+    setPartyFormError(null);
+    const label = partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer';
+    if (!partyFormName.trim()) {
+      setPartyFormError(`${label} Name bharna zaroori hai.`);
+      return;
+    }
+    const validMats = partyFormMaterials.filter(m => m.materialName.trim());
     if (validMats.length === 0) {
-      setVendorFormError('Kam se kam 1 approved material add karein.');
+      setPartyFormError('Kam se kam 1 approved material add karein.');
       return;
     }
 
-    if (editingVendorId) {
-      updateFinalisedVendor(editingVendorId, {
-        vendorName: vendorFormName.trim(),
-        contactPerson: vendorFormContact.trim() || undefined,
-        phone: vendorFormPhone.trim() || undefined,
-        gstNo: vendorFormGst.trim() || undefined,
-        materials: validMats
-      });
-      setSubmittedToast(`✓ Vendor "${vendorFormName.trim()}" aur ${validMats.length} materials update ho gaye!`);
+    const commonMeta = {
+      contactPerson: partyFormContact.trim() || undefined,
+      phone: partyFormPhone.trim() || undefined,
+      gstNo: partyFormGst.trim() || undefined,
+      materials: validMats
+    };
+
+    if (editingPartyCatalogId) {
+      if (partyCatalogKind === 'VENDOR') {
+        updateFinalisedVendor(editingPartyCatalogId, { vendorName: partyFormName.trim(), ...commonMeta });
+      } else {
+        updateFinalisedCustomer(editingPartyCatalogId, { customerName: partyFormName.trim(), ...commonMeta });
+      }
+      setSubmittedToast(`✓ Finalised ${label} "${partyFormName.trim()}" aur ${validMats.length} materials update ho gaye!`);
     } else {
-      const res = addFinalisedVendor({
-        vendorName: vendorFormName.trim(),
-        contactPerson: vendorFormContact.trim() || undefined,
-        phone: vendorFormPhone.trim() || undefined,
-        gstNo: vendorFormGst.trim() || undefined,
-        plant: activePlant && String(activePlant) !== 'ALL' ? (activePlant as PlantLocation) : 'ALL',
-        materials: validMats
-      });
-      if (!res.success) {
-        setVendorFormError(res.error || 'Vendor save nahi ho saka.');
-        return;
+      const plantScope = activePlant && String(activePlant) !== 'ALL' ? (activePlant as PlantLocation) : 'ALL';
+      const savedName = partyFormName.trim();
+      if (partyCatalogKind === 'VENDOR') {
+        const res = addFinalisedVendor({ vendorName: savedName, plant: plantScope, ...commonMeta });
+        if (!res.success || !res.vendor) {
+          setPartyFormError(res.error || 'Vendor save nahi ho saka.');
+          return;
+        }
+        if (showInwardModal && inwardHeader.materialCategory === 'Internal Company') {
+          setInwardHeader(prev => ({ ...prev, partyName: res.vendor!.vendorName }));
+        }
+      } else {
+        const res = addFinalisedCustomer({ customerName: savedName, plant: plantScope, ...commonMeta });
+        if (!res.success || !res.customer) {
+          setPartyFormError(res.error || 'Customer save nahi ho saka.');
+          return;
+        }
+        if (showInwardModal && inwardHeader.materialCategory === 'Party Material') {
+          setInwardHeader(prev => ({ ...prev, partyName: res.customer!.customerName }));
+        }
       }
-      if (showInwardModal && inwardHeader.materialCategory === 'Internal Company') {
-        setInwardHeader(prev => ({ ...prev, partyName: res.vendor!.vendorName }));
-      }
-      setSubmittedToast(`✓ Finalised Vendor "${res.vendor!.vendorName}" catalog save ho gaya!`);
+      setSubmittedToast(`✓ Finalised ${label} "${savedName}" catalog save ho gaya!`);
     }
-    setShowVendorModal(false);
+    setShowPartyCatalogModal(false);
   };
 
-  const matchedFinalisedVendor =
-    inwardHeader.materialCategory === 'Internal Company'
-      ? plantFinalisedVendors.find(
-          v => v.vendorName.trim().toLowerCase() === inwardHeader.partyName.trim().toLowerCase()
-        )
-      : undefined;
-
-  const matchedLearnedParty =
-    inwardHeader.materialCategory === 'Party Material'
-      ? learnedParties.find(
-          p => p.partyName.trim().toLowerCase() === inwardHeader.partyName.trim().toLowerCase()
-        )
-      : undefined;
+  const matchedInwardCatalogParty = findInwardPartyInCatalog(
+    inwardHeader.materialCategory,
+    inwardHeader.partyName
+  );
 
   const handleInwardSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -704,24 +660,35 @@ export const GatePassView: React.FC = () => {
       return;
     }
 
-    // For Vendor Material, validate Finalised Vendor, Vendor Catalog Material & Supplier Batch No
+    // Strict Catalog Verification for BOTH Customer & Vendor Inwards
+    if (!matchedInwardCatalogParty) {
+      setFormError(
+        inwardHeader.materialCategory === 'Internal Company'
+          ? 'Vendor Material ke liye Finalised Vendor list me se Vendor select karein.'
+          : 'Customer Material ke liye Finalised Customer list me se Customer select karein.'
+      );
+      return;
+    }
+    if (matchedInwardCatalogParty.materials.length === 0) {
+      setFormError(
+        `"${matchedInwardCatalogParty.partyName}" ke catalog me 0 approved materials hain. Higher Authority se add karwayein.`
+      );
+      return;
+    }
+    const unapprovedMat = inwardItems.find(
+      it =>
+        !matchedInwardCatalogParty.materials.some(
+          cm => cm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
+        )
+    );
+    if (unapprovedMat) {
+      setFormError(
+        `"${unapprovedMat.materialName || 'Empty item'}" sirf "${matchedInwardCatalogParty.partyName}" ke approved catalog me se select karein.`
+      );
+      return;
+    }
+
     if (inwardHeader.materialCategory === 'Internal Company') {
-      if (!matchedFinalisedVendor) {
-        setFormError('Vendor Material ke liye Finalised Vendor list me se Vendor select karein.');
-        return;
-      }
-      if (matchedFinalisedVendor.materials.length > 0) {
-        const unapprovedMat = inwardItems.find(
-          it =>
-            !matchedFinalisedVendor.materials.some(
-              vm => vm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
-            )
-        );
-        if (unapprovedMat) {
-          setFormError(`"${unapprovedMat.materialName || 'Empty item'}" vendor "${matchedFinalisedVendor.vendorName}" ke approved catalog me se select karein.`);
-          return;
-        }
-      }
       const missingBatch = inwardItems.find(i => !i.batchNo?.trim());
       if (missingBatch) {
         setFormError('Vendor Material ke liye sabhi rows me Batch / Lot No bharna zaroori hai!');
@@ -918,9 +885,9 @@ export const GatePassView: React.FC = () => {
     () =>
       collectUniqueParties([
         ...plantFinalisedVendors.map(v => v.vendorName),
-        ...learnedParties.map(p => p.partyName)
+        ...plantFinalisedCustomers.map(c => c.customerName)
       ]),
-    [plantFinalisedVendors, learnedParties]
+    [plantFinalisedVendors, plantFinalisedCustomers]
   );
 
   const matchesInwardFilters = (item: MaterialInwardRecord, f: ListFilterState, rawQ: string) => {
@@ -980,37 +947,23 @@ export const GatePassView: React.FC = () => {
     );
   };
 
-  const matchesVendorFilters = (v: FinalisedVendor, f: ListFilterState, rawQ: string) => {
-    if (f.category === 'LEARNED') return false;
-    if (f.party !== 'ALL' && v.vendorName.trim() !== f.party) return false;
-    if (!matchesDateRange(v.updatedAt, f.fromDate, f.toDate)) return false;
-
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      v.vendorName.toLowerCase().includes(q) ||
-      v.materials.some(
-        m =>
-          m.materialName.toLowerCase().includes(q) ||
-          (m.itemCode && m.itemCode.toLowerCase().includes(q))
-      )
-    );
-  };
-
-  const matchesLearnedPartyFilters = (
-    p: (typeof learnedParties)[number],
+  const matchesCatalogPartyFilters = (
+    name: string,
+    materials: FinalisedVendorMaterial[],
+    updatedAt: string | undefined,
+    excludeCategory: 'FINALISED' | 'LEARNED',
     f: ListFilterState,
     rawQ: string
   ) => {
-    if (f.category === 'FINALISED') return false;
-    if (f.party !== 'ALL' && p.partyName.trim() !== f.party) return false;
-    if (!matchesDateRange(p.lastInwardDate, f.fromDate, f.toDate)) return false;
+    if (f.category === excludeCategory) return false;
+    if (f.party !== 'ALL' && name.trim() !== f.party) return false;
+    if (!matchesDateRange(updatedAt, f.fromDate, f.toDate)) return false;
 
     const q = rawQ.trim().toLowerCase();
     if (!q) return true;
     return (
-      p.partyName.toLowerCase().includes(q) ||
-      p.materials.some(
+      name.toLowerCase().includes(q) ||
+      materials.some(
         m =>
           m.materialName.toLowerCase().includes(q) ||
           (m.itemCode && m.itemCode.toLowerCase().includes(q))
@@ -1034,13 +987,19 @@ export const GatePassView: React.FC = () => {
   );
 
   const filteredFinalisedVendors = React.useMemo(
-    () => plantFinalisedVendors.filter(v => matchesVendorFilters(v, filtersByTab.MASTER_DIRECTORY, searchQuery)),
+    () =>
+      plantFinalisedVendors.filter(v =>
+        matchesCatalogPartyFilters(v.vendorName, v.materials, v.updatedAt, 'LEARNED', filtersByTab.MASTER_DIRECTORY, searchQuery)
+      ),
     [plantFinalisedVendors, filtersByTab.MASTER_DIRECTORY, searchQuery]
   );
 
-  const filteredLearnedParties = React.useMemo(
-    () => learnedParties.filter(p => matchesLearnedPartyFilters(p, filtersByTab.MASTER_DIRECTORY, searchQuery)),
-    [learnedParties, filtersByTab.MASTER_DIRECTORY, searchQuery]
+  const filteredFinalisedCustomers = React.useMemo(
+    () =>
+      plantFinalisedCustomers.filter(c =>
+        matchesCatalogPartyFilters(c.customerName, c.materials, c.updatedAt, 'FINALISED', filtersByTab.MASTER_DIRECTORY, searchQuery)
+      ),
+    [plantFinalisedCustomers, filtersByTab.MASTER_DIRECTORY, searchQuery]
   );
 
   const getDraftMatchCount = (draft: ListFilterState): number => {
@@ -1054,8 +1013,12 @@ export const GatePassView: React.FC = () => {
       return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
     }
     return (
-      plantFinalisedVendors.filter(v => matchesVendorFilters(v, draft, searchQuery)).length +
-      learnedParties.filter(p => matchesLearnedPartyFilters(p, draft, searchQuery)).length
+      plantFinalisedVendors.filter(v =>
+        matchesCatalogPartyFilters(v.vendorName, v.materials, v.updatedAt, 'LEARNED', draft, searchQuery)
+      ).length +
+      plantFinalisedCustomers.filter(c =>
+        matchesCatalogPartyFilters(c.customerName, c.materials, c.updatedAt, 'FINALISED', draft, searchQuery)
+      ).length
     );
   };
 
@@ -1225,11 +1188,11 @@ export const GatePassView: React.FC = () => {
           }`}
         >
           <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Vendors</span>
+          <span>Vendors &amp; Customers</span>
           <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
             activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
-            {plantFinalisedVendors.length + learnedParties.length}
+            {plantFinalisedVendors.length + plantFinalisedCustomers.length}
           </span>
         </button>
         )}
@@ -1255,11 +1218,11 @@ export const GatePassView: React.FC = () => {
                   : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
               {activeTab === 'MASTER_DIRECTORY' &&
                 (() => {
-                  const totalDir = plantFinalisedVendors.length + learnedParties.length;
-                  const visibleDir = filteredFinalisedVendors.length + filteredLearnedParties.length;
+                  const totalDir = plantFinalisedVendors.length + plantFinalisedCustomers.length;
+                  const visibleDir = filteredFinalisedVendors.length + filteredFinalisedCustomers.length;
                   return visibleDir === totalDir
-                    ? `${totalDir} Vendors & Parties`
-                    : `${visibleDir} of ${totalDir} Vendors & Parties`;
+                    ? `${totalDir} Approved Parties`
+                    : `${visibleDir} of ${totalDir} Approved Parties`;
                 })()}
             </span>
           </div>
@@ -2124,220 +2087,186 @@ export const GatePassView: React.FC = () => {
       )}
 
       {/* -------------------------------------------------------------------------- */}
-      {/* TAB 4: FINALISED VENDORS & AUTO-LEARNED PARTY DIRECTORY                    */}
+      {/* TAB 4: HIGHER-AUTHORITY FINALISED VENDORS & CUSTOMERS MASTER DIRECTORY     */}
       {/* -------------------------------------------------------------------------- */}
       {activeTab === 'MASTER_DIRECTORY' && (
         <div className="p-3 sm:p-4 space-y-5">
-          {/* Card 1: Finalised Company Vendors & Approved Materials */}
-          {filtersByTab.MASTER_DIRECTORY.category !== 'LEARNED' && (
-          <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                    Vendor Material Master
-                  </span>
-                  <span className="text-xs font-mono text-[#777b86]">
-                    {plantFinalisedVendors.length} Finalised Vendor{plantFinalisedVendors.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-                <h2 className="text-lg font-serif font-normal text-[#17191c] mt-1">
-                  Finalised Vendors &amp; Approved Material Catalog
-                </h2>
-                <p className="text-xs text-[#777b86]">
-                  Save approved vendors and exact material names once. During Vendor Gate Inward, materials are picked strictly from this list — zero spelling duplicates.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={openNewVendorModal}
-                className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                <span>+ Add Finalised Vendor</span>
-              </button>
+          {!isHigherAuthority && (
+            <div className="p-3.5 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] flex items-center gap-2.5 text-xs text-[#8a6521]">
+              <Lock className="w-4 h-4 shrink-0 text-[#c09748]" />
+              <span>
+                <strong>Read-Only Master Directory:</strong> Adding, editing, or deleting Customers, Vendors, or their approved materials requires{' '}
+                <strong>Higher Authority (Plant Head / Director / Super Admin)</strong> approval.
+              </span>
             </div>
+          )}
 
-            {filteredFinalisedVendors.length === 0 ? (
-              <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
-                <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
-                <p className="font-serif text-base text-[#17191c]">
-                  {plantFinalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found'}
-                </p>
-                {plantFinalisedVendors.length === 0 ? (
-                  <p className="text-xs text-[#777b86]">
-                    Click <strong>&quot;+ Add Finalised Vendor&quot;</strong> to register paint/chemical vendors and their exact approved material catalog.
-                  </p>
+          {[
+            {
+              kind: 'CUSTOMER' as const,
+              visible: filtersByTab.MASTER_DIRECTORY.category !== 'FINALISED',
+              badgeLabel: 'Customer Material Master',
+              countLabel: `${plantFinalisedCustomers.length} Finalised Customer${plantFinalisedCustomers.length === 1 ? '' : 's'}`,
+              title: 'Finalised Customers & Approved Part / Substrate Catalog',
+              subtitle:
+                'Approved customers and exact substrate part descriptions registered by Higher Authority. Customer Gate Inwards pick strictly from this list.',
+              addLabel: '+ Add Finalised Customer',
+              emptyTitle: plantFinalisedCustomers.length === 0 ? 'No Finalised Customers Registered Yet' : 'No Matching Customers Found',
+              emptyHint:
+                plantFinalisedCustomers.length === 0
+                  ? isHigherAuthority
+                    ? 'Click "+ Add Finalised Customer" to register approved customers and their substrate catalog.'
+                    : 'Contact Plant Head / Director / Super Admin to register Finalised Customers for this plant.'
+                  : '',
+              totalCount: plantFinalisedCustomers.length,
+              items: filteredFinalisedCustomers.map(c => ({
+                id: c.id,
+                name: c.customerName,
+                plant: c.plant,
+                contactPerson: c.contactPerson,
+                phone: c.phone,
+                gstNo: c.gstNo,
+                materials: c.materials
+              }))
+            },
+            {
+              kind: 'VENDOR' as const,
+              visible: filtersByTab.MASTER_DIRECTORY.category !== 'LEARNED',
+              badgeLabel: 'Vendor Material Master',
+              countLabel: `${plantFinalisedVendors.length} Finalised Vendor${plantFinalisedVendors.length === 1 ? '' : 's'}`,
+              title: 'Finalised Vendors & Approved Material Catalog',
+              subtitle:
+                'Approved paint/chemical vendors and exact material names registered by Higher Authority. Vendor Gate Inwards pick strictly from this list.',
+              addLabel: '+ Add Finalised Vendor',
+              emptyTitle: plantFinalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found',
+              emptyHint:
+                plantFinalisedVendors.length === 0
+                  ? isHigherAuthority
+                    ? 'Click "+ Add Finalised Vendor" to register paint/chemical vendors and their exact approved material catalog.'
+                    : 'Contact Plant Head / Director / Super Admin to register Finalised Vendors for this plant.'
+                  : '',
+              totalCount: plantFinalisedVendors.length,
+              items: filteredFinalisedVendors.map(v => ({
+                id: v.id,
+                name: v.vendorName,
+                plant: v.plant,
+                contactPerson: v.contactPerson,
+                phone: v.phone,
+                gstNo: v.gstNo,
+                materials: v.materials
+              }))
+            }
+          ]
+            .filter(sec => sec.visible)
+            .map(sec => (
+              <div key={sec.kind} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
+                        {sec.badgeLabel}
+                      </span>
+                      <span className="text-xs font-mono text-[#777b86]">{sec.countLabel}</span>
+                    </div>
+                    <h2 className="text-lg font-serif font-normal text-[#17191c] mt-1">{sec.title}</h2>
+                    <p className="text-xs text-[#777b86]">{sec.subtitle}</p>
+                  </div>
+
+                  {isHigherAuthority && (
+                    <button
+                      type="button"
+                      onClick={() => openNewPartyCatalogModal(sec.kind)}
+                      className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                      <span>{sec.addLabel}</span>
+                    </button>
+                  )}
+                </div>
+
+                {sec.items.length === 0 ? (
+                  <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
+                    <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
+                    <p className="font-serif text-base text-[#17191c]">{sec.emptyTitle}</p>
+                    {sec.totalCount === 0 ? (
+                      <p className="text-xs text-[#777b86]">{sec.emptyHint}</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={clearCurrentSearchAndFilters}
+                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                      >
+                        Clear Search &amp; Filters
+                      </button>
+                    )}
+                  </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={clearCurrentSearchAndFilters}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Clear Search &amp; Filters
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredFinalisedVendors.map(vendor => (
-                  <div key={vendor.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 hover:border-[#c09748] transition">
-                    <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <div className="font-serif text-base text-[#17191c]">{vendor.vendorName}</div>
-                          {vendor.plant && vendor.plant !== 'ALL' && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
-                              {vendor.plant}
-                            </span>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {sec.items.map(entry => (
+                      <div key={entry.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 hover:border-[#c09748] transition">
+                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#ececec]">
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <div className="font-serif text-base text-[#17191c]">{entry.name}</div>
+                              {entry.plant && entry.plant !== 'ALL' && (
+                                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
+                                  {entry.plant}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-mono text-[#777b86] flex flex-wrap gap-2 mt-0.5">
+                              <span>{entry.materials.length} Approved Material{entry.materials.length === 1 ? '' : 's'}</span>
+                              {entry.contactPerson && <span>• {entry.contactPerson}</span>}
+                              {entry.phone && <span>• {entry.phone}</span>}
+                              {entry.gstNo && <span>• GST: {entry.gstNo}</span>}
+                            </div>
+                          </div>
+                          {isHigherAuthority && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openEditPartyCatalogModal(sec.kind, entry)}
+                                className="px-3 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Edit className="w-3 h-3 text-[#c09748]" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const kindName = sec.kind === 'VENDOR' ? 'Vendor' : 'Customer';
+                                  if (window.confirm(`Delete Finalised ${kindName} "${entry.name}"?`)) {
+                                    if (sec.kind === 'VENDOR') deleteFinalisedVendor(entry.id);
+                                    else deleteFinalisedCustomer(entry.id);
+                                  }
+                                }}
+                                className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
+                                title={`Delete ${sec.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           )}
                         </div>
-                        <div className="text-[11px] font-mono text-[#777b86] flex flex-wrap gap-2 mt-0.5">
-                          <span>{vendor.materials.length} Approved Material{vendor.materials.length === 1 ? '' : 's'}</span>
-                          {vendor.contactPerson && <span>• {vendor.contactPerson}</span>}
-                          {vendor.phone && <span>• {vendor.phone}</span>}
-                          {vendor.gstNo && <span>• GST: {vendor.gstNo}</span>}
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {entry.materials.map((mat, mIdx) => (
+                            <span
+                              key={mat.id || `${mat.materialName}-${mIdx}`}
+                              className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
+                            >
+                              <span className="font-semibold break-words">{mat.materialName}</span>
+                              {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
+                              <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
+                            </span>
+                          ))}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditVendorModal(vendor)}
-                          className="px-3 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                        >
-                          <Edit className="w-3 h-3 text-[#c09748]" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`Delete Finalised Vendor "${vendor.vendorName}"?`)) {
-                              deleteFinalisedVendor(vendor.id);
-                            }
-                          }}
-                          className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
-                          title="Delete Vendor"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {vendor.materials.map(mat => (
-                        <span
-                          key={mat.id}
-                          className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
-                        >
-                          <span className="font-semibold break-words">{mat.materialName}</span>
-                          {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
-                          <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
-                        </span>
-                      ))}
-                    </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* Card 2: Auto-Learned Customer & Material Memory (Customer Inwards) */}
-          {filtersByTab.MASTER_DIRECTORY.category !== 'FINALISED' && (
-          <div className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#ececec]">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                    Auto-Saved From Customer Inwards
-                  </span>
-                  <span className="text-xs font-mono text-[#777b86]">
-                    {learnedParties.length} Saved Customer{learnedParties.length === 1 ? '' : 's'}
-                  </span>
-                </div>
-                <h2 className="text-lg font-serif font-normal text-[#17191c] mt-1">
-                  Learned Customer &amp; Substrate Suggestions
-                </h2>
-                <p className="text-xs text-[#777b86]">
-                  Every new Customer Inward automatically saves the Customer Name and its Material Descriptions here so typing 1–2 letters next time auto-suggests exact names.
-                </p>
-              </div>
-            </div>
-
-            {filteredLearnedParties.length === 0 ? (
-              <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] text-xs text-[#777b86] space-y-2">
-                <div>
-                  {learnedParties.length === 0
-                    ? 'Customer Inwards submit hone ke baad unke Customer Names aur Materials yahan automatically save ho jayenge.'
-                    : 'Active search/filters se koi learned customer match nahi hua.'}
-                </div>
-                {learnedParties.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearCurrentSearchAndFilters}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Clear Search &amp; Filters
-                  </button>
                 )}
               </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredLearnedParties.map(party => (
-                    <div key={party.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
-                      <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#ececec]">
-                        <div>
-                          <div className="font-semibold text-sm text-[#17191c]">{party.partyName}</div>
-                          <div className="text-[11px] font-mono text-[#777b86]">
-                            {party.materials.length} Saved Material{party.materials.length === 1 ? '' : 's'}
-                            {party.lastInwardDate ? ` • Last Inward: ${party.lastInwardDate}` : ''}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm(`Remove saved suggestions for "${party.partyName}"?`)) {
-                              deleteLearnedParty(party.id);
-                            }
-                          }}
-                          className="p-1.5 rounded-full text-[#777b86] hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
-                          title="Remove Saved Party"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1.5">
-                        {party.materials.map((mat, mIdx) => (
-                          <span
-                            key={`${mat.materialName}-${mIdx}`}
-                            className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#ececec] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5"
-                          >
-                            <span className="font-medium break-words">{mat.materialName}</span>
-                            {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
-                            <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateLearnedParty(party.id, {
-                                  materials: party.materials.filter((_, idx) => idx !== mIdx)
-                                })
-                              }
-                              className="text-[#979799] hover:text-rose-600 cursor-pointer ml-0.5"
-                              title="Remove this saved material"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-          </div>
-          )}
+            ))}
         </div>
       )}
       </div>
@@ -2647,7 +2576,12 @@ export const GatePassView: React.FC = () => {
                                 onClick={() =>
                                   setEditInwardDraft(prev => {
                                     if (!prev || prev.materialCategory === opt.value) return prev;
-                                    return { ...prev, materialCategory: opt.value, partyName: '' };
+                                    return {
+                                      ...prev,
+                                      materialCategory: opt.value,
+                                      partyName: '',
+                                      items: prev.items.map(it => ({ ...it, materialName: '', itemCode: '' }))
+                                    };
                                   })
                                 }
                                 className={`rounded-full text-[11px] font-semibold transition cursor-pointer ${
@@ -2665,34 +2599,55 @@ export const GatePassView: React.FC = () => {
                         <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
                           {editInwardDraft.materialCategory === 'Internal Company' ? 'Vendor Name *' : 'Customer Name *'}
                         </label>
-                        <SmartSuggestInput
-                          key={`edit-inward-party-${editInwardDraft.materialCategory}`}
-                          value={editInwardDraft.partyName}
-                          onChange={val =>
-                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: val } : null))
+                        <CenteredSelectModal
+                          searchable
+                          title={
+                            editInwardDraft.materialCategory === 'Internal Company'
+                              ? 'Select Approved Vendor'
+                              : 'Select Approved Customer'
                           }
-                          onSelectOption={opt =>
-                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: opt.label } : null))
+                          value={editInwardDraft.partyName}
+                          onChange={selectedName =>
+                            setEditInwardDraft(prev => {
+                              if (!prev) return null;
+                              const nextCatalog = findInwardPartyInCatalog(prev.materialCategory, selectedName);
+                              const firstMat = nextCatalog?.materials[0];
+                              return {
+                                ...prev,
+                                partyName: selectedName,
+                                items: prev.items.map((it, idx) =>
+                                  idx === 0 && firstMat
+                                    ? {
+                                        ...it,
+                                        materialName: firstMat.materialName,
+                                        itemCode: firstMat.itemCode || '',
+                                        materialType: firstMat.materialType,
+                                        unit: firstMat.defaultUnit
+                                      }
+                                    : { ...it, materialName: '', itemCode: '' }
+                                )
+                              };
+                            })
                           }
                           options={
                             editInwardDraft.materialCategory === 'Internal Company'
                               ? plantFinalisedVendors.map(v => ({
-                                  value: v.id,
+                                  value: v.vendorName,
                                   label: v.vendorName,
-                                  badge: v.plant && v.plant !== 'ALL' ? v.plant : undefined
+                                  badge: `${v.materials.length} Items`
                                 }))
-                              : learnedParties.map(p => ({
-                                  value: p.id,
-                                  label: p.partyName,
-                                  badge: `${p.materials.length} Parts`
+                              : plantFinalisedCustomers.map(c => ({
+                                  value: c.customerName,
+                                  label: c.customerName,
+                                  badge: `${c.materials.length} Parts`
                                 }))
                           }
                           placeholder={
                             editInwardDraft.materialCategory === 'Internal Company'
                               ? 'Select approved vendor...'
-                              : 'Type or select Customer Name...'
+                              : 'Select approved customer...'
                           }
-                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                          className="h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-semibold text-[#17191c]"
                         />
                       </div>
 
@@ -2818,51 +2773,70 @@ export const GatePassView: React.FC = () => {
                       </div>
 
                       <div className="space-y-2 p-1">
-                        {editInwardDraft.items.map((item, idx) => (
-                          <div
-                            key={item.id || idx}
-                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-[14px] border border-[#ececec]"
-                          >
-                            <div className="sm:col-span-4">
-                              <input
-                                type="text"
-                                value={item.materialName}
-                                onChange={e =>
-                                  setEditInwardDraft(prev =>
-                                    prev
-                                      ? {
-                                          ...prev,
-                                          items: prev.items.map((it, i) =>
-                                            i === idx ? { ...it, materialName: e.target.value } : it
-                                          )
-                                        }
-                                      : null
-                                  )
-                                }
-                                placeholder="Material / Part Name *"
-                                className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <input
-                                type="text"
-                                value={item.itemCode || ''}
-                                onChange={e =>
-                                  setEditInwardDraft(prev =>
-                                    prev
-                                      ? {
-                                          ...prev,
-                                          items: prev.items.map((it, i) =>
-                                            i === idx ? { ...it, itemCode: e.target.value } : it
-                                          )
-                                        }
-                                      : null
-                                  )
-                                }
-                                placeholder="Part Code"
-                                className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                              />
-                            </div>
+                        {(() => {
+                          const editCatalogParty = findInwardPartyInCatalog(
+                            editInwardDraft.materialCategory,
+                            editInwardDraft.partyName
+                          );
+                          const editCatalogMaterials = editCatalogParty?.materials || [];
+                          return editInwardDraft.items.map((item, idx) => (
+                            <div
+                              key={item.id || idx}
+                              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-[14px] border border-[#ececec]"
+                            >
+                              <div className="sm:col-span-4">
+                                {editCatalogMaterials.length > 0 ? (
+                                  <CenteredSelectModal
+                                    searchable
+                                    title={`Select Approved Material (${editCatalogParty?.partyName})`}
+                                    value={item.materialName}
+                                    onChange={selectedName => {
+                                      const mat = editCatalogMaterials.find(m => m.materialName === selectedName);
+                                      if (!mat) return;
+                                      setEditInwardDraft(prev =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              items: prev.items.map((it, i) =>
+                                                i === idx
+                                                  ? {
+                                                      ...it,
+                                                      materialName: mat.materialName,
+                                                      itemCode: mat.itemCode || '',
+                                                      materialType: mat.materialType,
+                                                      unit: mat.defaultUnit
+                                                    }
+                                                  : it
+                                              )
+                                            }
+                                          : null
+                                      );
+                                    }}
+                                    options={editCatalogMaterials.map(m => ({
+                                      value: m.materialName,
+                                      label: m.materialName,
+                                      description: m.itemCode ? `Code: ${m.itemCode}` : undefined,
+                                      badge: m.defaultUnit
+                                    }))}
+                                    placeholder="Select Material *"
+                                    className="h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c]"
+                                  />
+                                ) : (
+                                  <div className="h-8.5 px-2.5 rounded-[10px] bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex items-center gap-1">
+                                    <Lock className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">Select party with approved materials</span>
+                                  </div>
+                                )}
+                              </div>
+                              <div className="sm:col-span-2">
+                                <input
+                                  type="text"
+                                  readOnly
+                                  value={item.itemCode || ''}
+                                  placeholder="Catalog Code"
+                                  className="w-full h-8.5 px-2.5 bg-[#f2f2f3] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#777b86] cursor-default"
+                                />
+                              </div>
                             <div className="sm:col-span-2">
                               <input
                                 type="number"
@@ -2941,7 +2915,8 @@ export const GatePassView: React.FC = () => {
                               </button>
                             </div>
                           </div>
-                        ))}
+                        ));
+                        })()}
                       </div>
                     </div>
 
@@ -2968,6 +2943,30 @@ export const GatePassView: React.FC = () => {
                               setEditInwardFeedback({
                                 ok: false,
                                 msg: 'Customer/Vendor Name, Challan No, and Vehicle No are required.'
+                              });
+                              return;
+                            }
+                            const editCatalog = findInwardPartyInCatalog(
+                              editInwardDraft.materialCategory,
+                              editInwardDraft.partyName
+                            );
+                            if (!editCatalog || editCatalog.materials.length === 0) {
+                              setEditInwardFeedback({
+                                ok: false,
+                                msg: 'Select a valid approved Customer/Vendor with at least 1 approved material in Master Directory.'
+                              });
+                              return;
+                            }
+                            const invalidEditMat = editInwardDraft.items.find(
+                              it =>
+                                !editCatalog.materials.some(
+                                  cm => cm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
+                                )
+                            );
+                            if (invalidEditMat) {
+                              setEditInwardFeedback({
+                                ok: false,
+                                msg: `Material "${invalidEditMat.materialName || 'Empty'}" must be selected from ${editCatalog.partyName}'s approved catalog.`
                               });
                               return;
                             }
@@ -3253,110 +3252,137 @@ export const GatePassView: React.FC = () => {
 
                     {/* Clean 2-Column Field Grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Customer / Vendor Name (Full Width) */}
+                      {/* Customer / Vendor Name (Strict Higher-Authority Approved Catalog Select) */}
                       <div className="sm:col-span-2 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-[11px] font-semibold text-[#17191c]">
                             {inwardHeader.materialCategory === 'Internal Company'
-                              ? 'Vendor Name'
-                              : 'Customer Name'}{' '}
+                              ? 'Approved Vendor Name'
+                              : 'Approved Customer Name'}{' '}
                             <span className="text-rose-500">*</span>
                           </label>
-                          {inwardHeader.materialCategory === 'Internal Company' && (
+                          {isHigherAuthority && (
                             <button
                               type="button"
-                              onClick={openNewVendorModal}
+                              onClick={() =>
+                                openNewPartyCatalogModal(
+                                  inwardHeader.materialCategory === 'Internal Company' ? 'VENDOR' : 'CUSTOMER'
+                                )
+                              }
                               className="text-[11px] font-bold text-[#8a6521] hover:underline cursor-pointer"
                             >
-                              + Add Vendor
+                              {inwardHeader.materialCategory === 'Internal Company' ? '+ Add Vendor' : '+ Add Customer'}
                             </button>
                           )}
                         </div>
 
                         {inwardHeader.materialCategory === 'Internal Company' ? (
                           <>
-                            <SmartSuggestInput
-                              key="inward-vendor-party"
-                              required
-                              focusTrigger={categorySwitchTrigger}
+                            <CenteredSelectModal
+                              searchable
+                              title="Select Approved Vendor"
                               value={inwardHeader.partyName}
-                              onChange={val => {
-                                setInwardHeader({ ...inwardHeader, partyName: val });
-                                if (formError) setFormError(null);
-                              }}
-                              onSelectOption={opt => {
-                                const vendor = plantFinalisedVendors.find(v => v.id === opt.value);
-                                setInwardHeader({ ...inwardHeader, partyName: vendor?.vendorName || opt.label });
+                              onChange={selectedVendorName => {
+                                const vendor = plantFinalisedVendors.find(v => v.vendorName === selectedVendorName);
+                                setInwardHeader(prev => ({ ...prev, partyName: vendor?.vendorName || selectedVendorName }));
                                 const firstMat = vendor?.materials[0];
-                                if (firstMat) {
-                                  setInwardItems([
-                                    {
-                                      id: `item_${Date.now()}`,
-                                      itemCode: firstMat.itemCode || '',
-                                      materialName: firstMat.materialName,
-                                      materialType: firstMat.materialType,
-                                      quantity: 100,
-                                      unit: firstMat.defaultUnit,
-                                      batchNo: '',
-                                      expiryDate: '',
-                                      rawSubstrate: ''
-                                    }
-                                  ]);
-                                }
+                                setInwardItems([
+                                  {
+                                    id: `item_${Date.now()}`,
+                                    itemCode: firstMat?.itemCode || '',
+                                    materialName: firstMat?.materialName || '',
+                                    materialType: firstMat?.materialType || 'paint',
+                                    quantity: 100,
+                                    unit: firstMat?.defaultUnit || 'Litres',
+                                    batchNo: '',
+                                    expiryDate: '',
+                                    rawSubstrate: ''
+                                  }
+                                ]);
                                 if (formError) setFormError(null);
                               }}
                               options={plantFinalisedVendors.map(v => ({
-                                value: v.id,
+                                value: v.vendorName,
                                 label: v.vendorName,
-                                sublabel: v.materials.map(m => m.materialName).slice(0, 3).join(', '),
+                                description: v.materials.map(m => m.materialName).slice(0, 3).join(', ') || 'No materials approved yet',
                                 badge: `${v.materials.length} Items`
                               }))}
-                              placeholder="Select approved vendor..."
-                              emptyHint="Koi matching Finalised Vendor nahi mila. '+ Add Vendor' se save karein."
-                              className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
+                              placeholder={
+                                plantFinalisedVendors.length > 0
+                                  ? 'Select approved vendor...'
+                                  : 'No approved vendors for this plant'
+                              }
+                              className="h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] font-semibold text-xs text-[#17191c]"
                             />
-                            {matchedFinalisedVendor ? (
-                              <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
-                                {matchedFinalisedVendor.materials.length > 0
-                                  ? `✓ ${matchedFinalisedVendor.materials.length} catalog materials ready`
-                                  : '✓ Vendor verified (enter materials in Step 2)'}
-                              </div>
-                            ) : inwardHeader.partyName.trim() ? (
-                              <div className="text-[10.5px] font-mono text-amber-700">
-                                Select an exact vendor from dropdown
+                            {matchedInwardCatalogParty ? (
+                              matchedInwardCatalogParty.materials.length > 0 ? (
+                                <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
+                                  ✓ {matchedInwardCatalogParty.materials.length} approved catalog material{matchedInwardCatalogParty.materials.length === 1 ? '' : 's'} ready
+                                </div>
+                              ) : (
+                                <div className="text-[10.5px] font-medium text-rose-700">
+                                  0 approved materials — contact Plant Head / Director / Super Admin before inwarding.
+                                </div>
+                              )
+                            ) : plantFinalisedVendors.length === 0 ? (
+                              <div className="text-[10.5px] text-rose-700 font-medium">
+                                Contact Higher Authority (Plant Head / Director / Super Admin) to register Finalised Vendors.
                               </div>
                             ) : null}
                           </>
                         ) : (
                           <>
-                            <SmartSuggestInput
-                              key="inward-customer-party"
-                              required
-                              focusTrigger={categorySwitchTrigger}
+                            <CenteredSelectModal
+                              searchable
+                              title="Select Approved Customer"
                               value={inwardHeader.partyName}
-                              onChange={val => {
-                                setInwardHeader({ ...inwardHeader, partyName: val });
+                              onChange={selectedCustomerName => {
+                                const cust = plantFinalisedCustomers.find(c => c.customerName === selectedCustomerName);
+                                setInwardHeader(prev => ({ ...prev, partyName: cust?.customerName || selectedCustomerName }));
+                                const firstMat = cust?.materials[0];
+                                setInwardItems([
+                                  {
+                                    id: `item_${Date.now()}`,
+                                    itemCode: firstMat?.itemCode || '',
+                                    materialName: firstMat?.materialName || '',
+                                    materialType: firstMat?.materialType || 'substrate',
+                                    quantity: 100,
+                                    unit: firstMat?.defaultUnit || 'Pcs',
+                                    batchNo: '',
+                                    expiryDate: '',
+                                    rawSubstrate: ''
+                                  }
+                                ]);
                                 if (formError) setFormError(null);
                               }}
-                              onSelectOption={opt => {
-                                setInwardHeader({ ...inwardHeader, partyName: opt.label });
-                                if (formError) setFormError(null);
-                              }}
-                              options={learnedParties.map(p => ({
-                                value: p.id,
-                                label: p.partyName,
-                                sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'Saved customer',
-                                badge: `${p.materials.length} Parts`
+                              options={plantFinalisedCustomers.map(c => ({
+                                value: c.customerName,
+                                label: c.customerName,
+                                description: c.materials.map(m => m.materialName).slice(0, 3).join(', ') || 'No materials approved yet',
+                                badge: `${c.materials.length} Parts`
                               }))}
-                              placeholder="Type or select Customer Name..."
-                              emptyHint="Koi saved customer nahi mila — naya Customer Name type karein."
-                              className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
+                              placeholder={
+                                plantFinalisedCustomers.length > 0
+                                  ? 'Select approved customer...'
+                                  : 'No approved customers for this plant'
+                              }
+                              className="h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] font-semibold text-xs text-[#17191c]"
                             />
-                            {matchedLearnedParty && (
-                              <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
-                                ✓ {matchedLearnedParty.materials.length} past material suggestions available
+                            {matchedInwardCatalogParty ? (
+                              matchedInwardCatalogParty.materials.length > 0 ? (
+                                <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
+                                  ✓ {matchedInwardCatalogParty.materials.length} approved catalog material{matchedInwardCatalogParty.materials.length === 1 ? '' : 's'} ready
+                                </div>
+                              ) : (
+                                <div className="text-[10.5px] font-medium text-rose-700">
+                                  0 approved materials — contact Plant Head / Director / Super Admin before inwarding.
+                                </div>
+                              )
+                            ) : plantFinalisedCustomers.length === 0 ? (
+                              <div className="text-[10.5px] text-rose-700 font-medium">
+                                Contact Higher Authority (Plant Head / Director / Super Admin) to register Finalised Customers.
                               </div>
-                            )}
+                            ) : null}
                           </>
                         )}
                       </div>
@@ -3511,52 +3537,58 @@ export const GatePassView: React.FC = () => {
                               )}
                             </div>
 
-                            {/* Col 1-5: Material Description */}
+                            {/* Col 1-5: Approved Material Description (Strict Catalog Select) */}
                             <div className="sm:col-span-5">
-                              <SmartSuggestInput
-                                required
-                                value={item.materialName}
-                                onChange={val => {
-                                  handleItemChange(item.id, 'materialName', val);
-                                  if (formError) setFormError(null);
-                                }}
-                                onSelectOption={opt => {
-                                  const matMatch = matchedLearnedParty?.materials.find(
-                                    m => m.materialName === opt.label
-                                  );
-                                  setInwardItems(prev =>
-                                    prev.map(row =>
-                                      row.id === item.id
-                                        ? {
-                                            ...row,
-                                            materialName: opt.label,
-                                            itemCode: matMatch?.itemCode || row.itemCode || '',
-                                            unit: matMatch?.defaultUnit || row.unit
-                                          }
-                                        : row
-                                    )
-                                  );
-                                  if (formError) setFormError(null);
-                                }}
-                                options={(matchedLearnedParty?.materials || []).map(m => ({
-                                  value: m.materialName,
-                                  label: m.materialName,
-                                  sublabel: m.itemCode ? `Code: ${m.itemCode}` : 'Saved item',
-                                  badge: m.defaultUnit
-                                }))}
-                                placeholder="Material Description *"
-                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
-                              />
+                              {matchedInwardCatalogParty && matchedInwardCatalogParty.materials.length > 0 ? (
+                                <CenteredSelectModal
+                                  searchable
+                                  title={`Select Material from ${matchedInwardCatalogParty.partyName}`}
+                                  value={item.materialName}
+                                  onChange={selectedName => {
+                                    const matMatch = matchedInwardCatalogParty.materials.find(
+                                      m => m.materialName === selectedName
+                                    );
+                                    if (!matMatch) return;
+                                    setInwardItems(prev =>
+                                      prev.map(row =>
+                                        row.id === item.id
+                                          ? {
+                                              ...row,
+                                              materialName: matMatch.materialName,
+                                              itemCode: matMatch.itemCode || '',
+                                              materialType: matMatch.materialType,
+                                              unit: matMatch.defaultUnit
+                                            }
+                                          : row
+                                      )
+                                    );
+                                    if (formError) setFormError(null);
+                                  }}
+                                  options={matchedInwardCatalogParty.materials.map(m => ({
+                                    value: m.materialName,
+                                    label: m.materialName,
+                                    description: m.itemCode ? `Code: ${m.itemCode}` : undefined,
+                                    badge: m.defaultUnit
+                                  }))}
+                                  placeholder="Choose Approved Customer Material *"
+                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                />
+                              ) : (
+                                <div className="h-10 px-3 rounded-[12px] bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex items-center gap-1.5">
+                                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Contact Higher Authority to approve materials</span>
+                                </div>
+                              )}
                             </div>
 
-                            {/* Col 6-8: Part Code */}
+                            {/* Col 6-8: Catalog Part Code (Read-Only) */}
                             <div className="sm:col-span-3">
                               <input
                                 type="text"
+                                readOnly
                                 value={item.itemCode || ''}
-                                onChange={e => handleItemChange(item.id, 'itemCode', e.target.value)}
-                                placeholder="Part Code (Optional)"
-                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
+                                placeholder="Catalog Code"
+                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-[#f2f2f3] font-mono text-xs text-[#777b86] cursor-default"
                               />
                             </div>
 
@@ -3626,12 +3658,13 @@ export const GatePassView: React.FC = () => {
                               )}
                             </div>
 
-                            {matchedFinalisedVendor && matchedFinalisedVendor.materials.length > 0 ? (
+                            {matchedInwardCatalogParty && matchedInwardCatalogParty.materials.length > 0 ? (
                               <CenteredSelectModal
-                                title={`Select Material from ${matchedFinalisedVendor.vendorName}`}
+                                searchable
+                                title={`Select Material from ${matchedInwardCatalogParty.partyName}`}
                                 value={item.materialName}
                                 onChange={selectedName => {
-                                  const vm = matchedFinalisedVendor.materials.find(m => m.materialName === selectedName);
+                                  const vm = matchedInwardCatalogParty.materials.find(m => m.materialName === selectedName);
                                   if (!vm) return;
                                   setInwardItems(prev =>
                                     prev.map(row =>
@@ -3648,43 +3681,19 @@ export const GatePassView: React.FC = () => {
                                   );
                                   if (formError) setFormError(null);
                                 }}
-                                options={matchedFinalisedVendor.materials.map(vm => ({
+                                options={matchedInwardCatalogParty.materials.map(vm => ({
                                   value: vm.materialName,
-                                  label: `${vm.materialName}${vm.itemCode ? ` [${vm.itemCode}]` : ''} • ${vm.defaultUnit}`
+                                  label: vm.materialName,
+                                  description: vm.itemCode ? `Code: ${vm.itemCode}` : undefined,
+                                  badge: vm.defaultUnit
                                 }))}
                                 placeholder="Choose Approved Vendor Material *"
                                 className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
                               />
                             ) : (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <CenteredSelectModal
-                                  title="Select Chemical Classification"
-                                  value={item.materialType || 'paint'}
-                                  onChange={val => {
-                                    const newType = val as StockMaterialType;
-                                    handleItemChange(item.id, 'materialType', newType);
-                                    if (['paint', 'thinner', 'hardener', 'primer', 'clear_coat', 'activator'].includes(newType) && item.unit === 'Pcs') {
-                                      handleItemChange(item.id, 'unit', 'Litres');
-                                    }
-                                  }}
-                                  options={MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate').map(opt => ({
-                                    value: opt.value,
-                                    label: opt.label
-                                  }))}
-                                  placeholder="Classification *"
-                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
-                                />
-                                <input
-                                  type="text"
-                                  required
-                                  value={item.materialName}
-                                  onChange={e => {
-                                    handleItemChange(item.id, 'materialName', e.target.value);
-                                    if (formError) setFormError(null);
-                                  }}
-                                  placeholder="Chemical / Shade Name *"
-                                  className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                                />
+                              <div className="h-10 px-3 rounded-[12px] bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
+                                <Lock className="w-3.5 h-3.5 shrink-0" />
+                                <span>No approved materials found for this vendor. Contact Higher Authority (Plant Head / Director / Super Admin).</span>
                               </div>
                             )}
 
@@ -4135,50 +4144,58 @@ export const GatePassView: React.FC = () => {
         }}
       />
 
-      {/* FINALISED VENDOR & APPROVED MATERIAL CATALOG MODAL */}
-      {showVendorModal && (
+      {/* SHARED FINALISED CUSTOMER & VENDOR CATALOG MODAL (Higher Authority Only) */}
+      {showPartyCatalogModal && isHigherAuthority && (
         <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto">
           <div className="bg-white rounded-[24px] max-w-3xl w-full p-4 sm:p-7 shadow-2xl border border-[#ececec] space-y-4 sm:space-y-5 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
                 <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                  Finalised Vendor Catalog
+                  {partyCatalogKind === 'VENDOR' ? 'Finalised Vendor Catalog' : 'Finalised Customer Catalog'}
                 </span>
                 <h3 className="font-serif font-normal text-xl text-[#17191c] mt-1">
-                  {editingVendorId ? 'Edit Finalised Vendor & Materials' : 'Register Finalised Vendor & Materials'}
+                  {editingPartyCatalogId
+                    ? `Edit Finalised ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'} & Materials`
+                    : `Register Finalised ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'} & Materials`}
                 </h3>
                 <p className="text-xs text-[#777b86]">
-                  Exact vendor names and approved paint/chemical items saved here appear as dropdown selections during Vendor Inward.
+                  {partyCatalogKind === 'VENDOR'
+                    ? 'Exact vendor names and approved paint/chemical items saved here appear strictly as selectable options during Vendor Inward.'
+                    : 'Exact customer names and approved substrate/part descriptions saved here appear strictly as selectable options during Customer Inward.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowVendorModal(false)}
+                onClick={() => setShowPartyCatalogModal(false)}
                 className="w-8 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] flex items-center justify-center cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {vendorFormError && (
+            {partyFormError && (
               <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{vendorFormError}</span>
+                <span>{partyFormError}</span>
               </div>
             )}
 
-            <form onSubmit={handleSaveVendorCatalog} className="space-y-4 text-xs">
+            <form onSubmit={handleSavePartyCatalog} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-[11px] font-bold text-[#17191c] font-mono uppercase">
-                    Vendor Company Name *
+                    {partyCatalogKind === 'VENDOR' ? 'Vendor Company Name *' : 'Customer Company Name *'}
                   </label>
                   <input
                     type="text"
                     required
-                    value={vendorFormName}
-                    onChange={e => setVendorFormName(e.target.value)}
-                    placeholder="e.g. Asian Paints PPG Pvt Ltd"
+                    value={partyFormName}
+                    onChange={e => setPartyFormName(e.target.value)}
+                    placeholder={
+                      partyCatalogKind === 'VENDOR'
+                        ? 'e.g. Asian Paints PPG Pvt Ltd'
+                        : 'e.g. Bajaj Auto Components Pvt Ltd'
+                    }
                     className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
                   />
                 </div>
@@ -4188,8 +4205,8 @@ export const GatePassView: React.FC = () => {
                   </label>
                   <input
                     type="text"
-                    value={vendorFormContact}
-                    onChange={e => setVendorFormContact(e.target.value)}
+                    value={partyFormContact}
+                    onChange={e => setPartyFormContact(e.target.value)}
                     placeholder="e.g. Rajesh Verma"
                     className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
                   />
@@ -4199,8 +4216,8 @@ export const GatePassView: React.FC = () => {
                     <label className="text-[11px] font-bold text-[#777b86] font-mono uppercase">Phone</label>
                     <input
                       type="text"
-                      value={vendorFormPhone}
-                      onChange={e => setVendorFormPhone(e.target.value)}
+                      value={partyFormPhone}
+                      onChange={e => setPartyFormPhone(e.target.value)}
                       placeholder="98XXXXXXXX"
                       className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs font-mono text-[#17191c] focus:border-[#c09748] focus:outline-none"
                     />
@@ -4209,8 +4226,8 @@ export const GatePassView: React.FC = () => {
                     <label className="text-[11px] font-bold text-[#777b86] font-mono uppercase">GST No</label>
                     <input
                       type="text"
-                      value={vendorFormGst}
-                      onChange={e => setVendorFormGst(e.target.value)}
+                      value={partyFormGst}
+                      onChange={e => setPartyFormGst(e.target.value)}
                       placeholder="Optional"
                       className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs font-mono uppercase text-[#17191c] focus:border-[#c09748] focus:outline-none"
                     />
@@ -4222,18 +4239,24 @@ export const GatePassView: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#f4e5be]">
                   <div>
                     <span className="text-[11px] font-bold text-[#8a6521] font-mono uppercase">
-                      Approved Materials Purchased from This Vendor *
+                      {partyCatalogKind === 'VENDOR'
+                        ? 'Approved Materials Purchased from This Vendor *'
+                        : 'Approved Materials / Parts Supplied by This Customer *'}
                     </span>
                     <p className="text-[10.5px] text-[#777b86]">
-                      Add exact names (e.g. Black 2K PU Basecoat, PU Thinner 400) so Gate Inward picks strictly from this list.
+                      {partyCatalogKind === 'VENDOR'
+                        ? 'Add exact names (e.g. Black 2K PU Basecoat, PU Thinner 400) so Gate Inward picks strictly from this list.'
+                        : 'Add exact substrate/part names and item codes so Gate Inward picks strictly from this list.'}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() =>
-                      setVendorFormMaterials(prev => [
+                      setPartyFormMaterials(prev => [
                         ...prev,
-                        { id: `vm_${Date.now()}_${prev.length}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
+                        partyCatalogKind === 'CUSTOMER'
+                          ? { id: `cm_${Date.now()}_${prev.length}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
+                          : { id: `vm_${Date.now()}_${prev.length}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
                       ])
                     }
                     className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 shrink-0"
@@ -4244,7 +4267,7 @@ export const GatePassView: React.FC = () => {
                 </div>
 
                 <div className="space-y-2 p-1 max-h-64 overflow-y-auto no-scrollbar">
-                  {vendorFormMaterials.map((mat, idx) => (
+                  {partyFormMaterials.map((mat, idx) => (
                     <div
                       key={mat.id}
                       className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-[14px] border border-[#ececec]"
@@ -4254,13 +4277,16 @@ export const GatePassView: React.FC = () => {
                           value={mat.materialType}
                           onChange={e => {
                             const nextType = e.target.value as StockMaterialType;
-                            setVendorFormMaterials(prev =>
+                            setPartyFormMaterials(prev =>
                               prev.map((r, i) => (i === idx ? { ...r, materialType: nextType } : r))
                             );
                           }}
                           className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] text-[11px] font-semibold text-[#17191c]"
                         >
-                          {MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate').map(opt => (
+                          {(partyCatalogKind === 'CUSTOMER'
+                            ? MATERIAL_TYPE_OPTIONS
+                            : MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate')
+                          ).map(opt => (
                             <option key={opt.value} value={opt.value}>
                               {opt.label}
                             </option>
@@ -4273,7 +4299,7 @@ export const GatePassView: React.FC = () => {
                           required
                           value={mat.materialName}
                           onChange={e =>
-                            setVendorFormMaterials(prev =>
+                            setPartyFormMaterials(prev =>
                               prev.map((r, i) => (i === idx ? { ...r, materialName: e.target.value } : r))
                             )
                           }
@@ -4286,7 +4312,7 @@ export const GatePassView: React.FC = () => {
                           type="text"
                           value={mat.itemCode || ''}
                           onChange={e =>
-                            setVendorFormMaterials(prev =>
+                            setPartyFormMaterials(prev =>
                               prev.map((r, i) => (i === idx ? { ...r, itemCode: e.target.value } : r))
                             )
                           }
@@ -4298,7 +4324,7 @@ export const GatePassView: React.FC = () => {
                         <select
                           value={mat.defaultUnit}
                           onChange={e =>
-                            setVendorFormMaterials(prev =>
+                            setPartyFormMaterials(prev =>
                               prev.map((r, i) =>
                                 i === idx
                                   ? { ...r, defaultUnit: e.target.value as FinalisedVendorMaterial['defaultUnit'] }
@@ -4308,17 +4334,18 @@ export const GatePassView: React.FC = () => {
                           }
                           className="flex-1 h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-xs text-[#17191c]"
                         >
+                          <option value="Pcs">Pcs</option>
+                          <option value="Boxes">Boxes</option>
                           <option value="Litres">Litres</option>
                           <option value="Kg">Kg</option>
                           <option value="Drums">Drums</option>
-                          <option value="Boxes">Boxes</option>
-                          <option value="Pcs">Pcs</option>
+                          <option value="Rolls">Rolls</option>
                           <option value="Packets">Packets</option>
                         </select>
-                        {vendorFormMaterials.length > 1 && (
+                        {partyFormMaterials.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => setVendorFormMaterials(prev => prev.filter((_, i) => i !== idx))}
+                            onClick={() => setPartyFormMaterials(prev => prev.filter((_, i) => i !== idx))}
                             className="w-9 h-9 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
                             title="Remove Row"
                           >
@@ -4334,7 +4361,7 @@ export const GatePassView: React.FC = () => {
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-[#ececec]">
                 <button
                   type="button"
-                  onClick={() => setShowVendorModal(false)}
+                  onClick={() => setShowPartyCatalogModal(false)}
                   className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer flex items-center"
                 >
                   Cancel
@@ -4344,7 +4371,11 @@ export const GatePassView: React.FC = () => {
                   className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  <span>{editingVendorId ? 'Update Vendor Catalog' : 'Save Finalised Vendor'}</span>
+                  <span>
+                    {editingPartyCatalogId
+                      ? `Update ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'} Catalog`
+                      : `Save Finalised ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
+                  </span>
                 </button>
               </div>
             </form>

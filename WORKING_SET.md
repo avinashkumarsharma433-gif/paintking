@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-12: Authority-Locked Finalised Customer & Vendor Master Catalog & Strict Select-Only Gate Inward (`portalTypes.ts`, `portalAuth.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts`, `src/portal/utils/portalAuth.ts` (`FinalisedCustomer`, `FinalisedPartyKind`, `isHigherAuthorityRole`, search `isHigherAuthorityRole`): Added `FinalisedCustomer` parallel to `FinalisedVendor` (`FinalisedCatalogUnit` incl. `'Rolls'`) and restricted catalog authority to `SUPER_ADMIN | DIRECTOR | PLANT_HEAD`.
+    - `src/portal/context/PortalStoreContext.tsx` (`pk_finalised_customers`, `normalizeCatalogMaterials`, `convertLearnedPartiesToCustomers`, search `CUSTOMER_MIGRATE_KEY`): Added synced `finalisedCustomers` state with non-destructive one-time seeding from `pk_learned_parties` and authority checks on all Customer/Vendor add/update/delete actions.
+    - `src/portal/views/GatePassView.tsx` (`showPartyCatalogModal`, `findInwardPartyInCatalog`, search `Read-Only Master Directory`): Unified Customer+Vendor catalog modal and directory cards behind `isHigherAuthority` read-only lock, removed `SmartSuggestInput`, and enforced strict `<CenteredSelectModal searchable />` selection (plus `>= 1` approved material checks) across New Inward (Step 1 & 2) and Edit Inward.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build` (`7.96s`), static pattern checks, and Chromium `?page=portal` check.
+
 - 2026-12-12: Fix Global `signOut()` Session Wipe, Concurrent `refreshSession()` Race & Zombie `401 Auth session missing!` Recovery (`supabaseClient.ts`, `PortalApp.tsx`, `pushNotifications.ts`, `UserManagementView.tsx`)
   - Files touched:
     - `src/portal/PortalApp.tsx` (`handleLogout`, search `scope: 'local'`): Switched all `supabase.auth.signOut()` calls to `{ scope: 'local' }` so signing out Super Admin on mobile never revokes the active laptop session (`auth.sessions`), and verified session liveness on startup with `recoverIfServerSessionDead()`.
