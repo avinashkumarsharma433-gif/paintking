@@ -285,7 +285,7 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                     Enter Your Profile Details
                   </h2>
                   <p className="text-xs text-[#777b86] mt-0.5">
-                    After submitting, your camera will open for 5-angle face recognition & profile photo capture.
+                    After submitting, your camera will open for 7-pose guided biometric capture &amp; profile photo.
                   </p>
                 </div>
                 <span className="px-2.5 py-1 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-semibold shrink-0">

@@ -866,13 +866,13 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                     securityPreset === 'STRICT' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]' : 'text-[#777b86]'
                   }`}
                 >
-                  Strict (99.5%)
+                  Strict
                 </button>
                 <button
                   type="button"
                   onClick={() => handlePresetChange('NORMAL')}
                   className={`flex-1 py-1.5 text-[11px] font-semibold rounded-[12px] transition cursor-pointer ${
-                    securityPreset === 'NORMAL' ? 'bg-white text-[#17191c] shadow-2xs' : 'text-[#777b86]'
+                    securityPreset === 'NORMAL' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs' : 'text-[#777b86]'
                   }`}
                 >
                   Balanced
@@ -881,7 +881,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                   type="button"
                   onClick={() => handlePresetChange('FAST')}
                   className={`flex-1 py-1.5 text-[11px] font-semibold rounded-[12px] transition cursor-pointer ${
-                    securityPreset === 'FAST' ? 'bg-[#f2f2f3] text-[#17191c]' : 'text-[#777b86]'
+                    securityPreset === 'FAST' ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs' : 'text-[#777b86]'
                   }`}
                 >
                   Fast
@@ -891,7 +891,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
             <div>
               <label className="block text-[11px] font-semibold text-[#17191c] mb-1">
-                Camera Source (HD 720p Recommended)
+                Camera Source (1080p Full HD Recommended)
               </label>
               <select
                 value={selectedCameraId}
@@ -1450,45 +1450,45 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
             {/* Real-time Match Success Popup Banner */}
             {recentPunch && (
-              <div className="absolute bottom-6 inset-x-6 z-30 animate-in slide-in-from-bottom duration-300">
-                <div className="p-4 bg-white/95 backdrop-blur-md rounded-[20px] border border-[#f4e5be] shadow-xl flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5">
+              <div className="absolute bottom-6 inset-x-4 sm:inset-x-6 z-30 animate-in slide-in-from-bottom duration-300">
+                <div className="p-4 bg-white/96 backdrop-blur-md rounded-[20px] border border-[#f4e5be] shadow-xl flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
                     <div className="h-12 w-12 rounded-full overflow-hidden bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center shrink-0">
                       {recentPunch.employee.avatarUrl ? (
                         <img src={recentPunch.employee.avatarUrl} alt="" className="w-full h-full object-cover" />
                       ) : (
-                        <span className="text-base font-bold text-[#8a6521]">
+                        <span className="text-base font-serif font-semibold text-[#8a6521]">
                           {recentPunch.employee.name[0]}
                         </span>
                       )}
                     </div>
 
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${
                           recentPunch.type === 'IN'
                             ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
                         }`}>
                           Check {recentPunch.type} Successful
                         </span>
-                        <span className="text-[10px] font-mono text-[#c09748]">
-                          Match: {recentPunch.confidence}% (Live Verified)
+                        <span className="text-[10px] font-mono text-[#8a6521] bg-[#faf7ed] px-2 py-0.5 rounded-full border border-[#f4e5be]">
+                          Match: {recentPunch.confidence}% • Live
                         </span>
                       </div>
-                      <h4 className="text-base sm:text-lg font-serif text-[#17191c] mt-0.5">
+                      <h4 className="text-base sm:text-lg font-serif text-[#17191c] mt-0.5 truncate">
                         {recentPunch.type === 'IN'
                           ? `Welcome, ${recentPunch.employee.name}`
                           : `Bye, ${recentPunch.employee.name}`}
                       </h4>
-                      <p className="text-[11px] text-[#777b86]">
+                      <p className="text-[11px] text-[#777b86] truncate">
                         {recentPunch.employee.department} • Time: {recentPunch.time}
                       </p>
                     </div>
                   </div>
 
                   <div className="h-10 w-10 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center shrink-0">
-                    <CheckCircle2 size={22} className="text-[#c09748]" />
+                    <CheckCircle2 size={20} className="text-[#c09748]" />
                   </div>
                 </div>
               </div>
@@ -1573,7 +1573,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 <MapPin size={12} className="text-[#c09748]" />
                 <span>Geofence 300m Active</span>
               </span>
-              <span className="text-[#17191c] font-medium">Auto-Cooldown 5m</span>
+              <span className="text-[#17191c] font-medium">Auto-Cooldown {Math.max(MIN_PUNCH_WAIT_MINUTES, config.cooldownMinutes)}m</span>
             </div>
           </div>
     </div>

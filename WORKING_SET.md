@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-12: Pure UI Redesign of Face Enrollment Modal, Self-Enrollment & HR Kiosk Chrome (Zero Logic/Section Removal) (`HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`, `HRAttendanceTerminal.tsx`, `RecognitionLab.tsx`)
+  - Files touched:
+    - `src/portal/modules/hr/HREnrollFaceModal.tsx` (`handleCapturePose`, search `SUPREMA-STYLE SHARP OPTICAL FRAMING GUIDE`): Replaced `bg-black` / oval guide / off-screen `-left-16` bouncing badges with `#17191c` Charcoal surfaces, sharp 90° PaintKing Gold `#c09748` framing corners, mobile-safe centered directional chips, segmented pose progress strip, and `rounded-[24px]` duplicate/success glass cards (`bg-[#faf3e0]` CTA pill), keeping 100% of controls and logic intact.
+    - `src/portal/modules/hr/EmployeeSelfEnrollmentPage.tsx`, `src/portal/modules/hr/HRAttendanceTerminal.tsx`, `src/portal/modules/hr/RecognitionLab.tsx` (search `7-pose guided biometric capture`): Updated stale copy (`1080p Full HD Recommended`, `Strict`/`Balanced`/`Fast` pills, live `Auto-Cooldown`), polished Recent Punch popup, replaced `bg-black` thumbnail boxes with `#17191c`, and left the Kiosk live video face rectangle overlay 100% untouched.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build`, `git diff`, and Chromium mobile/desktop audit.
+
 - 2026-12-12: Remove Deep Left/Right Enrollment Poses (`id: 4, 5`) & Widen Balanced Free-Head Match Threshold (`0.62`) (`HREnrollFaceModal.tsx`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
   - Files touched:
     - `src/portal/modules/hr/HREnrollFaceModal.tsx`, `src/portal/services/faceRecognitionService.ts` (`ALL_20_POSE_STEPS`, `assessEnrollmentQuality`, search `Slight Right`): Removed deeper `Left` (`id: 4`) and `Right` (`id: 5`) enrollment poses and narrowed spectacles `14`/`15` wording to `~10°` (`7` bare poses / `13` with glasses); removed dead `stepId === 4/5` branches.

@@ -446,7 +446,7 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
         </div>
 
         {cameraActive && (
-          <div className="w-32 h-20 rounded-[12px] overflow-hidden bg-black border border-[#ececec] relative">
+          <div className="w-32 h-20 rounded-[12px] overflow-hidden bg-[#17191c] border border-[#ececec] relative">
             <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
           </div>
         )}
@@ -862,7 +862,7 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
                 key={log.id}
                 className="p-3 bg-[#fafafb] rounded-[18px] border border-[#ececec] flex items-center gap-3"
               >
-                <div className="w-14 h-14 rounded-[12px] overflow-hidden bg-black border border-[#ececec] shrink-0">
+                <div className="w-14 h-14 rounded-[12px] overflow-hidden bg-[#17191c] border border-[#ececec] shrink-0">
                   <img src={log.thumbnailDataUrl} alt="Attempt thumbnail" className="w-full h-full object-cover" />
                 </div>
                 <div className="overflow-hidden">

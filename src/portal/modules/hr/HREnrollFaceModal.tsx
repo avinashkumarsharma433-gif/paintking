@@ -636,10 +636,10 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
   if (!isOpen || !employee || !employee.id) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-black flex flex-col justify-between overflow-hidden select-none">
+    <div className="fixed inset-0 z-[9999] bg-[#17191c] flex flex-col justify-between overflow-hidden select-none">
       
       {/* FULL SCREEN CAMERA PREVIEW */}
-      <div className="relative flex-1 w-full h-full overflow-hidden flex items-center justify-center bg-black">
+      <div className="relative flex-1 w-full h-full overflow-hidden flex items-center justify-center bg-[#17191c]">
         <video
           ref={videoRef}
           autoPlay
@@ -653,28 +653,28 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
           }`}
         />
 
-        {/* TOP BAR: Clean & Minimal - Name, Step Counter, Orientation, Spectacles, AI Live Pose & Close */}
-        <div className="absolute top-0 inset-x-0 p-3 sm:p-5 bg-gradient-to-b from-black/90 via-black/50 to-transparent flex items-center justify-between z-20 gap-2">
+        {/* TOP BAR: PaintKing Charcoal Glass Header */}
+        <div className="absolute top-0 inset-x-0 p-3 sm:p-5 bg-gradient-to-b from-[#17191c]/95 via-[#17191c]/60 to-transparent flex items-center justify-between z-20 gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-full bg-white/10 backdrop-blur-md border border-white/15 flex items-center justify-center text-white font-bold text-xs sm:text-sm shrink-0">
+            <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-full bg-[#faf3e0]/15 backdrop-blur-md border border-[#c09748]/45 flex items-center justify-center text-[#f4e5be] font-serif font-semibold text-sm sm:text-base shrink-0">
               {employee.name.charAt(0)}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-white font-bold text-sm sm:text-base drop-shadow-md leading-tight truncate">
+                <h3 className="text-white font-serif text-base sm:text-lg drop-shadow-sm leading-tight truncate">
                   {employee.name}
                 </h3>
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 font-mono hidden sm:inline-block">
-                  Manual Mode
+                <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#c09748]/20 text-[#f4e5be] border border-[#c09748]/40 font-medium tracking-wide hidden sm:inline-block">
+                  Manual Capture
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-white/60 font-mono truncate">
-                {employee.id} • Pose {currentPose.id} ({currentStepIndex + 1}/{POSE_STEPS.length})
+              <p className="text-[11px] sm:text-xs text-[#a3a6af] font-mono truncate">
+                {employee.id} • Pose {currentStepIndex + 1}/{POSE_STEPS.length}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Camera Rotation Switcher (0, 90, 180, 270) */}
             <button
               type="button"
@@ -686,7 +686,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
                   return 0;
                 });
               }}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-xs text-white/90 hover:text-white hover:bg-black/70 transition cursor-pointer select-none"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#17191c]/80 backdrop-blur-md border border-white/15 text-xs text-white/90 hover:text-white hover:border-[#c09748]/60 transition cursor-pointer select-none"
               title="Camera Orientation: 0°, 90°, 180°, 270°"
             >
               <RotateCw size={12} className="text-[#c09748]" />
@@ -694,9 +694,9 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
             </button>
 
             {/* Wears Spectacles Toggle */}
-            <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-xs text-white cursor-pointer select-none hover:bg-black/70 transition">
+            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#17191c]/80 backdrop-blur-md border border-white/15 text-xs text-white cursor-pointer select-none hover:border-[#c09748]/60 transition">
               <Glasses size={13} className="text-[#c09748]" />
-              <span className="text-white/80 hidden xs:inline text-[11px] font-medium">Glasses</span>
+              <span className="text-white/85 hidden xs:inline text-[11px] font-medium">Glasses</span>
               <input
                 type="checkbox"
                 checked={wearsGlasses}
@@ -713,10 +713,10 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
 
             {/* Live AI Detected Pose Badge */}
             {qualityDetails && (
-              <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/20 text-xs text-white">
+              <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#17191c]/80 backdrop-blur-md border border-white/15 text-xs text-white">
                 <Zap size={13} className="text-[#c09748]" />
-                <span className="text-white/60">AI Sees:</span>
-                <span className="font-semibold text-emerald-400">
+                <span className="text-[#a3a6af]">AI Sees:</span>
+                <span className="font-semibold text-[#f4e5be]">
                   {getPoseLabel(qualityDetails.detectedPose)}
                 </span>
               </div>
@@ -725,7 +725,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
             <button
               onClick={onClose}
               aria-label="Close"
-              className="h-9 w-9 sm:h-10 sm:w-10 rounded-full flex items-center justify-center bg-black/40 text-white/80 hover:text-white border border-white/15 backdrop-blur-md cursor-pointer active:scale-95 transition"
+              className="h-9 w-9 sm:h-10 sm:w-10 rounded-full flex items-center justify-center bg-[#17191c]/80 text-white/85 hover:text-white border border-white/15 hover:border-[#c09748]/60 backdrop-blur-md cursor-pointer active:scale-95 transition"
             >
               <X size={18} />
             </button>
@@ -734,17 +734,17 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
 
         {/* SCREEN TOP VALIDATION ERROR BANNER */}
         {topErrorMessage && (
-          <div className="absolute top-16 sm:top-20 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 max-w-md z-30 bg-rose-600/95 text-white px-4 py-3 rounded-2xl shadow-2xl backdrop-blur-md border border-rose-400 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
+          <div className="absolute top-16 sm:top-20 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 max-w-md z-30 bg-[#17191c]/95 text-white px-4 py-3 rounded-[20px] shadow-2xl backdrop-blur-md border border-rose-400/70 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <AlertTriangle size={18} className="shrink-0 text-amber-300" />
-              <div className="text-xs sm:text-sm font-semibold leading-snug">
+              <AlertTriangle size={18} className="shrink-0 text-rose-400" />
+              <div className="text-xs sm:text-sm font-medium leading-snug">
                 {topErrorMessage}
               </div>
             </div>
             <button
               type="button"
               onClick={() => setTopErrorMessage(null)}
-              className="text-white/80 hover:text-white p-1 rounded-full cursor-pointer shrink-0"
+              className="text-white/75 hover:text-white p-1 rounded-full cursor-pointer shrink-0"
               title="Dismiss"
             >
               <X size={15} />
@@ -752,7 +752,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
           </div>
         )}
 
-        {/* DYNAMIC FACE DETECTION TRACKER (Corner Brackets) */}
+        {/* DYNAMIC FACE DETECTION TRACKER (Sharp 90° Corner Brackets) */}
         {detectedBox && (
           <div
             style={{
@@ -761,109 +761,140 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
               width: `${detectedBox.width}%`,
               height: `${detectedBox.height}%`,
             }}
-            className={`absolute pointer-events-none transition-all duration-150 z-15 ${
-              qualityDetails?.passed
-                ? 'shadow-[0_0_25px_rgba(52,211,153,0.45)]'
-                : 'shadow-[0_0_15px_rgba(192,151,72,0.25)]'
-            }`}
+            className="absolute pointer-events-none transition-all duration-150 z-15"
           >
-            {/* Corner Brackets */}
-            <div className={`absolute top-0 left-0 w-4 h-4 sm:w-6 sm:h-6 border-t-2 border-l-2 rounded-tl-lg transition-colors duration-200 ${
-              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]'
-            }`} />
-            <div className={`absolute top-0 right-0 w-4 h-4 sm:w-6 sm:h-6 border-t-2 border-r-2 rounded-tr-lg transition-colors duration-200 ${
-              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]'
-            }`} />
-            <div className={`absolute bottom-0 left-0 w-4 h-4 sm:w-6 sm:h-6 border-b-2 border-l-2 rounded-bl-lg transition-colors duration-200 ${
-              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]'
-            }`} />
-            <div className={`absolute bottom-0 right-0 w-4 h-4 sm:w-6 sm:h-6 border-b-2 border-r-2 rounded-br-lg transition-colors duration-200 ${
-              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]'
-            }`} />
-
-            {/* Glowing Face Tint */}
-            <div className={`absolute inset-0 rounded-xl transition-colors duration-200 ${
+            <div className={`absolute top-0 left-0 w-4 h-4 sm:w-5 sm:h-5 border-t-[2.5px] border-l-[2.5px] transition-colors duration-200 ${
               qualityDetails?.passed
-                ? 'bg-emerald-500/10 border border-emerald-400/30'
-                : 'bg-[#c09748]/5 border border-[#c09748]/20'
+                ? 'border-emerald-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                : 'border-[#c09748] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+            }`} />
+            <div className={`absolute top-0 right-0 w-4 h-4 sm:w-5 sm:h-5 border-t-[2.5px] border-r-[2.5px] transition-colors duration-200 ${
+              qualityDetails?.passed
+                ? 'border-emerald-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                : 'border-[#c09748] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+            }`} />
+            <div className={`absolute bottom-0 left-0 w-4 h-4 sm:w-5 sm:h-5 border-b-[2.5px] border-l-[2.5px] transition-colors duration-200 ${
+              qualityDetails?.passed
+                ? 'border-emerald-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                : 'border-[#c09748] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+            }`} />
+            <div className={`absolute bottom-0 right-0 w-4 h-4 sm:w-5 sm:h-5 border-b-[2.5px] border-r-[2.5px] transition-colors duration-200 ${
+              qualityDetails?.passed
+                ? 'border-emerald-400 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
+                : 'border-[#c09748] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]'
             }`} />
           </div>
         )}
 
-        {/* CENTRAL OVAL GUIDE WITH DYNAMIC GLOW */}
-        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-10">
-          <div
-            className={`relative w-[210px] h-[280px] sm:w-[260px] sm:h-[340px] rounded-[50%] border-2 transition-all duration-300 flex items-center justify-center ${
-              qualityDetails?.passed
-                ? 'border-emerald-400 shadow-[0_0_35px_rgba(52,211,153,0.45)]'
-                : 'border-white/40 border-dashed'
-            }`}
-          >
-            {/* Guide Visuals for Turn / Tilt / Direction / Extras */}
-            {(currentPose.guideVisual === 'ARROW_LEFT' || currentPose.guideVisual === 'ARROW_LEFT_GLASSES') && (
-              <div className="absolute -left-16 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <ArrowLeft size={16} />
-                <span>Turn Left</span>
-              </div>
-            )}
+        {/* CENTRAL SUPREMA-STYLE SHARP OPTICAL FRAMING GUIDE (Mobile-Safe Direction HUD) */}
+        <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-10 pb-20 sm:pb-16">
+          <div className="relative w-[220px] h-[275px] sm:w-[270px] sm:h-[335px] flex items-center justify-center">
+            <div className={`absolute top-0 left-0 w-7 h-7 border-t-[2.5px] border-l-[2.5px] transition-colors duration-300 ${
+              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]/85'
+            }`} />
+            <div className={`absolute top-0 right-0 w-7 h-7 border-t-[2.5px] border-r-[2.5px] transition-colors duration-300 ${
+              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]/85'
+            }`} />
+            <div className={`absolute bottom-0 left-0 w-7 h-7 border-b-[2.5px] border-l-[2.5px] transition-colors duration-300 ${
+              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]/85'
+            }`} />
+            <div className={`absolute bottom-0 right-0 w-7 h-7 border-b-[2.5px] border-r-[2.5px] transition-colors duration-300 ${
+              qualityDetails?.passed ? 'border-emerald-400' : 'border-[#c09748]/85'
+            }`} />
 
-            {(currentPose.guideVisual === 'ARROW_RIGHT' || currentPose.guideVisual === 'ARROW_RIGHT_GLASSES') && (
-              <div className="absolute -right-16 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <span>Turn Right</span>
-                <ArrowRight size={16} />
-              </div>
-            )}
+            {/* Precision Hairline Ticks */}
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1.5px] h-2 bg-white/45" />
+            <div className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[1.5px] h-2 bg-white/45" />
+            <div className="absolute left-0 top-1/2 -translate-y-1/2 h-[1.5px] w-2 bg-white/45" />
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 h-[1.5px] w-2 bg-white/45" />
 
-            {(currentPose.guideVisual === 'ARROW_UP' || currentPose.guideVisual === 'ARROW_UP_GLASSES') && (
-              <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <ArrowUp size={16} />
-                <span>Chin Up</span>
-              </div>
-            )}
+            {/* Mobile-Safe Centered Directional Guidance Chips */}
+            <div className="absolute -top-9 inset-x-0 flex items-center justify-center gap-1.5 flex-wrap">
+              {(currentPose.guideVisual === 'ARROW_LEFT' || currentPose.guideVisual === 'ARROW_LEFT_GLASSES') && (
+                <div className="flex items-center gap-1.5 text-[#f4e5be] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748]/70 shadow-lg">
+                  <ArrowLeft size={14} className="text-[#c09748]" />
+                  <span>Turn Slight Left</span>
+                </div>
+              )}
 
-            {(currentPose.guideVisual === 'ARROW_DOWN' || currentPose.guideVisual === 'ARROW_DOWN_GLASSES') && (
-              <div className="absolute -bottom-12 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <ArrowDown size={16} />
-                <span>Look Down</span>
-              </div>
-            )}
+              {(currentPose.guideVisual === 'ARROW_RIGHT' || currentPose.guideVisual === 'ARROW_RIGHT_GLASSES') && (
+                <div className="flex items-center gap-1.5 text-[#f4e5be] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748]/70 shadow-lg">
+                  <span>Turn Slight Right</span>
+                  <ArrowRight size={14} className="text-[#c09748]" />
+                </div>
+              )}
 
-            {currentPose.guideVisual === 'TILT_LEFT' && (
-              <div className="absolute -left-16 top-1/3 -translate-y-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <CornerDownLeft size={16} />
-                <span>Tilt Left</span>
-              </div>
-            )}
+              {(currentPose.guideVisual === 'ARROW_UP' || currentPose.guideVisual === 'ARROW_UP_GLASSES') && (
+                <div className="flex items-center gap-1.5 text-[#f4e5be] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748]/70 shadow-lg">
+                  <ArrowUp size={14} className="text-[#c09748]" />
+                  <span>Chin Up</span>
+                </div>
+              )}
 
-            {(currentPose.guideVisual === 'TILT_RIGHT' || currentPose.guideVisual === 'TILT_GLASSES') && (
-              <div className="absolute -right-16 top-1/3 -translate-y-1/2 flex items-center gap-1.5 text-amber-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-amber-400 animate-bounce shadow-lg">
-                <span>Tilt Right</span>
-                <CornerDownRight size={16} />
-              </div>
-            )}
+              {(currentPose.guideVisual === 'ARROW_DOWN' || currentPose.guideVisual === 'ARROW_DOWN_GLASSES') && (
+                <div className="flex items-center gap-1.5 text-[#f4e5be] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748]/70 shadow-lg">
+                  <ArrowDown size={14} className="text-[#c09748]" />
+                  <span>Look Down</span>
+                </div>
+              )}
 
-            {(currentPose.guideVisual === 'CENTER_GLASSES' || currentPose.category === 'SPECTACLES') && (
-              <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-cyan-300 font-bold text-xs bg-black/85 px-3 py-1.5 rounded-full border border-cyan-400 animate-pulse shadow-lg">
-                <Glasses size={16} />
-                <span>Wear Glasses</span>
-              </div>
-            )}
+              {currentPose.guideVisual === 'TILT_LEFT' && (
+                <div className="flex items-center gap-1.5 text-[#f4e5be] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748]/70 shadow-lg">
+                  <CornerDownLeft size={14} className="text-[#c09748]" />
+                  <span>Tilt Left</span>
+                </div>
+              )}
+
+              {(currentPose.guideVisual === 'TILT_RIGHT' || currentPose.guideVisual === 'TILT_GLASSES') && (
+                <div className="flex items-center gap-1.5 text-[#f4e5be] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748]/70 shadow-lg">
+                  <span>Tilt Right</span>
+                  <CornerDownRight size={14} className="text-[#c09748]" />
+                </div>
+              )}
+
+              {(currentPose.guideVisual === 'CENTER_GLASSES' || currentPose.category === 'SPECTACLES') && (
+                <div className="flex items-center gap-1.5 text-[#faf3e0] font-semibold text-xs bg-[#17191c]/90 backdrop-blur-md px-3 py-1 rounded-full border border-[#c09748] shadow-lg">
+                  <Glasses size={14} className="text-[#c09748]" />
+                  <span>Wear Glasses</span>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* BOTTOM SECTION: Pose Instruction Text + Exactly 1 Capture Button */}
-        <div className="absolute bottom-0 inset-x-0 p-4 pb-6 sm:pb-8 bg-gradient-to-t from-black/95 via-black/80 to-transparent flex flex-col items-center z-20">
+        {/* BOTTOM SECTION: Segmented Pose Stepper + Instruction + Single Capture Button */}
+        <div className="absolute bottom-0 inset-x-0 px-4 pt-6 pb-6 sm:pb-8 bg-gradient-to-t from-[#17191c] via-[#17191c]/90 to-transparent flex flex-col items-center z-20">
           <div className="w-full max-w-sm flex flex-col items-center text-center space-y-3">
+            {/* Segmented Step Bar */}
+            <div className="w-full flex items-center gap-1 px-1">
+              {POSE_STEPS.map((step, idx) => {
+                const isDone = capturedPoses.some((p) => p.stepId === step.id);
+                const isCurr = idx === currentStepIndex;
+                return (
+                  <div
+                    key={step.id}
+                    className={`h-1 flex-1 rounded-full transition-all duration-300 ${
+                      isDone
+                        ? 'bg-[#c09748]'
+                        : isCurr
+                        ? 'bg-[#f4e5be]'
+                        : 'bg-white/20'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
             {/* Pose Instruction Text */}
             <div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] text-white/80 font-mono mb-1">
-                <span>Pose {currentStepIndex + 1} of {POSE_STEPS.length}:</span>
-                <span className="text-[#c09748] font-bold">{currentPose.title}</span>
+              <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 border border-white/15 text-[11px] text-white/85 font-mono mb-1.5">
+                <span>Pose {currentStepIndex + 1} of {POSE_STEPS.length}</span>
+                <span className="text-[#c09748] font-semibold">• {currentPose.title}</span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-white tracking-wide drop-shadow-md">
+              <h2 className="text-lg sm:text-2xl font-serif text-white tracking-tight drop-shadow-sm">
                 {currentPose.hindiInstruction}
               </h2>
-              <p className="text-xs text-white/70 mt-0.5 font-medium">
+              <p className="text-xs text-[#a3a6af] mt-0.5 font-medium">
                 {currentPose.subtitle}
               </p>
             </div>
@@ -873,9 +904,9 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
               type="button"
               onClick={() => handleCapturePose()}
               disabled={isProcessing}
-              className="w-full py-3.5 px-6 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-sm sm:text-base font-bold shadow-lg transition active:scale-95 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-3.5 px-6 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#17191c] border border-[#c09748]/50 text-sm sm:text-base font-semibold shadow-lg transition active:scale-95 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <Camera size={18} className="text-[#c09748]" />
+              <Camera size={18} className="text-[#8a6521]" />
               <span>{isProcessing ? 'Verifying Pose...' : `Capture Pose ${currentStepIndex + 1}`}</span>
             </button>
           </div>
@@ -883,44 +914,44 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
 
         {/* DUPLICATE FACE ERROR MODAL OVERLAY */}
         {duplicateError && (
-          <div className="absolute inset-0 z-40 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200">
-            <div className="h-20 w-20 rounded-full bg-rose-500/20 border-2 border-rose-500 flex items-center justify-center mb-3 text-rose-400 shadow-[0_0_30px_rgba(244,63,94,0.35)] animate-pulse">
-              <ShieldAlert size={42} />
+          <div className="absolute inset-0 z-40 bg-[#17191c]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center animate-in fade-in zoom-in-95 duration-200">
+            <div className="h-18 w-18 rounded-full bg-rose-500/15 border border-rose-400/50 flex items-center justify-center mb-3 text-rose-400">
+              <ShieldAlert size={36} />
             </div>
 
-            <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
+            <h3 className="text-xl sm:text-2xl font-serif text-white tracking-tight">
               चेहरा पहले से रजिस्टर्ड है!
             </h3>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs font-semibold mt-1">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/15 border border-rose-400/35 text-rose-200 text-xs font-semibold mt-1.5">
               <AlertTriangle size={13} />
               <span>Duplicate Face Detected ({duplicateError.similarity}% Match)</span>
             </div>
 
-            <p className="text-xs text-white/70 mt-2 max-w-sm">
+            <p className="text-xs text-[#a3a6af] mt-2.5 max-w-sm">
               Yeh chehra company ke database me pehle se registered employee se match karta hai:
             </p>
 
             {/* Matched Employee Details Box */}
-            <div className="mt-3 p-4 rounded-2xl bg-white/5 border border-white/10 text-left w-full max-w-sm">
-              <div className="text-[10px] font-bold text-white/50 uppercase tracking-widest">
+            <div className="mt-3 p-4 rounded-[24px] bg-white/6 border border-white/15 text-left w-full max-w-sm">
+              <div className="text-[10px] font-semibold text-[#a3a6af] uppercase tracking-[0.2em]">
                 Enrolled Profile Match
               </div>
-              <div className="mt-1.5 flex items-center justify-between">
-                <span className="text-base font-bold text-white">
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <span className="text-base font-serif text-white">
                   {duplicateError.matchedEmployee.name}
                 </span>
-                <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-[#c09748] border border-[#c09748]/30">
+                <span className="text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#faf3e0]/15 text-[#f4e5be] border border-[#c09748]/40">
                   {duplicateError.matchedEmployee.id}
                 </span>
               </div>
-              <div className="mt-1 text-xs text-white/70 flex items-center gap-2">
+              <div className="mt-1 text-xs text-[#a3a6af] flex items-center gap-2">
                 <span>{duplicateError.matchedEmployee.designation || 'Staff'}</span>
                 <span>•</span>
                 <span>{duplicateError.matchedEmployee.department}</span>
               </div>
             </div>
 
-            <p className="text-[11px] text-white/50 mt-2.5 max-w-xs leading-relaxed">
+            <p className="text-[11px] text-[#a3a6af] mt-2.5 max-w-xs leading-relaxed">
               Company policy ke anusaar ek hi chehra do alag employee profiles me register nahi kiya ja sakta.
             </p>
 
@@ -929,7 +960,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
               {allowDuplicateOverride && (
                 <button
                   onClick={handleForceReassignToCurrent}
-                  className="w-full py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition active:scale-95 cursor-pointer shadow-md flex items-center justify-center gap-1.5"
+                  className="w-full py-2.5 px-4 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition active:scale-95 cursor-pointer shadow-md flex items-center justify-center gap-1.5"
                 >
                   <Check size={14} />
                   <span>Reassign / Overwrite to {employee.name}</span>
@@ -942,7 +973,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
                     setDuplicateError(null);
                     handleReset();
                   }}
-                  className="flex-1 py-2.5 px-4 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-bold transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+                  className="flex-1 py-2.5 px-4 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
                 >
                   <RefreshCw size={13} />
                   <span>Try Another Person</span>
@@ -958,17 +989,19 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
           </div>
         )}
 
-        {/* FULL SCREEN SUCCESS MODAL WITH GREEN TICK */}
+        {/* FULL SCREEN SUCCESS MODAL */}
         {isSuccessModalOpen && (
-          <div className="absolute inset-0 z-40 bg-black/90 flex flex-col items-center justify-center text-center p-6 animate-in fade-in zoom-in-95 duration-300">
-            <div className="h-24 w-24 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center mb-4 text-emerald-400 animate-bounce">
-              <CheckCircle2 size={54} />
+          <div className="absolute inset-0 z-40 bg-[#17191c]/95 backdrop-blur-md flex flex-col items-center justify-center text-center p-6 animate-in fade-in zoom-in-95 duration-300">
+            <div className="w-full max-w-xs p-6 rounded-[24px] bg-white/6 border border-white/15 flex flex-col items-center shadow-2xl">
+              <div className="h-20 w-20 rounded-full bg-emerald-500/15 border border-emerald-400/50 flex items-center justify-center mb-4 text-emerald-400">
+                <CheckCircle2 size={44} />
+              </div>
+              <h2 className="text-2xl font-serif text-white">Enrollment Successful!</h2>
+              <p className="text-sm text-[#f4e5be] font-medium mt-1">चेहरा सफलतापूर्वक पंजीकृत हो गया</p>
+              <p className="text-xs text-[#a3a6af] mt-2 leading-relaxed">
+                {employee.name} can now punch attendance using AI Face Recognition.
+              </p>
             </div>
-            <h2 className="text-2xl font-bold text-white">Enrollment Successful!</h2>
-            <p className="text-sm text-emerald-300 font-medium mt-1">चेहरा सफलतापूर्वक पंजीकृत हो गया</p>
-            <p className="text-xs text-white/70 mt-2 max-w-xs">
-              {employee.name} can now punch attendance using AI Face Recognition.
-            </p>
           </div>
         )}
       </div>
