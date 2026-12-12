@@ -224,6 +224,7 @@ export const GatePassView: React.FC = () => {
   const [showInwardModal, setShowInwardModal] = useState<boolean>(false);
   const [showOutwardModal, setShowOutwardModal] = useState<boolean>(false);
   const [showUniversalModal, setShowUniversalModal] = useState<boolean>(false);
+  const [finalPartiesTab, setFinalPartiesTab] = useState<'CUSTOMER' | 'VENDOR'>('CUSTOMER');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<
@@ -1009,15 +1010,6 @@ export const GatePassView: React.FC = () => {
     [plantGatePasses]
   );
 
-  const directoryParties = React.useMemo(
-    () =>
-      collectUniqueParties([
-        ...plantFinalisedVendors.map(v => v.vendorName),
-        ...plantFinalisedCustomers.map(c => c.customerName)
-      ]),
-    [plantFinalisedVendors, plantFinalisedCustomers]
-  );
-
   const matchesInwardFilters = (item: MaterialInwardRecord, f: ListFilterState, rawQ: string) => {
     if (f.party !== 'ALL' && (item.partyName || '').trim() !== f.party) return false;
     if (!matchesDateRange(item.date, f.fromDate, f.toDate)) return false;
@@ -1140,14 +1132,14 @@ export const GatePassView: React.FC = () => {
     if (activeTab === 'GATE_PASS') {
       return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
     }
-    return (
-      plantFinalisedVendors.filter(v =>
-        matchesCatalogPartyFilters(v.vendorName, v.materials, v.updatedAt, 'LEARNED', draft, searchQuery)
-      ).length +
-      plantFinalisedCustomers.filter(c =>
+    if (finalPartiesTab === 'CUSTOMER') {
+      return plantFinalisedCustomers.filter(c =>
         matchesCatalogPartyFilters(c.customerName, c.materials, c.updatedAt, 'FINALISED', draft, searchQuery)
-      ).length
-    );
+      ).length;
+    }
+    return plantFinalisedVendors.filter(v =>
+      matchesCatalogPartyFilters(v.vendorName, v.materials, v.updatedAt, 'LEARNED', draft, searchQuery)
+    ).length;
   };
 
   const tabFilterConfig = React.useMemo(() => {
@@ -1203,19 +1195,19 @@ export const GatePassView: React.FC = () => {
       };
     }
     return {
-      title: 'Filter Vendors & Customers',
-      partyOptions: directoryParties,
-      partyLabel: 'Customer / Vendor',
-      dateLabel: 'Last Inward / Updated Date',
-      categoryLabel: 'Directory Group',
-      categoryOptions: [
-        { value: 'FINALISED', label: 'Vendors' },
-        { value: 'LEARNED', label: 'Customers' }
-      ],
+      title: finalPartiesTab === 'CUSTOMER' ? 'Filter Final Customers' : 'Filter Final Vendors',
+      partyOptions:
+        finalPartiesTab === 'CUSTOMER'
+          ? collectUniqueParties(plantFinalisedCustomers.map(c => c.customerName))
+          : collectUniqueParties(plantFinalisedVendors.map(v => v.vendorName)),
+      partyLabel: finalPartiesTab === 'CUSTOMER' ? 'Customer' : 'Vendor',
+      dateLabel: 'Updated Date Range',
+      categoryLabel: 'Category',
+      categoryOptions: [],
       statusLabel: 'Status',
       statusOptions: []
     };
-  }, [activeTab, inwardParties, outwardParties, gatePassParties, directoryParties]);
+  }, [activeTab, finalPartiesTab, inwardParties, outwardParties, gatePassParties, plantFinalisedCustomers, plantFinalisedVendors]);
 
   return (
     <div className="space-y-4">
@@ -1316,7 +1308,7 @@ export const GatePassView: React.FC = () => {
           }`}
         >
           <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Vendors &amp; Customers</span>
+          <span>Final Parties</span>
           <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
             activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
           }`}>
@@ -1326,33 +1318,76 @@ export const GatePassView: React.FC = () => {
         )}
       </div>
 
-      {/* Unified Register Card: Count + Search + Filters + Primary CTA Toolbar */}
+      {/* Unified Register Card: Count / Sub-tabs + Search + Filters + Primary CTA Toolbar */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
         <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
-          {/* Left: Clear Serif Record Count */}
+          {/* Left: Clear Serif Record Count OR Final Parties Customer/Vendor 2-Pill Tabs */}
           <div className="order-1 flex items-center gap-2 shrink-0">
-            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
-              {activeTab === 'INWARD' &&
-                (filteredInward.length === plantInwards.length
-                  ? `${plantInwards.length} Inwards`
-                  : `${filteredInward.length} of ${plantInwards.length} Inwards`)}
-              {activeTab === 'OUTWARD' &&
-                (filteredOutward.length === plantOutwards.length
-                  ? `${plantOutwards.length} Outwards`
-                  : `${filteredOutward.length} of ${plantOutwards.length} Outwards`)}
-              {activeTab === 'GATE_PASS' &&
-                (filteredGatePasses.length === plantGatePasses.length
-                  ? `${plantGatePasses.length} Vehicle Passes`
-                  : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
-              {activeTab === 'MASTER_DIRECTORY' &&
-                (() => {
-                  const totalDir = plantFinalisedVendors.length + plantFinalisedCustomers.length;
-                  const visibleDir = filteredFinalisedVendors.length + filteredFinalisedCustomers.length;
-                  return visibleDir === totalDir
-                    ? `${totalDir} Approved Parties`
-                    : `${visibleDir} of ${totalDir} Approved Parties`;
-                })()}
-            </span>
+            {activeTab === 'MASTER_DIRECTORY' ? (
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
+                  {(
+                    [
+                      { id: 'CUSTOMER' as const, label: 'Customer', count: plantFinalisedCustomers.length },
+                      { id: 'VENDOR' as const, label: 'Vendor', count: plantFinalisedVendors.length }
+                    ] as const
+                  ).map(tab => {
+                    const active = finalPartiesTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setFinalPartiesTab(tab.id);
+                          setFiltersByTab(prev => ({
+                            ...prev,
+                            MASTER_DIRECTORY: { ...DEFAULT_LIST_FILTERS }
+                          }));
+                        }}
+                        className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                          active
+                            ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                            : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        <span
+                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                            active ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                          }`}
+                        >
+                          {tab.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isHigherAuthority && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fafafb] border border-[#ececec] text-[10px] font-medium text-[#777b86]"
+                    title="Only Plant Head / Director / Super Admin can add or edit parties"
+                  >
+                    <Lock className="w-3 h-3 text-[#c09748]" />
+                    <span>Read-Only</span>
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+                {activeTab === 'INWARD' &&
+                  (filteredInward.length === plantInwards.length
+                    ? `${plantInwards.length} Inwards`
+                    : `${filteredInward.length} of ${plantInwards.length} Inwards`)}
+                {activeTab === 'OUTWARD' &&
+                  (filteredOutward.length === plantOutwards.length
+                    ? `${plantOutwards.length} Outwards`
+                    : `${filteredOutward.length} of ${plantOutwards.length} Outwards`)}
+                {activeTab === 'GATE_PASS' &&
+                  (filteredGatePasses.length === plantGatePasses.length
+                    ? `${plantGatePasses.length} Vehicle Passes`
+                    : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
+              </span>
+            )}
           </div>
 
           {/* Search + Filters (Row 2 on Mobile, Right Group on Tablet/Desktop before CTA) */}
@@ -1365,7 +1400,7 @@ export const GatePassView: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search ref, party, vehicle..."
+                placeholder={activeTab === 'MASTER_DIRECTORY' ? 'Search party, contact, material...' : 'Search ref, party, vehicle...'}
                 style={{ paddingLeft: '32px' }}
                 className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
               />
@@ -1425,6 +1460,18 @@ export const GatePassView: React.FC = () => {
             >
               <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
               <span>New Outward Pass</span>
+            </button>
+          )}
+
+          {activeTab === 'MASTER_DIRECTORY' && isHigherAuthority && (
+            <button
+              type="button"
+              onClick={() => openNewPartyCatalogModal(finalPartiesTab)}
+              className="order-2 md:order-3 h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
+              title={finalPartiesTab === 'CUSTOMER' ? 'Add Finalised Customer' : 'Add Finalised Vendor'}
+            >
+              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+              <span>{finalPartiesTab === 'CUSTOMER' ? 'Add Customer' : 'Add Vendor'}</span>
             </button>
           )}
         </div>
@@ -2215,39 +2262,12 @@ export const GatePassView: React.FC = () => {
       )}
 
       {/* -------------------------------------------------------------------------- */}
-      {/* TAB 4: HIGHER-AUTHORITY FINALISED VENDORS & CUSTOMERS MASTER DIRECTORY     */}
+      {/* TAB 4: FINAL PARTIES (CLEAN CUSTOMER / VENDOR 2-TAB 4-COLUMN LIST)         */}
       {/* -------------------------------------------------------------------------- */}
-      {activeTab === 'MASTER_DIRECTORY' && (
-        <div className="p-3 sm:p-4 space-y-5">
-          {!isHigherAuthority && (
-            <div className="p-3.5 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] flex items-center gap-2.5 text-xs text-[#8a6521]">
-              <Lock className="w-4 h-4 shrink-0 text-[#c09748]" />
-              <span>
-                <strong>Read-Only Master Directory:</strong> Adding, editing, or deleting Customers, Vendors, or their approved materials requires{' '}
-                <strong>Higher Authority (Plant Head / Director / Super Admin)</strong> approval.
-              </span>
-            </div>
-          )}
-
-          {[
-            {
-              kind: 'CUSTOMER' as const,
-              visible: filtersByTab.MASTER_DIRECTORY.category !== 'FINALISED',
-              badgeLabel: 'Customer Material Master',
-              countLabel: `${plantFinalisedCustomers.length} Finalised Customer${plantFinalisedCustomers.length === 1 ? '' : 's'}`,
-              title: 'Finalised Customers & Approved Part / Substrate Catalog',
-              subtitle:
-                'Approved customers and exact substrate part descriptions registered by Higher Authority. Customer Gate Inwards pick strictly from this list.',
-              addLabel: '+ Add Finalised Customer',
-              emptyTitle: plantFinalisedCustomers.length === 0 ? 'No Finalised Customers Registered Yet' : 'No Matching Customers Found',
-              emptyHint:
-                plantFinalisedCustomers.length === 0
-                  ? isHigherAuthority
-                    ? 'Click "+ Add Finalised Customer" to register approved customers and their substrate catalog.'
-                    : 'Contact Plant Head / Director / Super Admin to register Finalised Customers for this plant.'
-                  : '',
-              totalCount: plantFinalisedCustomers.length,
-              items: filteredFinalisedCustomers.map(c => ({
+      {activeTab === 'MASTER_DIRECTORY' && (() => {
+        const activeList =
+          finalPartiesTab === 'CUSTOMER'
+            ? filteredFinalisedCustomers.map(c => ({
                 id: c.id,
                 name: c.customerName,
                 plant: c.plant,
@@ -2257,25 +2277,7 @@ export const GatePassView: React.FC = () => {
                 materials: c.materials,
                 updatedAt: c.updatedAt
               }))
-            },
-            {
-              kind: 'VENDOR' as const,
-              visible: filtersByTab.MASTER_DIRECTORY.category !== 'LEARNED',
-              badgeLabel: 'Vendor Material Master',
-              countLabel: `${plantFinalisedVendors.length} Finalised Vendor${plantFinalisedVendors.length === 1 ? '' : 's'}`,
-              title: 'Finalised Vendors & Approved Material Catalog',
-              subtitle:
-                'Approved paint/chemical vendors and exact material names registered by Higher Authority. Vendor Gate Inwards pick strictly from this list.',
-              addLabel: '+ Add Finalised Vendor',
-              emptyTitle: plantFinalisedVendors.length === 0 ? 'No Finalised Vendors Saved Yet' : 'No Matching Vendors Found',
-              emptyHint:
-                plantFinalisedVendors.length === 0
-                  ? isHigherAuthority
-                    ? 'Click "+ Add Finalised Vendor" to register paint/chemical vendors and their exact approved material catalog.'
-                    : 'Contact Plant Head / Director / Super Admin to register Finalised Vendors for this plant.'
-                  : '',
-              totalCount: plantFinalisedVendors.length,
-              items: filteredFinalisedVendors.map(v => ({
+            : filteredFinalisedVendors.map(v => ({
                 id: v.id,
                 name: v.vendorName,
                 plant: v.plant,
@@ -2284,139 +2286,61 @@ export const GatePassView: React.FC = () => {
                 gstNo: v.gstNo,
                 materials: v.materials,
                 updatedAt: v.updatedAt
-              }))
-            }
-          ]
-            .filter(sec => sec.visible)
-            .map(sec => (
-              <div key={sec.kind} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-4 sm:p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                        {sec.badgeLabel}
-                      </span>
-                      <span className="text-xs font-mono text-[#777b86]">{sec.countLabel}</span>
-                    </div>
-                    <h2 className="text-lg font-serif font-normal text-[#17191c] mt-1">{sec.title}</h2>
-                    <p className="text-xs text-[#777b86]">{sec.subtitle}</p>
-                  </div>
+              }));
+        const totalForTab =
+          finalPartiesTab === 'CUSTOMER' ? plantFinalisedCustomers.length : plantFinalisedVendors.length;
+        const kindLabel = finalPartiesTab === 'CUSTOMER' ? 'Customer' : 'Vendor';
 
-                  {isHigherAuthority && (
-                    <button
-                      type="button"
-                      onClick={() => openNewPartyCatalogModal(sec.kind)}
-                      className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                      <span>{sec.addLabel}</span>
-                    </button>
-                  )}
-                </div>
-
-                {sec.items.length === 0 ? (
-                  <div className="p-8 text-center bg-white rounded-[18px] border border-dashed border-[#ececec] space-y-2">
-                    <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
-                    <p className="font-serif text-base text-[#17191c]">{sec.emptyTitle}</p>
-                    {sec.totalCount === 0 ? (
-                      <p className="text-xs text-[#777b86]">{sec.emptyHint}</p>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={clearCurrentSearchAndFilters}
-                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                      >
-                        Clear Search &amp; Filters
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {/* DESKTOP TABLE VIEW (4 Main Details + View Details & Super Admin Delete) */}
-                    <div className="hidden lg:block bg-white border border-[#ececec] rounded-[16px] overflow-hidden">
-                      <table className="w-full table-fixed text-left text-xs">
-                        <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
-                          <tr>
-                            <th className="py-2.5 px-3.5 w-[31%]">
-                              {sec.kind === 'CUSTOMER' ? 'CUSTOMER NAME' : 'VENDOR NAME'}
-                            </th>
-                            <th className="py-2.5 px-3 w-[22%]">CONTACT / PHONE</th>
-                            <th className="py-2.5 px-3 w-[18%]">APPROVED ITEMS</th>
-                            <th className="py-2.5 px-3 w-[13%]">UPDATED</th>
-                            <th className="py-2.5 px-3.5 w-[16%] text-right">ACTION</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                          {sec.items.map(entry => {
-                            const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
-                            return (
-                              <tr key={entry.id} className="hover:bg-[#fafafb] transition-colors">
-                                <td className="py-2.5 px-3.5">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
-                                      {entry.name}
-                                    </span>
-                                    {entry.plant && entry.plant !== 'ALL' && (
-                                      <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
-                                        {entry.plant}
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-2.5 px-3 text-xs text-[#777b86] truncate" title={contactText}>
-                                  {contactText}
-                                </td>
-                                <td className="py-2.5 px-3 whitespace-nowrap">
-                                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-bold">
-                                    {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
-                                  </span>
-                                </td>
-                                <td className="py-2.5 px-3 font-mono text-[11px] text-[#777b86] whitespace-nowrap">
-                                  {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
-                                </td>
-                                <td className="py-2.5 px-3.5 text-right">
-                                  <div className="inline-flex items-center justify-end gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedDirectoryEntry({ kind: sec.kind, ...entry })}
-                                      className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                                    >
-                                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                      <span>View Details</span>
-                                    </button>
-                                    {currentUser.role === 'SUPER_ADMIN' && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          const kindName = sec.kind === 'VENDOR' ? 'Vendor' : 'Customer';
-                                          if (window.confirm(`Delete Finalised ${kindName} "${entry.name}"?`)) {
-                                            if (sec.kind === 'VENDOR') deleteFinalisedVendor(entry.id);
-                                            else deleteFinalisedCustomer(entry.id);
-                                          }
-                                        }}
-                                        className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
-                                        title={`Super Admin Delete ${sec.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    {/* MOBILE & TABLET VIEW (<1024px): Clean 3-Row Responsive Cards */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 lg:hidden">
-                      {sec.items.map(entry => {
+        return (
+          <div className="p-3 sm:p-4 space-y-3">
+            {activeList.length === 0 ? (
+              <div className="p-8 text-center bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
+                <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
+                <p className="font-serif text-base text-[#17191c]">
+                  {totalForTab === 0 ? `No Final ${kindLabel}s Added Yet` : `No Matching ${kindLabel}s Found`}
+                </p>
+                {totalForTab > 0 ? (
+                  <button
+                    type="button"
+                    onClick={clearCurrentSearchAndFilters}
+                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
+                  >
+                    Clear Search &amp; Filters
+                  </button>
+                ) : isHigherAuthority ? (
+                  <button
+                    type="button"
+                    onClick={() => openNewPartyCatalogModal(finalPartiesTab)}
+                    className="px-4 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add {kindLabel}</span>
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <>
+                {/* DESKTOP TABLE VIEW (4 Main Details + View Details & Super Admin Delete) */}
+                <div className="hidden lg:block max-h-[calc(100dvh-210px)] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3.5 w-[31%]">
+                          {finalPartiesTab === 'CUSTOMER' ? 'CUSTOMER NAME' : 'VENDOR NAME'}
+                        </th>
+                        <th className="py-2.5 px-3 w-[22%]">CONTACT / PHONE</th>
+                        <th className="py-2.5 px-3 w-[18%]">APPROVED ITEMS</th>
+                        <th className="py-2.5 px-3 w-[13%]">UPDATED</th>
+                        <th className="py-2.5 px-3.5 w-[16%] text-right">ACTION</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                      {activeList.map(entry => {
                         const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
                         return (
-                          <div key={entry.id} className="bg-white p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-1.5 min-w-0">
+                          <tr key={entry.id} className="hover:bg-[#fafafb] transition-colors">
+                            <td className="py-2.5 px-3.5">
+                              <div className="flex items-center gap-2 min-w-0">
                                 <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
                                   {entry.name}
                                 </span>
@@ -2426,54 +2350,115 @@ export const GatePassView: React.FC = () => {
                                   </span>
                                 )}
                               </div>
-                              <span className="text-[11px] font-mono text-[#777b86] shrink-0">
-                                {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="text-[#777b86] truncate">{contactText}</span>
-                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-mono font-bold shrink-0">
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-[#777b86] truncate" title={contactText}>
+                              {contactText}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-bold">
                                 {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
                               </span>
-                            </div>
-
-                            <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedDirectoryEntry({ kind: sec.kind, ...entry })}
-                                className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>View Details</span>
-                              </button>
-                              {currentUser.role === 'SUPER_ADMIN' && (
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-[#777b86] whitespace-nowrap">
+                              {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
+                            </td>
+                            <td className="py-2.5 px-3.5 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const kindName = sec.kind === 'VENDOR' ? 'Vendor' : 'Customer';
-                                    if (window.confirm(`Delete Finalised ${kindName} "${entry.name}"?`)) {
-                                      if (sec.kind === 'VENDOR') deleteFinalisedVendor(entry.id);
-                                      else deleteFinalisedCustomer(entry.id);
-                                    }
-                                  }}
-                                  className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
-                                  title={`Super Admin Delete ${sec.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
+                                  onClick={() => setSelectedDirectoryEntry({ kind: finalPartiesTab, ...entry })}
+                                  className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>View Details</span>
                                 </button>
-                              )}
-                            </div>
-                          </div>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (window.confirm(`Delete Final ${kindLabel} "${entry.name}"?`)) {
+                                        if (finalPartiesTab === 'VENDOR') deleteFinalisedVendor(entry.id);
+                                        else deleteFinalisedCustomer(entry.id);
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                    title={`Super Admin Delete ${kindLabel}`}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
                         );
                       })}
-                    </div>
-                  </>
-                )}
-              </div>
-            ))}
-        </div>
-      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* MOBILE & TABLET VIEW (<1024px): Clean 3-Row Responsive Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 lg:hidden">
+                  {activeList.map(entry => {
+                    const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
+                    return (
+                      <div key={entry.id} className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
+                              {entry.name}
+                            </span>
+                            {entry.plant && entry.plant !== 'ALL' && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                                {entry.plant}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-mono text-[#777b86] shrink-0">
+                            {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-[#777b86] truncate">{contactText}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-mono font-bold shrink-0">
+                            {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
+                          </span>
+                        </div>
+
+                        <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDirectoryEntry({ kind: finalPartiesTab, ...entry })}
+                            className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                            <span>View Details</span>
+                          </button>
+                          {currentUser.role === 'SUPER_ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Delete Final ${kindLabel} "${entry.name}"?`)) {
+                                  if (finalPartiesTab === 'VENDOR') deleteFinalisedVendor(entry.id);
+                                  else deleteFinalisedCustomer(entry.id);
+                                }
+                              }}
+                              className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                              title={`Super Admin Delete ${kindLabel}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* PLANNED VIEW DETAILS MODAL FOR MASTER CUSTOMER / VENDOR CATALOG */}
       {selectedDirectoryEntry && (() => {

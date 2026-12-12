@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-12: Clean `Final Parties` Top Tab with Inside `Customer`/`Vendor` Pill Tabs, Toolbar Filter + `+ Add` Button (`GatePassView.tsx`, `PortalSidebar.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx`, `src/portal/components/PortalSidebar.tsx` (`finalPartiesTab`, search `Final Parties`): Renamed `Vendors & Customers` top tab to `Final Parties`, replaced stacked category cards/subtitle paragraphs with a clean inside-card `Customer` / `Vendor` 2-pill switcher + `Search` + `Filters` + right-side `+ Add Customer/Vendor` button matching the reference layout, rendering a single crisp 4-column table / mobile card list with `View Details` and `SUPER_ADMIN` delete.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-12: 4-Column Master Directory Rows, Planned `RecordDetailsModal` View Details & Super-Admin-Only Delete (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`selectedDirectoryEntry`, search `APPROVED ITEMS`): Replaced chunky multi-pill directory cards in `MASTER_DIRECTORY` with standard 4-column desktop rows + 3-row responsive mobile cards (`Party Name`, `Contact`, `Approved Items`, `Updated Date`), added **`View Details`** button opening PaintKing's planned `<RecordDetailsModal>` (with metadata + `Approved Materials` table + `Edit Catalog` for Higher Authority), and locked party **Delete** strictly to `SUPER_ADMIN` only.
