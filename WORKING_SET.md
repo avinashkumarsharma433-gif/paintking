@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-12: Remove Deep Left/Right Enrollment Poses (`id: 4, 5`) & Widen Balanced Free-Head Match Threshold (`0.62`) (`HREnrollFaceModal.tsx`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `src/portal/modules/hr/HREnrollFaceModal.tsx`, `src/portal/services/faceRecognitionService.ts` (`ALL_20_POSE_STEPS`, `assessEnrollmentQuality`, search `Slight Right`): Removed deeper `Left` (`id: 4`) and `Right` (`id: 5`) enrollment poses and narrowed spectacles `14`/`15` wording to `~10°` (`7` bare poses / `13` with glasses); removed dead `stepId === 4/5` branches.
+    - `src/portal/services/faceRecognitionService.ts`, `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`findBestFaceMatch`, `handlePresetChange`, search `0.62`): Calibrated default `Balanced` distance tolerance to `0.62` (`STRICT: 0.56`, `FAST: 0.66`, capped `0.50–0.72` with synced `securityPreset` pill) so slight natural head turns match continuously without getting stuck on narrow extreme-yaw pose islands.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-11: Zero-Friction Instant Phone-Bezel Anti-Spoof & Silent Normalized 3D Micro-Liveness (`antiSpoofService.ts`, `faceRecognitionService.ts`, `HRAttendanceTerminal.tsx`)
   - Files touched:
     - `src/portal/services/antiSpoofService.ts` (`evaluatePassiveMicroLiveness`, `resetPassiveMicroLiveness`, `analyzePassiveSpoof`, search `hasOppositeDarkSides`): Removed `CHECKING` / `"Blink Once"` gate so real employees recognize with zero blink friction; silently flags rigid hand-shaken 2D photos at Frame 6+ using eye-line normalized landmarks (`interOcular`), and detects smartphone dark casing bezels on opposite edges (`left+right` / `top+bottom`) + LCD moiré / glare on Frame 1.

@@ -427,23 +427,11 @@ export function assessEnrollmentQuality(
       reasons.push('Turn head slightly towards your left (थोड़ा बायीं तरफ घुमाएं ~10°).');
     }
   } else if (requestedStepId === 3 || requestedStepId === 15) {
-    // 3: Slight Right (~10°) / 15: Glasses Right
+    // 3: Slight Right (~10°) / 15: Glasses Slight Right (~10°)
     // User turns head towards their RIGHT shoulder: effectiveYaw is negative in raw image
     const isRight = (effectiveYaw <= -0.016) || (effectiveJawYaw <= -0.018);
     if (!isRight) {
       reasons.push('Turn head slightly towards your right (थोड़ा दायीं तरफ घुमाएं ~10°).');
-    }
-  } else if (requestedStepId === 4) {
-    // 4: Left (~15°)
-    const isLeft = (effectiveYaw >= 0.035) || (effectiveJawYaw >= 0.038);
-    if (!isLeft) {
-      reasons.push('Turn head further to your left (बायीं तरफ घुमाएं ~15°).');
-    }
-  } else if (requestedStepId === 5) {
-    // 5: Right (~15°)
-    const isRight = (effectiveYaw <= -0.035) || (effectiveJawYaw <= -0.038);
-    if (!isRight) {
-      reasons.push('Turn head further to your right (दायीं तरफ घुमाएं ~15°).');
     }
   } else if (requestedStepId === 6 || requestedStepId === 16) {
     // 6: Looking Up (~10°) / 16: Glasses Up
@@ -651,16 +639,16 @@ export function findBestFaceMatch(
   const confidence = distanceToConfidence(bestDistance);
 
   // Natural Balanced Dual-Verification Gate calibrated to real MobileFaceNet 512-D embeddings:
-  // Same person across free head angles sits around 0.18-0.62, while different people sit at 1.15+.
-  const maxAllowedDistance = Math.max(0.48, Math.min(0.70, threshold));
+  // Same person across free head angles sits around 0.18-0.65, while different people sit at 1.15+.
+  const maxAllowedDistance = Math.max(0.50, Math.min(0.72, threshold));
   const isCandidatePass =
     top1 !== undefined &&
     bestDistance <= maxAllowedDistance &&
-    (bestDistance <= maxAllowedDistance - 0.04 || masterDistance <= maxAllowedDistance + 0.18);
+    (bestDistance <= maxAllowedDistance - 0.02 || masterDistance <= maxAllowedDistance + 0.22);
 
   const isMarginPass =
     candidates.length <= 1 ||
-    bestDistance <= maxAllowedDistance - 0.03 ||
+    bestDistance <= maxAllowedDistance - 0.02 ||
     margin >= (minMargin || 0.02);
 
   const isMatch = isLive && isCandidatePass && isMarginPass;

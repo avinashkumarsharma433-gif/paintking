@@ -81,8 +81,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       const saved = localStorage.getItem('pk_terminal_config');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (!parsed.minRecognitionConfidence || parsed.minRecognitionConfidence < 0.50 || parsed.minRecognitionConfidence > 0.68) {
-          parsed.minRecognitionConfidence = 0.58; // Natural free-movement tolerance for MobileFaceNet 512-D
+        if (!parsed.minRecognitionConfidence || parsed.minRecognitionConfidence < 0.56 || parsed.minRecognitionConfidence > 0.70) {
+          parsed.minRecognitionConfidence = 0.62; // Natural free-movement tolerance for MobileFaceNet 512-D
         }
         if (!parsed.minRecognitionMargin || parsed.minRecognitionMargin < 0.03) {
           parsed.minRecognitionMargin = 0.03;
@@ -103,7 +103,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       activeLocationId: 'mumbai-hq',
       strictGeofence: false, // Default false so camera and face attendance punch works smoothly everywhere
       bypassGeofenceForDev: true, // Default true for testing and mobile deployment
-      minRecognitionConfidence: 0.58, // Natural free-movement threshold (rejects imposters at 1.15+)
+      minRecognitionConfidence: 0.62, // Natural free-movement threshold (rejects imposters at 1.15+)
       cooldownMinutes: MIN_PUNCH_WAIT_MINUTES,
       requiredConsecutiveFrames: 3, // Fast ~1s confirmed hold so normal posture movement locks smoothly
       minRecognitionMargin: 0.03,
@@ -122,14 +122,15 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   useEffect(() => {
     void loadHrSettingFromSupabase<TerminalConfig>('pk_terminal_config', 'pk_terminal_config', config).then(remoteCfg => {
       if (remoteCfg && typeof remoteCfg === 'object') {
+        const nextThresh =
+          !remoteCfg.minRecognitionConfidence ||
+          remoteCfg.minRecognitionConfidence < 0.56 ||
+          remoteCfg.minRecognitionConfidence > 0.70
+            ? 0.62
+            : remoteCfg.minRecognitionConfidence;
         setConfig({
           ...remoteCfg,
-          minRecognitionConfidence:
-            !remoteCfg.minRecognitionConfidence ||
-            remoteCfg.minRecognitionConfidence < 0.50 ||
-            remoteCfg.minRecognitionConfidence > 0.68
-              ? 0.58
-              : remoteCfg.minRecognitionConfidence,
+          minRecognitionConfidence: nextThresh,
           requiredConsecutiveFrames:
             !remoteCfg.requiredConsecutiveFrames || remoteCfg.requiredConsecutiveFrames > 4
               ? 3
@@ -137,6 +138,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           minPunchGapMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES),
           cooldownMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.cooldownMinutes ?? MIN_PUNCH_WAIT_MINUTES),
         });
+        setSecurityPreset(nextThresh <= 0.57 ? 'STRICT' : nextThresh >= 0.65 ? 'FAST' : 'NORMAL');
       }
       terminalConfigHydratedRef.current = true;
     });
@@ -161,7 +163,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     completed: boolean;
   } | null>(null);
   const livenessSessionRef = useRef<ActiveLivenessSession | null>(null);
-  const [securityPreset, setSecurityPreset] = useState<'STRICT' | 'NORMAL' | 'FAST'>('NORMAL');
+  const [securityPreset, setSecurityPreset] = useState<'STRICT' | 'NORMAL' | 'FAST'>(() =>
+    config.minRecognitionConfidence <= 0.57 ? 'STRICT' : config.minRecognitionConfidence >= 0.65 ? 'FAST' : 'NORMAL'
+  );
 
   // Geofence & Location State
   const [locationStamp, setLocationStamp] = useState<LocationStamp | null>(null);
@@ -312,9 +316,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   // Preset security threshold adjustments (calibrated for real MobileFaceNet 512-D natural pose variation)
   const handlePresetChange = (preset: 'STRICT' | 'NORMAL' | 'FAST') => {
     setSecurityPreset(preset);
-    if (preset === 'STRICT') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.52, requiredConsecutiveFrames: 4 }));
-    else if (preset === 'NORMAL') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.58, requiredConsecutiveFrames: 3 }));
-    else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.64, requiredConsecutiveFrames: 2 }));
+    if (preset === 'STRICT') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.56, requiredConsecutiveFrames: 4 }));
+    else if (preset === 'NORMAL') setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.62, requiredConsecutiveFrames: 3 }));
+    else setConfig((prev) => ({ ...prev, minRecognitionConfidence: 0.66, requiredConsecutiveFrames: 2 }));
   };
 
   // 3. Start Camera Stream (with mobile portrait fallbacks, scheduled auto-stop & HTTPS checks)
