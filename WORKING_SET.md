@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-12: 4-Column Master Directory Rows, Planned `RecordDetailsModal` View Details & Super-Admin-Only Delete (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`selectedDirectoryEntry`, search `APPROVED ITEMS`): Replaced chunky multi-pill directory cards in `MASTER_DIRECTORY` with standard 4-column desktop rows + 3-row responsive mobile cards (`Party Name`, `Contact`, `Approved Items`, `Updated Date`), added **`View Details`** button opening PaintKing's planned `<RecordDetailsModal>` (with metadata + `Approved Materials` table + `Edit Catalog` for Higher Authority), and locked party **Delete** strictly to `SUPER_ADMIN` only.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-12: Restore Inline Searchable `SmartSuggestInput` (Zero Double Popup) & Walk-In One-Time Customer Typing in Gate Inward (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`SmartSuggestInput`, `customerSuggestOptions`, `handleStep1Next`, `handleInwardSubmit`, search `walk-in allowed`): Removed extra `<CenteredSelectModal>` popups on Customer/Vendor/Material inputs inside New Inward & Edit Inward, restored clean inline searchable `SmartSuggestInput` dropdowns, allowed walk-in/one-time Customers to type any Customer Name + Material freely without blocking, while preserving the Higher-Authority Master Directory lock (`SUPER_ADMIN | DIRECTOR | PLANT_HEAD`) and Finalised Vendor verification.

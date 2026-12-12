@@ -47,7 +47,7 @@ import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
 import { CenteredSelectModal } from '../components/CenteredSelectModal';
 import { ScrollRemainingToast } from '../components/ScrollRemainingToast';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
-import { RecordDetailsModal, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
+import { RecordDetailsModal, RecordDetailAction, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
 import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
 import { PKDropdown } from '../components/PKDropdown';
 import { InwardCorrectionHistoryPanel } from '../components/InwardCorrectionHistoryPanel';
@@ -245,9 +245,20 @@ export const GatePassView: React.FC = () => {
   };
   const [submittedToast, setSubmittedToast] = useState<string | null>(null);
 
-  // Selected Inward & Outward Records for "View Details" Popups
+  // Selected Inward, Outward & Directory Records for "View Details" Popups
   const [selectedInward, setSelectedInward] = useState<MaterialInwardRecord | null>(null);
   const [selectedOutward, setSelectedOutward] = useState<MaterialOutwardRecord | null>(null);
+  const [selectedDirectoryEntry, setSelectedDirectoryEntry] = useState<{
+    kind: FinalisedPartyKind;
+    id: string;
+    name: string;
+    plant?: PlantLocation | 'ALL';
+    contactPerson?: string;
+    phone?: string;
+    gstNo?: string;
+    materials: FinalisedVendorMaterial[];
+    updatedAt?: string;
+  } | null>(null);
   const [editInwardOpen, setEditInwardOpen] = useState<boolean>(false);
   const [editInwardDraft, setEditInwardDraft] = useState<{
     partyName: string;
@@ -2243,7 +2254,8 @@ export const GatePassView: React.FC = () => {
                 contactPerson: c.contactPerson,
                 phone: c.phone,
                 gstNo: c.gstNo,
-                materials: c.materials
+                materials: c.materials,
+                updatedAt: c.updatedAt
               }))
             },
             {
@@ -2270,7 +2282,8 @@ export const GatePassView: React.FC = () => {
                 contactPerson: v.contactPerson,
                 phone: v.phone,
                 gstNo: v.gstNo,
-                materials: v.materials
+                materials: v.materials,
+                updatedAt: v.updatedAt
               }))
             }
           ]
@@ -2302,7 +2315,7 @@ export const GatePassView: React.FC = () => {
                 </div>
 
                 {sec.items.length === 0 ? (
-                  <div className="p-8 text-center bg-[#fafafb] rounded-[18px] border border-dashed border-[#ececec] space-y-2">
+                  <div className="p-8 text-center bg-white rounded-[18px] border border-dashed border-[#ececec] space-y-2">
                     <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
                     <p className="font-serif text-base text-[#17191c]">{sec.emptyTitle}</p>
                     {sec.totalCount === 0 ? (
@@ -2318,74 +2331,275 @@ export const GatePassView: React.FC = () => {
                     )}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {sec.items.map(entry => (
-                      <div key={entry.id} className="p-4 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 hover:border-[#c09748] transition">
-                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <div className="font-serif text-base text-[#17191c]">{entry.name}</div>
-                              {entry.plant && entry.plant !== 'ALL' && (
-                                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
-                                  {entry.plant}
+                  <>
+                    {/* DESKTOP TABLE VIEW (4 Main Details + View Details & Super Admin Delete) */}
+                    <div className="hidden lg:block bg-white border border-[#ececec] rounded-[16px] overflow-hidden">
+                      <table className="w-full table-fixed text-left text-xs">
+                        <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
+                          <tr>
+                            <th className="py-2.5 px-3.5 w-[31%]">
+                              {sec.kind === 'CUSTOMER' ? 'CUSTOMER NAME' : 'VENDOR NAME'}
+                            </th>
+                            <th className="py-2.5 px-3 w-[22%]">CONTACT / PHONE</th>
+                            <th className="py-2.5 px-3 w-[18%]">APPROVED ITEMS</th>
+                            <th className="py-2.5 px-3 w-[13%]">UPDATED</th>
+                            <th className="py-2.5 px-3.5 w-[16%] text-right">ACTION</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                          {sec.items.map(entry => {
+                            const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
+                            return (
+                              <tr key={entry.id} className="hover:bg-[#fafafb] transition-colors">
+                                <td className="py-2.5 px-3.5">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
+                                      {entry.name}
+                                    </span>
+                                    {entry.plant && entry.plant !== 'ALL' && (
+                                      <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                                        {entry.plant}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 text-xs text-[#777b86] truncate" title={contactText}>
+                                  {contactText}
+                                </td>
+                                <td className="py-2.5 px-3 whitespace-nowrap">
+                                  <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-bold">
+                                    {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono text-[11px] text-[#777b86] whitespace-nowrap">
+                                  {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
+                                </td>
+                                <td className="py-2.5 px-3.5 text-right">
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedDirectoryEntry({ kind: sec.kind, ...entry })}
+                                      className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
+                                    >
+                                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                      <span>View Details</span>
+                                    </button>
+                                    {currentUser.role === 'SUPER_ADMIN' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const kindName = sec.kind === 'VENDOR' ? 'Vendor' : 'Customer';
+                                          if (window.confirm(`Delete Finalised ${kindName} "${entry.name}"?`)) {
+                                            if (sec.kind === 'VENDOR') deleteFinalisedVendor(entry.id);
+                                            else deleteFinalisedCustomer(entry.id);
+                                          }
+                                        }}
+                                        className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
+                                        title={`Super Admin Delete ${sec.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* MOBILE & TABLET VIEW (<1024px): Clean 3-Row Responsive Cards */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 lg:hidden">
+                      {sec.items.map(entry => {
+                        const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
+                        return (
+                          <div key={entry.id} className="bg-white p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
+                                  {entry.name}
                                 </span>
+                                {entry.plant && entry.plant !== 'ALL' && (
+                                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                                    {entry.plant}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-[11px] font-mono text-[#777b86] shrink-0">
+                                {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="text-[#777b86] truncate">{contactText}</span>
+                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-mono font-bold shrink-0">
+                                {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
+                              </span>
+                            </div>
+
+                            <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedDirectoryEntry({ kind: sec.kind, ...entry })}
+                                className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>View Details</span>
+                              </button>
+                              {currentUser.role === 'SUPER_ADMIN' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const kindName = sec.kind === 'VENDOR' ? 'Vendor' : 'Customer';
+                                    if (window.confirm(`Delete Finalised ${kindName} "${entry.name}"?`)) {
+                                      if (sec.kind === 'VENDOR') deleteFinalisedVendor(entry.id);
+                                      else deleteFinalisedCustomer(entry.id);
+                                    }
+                                  }}
+                                  className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
+                                  title={`Super Admin Delete ${sec.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
-                            <div className="text-[11px] font-mono text-[#777b86] flex flex-wrap gap-2 mt-0.5">
-                              <span>{entry.materials.length} Approved Material{entry.materials.length === 1 ? '' : 's'}</span>
-                              {entry.contactPerson && <span>• {entry.contactPerson}</span>}
-                              {entry.phone && <span>• {entry.phone}</span>}
-                              {entry.gstNo && <span>• GST: {entry.gstNo}</span>}
-                            </div>
                           </div>
-                          {isHigherAuthority && (
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => openEditPartyCatalogModal(sec.kind, entry)}
-                                className="px-3 py-1 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
-                              >
-                                <Edit className="w-3 h-3 text-[#c09748]" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const kindName = sec.kind === 'VENDOR' ? 'Vendor' : 'Customer';
-                                  if (window.confirm(`Delete Finalised ${kindName} "${entry.name}"?`)) {
-                                    if (sec.kind === 'VENDOR') deleteFinalisedVendor(entry.id);
-                                    else deleteFinalisedCustomer(entry.id);
-                                  }
-                                }}
-                                className="p-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
-                                title={`Delete ${sec.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {entry.materials.map((mat, mIdx) => (
-                            <span
-                              key={mat.id || `${mat.materialName}-${mIdx}`}
-                              className="max-w-full px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[11px] text-[#17191c] inline-flex flex-wrap items-center gap-1.5 shadow-2xs"
-                            >
-                              <span className="font-semibold break-words">{mat.materialName}</span>
-                              {mat.itemCode && <span className="font-mono text-[10px] text-[#8a6521]">[{mat.itemCode}]</span>}
-                              <span className="font-mono text-[10px] text-[#777b86]">• {mat.defaultUnit}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
             ))}
         </div>
       )}
+
+      {/* PLANNED VIEW DETAILS MODAL FOR MASTER CUSTOMER / VENDOR CATALOG */}
+      {selectedDirectoryEntry && (() => {
+        const typeLabelMap = new Map(MATERIAL_TYPE_OPTIONS.map(o => [o.value, o.label]));
+        const dirColumns: RecordDetailTableColumn[] = [
+          { key: 'idx', label: '#', align: 'center', widthClass: 'w-12', mono: true },
+          { key: 'materialName', label: 'Material / Part Name' },
+          { key: 'itemCode', label: 'Item / Part Code', mono: true },
+          { key: 'materialType', label: 'Classification', emphasis: 'muted' },
+          { key: 'defaultUnit', label: 'Default Unit', align: 'right', mono: true, emphasis: 'gold' }
+        ];
+        const dirRows: RecordDetailTableRow[] = selectedDirectoryEntry.materials.map((mat, idx) => {
+          const typeLabel = typeLabelMap.get(mat.materialType) || mat.materialType;
+          return {
+            id: mat.id || `${mat.materialName}-${idx}`,
+            cells: {
+              idx: idx + 1,
+              materialName: mat.materialName,
+              itemCode: mat.itemCode || '-',
+              materialType: typeLabel,
+              defaultUnit: mat.defaultUnit
+            },
+            mobileTitle: mat.materialName,
+            mobileSubcode: `${mat.itemCode ? `Code: ${mat.itemCode} • ` : ''}${typeLabel}`,
+            mobileQty: mat.defaultUnit
+          };
+        });
+
+        const dirActions: RecordDetailAction[] = [];
+        if (isHigherAuthority) {
+          dirActions.push({
+            label: 'Edit Catalog',
+            icon: <Edit className="w-3.5 h-3.5" />,
+            variant: 'gold',
+            onClick: () => {
+              const target = selectedDirectoryEntry;
+              setSelectedDirectoryEntry(null);
+              openEditPartyCatalogModal(target.kind, target);
+            }
+          });
+        }
+        if (currentUser.role === 'SUPER_ADMIN') {
+          dirActions.push({
+            label: `Delete ${selectedDirectoryEntry.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`,
+            icon: <Trash2 className="w-3.5 h-3.5" />,
+            variant: 'danger',
+            onClick: () => {
+              const kindName = selectedDirectoryEntry.kind === 'VENDOR' ? 'Vendor' : 'Customer';
+              if (window.confirm(`Delete Finalised ${kindName} "${selectedDirectoryEntry.name}"?`)) {
+                if (selectedDirectoryEntry.kind === 'VENDOR') deleteFinalisedVendor(selectedDirectoryEntry.id);
+                else deleteFinalisedCustomer(selectedDirectoryEntry.id);
+                setSelectedDirectoryEntry(null);
+              }
+            }
+          });
+        }
+
+        return (
+          <RecordDetailsModal
+            isOpen={true}
+            onClose={() => setSelectedDirectoryEntry(null)}
+            refNo={selectedDirectoryEntry.id}
+            title={
+              selectedDirectoryEntry.kind === 'CUSTOMER'
+                ? 'Approved Customer Catalog'
+                : 'Approved Vendor Catalog'
+            }
+            statusBadge={{
+              label: `${selectedDirectoryEntry.materials.length} Approved Material${selectedDirectoryEntry.materials.length === 1 ? '' : 's'}`,
+              tone: 'gold'
+            }}
+            badges={[
+              {
+                label:
+                  selectedDirectoryEntry.plant && selectedDirectoryEntry.plant !== 'ALL'
+                    ? `${selectedDirectoryEntry.plant} Unit`
+                    : 'All Units',
+                tone: 'neutral'
+              },
+              {
+                label: selectedDirectoryEntry.kind === 'CUSTOMER' ? 'Customer Material' : 'Vendor Material',
+                tone: 'neutral'
+              }
+            ]}
+            heroSlots={[
+              {
+                label: selectedDirectoryEntry.kind === 'CUSTOMER' ? 'Customer Name' : 'Vendor Name',
+                value: selectedDirectoryEntry.name
+              },
+              {
+                label: 'Plant Scope',
+                value:
+                  selectedDirectoryEntry.plant && selectedDirectoryEntry.plant !== 'ALL'
+                    ? selectedDirectoryEntry.plant
+                    : 'All Plants',
+                tone: 'gold'
+              },
+              {
+                label: 'GST No.',
+                value: selectedDirectoryEntry.gstNo || '-',
+                mono: true
+              },
+              {
+                label: 'Last Updated',
+                value: selectedDirectoryEntry.updatedAt ? formatDateDDMMYYYY(selectedDirectoryEntry.updatedAt) : '-',
+                mono: true
+              }
+            ]}
+            metadataColsClass="grid-cols-2 sm:grid-cols-3"
+            metadataFields={[
+              { label: 'Contact Person', value: selectedDirectoryEntry.contactPerson || 'Not Specified' },
+              { label: 'Phone Number', value: selectedDirectoryEntry.phone || 'Not Specified', mono: true },
+              {
+                label: 'Approved Items',
+                value: `${selectedDirectoryEntry.materials.length} Material(s)`,
+                tone: 'gold',
+                mono: true
+              }
+            ]}
+            tableTitle={`Approved Materials (${selectedDirectoryEntry.materials.length})`}
+            columns={dirColumns}
+            rows={dirRows}
+            actions={dirActions}
+          />
+        );
+      })()}
       </div>
 
       {/* -------------------------------------------------------------------------- */}
