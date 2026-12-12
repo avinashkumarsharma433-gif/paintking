@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-12: Top-Layer Portal Floating `SmartSuggestInput` Dropdown (Zero Modal Extension / Clipping) (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`SmartSuggestInput`, `createPortal`, search `menuStyle`): Rendered `SmartSuggestInput` suggestion menu via `createPortal(..., document.body)` at `fixed z-[9999]` anchored to `inputRef.getBoundingClientRect()` with automatic above/below viewport placement and scroll/resize tracking, preventing modal body stretching or footer clipping on Transporter / Customer / Vendor / Material dropdowns.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-12: Fix Customer Inward Step 1 -> Step 2, Systematic Vehicle Number Mask (`XX-00-XX-0000`), Pan-India Transporter Dropdown & Auto `'N/A'` Empty-Field Defaults (`GatePassView.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`formatIndianVehicleNumber`, `INDIAN_TRANSPORTERS`, `transporterSuggestOptions`, `naIfEmpty`, `handleStep1Next`, `handleInwardSubmit`, `SmartSuggestInput`, search `INDIAN_TRANSPORTERS`): Fixed Customer Step 1 -> Step 2 progression (removed blocking on blank optional fields for Customer, added null-safe catalog `materials` guards, `pointer-events-none` on `emptyHint` box so fields underneath aren't covered, and scroll-to-top on error/step switch), enforced systematic auto-capitalized/auto-hyphenated `XX-00-XX-0000` Vehicle Number input with clean Backspace & paste handling across Inward, Edit Inward & Outward, added 50+ Pan-India Transporters merged with historical carriers in `SmartSuggestInput`, and automatically defaulted empty optional Inward fields (`challanNo`/`vehicleNo` on Customer, `transporter`, `totalBoxes`, `driverName`, `driverPhone`, `ewayBillNo`, `poNumber`, `receivedBy`, `securitySignature`, `remarks`, item `itemCode` & `batchNo`) to `'N/A'` while keeping `N/A` free of `"Boxes"` or `[N/A]` prefix artifacts.

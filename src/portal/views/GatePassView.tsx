@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import { downloadStandardGateInwardPdf, downloadStandardGateOutwardPdf, formatUnitBreakdown, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
@@ -194,6 +195,16 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
   emptyHint
 }) => {
   const [open, setOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuStyle, setMenuStyle] = useState<{
+    left: number;
+    width: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  } | null>(null);
+
   const query = value.trim().toLowerCase();
 
   const filtered = query
@@ -204,14 +215,72 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
       )
     : options.slice(0, 60);
 
+  const showDropdown = open && (filtered.length > 0 || (Boolean(emptyHint) && query.length > 0));
+
+  useEffect(() => {
+    if (!showDropdown) return;
+
+    const updatePosition = () => {
+      const rect = inputRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const margin = 12;
+      const gap = 6;
+      const spaceBelow = window.innerHeight - rect.bottom - margin;
+      const spaceAbove = rect.top - margin;
+      const openAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
+      const maxHeight = Math.max(120, Math.min(224, (openAbove ? spaceAbove : spaceBelow) - gap));
+      setMenuStyle({
+        left: rect.left,
+        width: rect.width,
+        maxHeight,
+        ...(openAbove
+          ? { bottom: window.innerHeight - rect.top + gap }
+          : { top: rect.bottom + gap })
+      });
+    };
+
+    const handleOutsidePointer = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !inputRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+
+    updatePosition();
+    window.addEventListener('scroll', updatePosition, true);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('pointerdown', handleOutsidePointer, true);
+    return () => {
+      window.removeEventListener('scroll', updatePosition, true);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('pointerdown', handleOutsidePointer, true);
+    };
+  }, [showDropdown, value, filtered.length]);
+
   return (
     <div className="relative">
       <input
+        ref={inputRef}
         type="text"
         required={required}
         value={value}
         onFocus={() => setOpen(true)}
-        onBlur={() => setTimeout(() => setOpen(false), 160)}
+        onKeyDown={e => {
+          if (e.key === 'Escape') setOpen(false);
+        }}
+        onBlur={e => {
+          const next = e.relatedTarget as Node | null;
+          if (next && menuRef.current?.contains(next)) return;
+          setTimeout(() => {
+            if (document.activeElement !== inputRef.current) {
+              setOpen(false);
+            }
+          }, 160);
+        }}
         onChange={e => {
           onChange(e.target.value);
           setOpen(true);
@@ -220,42 +289,55 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
         autoComplete="off"
         className={className}
       />
-      {open && (filtered.length > 0 || (emptyHint && query.length > 0)) && (
-        <div
-          className={`absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-[16px] border border-[#f4e5be] shadow-xl max-h-56 overflow-y-auto divide-y divide-[#f2f2f3] ${
-            filtered.length === 0 ? 'pointer-events-none' : ''
-          }`}
-        >
-          {filtered.length > 0 ? (
-            filtered.map((opt, idx) => (
-              <button
-                key={`${opt.value}-${idx}`}
-                type="button"
-                onMouseDown={e => {
-                  e.preventDefault();
-                  onSelectOption(opt);
-                  setOpen(false);
-                }}
-                className="w-full px-3.5 py-2.5 text-left hover:bg-[#faf7ed] transition flex items-center justify-between gap-2 cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-[#17191c] truncate">{opt.label}</div>
-                  {opt.sublabel && (
-                    <div className="text-[10.5px] text-[#777b86] font-mono truncate">{opt.sublabel}</div>
+      {showDropdown &&
+        menuStyle &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              left: `${menuStyle.left}px`,
+              width: `${menuStyle.width}px`,
+              ...(menuStyle.top !== undefined ? { top: `${menuStyle.top}px` } : {}),
+              ...(menuStyle.bottom !== undefined ? { bottom: `${menuStyle.bottom}px` } : {}),
+              maxHeight: `${menuStyle.maxHeight}px`
+            }}
+            className={`z-[9999] bg-white rounded-[16px] border border-[#f4e5be] shadow-2xl overflow-y-auto divide-y divide-[#f2f2f3] ${
+              filtered.length === 0 ? 'pointer-events-none' : ''
+            }`}
+          >
+            {filtered.length > 0 ? (
+              filtered.map((opt, idx) => (
+                <button
+                  key={`${opt.value}-${idx}`}
+                  type="button"
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => {
+                    onSelectOption(opt);
+                    setOpen(false);
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-[#faf7ed] transition flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#17191c] truncate">{opt.label}</div>
+                    {opt.sublabel && (
+                      <div className="text-[10.5px] text-[#777b86] font-mono truncate">{opt.sublabel}</div>
+                    )}
+                  </div>
+                  {opt.badge && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                      {opt.badge}
+                    </span>
                   )}
-                </div>
-                {opt.badge && (
-                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
-                    {opt.badge}
-                  </span>
-                )}
-              </button>
-            ))
-          ) : emptyHint ? (
-            <div className="px-3.5 py-2.5 text-[11px] text-[#777b86]">{emptyHint}</div>
-          ) : null}
-        </div>
-      )}
+                </button>
+              ))
+            ) : emptyHint ? (
+              <div className="px-3.5 py-2.5 text-[11px] text-[#777b86]">{emptyHint}</div>
+            ) : null}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
