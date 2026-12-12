@@ -29,7 +29,11 @@ import {
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PlantLocation, PortalUserAccount, UserRole } from '../types/portalTypes';
 import { fetchAllPortalUsers, invokeAdminUsersFunction } from '../lib/supabaseClient';
-import { fetchPushSubscriptionCounts, sendAdminTestPushToUser } from '../utils/pushNotifications';
+import {
+  fetchPushSubscriptionCounts,
+  fetchPushSubscriptionStatus,
+  sendAdminTestPushToUser,
+} from '../utils/pushNotifications';
 import {
   ALL_STANDARD_MODULE_IDS,
   ALL_SUB_ACCESS_IDS,
@@ -189,9 +193,9 @@ export const UserManagementView: React.FC = () => {
   const loadUsers = async () => {
     setIsLoading(true);
     setLoadError(null);
-    const [res, counts, empRes, attRes] = await Promise.all([
+    const [res, subStatus, empRes, attRes] = await Promise.all([
       fetchAllPortalUsers(),
-      fetchPushSubscriptionCounts(),
+      fetchPushSubscriptionStatus(),
       loadHrEmployeesFromSupabase(),
       loadHrAttendanceFromSupabase(),
     ]);
@@ -200,7 +204,10 @@ export const UserManagementView: React.FC = () => {
     } else {
       setUsers(res.users);
     }
-    setPushDeviceCounts(counts);
+    if (subStatus.error) {
+      showToast(subStatus.error, 'rose');
+    }
+    setPushDeviceCounts(subStatus.counts);
     setHrEmployees(empRes.employees);
     setHrAttendance(attRes.records);
     setIsLoading(false);

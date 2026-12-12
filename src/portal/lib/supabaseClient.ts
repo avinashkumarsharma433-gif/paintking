@@ -266,24 +266,59 @@ export interface AdminUserMutationPayload {
   avatarUrl?: string | null;
 }
 
-export async function getFreshAuthHeaders(): Promise<Record<string, string> | undefined> {
+let inFlightAuthTokenPromise: Promise<string | undefined> | null = null;
+
+function isSessionInvalidMessage(msg: string): boolean {
+  return /auth session missing|invalid jwt|session_not_found|refresh token not found|invalid refresh token/i.test(msg);
+}
+
+/**
+ * Verifies with Supabase Auth if a cached local JWT was revoked/signed out on the server.
+ * Clears ONLY the local device session (never revoking other devices) when server confirms 401/403.
+ */
+export async function recoverIfServerSessionDead(): Promise<boolean> {
   try {
-    const { data } = await supabase.auth.getSession();
-    let session = data.session;
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (!session || (session.expires_at && session.expires_at - nowSec < 60)) {
-      const refreshed = await supabase.auth.refreshSession();
-      if (refreshed.data.session) {
-        session = refreshed.data.session;
-      }
-    }
-    if (session?.access_token) {
-      return { Authorization: `Bearer ${session.access_token}` };
+    const { error } = await supabase.auth.getUser();
+    if (
+      error &&
+      (error.status === 401 || error.status === 403 || isSessionInvalidMessage(error.message || ''))
+    ) {
+      await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+      return true;
     }
   } catch {
-    // Fall back to Supabase client default headers
+    // Ignore transient network errors
   }
-  return undefined;
+  return false;
+}
+
+export async function getFreshAuthHeaders(): Promise<Record<string, string> | undefined> {
+  if (!inFlightAuthTokenPromise) {
+    inFlightAuthTokenPromise = (async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        let session = data.session;
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (!session || (session.expires_at && session.expires_at - nowSec < 60)) {
+          const refreshed = await supabase.auth.refreshSession();
+          if (refreshed.data.session) {
+            session = refreshed.data.session;
+          } else if (refreshed.error && isSessionInvalidMessage(refreshed.error.message || '')) {
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined);
+            return undefined;
+          }
+        }
+        return session?.access_token;
+      } catch {
+        return undefined;
+      } finally {
+        inFlightAuthTokenPromise = null;
+      }
+    })();
+  }
+
+  const token = await inFlightAuthTokenPromise;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
 }
 
 export async function extractEdgeFunctionError(error: unknown, fallback: string): Promise<string> {

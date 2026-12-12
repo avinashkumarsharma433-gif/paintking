@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-12: Fix Global `signOut()` Session Wipe, Concurrent `refreshSession()` Race & Zombie `401 Auth session missing!` Recovery (`supabaseClient.ts`, `PortalApp.tsx`, `pushNotifications.ts`, `UserManagementView.tsx`)
+  - Files touched:
+    - `src/portal/PortalApp.tsx` (`handleLogout`, search `scope: 'local'`): Switched all `supabase.auth.signOut()` calls to `{ scope: 'local' }` so signing out Super Admin on mobile never revokes the active laptop session (`auth.sessions`), and verified session liveness on startup with `recoverIfServerSessionDead()`.
+    - `src/portal/lib/supabaseClient.ts` (`getFreshAuthHeaders`, `recoverIfServerSessionDead`, search `inFlightAuthTokenPromise`): Serialized token refreshes behind a single shared promise lock so concurrent mounts never hit GoTrue refresh-token reuse revocation.
+    - `src/portal/utils/pushNotifications.ts`, `src/portal/views/UserManagementView.tsx` (`fetchPushSubscriptionStatus`, search `fetchPushSubscriptionStatus`): Surfaced `401 Auth session missing!` instead of masking `No Alert` (`{}`) and auto-recovered dead local sessions cleanly.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-12: Pure UI Redesign of Face Enrollment Modal, Self-Enrollment & HR Kiosk Chrome (Zero Logic/Section Removal) (`HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`, `HRAttendanceTerminal.tsx`, `RecognitionLab.tsx`)
   - Files touched:
     - `src/portal/modules/hr/HREnrollFaceModal.tsx` (`handleCapturePose`, search `SUPREMA-STYLE SHARP OPTICAL FRAMING GUIDE`): Replaced `bg-black` / oval guide / off-screen `-left-16` bouncing badges with `#17191c` Charcoal surfaces, sharp 90° PaintKing Gold `#c09748` framing corners, mobile-safe centered directional chips, segmented pose progress strip, and `rounded-[24px]` duplicate/success glass cards (`bg-[#faf3e0]` CTA pill), keeping 100% of controls and logic intact.

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { extractEdgeFunctionError, getFreshAuthHeaders, supabase } from '../lib/supabaseClient';
+import {
+  extractEdgeFunctionError,
+  getFreshAuthHeaders,
+  recoverIfServerSessionDead,
+  supabase,
+} from '../lib/supabaseClient';
 import { UserProfile } from '../types/portalTypes';
 
 // VAPID public key (safe to ship in browser; matching private key stays in Supabase Secrets)
@@ -103,7 +108,11 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
       });
 
       if (error) {
-        return { ok: false, error: await extractEdgeFunctionError(error, 'Unable to register device push subscription.') };
+        const msg = await extractEdgeFunctionError(error, 'Unable to register device push subscription.');
+        if (msg.includes('401') || /auth session missing/i.test(msg)) {
+          void recoverIfServerSessionDead();
+        }
+        return { ok: false, error: msg };
       }
       if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
         return { ok: false, error: String((data as { error?: unknown }).error) };
@@ -234,15 +243,21 @@ export interface WorkflowPushNotificationInput {
  */
 export function dispatchWorkflowPushNotification(payload: WorkflowPushNotificationInput): void {
   void getFreshAuthHeaders()
-    .then((headers) =>
-      supabase.functions.invoke('push-notify', {
+    .then(async (headers) => {
+      const { error } = await supabase.functions.invoke('push-notify', {
         body: {
           action: 'notify_workflow',
           ...payload,
         },
         headers,
-      })
-    )
+      });
+      if (error) {
+        const msg = await extractEdgeFunctionError(error, '');
+        if (msg.includes('401') || /auth session missing/i.test(msg)) {
+          void recoverIfServerSessionDead();
+        }
+      }
+    })
     .catch(() => undefined);
 }
 
@@ -271,20 +286,38 @@ export async function sendSelfTestPushNotification(): Promise<{
   }
 }
 
-export async function fetchPushSubscriptionCounts(): Promise<Record<string, number>> {
+export async function fetchPushSubscriptionStatus(): Promise<{
+  counts: Record<string, number>;
+  error?: string;
+}> {
   try {
     const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('push-notify', {
       body: { action: 'list_subscriptions' },
       headers,
     });
-    if (error || !data || typeof data !== 'object') return {};
+    if (error) {
+      const msg = await extractEdgeFunctionError(error, 'Unable to load alert status');
+      if (msg.includes('401') || /auth session missing/i.test(msg)) {
+        void recoverIfServerSessionDead();
+      }
+      return { counts: {}, error: msg };
+    }
+    if (!data || typeof data !== 'object') return { counts: {} };
     const raw = (data as { countsByUser?: unknown }).countsByUser;
-    if (!raw || typeof raw !== 'object') return {};
-    return raw as Record<string, number>;
-  } catch {
-    return {};
+    if (!raw || typeof raw !== 'object') return { counts: {} };
+    return { counts: raw as Record<string, number> };
+  } catch (err) {
+    return {
+      counts: {},
+      error: err instanceof Error ? err.message : 'Unable to load alert status',
+    };
   }
+}
+
+export async function fetchPushSubscriptionCounts(): Promise<Record<string, number>> {
+  const res = await fetchPushSubscriptionStatus();
+  return res.counts;
 }
 
 export async function sendAdminTestPushToUser(params: {
@@ -310,7 +343,11 @@ export async function sendAdminTestPushToUser(params: {
       headers,
     });
     if (error) {
-      return { ok: false, error: await extractEdgeFunctionError(error, 'Unable to send test alert') };
+      const msg = await extractEdgeFunctionError(error, 'Unable to send test alert');
+      if (msg.includes('401') || /auth session missing/i.test(msg)) {
+        void recoverIfServerSessionDead();
+      }
+      return { ok: false, error: msg };
     }
     if (data && typeof data === 'object' && 'skipped' in data && (data as { skipped?: boolean }).skipped) {
       return {

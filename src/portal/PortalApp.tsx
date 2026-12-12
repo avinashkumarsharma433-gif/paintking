@@ -16,7 +16,7 @@ import { PainterWorkspaceView } from './views/PainterWorkspaceView';
 import { PortalLoginView } from './views/PortalLoginView';
 import { UserManagementView } from './views/UserManagementView';
 import { UserProfile } from './types/portalTypes';
-import { supabase, fetchMyPortalProfile } from './lib/supabaseClient';
+import { supabase, fetchMyPortalProfile, recoverIfServerSessionDead } from './lib/supabaseClient';
 import { canAccessPortalTab, getDefaultTabForUser } from './utils/portalAuth';
 import { unregisterCurrentDevicePushSubscription } from './utils/pushNotifications';
 import {
@@ -350,7 +350,7 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     setAuthError(null);
     const res = await fetchMyPortalProfile(userId);
     if (!res.profile) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
       setAuthUser(null);
       setAuthError(res.error || 'User profile not found. Contact Super Admin.');
       setAuthLoading(false);
@@ -358,7 +358,7 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     }
 
     if (res.profile.isActive === false) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: 'local' });
       clearLocalPortalCache();
       setAuthUser(null);
       setAuthError('Your account has been suspended by the Super Admin.');
@@ -373,9 +373,18 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
       if (data.session?.user) {
+        const wasRevoked = await recoverIfServerSessionDead();
+        if (!mounted) return;
+        if (wasRevoked) {
+          clearLocalPortalCache();
+          setAuthUser(null);
+          setAuthError('Your login session expired or was signed out. Please sign in again.');
+          setAuthLoading(false);
+          return;
+        }
         loadAuthenticatedProfile(data.session.user.id, false);
       } else {
         setAuthUser(null);
@@ -403,7 +412,7 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   const handleLogout = async () => {
     await unregisterCurrentDevicePushSubscription();
     clearLocalPortalCache();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     setAuthUser(null);
   };
 
