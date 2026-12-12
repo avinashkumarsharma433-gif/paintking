@@ -166,6 +166,27 @@ const naIfEmpty = (val?: string | null): string => {
   return trimmed ? trimmed : 'N/A';
 };
 
+const getCatalogMaterialKey = (m: FinalisedVendorMaterial, idx: number): string =>
+  `${m.id || 'mat'}::${m.materialName.trim()}::${m.itemCode?.trim() || ''}::${idx}`;
+
+const toCatalogSuggestOptions = (
+  materials: FinalisedVendorMaterial[],
+  fallbackSublabel?: string
+): SmartSuggestOption[] =>
+  materials.map((m, idx) => ({
+    value: getCatalogMaterialKey(m, idx),
+    label: m.materialName,
+    sublabel: m.itemCode ? `Code: ${m.itemCode}` : fallbackSublabel,
+    badge: m.defaultUnit
+  }));
+
+const resolveCatalogMaterialSelection = (
+  materials: FinalisedVendorMaterial[],
+  opt: SmartSuggestOption
+): FinalisedVendorMaterial | undefined =>
+  materials.find((m, idx) => getCatalogMaterialKey(m, idx) === opt.value) ||
+  materials.find(m => m.materialName === opt.label);
+
 interface SmartSuggestOption {
   value: string;
   label: string;
@@ -3334,7 +3355,7 @@ export const GatePassView: React.FC = () => {
                                     )
                                   }
                                   onSelectOption={opt => {
-                                    const mat = editCatalogMaterials.find(m => m.materialName === opt.label);
+                                    const mat = resolveCatalogMaterialSelection(editCatalogMaterials, opt);
                                     setEditInwardDraft(prev =>
                                       prev
                                         ? {
@@ -3343,8 +3364,8 @@ export const GatePassView: React.FC = () => {
                                               i === idx
                                                 ? {
                                                     ...it,
-                                                    materialName: opt.label,
-                                                    itemCode: mat?.itemCode || it.itemCode || '',
+                                                    materialName: mat?.materialName || opt.label,
+                                                    itemCode: mat ? mat.itemCode || '' : it.itemCode || '',
                                                     materialType: mat?.materialType || it.materialType,
                                                     unit: mat?.defaultUnit || it.unit
                                                   }
@@ -3354,12 +3375,7 @@ export const GatePassView: React.FC = () => {
                                         : null
                                     );
                                   }}
-                                  options={editCatalogMaterials.map(m => ({
-                                    value: m.materialName,
-                                    label: m.materialName,
-                                    sublabel: m.itemCode ? `Code: ${m.itemCode}` : undefined,
-                                    badge: m.defaultUnit
-                                  }))}
+                                  options={toCatalogSuggestOptions(editCatalogMaterials)}
                                   placeholder="Search or type Material *"
                                   className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
                                 />
@@ -4093,16 +4109,17 @@ export const GatePassView: React.FC = () => {
                                   if (formError) setFormError(null);
                                 }}
                                 onSelectOption={opt => {
-                                  const matMatch = matchedInwardCatalogParty?.materials.find(
-                                    m => m.materialName === opt.label
+                                  const matMatch = resolveCatalogMaterialSelection(
+                                    matchedInwardCatalogParty?.materials || [],
+                                    opt
                                   );
                                   setInwardItems(prev =>
                                     prev.map(row =>
                                       row.id === item.id
                                         ? {
                                             ...row,
-                                            materialName: opt.label,
-                                            itemCode: matMatch?.itemCode || row.itemCode || '',
+                                            materialName: matMatch?.materialName || opt.label,
+                                            itemCode: matMatch ? matMatch.itemCode || '' : row.itemCode || '',
                                             materialType: matMatch?.materialType || row.materialType,
                                             unit: matMatch?.defaultUnit || row.unit
                                           }
@@ -4111,12 +4128,7 @@ export const GatePassView: React.FC = () => {
                                   );
                                   if (formError) setFormError(null);
                                 }}
-                                options={(matchedInwardCatalogParty?.materials || []).map(m => ({
-                                  value: m.materialName,
-                                  label: m.materialName,
-                                  sublabel: m.itemCode ? `Code: ${m.itemCode}` : 'Saved item',
-                                  badge: m.defaultUnit
-                                }))}
+                                options={toCatalogSuggestOptions(matchedInwardCatalogParty?.materials || [], 'Saved item')}
                                 placeholder="Search or type Material Description *"
                                 className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
                               />
@@ -4208,7 +4220,10 @@ export const GatePassView: React.FC = () => {
                                   if (formError) setFormError(null);
                                 }}
                                 onSelectOption={opt => {
-                                  const vm = matchedInwardCatalogParty.materials.find(m => m.materialName === opt.label);
+                                  const vm = resolveCatalogMaterialSelection(
+                                    matchedInwardCatalogParty.materials,
+                                    opt
+                                  );
                                   if (!vm) return;
                                   setInwardItems(prev =>
                                     prev.map(row =>
@@ -4225,12 +4240,7 @@ export const GatePassView: React.FC = () => {
                                   );
                                   if (formError) setFormError(null);
                                 }}
-                                options={matchedInwardCatalogParty.materials.map(vm => ({
-                                  value: vm.materialName,
-                                  label: vm.materialName,
-                                  sublabel: vm.itemCode ? `Code: ${vm.itemCode}` : 'Approved catalog item',
-                                  badge: vm.defaultUnit
-                                }))}
+                                options={toCatalogSuggestOptions(matchedInwardCatalogParty.materials, 'Approved catalog item')}
                                 placeholder="Search & choose Vendor Material *"
                                 emptyHint="Is vendor ke approved catalog me matching material nahi mila."
                                 className="w-full h-10 px-3 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"

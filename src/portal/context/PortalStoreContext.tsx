@@ -874,14 +874,21 @@ function normalizeCatalogMaterials(
   materials: FinalisedVendorMaterial[] | undefined,
   prefix: string
 ): FinalisedVendorMaterial[] {
+  const seenIds = new Set<string>();
   return (materials || [])
     .filter(m => m.materialName.trim())
-    .map((m, idx) => ({
-      ...m,
-      id: m.id || `${prefix}_${Date.now()}_${idx}`,
-      materialName: m.materialName.trim(),
-      itemCode: m.itemCode?.trim() || undefined
-    }));
+    .map((m, idx) => {
+      const rawId = (m.id || '').trim();
+      const id = rawId && !seenIds.has(rawId) ? rawId : `${prefix}_${Date.now()}_${idx}`;
+      seenIds.add(id);
+      const rawCode = m.itemCode?.trim();
+      return {
+        ...m,
+        id,
+        materialName: m.materialName.trim(),
+        itemCode: rawCode && rawCode.toUpperCase() !== 'N/A' ? rawCode : undefined
+      };
+    });
 }
 
 function convertLearnedPartiesToCustomers(learned: LearnedPartyDirectoryEntry[]): FinalisedCustomer[] {
@@ -3586,13 +3593,17 @@ export const PortalProvider: React.FC<{
     if (!cleanParty) return { next: prevParties, changed: false };
 
     const recDate = record.receivingDate || record.date || new Date().toISOString().split('T')[0];
+    const normalizeLearnedCode = (code?: string) => {
+      const clean = (code || '').trim();
+      return clean && clean.toUpperCase() !== 'N/A' ? clean : undefined;
+    };
     const itemsToLearn: LearnedPartyMaterial[] =
       record.items && record.items.length > 0
         ? record.items
             .filter(it => it.materialName && it.materialName.trim())
             .map(it => ({
               materialName: it.materialName.trim(),
-              itemCode: it.itemCode?.trim() || undefined,
+              itemCode: normalizeLearnedCode(it.itemCode),
               defaultUnit: (it.unit || 'Pcs') as LearnedPartyMaterial['defaultUnit'],
               lastInwardDate: recDate
             }))
@@ -3606,13 +3617,16 @@ export const PortalProvider: React.FC<{
             ]
           : [];
 
+    const makeMatKey = (name: string, code?: string) =>
+      `${name.trim().toLowerCase()}::${(code || '').trim().toLowerCase()}`;
+
     const partyKey = cleanParty.toLowerCase();
     const existingIdx = prevParties.findIndex(p => p.partyName.trim().toLowerCase() === partyKey);
     if (existingIdx === -1) {
       const uniqueMats: LearnedPartyMaterial[] = [];
       const seenMat = new Set<string>();
       itemsToLearn.forEach(m => {
-        const mk = m.materialName.toLowerCase();
+        const mk = makeMatKey(m.materialName, m.itemCode);
         if (!seenMat.has(mk)) {
           seenMat.add(mk);
           uniqueMats.push(m);
@@ -3632,13 +3646,10 @@ export const PortalProvider: React.FC<{
     let matsChanged = false;
     const mergedMats = [...existing.materials];
     itemsToLearn.forEach(m => {
-      const mk = m.materialName.toLowerCase();
-      const idx = mergedMats.findIndex(em => em.materialName.trim().toLowerCase() === mk);
+      const mk = makeMatKey(m.materialName, m.itemCode);
+      const idx = mergedMats.findIndex(em => makeMatKey(em.materialName, em.itemCode) === mk);
       if (idx === -1) {
         mergedMats.push(m);
-        matsChanged = true;
-      } else if (m.itemCode && !mergedMats[idx].itemCode) {
-        mergedMats[idx] = { ...mergedMats[idx], itemCode: m.itemCode };
         matsChanged = true;
       }
     });

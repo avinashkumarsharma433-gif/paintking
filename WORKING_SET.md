@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-12: Preserve Distinct `itemCode` Per Variant When Multiple Catalog Materials Share Same Name (`GatePassView.tsx`, `PortalStoreContext.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`getCatalogMaterialKey`, `toCatalogSuggestOptions`, `resolveCatalogMaterialSelection`, search `resolveCatalogMaterialSelection`): Keyed material suggestion options uniquely by `id + materialName + itemCode + index` instead of `materialName` alone and matched selected options by that composite key across Customer Step 2, Vendor Step 2, and Edit Inward (and cleared stale `itemCode` when switching to a code-less item).
+    - `src/portal/context/PortalStoreContext.tsx` (`normalizeCatalogMaterials`, `mergePartyEntryFromInward`, search `makeMatKey`): Ensured unique catalog item IDs and keyed learned customer materials by `materialName::itemCode` (ignoring `'N/A'`) so multiple variants sharing a part description keep their distinct part codes.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build`, and variant-selection runtime test.
+
 - 2026-12-12: Top-Layer Portal Floating `SmartSuggestInput` Dropdown (Zero Modal Extension / Clipping) (`GatePassView.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`SmartSuggestInput`, `createPortal`, search `menuStyle`): Rendered `SmartSuggestInput` suggestion menu via `createPortal(..., document.body)` at `fixed z-[9999]` anchored to `inputRef.getBoundingClientRect()` with automatic above/below viewport placement and scroll/resize tracking, preventing modal body stretching or footer clipping on Transporter / Customer / Vendor / Material dropdowns.
