@@ -63,6 +63,97 @@ import {
 import { composeGatePassEmailDraft, composeGateOutwardEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { matchesPlant } from '../utils/portalAuth';
 
+interface SmartSuggestOption {
+  value: string;
+  label: string;
+  sublabel?: string;
+  badge?: string;
+}
+
+interface SmartSuggestInputProps {
+  value: string;
+  onChange: (val: string) => void;
+  onSelectOption: (opt: SmartSuggestOption) => void;
+  options: SmartSuggestOption[];
+  placeholder?: string;
+  required?: boolean;
+  className?: string;
+  emptyHint?: string;
+}
+
+const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
+  value,
+  onChange,
+  onSelectOption,
+  options,
+  placeholder,
+  required,
+  className = '',
+  emptyHint
+}) => {
+  const [open, setOpen] = useState(false);
+  const query = value.trim().toLowerCase();
+
+  const filtered = query
+    ? options.filter(
+        o =>
+          o.label.toLowerCase().includes(query) ||
+          (o.sublabel && o.sublabel.toLowerCase().includes(query))
+      )
+    : options.slice(0, 18);
+
+  return (
+    <div className="relative">
+      <input
+        type="text"
+        required={required}
+        value={value}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 160)}
+        onChange={e => {
+          onChange(e.target.value);
+          setOpen(true);
+        }}
+        placeholder={placeholder}
+        autoComplete="off"
+        className={className}
+      />
+      {open && (filtered.length > 0 || (emptyHint && query.length > 0)) && (
+        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-[16px] border border-[#f4e5be] shadow-xl max-h-56 overflow-y-auto divide-y divide-[#f2f2f3]">
+          {filtered.length > 0 ? (
+            filtered.map((opt, idx) => (
+              <button
+                key={`${opt.value}-${idx}`}
+                type="button"
+                onMouseDown={e => {
+                  e.preventDefault();
+                  onSelectOption(opt);
+                  setOpen(false);
+                }}
+                className="w-full px-3.5 py-2.5 text-left hover:bg-[#faf7ed] transition flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#17191c] truncate">{opt.label}</div>
+                  {opt.sublabel && (
+                    <div className="text-[10.5px] text-[#777b86] font-mono truncate">{opt.sublabel}</div>
+                  )}
+                </div>
+                {opt.badge && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
+                    {opt.badge}
+                  </span>
+                )}
+              </button>
+            ))
+          ) : emptyHint ? (
+            <div className="px-3.5 py-2.5 text-[11px] text-[#777b86]">{emptyHint}</div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const GatePassView: React.FC = () => {
   const { 
     gatePasses, 
@@ -74,6 +165,7 @@ export const GatePassView: React.FC = () => {
     addMaterialOutwardRecord,
     finalisedVendors,
     finalisedCustomers,
+    learnedParties,
     addFinalisedVendor,
     updateFinalisedVendor,
     deleteFinalisedVendor,
@@ -472,43 +564,76 @@ export const GatePassView: React.FC = () => {
       return v ? { partyName: v.vendorName, materials: v.materials, kind: 'VENDOR' } : undefined;
     }
     const c = plantFinalisedCustomers.find(x => x.customerName.trim().toLowerCase() === target);
-    return c ? { partyName: c.customerName, materials: c.materials, kind: 'CUSTOMER' } : undefined;
+    if (c) return { partyName: c.customerName, materials: c.materials, kind: 'CUSTOMER' };
+    const lp = learnedParties.find(p => p.partyName.trim().toLowerCase() === target);
+    if (lp) {
+      return {
+        partyName: lp.partyName,
+        kind: 'CUSTOMER',
+        materials: (lp.materials || []).map((m, idx) => ({
+          id: `lp_mat_${idx}`,
+          materialName: m.materialName,
+          itemCode: m.itemCode,
+          materialType: 'substrate' as const,
+          defaultUnit: m.defaultUnit || 'Pcs'
+        }))
+      };
+    }
+    return undefined;
   };
+
+  // Merge Finalised Customers + past walk-in Customers for inline search suggestions
+  const customerSuggestOptions: SmartSuggestOption[] = React.useMemo(() => {
+    const seen = new Set<string>();
+    const opts: SmartSuggestOption[] = [];
+    plantFinalisedCustomers.forEach(c => {
+      const k = c.customerName.trim().toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        opts.push({
+          value: c.id,
+          label: c.customerName,
+          sublabel: c.materials.map(m => m.materialName).slice(0, 3).join(', ') || 'Approved customer',
+          badge: `${c.materials.length} Parts`
+        });
+      }
+    });
+    learnedParties.forEach(p => {
+      const k = p.partyName.trim().toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        opts.push({
+          value: p.id,
+          label: p.partyName,
+          sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'Saved customer',
+          badge: `${p.materials.length} Past`
+        });
+      }
+    });
+    return opts;
+  }, [plantFinalisedCustomers, learnedParties]);
 
   const handleStep1Next = () => {
     if (!inwardHeader.challanNo.trim() || !inwardHeader.vehicleNo.trim() || !inwardHeader.partyName.trim()) {
       setFormError(
         inwardHeader.materialCategory === 'Internal Company'
-          ? 'Kripya Challan No, Vehicle No aur approved Vendor select karein!'
-          : 'Kripya Challan No, Vehicle No aur approved Customer select karein!'
+          ? 'Kripya Challan No, Vehicle No aur Vendor Name bharein!'
+          : 'Kripya Challan No, Vehicle No aur Customer Name bharein!'
       );
       return;
     }
-    const isVendor = inwardHeader.materialCategory === 'Internal Company';
-    const activeCatalogList = isVendor ? plantFinalisedVendors : plantFinalisedCustomers;
-    if (activeCatalogList.length === 0) {
-      setFormError(
-        isVendor
-          ? 'Is plant ke liye koi Finalised Vendor registered nahi hai. Kripya Plant Head / Director / Super Admin se contact karein.'
-          : 'Is plant ke liye koi Finalised Customer registered nahi hai. Kripya Plant Head / Director / Super Admin se contact karein.'
-      );
-      return;
+    if (inwardHeader.materialCategory === 'Internal Company') {
+      if (plantFinalisedVendors.length === 0) {
+        setFormError('Is plant ke liye koi Finalised Vendor registered nahi hai. Kripya Plant Head / Director / Super Admin se contact karein.');
+        return;
+      }
+      const matched = findInwardPartyInCatalog('Internal Company', inwardHeader.partyName);
+      if (!matched) {
+        setFormError('Vendor Inward ke liye sirf Finalised Vendor list me se Vendor select karein.');
+        return;
+      }
     }
-    const matched = findInwardPartyInCatalog(inwardHeader.materialCategory, inwardHeader.partyName);
-    if (!matched) {
-      setFormError(
-        isVendor
-          ? 'Vendor Inward ke liye sirf Finalised Vendor list me se Vendor select karein.'
-          : 'Customer Inward ke liye sirf Finalised Customer list me se Customer select karein.'
-      );
-      return;
-    }
-    if (matched.materials.length === 0) {
-      setFormError(
-        `${isVendor ? 'Vendor' : 'Customer'} "${matched.partyName}" ke catalog me abhi 0 approved materials hain. Kripya Higher Authority (Plant Head / Director / Super Admin) se materials add karwayein.`
-      );
-      return;
-    }
+    // Walk-in / one-time customers can continue cleanly by typing Customer Name
     setFormError(null);
     setInwardStep(2);
   };
@@ -660,35 +785,27 @@ export const GatePassView: React.FC = () => {
       return;
     }
 
-    // Strict Catalog Verification for BOTH Customer & Vendor Inwards
-    if (!matchedInwardCatalogParty) {
-      setFormError(
-        inwardHeader.materialCategory === 'Internal Company'
-          ? 'Vendor Material ke liye Finalised Vendor list me se Vendor select karein.'
-          : 'Customer Material ke liye Finalised Customer list me se Customer select karein.'
-      );
-      return;
-    }
-    if (matchedInwardCatalogParty.materials.length === 0) {
-      setFormError(
-        `"${matchedInwardCatalogParty.partyName}" ke catalog me 0 approved materials hain. Higher Authority se add karwayein.`
-      );
-      return;
-    }
-    const unapprovedMat = inwardItems.find(
-      it =>
-        !matchedInwardCatalogParty.materials.some(
-          cm => cm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
-        )
-    );
-    if (unapprovedMat) {
-      setFormError(
-        `"${unapprovedMat.materialName || 'Empty item'}" sirf "${matchedInwardCatalogParty.partyName}" ke approved catalog me se select karein.`
-      );
-      return;
-    }
-
+    // For Vendor Inwards validate Finalised Vendor, Catalog Material (if configured) & Batch No.
+    // Customer Inwards allow both Master Catalog customers and typed one-time/walk-in customers.
     if (inwardHeader.materialCategory === 'Internal Company') {
+      if (!matchedInwardCatalogParty) {
+        setFormError('Vendor Material ke liye Finalised Vendor list me se Vendor select karein.');
+        return;
+      }
+      if (matchedInwardCatalogParty.materials.length > 0) {
+        const unapprovedMat = inwardItems.find(
+          it =>
+            !matchedInwardCatalogParty.materials.some(
+              vm => vm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
+            )
+        );
+        if (unapprovedMat) {
+          setFormError(
+            `"${unapprovedMat.materialName || 'Empty item'}" sirf "${matchedInwardCatalogParty.partyName}" ke approved catalog me se select karein.`
+          );
+          return;
+        }
+      }
       const missingBatch = inwardItems.find(i => !i.batchNo?.trim());
       if (missingBatch) {
         setFormError('Vendor Material ke liye sabhi rows me Batch / Lot No bharna zaroori hai!');
@@ -2599,55 +2716,31 @@ export const GatePassView: React.FC = () => {
                         <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
                           {editInwardDraft.materialCategory === 'Internal Company' ? 'Vendor Name *' : 'Customer Name *'}
                         </label>
-                        <CenteredSelectModal
-                          searchable
-                          title={
-                            editInwardDraft.materialCategory === 'Internal Company'
-                              ? 'Select Approved Vendor'
-                              : 'Select Approved Customer'
-                          }
+                        <SmartSuggestInput
+                          key={`edit-inward-party-${editInwardDraft.materialCategory}`}
                           value={editInwardDraft.partyName}
-                          onChange={selectedName =>
-                            setEditInwardDraft(prev => {
-                              if (!prev) return null;
-                              const nextCatalog = findInwardPartyInCatalog(prev.materialCategory, selectedName);
-                              const firstMat = nextCatalog?.materials[0];
-                              return {
-                                ...prev,
-                                partyName: selectedName,
-                                items: prev.items.map((it, idx) =>
-                                  idx === 0 && firstMat
-                                    ? {
-                                        ...it,
-                                        materialName: firstMat.materialName,
-                                        itemCode: firstMat.itemCode || '',
-                                        materialType: firstMat.materialType,
-                                        unit: firstMat.defaultUnit
-                                      }
-                                    : { ...it, materialName: '', itemCode: '' }
-                                )
-                              };
-                            })
+                          onChange={val =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: val } : null))
+                          }
+                          onSelectOption={opt =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, partyName: opt.label } : null))
                           }
                           options={
                             editInwardDraft.materialCategory === 'Internal Company'
                               ? plantFinalisedVendors.map(v => ({
-                                  value: v.vendorName,
+                                  value: v.id,
                                   label: v.vendorName,
+                                  sublabel: v.materials.map(m => m.materialName).slice(0, 3).join(', '),
                                   badge: `${v.materials.length} Items`
                                 }))
-                              : plantFinalisedCustomers.map(c => ({
-                                  value: c.customerName,
-                                  label: c.customerName,
-                                  badge: `${c.materials.length} Parts`
-                                }))
+                              : customerSuggestOptions
                           }
                           placeholder={
                             editInwardDraft.materialCategory === 'Internal Company'
-                              ? 'Select approved vendor...'
-                              : 'Select approved customer...'
+                              ? 'Search & select approved vendor...'
+                              : 'Search or type Customer Name...'
                           }
-                          className="h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-semibold text-[#17191c]"
+                          className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
                         />
                       </div>
 
@@ -2785,56 +2878,70 @@ export const GatePassView: React.FC = () => {
                               className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-[14px] border border-[#ececec]"
                             >
                               <div className="sm:col-span-4">
-                                {editCatalogMaterials.length > 0 ? (
-                                  <CenteredSelectModal
-                                    searchable
-                                    title={`Select Approved Material (${editCatalogParty?.partyName})`}
-                                    value={item.materialName}
-                                    onChange={selectedName => {
-                                      const mat = editCatalogMaterials.find(m => m.materialName === selectedName);
-                                      if (!mat) return;
-                                      setEditInwardDraft(prev =>
-                                        prev
-                                          ? {
-                                              ...prev,
-                                              items: prev.items.map((it, i) =>
-                                                i === idx
-                                                  ? {
-                                                      ...it,
-                                                      materialName: mat.materialName,
-                                                      itemCode: mat.itemCode || '',
-                                                      materialType: mat.materialType,
-                                                      unit: mat.defaultUnit
-                                                    }
-                                                  : it
-                                              )
-                                            }
-                                          : null
-                                      );
-                                    }}
-                                    options={editCatalogMaterials.map(m => ({
-                                      value: m.materialName,
-                                      label: m.materialName,
-                                      description: m.itemCode ? `Code: ${m.itemCode}` : undefined,
-                                      badge: m.defaultUnit
-                                    }))}
-                                    placeholder="Select Material *"
-                                    className="h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c]"
-                                  />
-                                ) : (
-                                  <div className="h-8.5 px-2.5 rounded-[10px] bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex items-center gap-1">
-                                    <Lock className="w-3 h-3 shrink-0" />
-                                    <span className="truncate">Select party with approved materials</span>
-                                  </div>
-                                )}
+                                <SmartSuggestInput
+                                  required
+                                  value={item.materialName}
+                                  onChange={val =>
+                                    setEditInwardDraft(prev =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            items: prev.items.map((it, i) =>
+                                              i === idx ? { ...it, materialName: val } : it
+                                            )
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  onSelectOption={opt => {
+                                    const mat = editCatalogMaterials.find(m => m.materialName === opt.label);
+                                    setEditInwardDraft(prev =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            items: prev.items.map((it, i) =>
+                                              i === idx
+                                                ? {
+                                                    ...it,
+                                                    materialName: opt.label,
+                                                    itemCode: mat?.itemCode || it.itemCode || '',
+                                                    materialType: mat?.materialType || it.materialType,
+                                                    unit: mat?.defaultUnit || it.unit
+                                                  }
+                                                : it
+                                            )
+                                          }
+                                        : null
+                                    );
+                                  }}
+                                  options={editCatalogMaterials.map(m => ({
+                                    value: m.materialName,
+                                    label: m.materialName,
+                                    sublabel: m.itemCode ? `Code: ${m.itemCode}` : undefined,
+                                    badge: m.defaultUnit
+                                  }))}
+                                  placeholder="Search or type Material *"
+                                  className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                />
                               </div>
                               <div className="sm:col-span-2">
                                 <input
                                   type="text"
-                                  readOnly
                                   value={item.itemCode || ''}
-                                  placeholder="Catalog Code"
-                                  className="w-full h-8.5 px-2.5 bg-[#f2f2f3] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#777b86] cursor-default"
+                                  onChange={e =>
+                                    setEditInwardDraft(prev =>
+                                      prev
+                                        ? {
+                                            ...prev,
+                                            items: prev.items.map((it, i) =>
+                                              i === idx ? { ...it, itemCode: e.target.value } : it
+                                            )
+                                          }
+                                        : null
+                                    )
+                                  }
+                                  placeholder="Part Code"
+                                  className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
                                 />
                               </div>
                             <div className="sm:col-span-2">
@@ -2946,29 +3053,30 @@ export const GatePassView: React.FC = () => {
                               });
                               return;
                             }
-                            const editCatalog = findInwardPartyInCatalog(
-                              editInwardDraft.materialCategory,
-                              editInwardDraft.partyName
-                            );
-                            if (!editCatalog || editCatalog.materials.length === 0) {
-                              setEditInwardFeedback({
-                                ok: false,
-                                msg: 'Select a valid approved Customer/Vendor with at least 1 approved material in Master Directory.'
-                              });
-                              return;
-                            }
-                            const invalidEditMat = editInwardDraft.items.find(
-                              it =>
-                                !editCatalog.materials.some(
-                                  cm => cm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
-                                )
-                            );
-                            if (invalidEditMat) {
-                              setEditInwardFeedback({
-                                ok: false,
-                                msg: `Material "${invalidEditMat.materialName || 'Empty'}" must be selected from ${editCatalog.partyName}'s approved catalog.`
-                              });
-                              return;
+                            if (editInwardDraft.materialCategory === 'Internal Company') {
+                              const editVendor = findInwardPartyInCatalog('Internal Company', editInwardDraft.partyName);
+                              if (!editVendor) {
+                                setEditInwardFeedback({
+                                  ok: false,
+                                  msg: 'Select a valid Finalised Vendor from Master Directory.'
+                                });
+                                return;
+                              }
+                              if (editVendor.materials.length > 0) {
+                                const invalidEditMat = editInwardDraft.items.find(
+                                  it =>
+                                    !editVendor.materials.some(
+                                      vm => vm.materialName.trim().toLowerCase() === it.materialName.trim().toLowerCase()
+                                    )
+                                );
+                                if (invalidEditMat) {
+                                  setEditInwardFeedback({
+                                    ok: false,
+                                    msg: `Material "${invalidEditMat.materialName || 'Empty'}" must be selected from ${editVendor.partyName}'s approved catalog.`
+                                  });
+                                  return;
+                                }
+                              }
                             }
                             const res = correctMaterialInward({
                               inwardSrNo: selectedInward.srNo,
@@ -3252,13 +3360,13 @@ export const GatePassView: React.FC = () => {
 
                     {/* Clean 2-Column Field Grid */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Customer / Vendor Name (Strict Higher-Authority Approved Catalog Select) */}
+                      {/* Customer / Vendor Name (Inline Searchable Input — No Separate Popup) */}
                       <div className="sm:col-span-2 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-[11px] font-semibold text-[#17191c]">
                             {inwardHeader.materialCategory === 'Internal Company'
-                              ? 'Approved Vendor Name'
-                              : 'Approved Customer Name'}{' '}
+                              ? 'Vendor Name'
+                              : 'Customer Name'}{' '}
                             <span className="text-rose-500">*</span>
                           </label>
                           {isHigherAuthority && (
@@ -3278,111 +3386,98 @@ export const GatePassView: React.FC = () => {
 
                         {inwardHeader.materialCategory === 'Internal Company' ? (
                           <>
-                            <CenteredSelectModal
-                              searchable
-                              title="Select Approved Vendor"
+                            <SmartSuggestInput
+                              key="inward-vendor-party"
+                              required
                               value={inwardHeader.partyName}
-                              onChange={selectedVendorName => {
-                                const vendor = plantFinalisedVendors.find(v => v.vendorName === selectedVendorName);
-                                setInwardHeader(prev => ({ ...prev, partyName: vendor?.vendorName || selectedVendorName }));
+                              onChange={val => {
+                                setInwardHeader(prev => ({ ...prev, partyName: val }));
+                                if (formError) setFormError(null);
+                              }}
+                              onSelectOption={opt => {
+                                const vendor = plantFinalisedVendors.find(v => v.id === opt.value || v.vendorName === opt.label);
+                                setInwardHeader(prev => ({ ...prev, partyName: vendor?.vendorName || opt.label }));
                                 const firstMat = vendor?.materials[0];
-                                setInwardItems([
-                                  {
-                                    id: `item_${Date.now()}`,
-                                    itemCode: firstMat?.itemCode || '',
-                                    materialName: firstMat?.materialName || '',
-                                    materialType: firstMat?.materialType || 'paint',
-                                    quantity: 100,
-                                    unit: firstMat?.defaultUnit || 'Litres',
-                                    batchNo: '',
-                                    expiryDate: '',
-                                    rawSubstrate: ''
-                                  }
-                                ]);
+                                if (firstMat) {
+                                  setInwardItems([
+                                    {
+                                      id: `item_${Date.now()}`,
+                                      itemCode: firstMat.itemCode || '',
+                                      materialName: firstMat.materialName,
+                                      materialType: firstMat.materialType,
+                                      quantity: 100,
+                                      unit: firstMat.defaultUnit,
+                                      batchNo: '',
+                                      expiryDate: '',
+                                      rawSubstrate: ''
+                                    }
+                                  ]);
+                                }
                                 if (formError) setFormError(null);
                               }}
                               options={plantFinalisedVendors.map(v => ({
-                                value: v.vendorName,
+                                value: v.id,
                                 label: v.vendorName,
-                                description: v.materials.map(m => m.materialName).slice(0, 3).join(', ') || 'No materials approved yet',
+                                sublabel: v.materials.map(m => m.materialName).slice(0, 3).join(', '),
                                 badge: `${v.materials.length} Items`
                               }))}
-                              placeholder={
-                                plantFinalisedVendors.length > 0
-                                  ? 'Select approved vendor...'
-                                  : 'No approved vendors for this plant'
-                              }
-                              className="h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] font-semibold text-xs text-[#17191c]"
+                              placeholder="Search & select approved vendor..."
+                              emptyHint="Koi matching Finalised Vendor nahi mila — Higher Authority se register karwayein."
+                              className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
                             {matchedInwardCatalogParty ? (
-                              matchedInwardCatalogParty.materials.length > 0 ? (
-                                <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
-                                  ✓ {matchedInwardCatalogParty.materials.length} approved catalog material{matchedInwardCatalogParty.materials.length === 1 ? '' : 's'} ready
-                                </div>
-                              ) : (
-                                <div className="text-[10.5px] font-medium text-rose-700">
-                                  0 approved materials — contact Plant Head / Director / Super Admin before inwarding.
-                                </div>
-                              )
-                            ) : plantFinalisedVendors.length === 0 ? (
-                              <div className="text-[10.5px] text-rose-700 font-medium">
-                                Contact Higher Authority (Plant Head / Director / Super Admin) to register Finalised Vendors.
+                              <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
+                                {matchedInwardCatalogParty.materials.length > 0
+                                  ? `✓ ${matchedInwardCatalogParty.materials.length} catalog materials ready`
+                                  : '✓ Vendor verified (enter materials in Step 2)'}
+                              </div>
+                            ) : inwardHeader.partyName.trim() ? (
+                              <div className="text-[10.5px] font-mono text-amber-700">
+                                Select an exact vendor from dropdown
                               </div>
                             ) : null}
                           </>
                         ) : (
                           <>
-                            <CenteredSelectModal
-                              searchable
-                              title="Select Approved Customer"
+                            <SmartSuggestInput
+                              key="inward-customer-party"
+                              required
                               value={inwardHeader.partyName}
-                              onChange={selectedCustomerName => {
-                                const cust = plantFinalisedCustomers.find(c => c.customerName === selectedCustomerName);
-                                setInwardHeader(prev => ({ ...prev, partyName: cust?.customerName || selectedCustomerName }));
-                                const firstMat = cust?.materials[0];
-                                setInwardItems([
-                                  {
-                                    id: `item_${Date.now()}`,
-                                    itemCode: firstMat?.itemCode || '',
-                                    materialName: firstMat?.materialName || '',
-                                    materialType: firstMat?.materialType || 'substrate',
-                                    quantity: 100,
-                                    unit: firstMat?.defaultUnit || 'Pcs',
-                                    batchNo: '',
-                                    expiryDate: '',
-                                    rawSubstrate: ''
-                                  }
-                                ]);
+                              onChange={val => {
+                                setInwardHeader(prev => ({ ...prev, partyName: val }));
                                 if (formError) setFormError(null);
                               }}
-                              options={plantFinalisedCustomers.map(c => ({
-                                value: c.customerName,
-                                label: c.customerName,
-                                description: c.materials.map(m => m.materialName).slice(0, 3).join(', ') || 'No materials approved yet',
-                                badge: `${c.materials.length} Parts`
-                              }))}
-                              placeholder={
-                                plantFinalisedCustomers.length > 0
-                                  ? 'Select approved customer...'
-                                  : 'No approved customers for this plant'
-                              }
-                              className="h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] font-semibold text-xs text-[#17191c]"
+                              onSelectOption={opt => {
+                                const cust = findInwardPartyInCatalog('Party Material', opt.label);
+                                setInwardHeader(prev => ({ ...prev, partyName: cust?.partyName || opt.label }));
+                                const firstMat = cust?.materials[0];
+                                if (firstMat) {
+                                  setInwardItems([
+                                    {
+                                      id: `item_${Date.now()}`,
+                                      itemCode: firstMat.itemCode || '',
+                                      materialName: firstMat.materialName,
+                                      materialType: firstMat.materialType,
+                                      quantity: 100,
+                                      unit: firstMat.defaultUnit,
+                                      batchNo: '',
+                                      expiryDate: '',
+                                      rawSubstrate: ''
+                                    }
+                                  ]);
+                                }
+                                if (formError) setFormError(null);
+                              }}
+                              options={customerSuggestOptions}
+                              placeholder="Search or type Customer Name (walk-in allowed)..."
+                              emptyHint="New / one-time customer — type full name & continue."
+                              className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                             />
-                            {matchedInwardCatalogParty ? (
-                              matchedInwardCatalogParty.materials.length > 0 ? (
-                                <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
-                                  ✓ {matchedInwardCatalogParty.materials.length} approved catalog material{matchedInwardCatalogParty.materials.length === 1 ? '' : 's'} ready
-                                </div>
-                              ) : (
-                                <div className="text-[10.5px] font-medium text-rose-700">
-                                  0 approved materials — contact Plant Head / Director / Super Admin before inwarding.
-                                </div>
-                              )
-                            ) : plantFinalisedCustomers.length === 0 ? (
-                              <div className="text-[10.5px] text-rose-700 font-medium">
-                                Contact Higher Authority (Plant Head / Director / Super Admin) to register Finalised Customers.
+                            {matchedInwardCatalogParty && (
+                              <div className="text-[10.5px] font-mono text-[#8a6521] font-semibold">
+                                ✓ {matchedInwardCatalogParty.materials.length} saved material suggestions ready
                               </div>
-                            ) : null}
+                            )}
                           </>
                         )}
                       </div>
@@ -3537,58 +3632,53 @@ export const GatePassView: React.FC = () => {
                               )}
                             </div>
 
-                            {/* Col 1-5: Approved Material Description (Strict Catalog Select) */}
+                            {/* Col 1-5: Material Description (Inline Searchable + Free-Type for One-Time Customers) */}
                             <div className="sm:col-span-5">
-                              {matchedInwardCatalogParty && matchedInwardCatalogParty.materials.length > 0 ? (
-                                <CenteredSelectModal
-                                  searchable
-                                  title={`Select Material from ${matchedInwardCatalogParty.partyName}`}
-                                  value={item.materialName}
-                                  onChange={selectedName => {
-                                    const matMatch = matchedInwardCatalogParty.materials.find(
-                                      m => m.materialName === selectedName
-                                    );
-                                    if (!matMatch) return;
-                                    setInwardItems(prev =>
-                                      prev.map(row =>
-                                        row.id === item.id
-                                          ? {
-                                              ...row,
-                                              materialName: matMatch.materialName,
-                                              itemCode: matMatch.itemCode || '',
-                                              materialType: matMatch.materialType,
-                                              unit: matMatch.defaultUnit
-                                            }
-                                          : row
-                                      )
-                                    );
-                                    if (formError) setFormError(null);
-                                  }}
-                                  options={matchedInwardCatalogParty.materials.map(m => ({
-                                    value: m.materialName,
-                                    label: m.materialName,
-                                    description: m.itemCode ? `Code: ${m.itemCode}` : undefined,
-                                    badge: m.defaultUnit
-                                  }))}
-                                  placeholder="Choose Approved Customer Material *"
-                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
-                                />
-                              ) : (
-                                <div className="h-10 px-3 rounded-[12px] bg-rose-50 border border-rose-200 text-[11px] text-rose-700 flex items-center gap-1.5">
-                                  <Lock className="w-3.5 h-3.5 shrink-0" />
-                                  <span>Contact Higher Authority to approve materials</span>
-                                </div>
-                              )}
+                              <SmartSuggestInput
+                                required
+                                value={item.materialName}
+                                onChange={val => {
+                                  handleItemChange(item.id, 'materialName', val);
+                                  if (formError) setFormError(null);
+                                }}
+                                onSelectOption={opt => {
+                                  const matMatch = matchedInwardCatalogParty?.materials.find(
+                                    m => m.materialName === opt.label
+                                  );
+                                  setInwardItems(prev =>
+                                    prev.map(row =>
+                                      row.id === item.id
+                                        ? {
+                                            ...row,
+                                            materialName: opt.label,
+                                            itemCode: matMatch?.itemCode || row.itemCode || '',
+                                            materialType: matMatch?.materialType || row.materialType,
+                                            unit: matMatch?.defaultUnit || row.unit
+                                          }
+                                        : row
+                                    )
+                                  );
+                                  if (formError) setFormError(null);
+                                }}
+                                options={(matchedInwardCatalogParty?.materials || []).map(m => ({
+                                  value: m.materialName,
+                                  label: m.materialName,
+                                  sublabel: m.itemCode ? `Code: ${m.itemCode}` : 'Saved item',
+                                  badge: m.defaultUnit
+                                }))}
+                                placeholder="Search or type Material Description *"
+                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
+                              />
                             </div>
 
-                            {/* Col 6-8: Catalog Part Code (Read-Only) */}
+                            {/* Col 6-8: Part Code */}
                             <div className="sm:col-span-3">
                               <input
                                 type="text"
-                                readOnly
                                 value={item.itemCode || ''}
-                                placeholder="Catalog Code"
-                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-[#f2f2f3] font-mono text-xs text-[#777b86] cursor-default"
+                                onChange={e => handleItemChange(item.id, 'itemCode', e.target.value)}
+                                placeholder="Part Code (Optional)"
+                                className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
                               />
                             </div>
 
@@ -3659,12 +3749,15 @@ export const GatePassView: React.FC = () => {
                             </div>
 
                             {matchedInwardCatalogParty && matchedInwardCatalogParty.materials.length > 0 ? (
-                              <CenteredSelectModal
-                                searchable
-                                title={`Select Material from ${matchedInwardCatalogParty.partyName}`}
+                              <SmartSuggestInput
+                                required
                                 value={item.materialName}
-                                onChange={selectedName => {
-                                  const vm = matchedInwardCatalogParty.materials.find(m => m.materialName === selectedName);
+                                onChange={val => {
+                                  handleItemChange(item.id, 'materialName', val);
+                                  if (formError) setFormError(null);
+                                }}
+                                onSelectOption={opt => {
+                                  const vm = matchedInwardCatalogParty.materials.find(m => m.materialName === opt.label);
                                   if (!vm) return;
                                   setInwardItems(prev =>
                                     prev.map(row =>
@@ -3684,16 +3777,43 @@ export const GatePassView: React.FC = () => {
                                 options={matchedInwardCatalogParty.materials.map(vm => ({
                                   value: vm.materialName,
                                   label: vm.materialName,
-                                  description: vm.itemCode ? `Code: ${vm.itemCode}` : undefined,
+                                  sublabel: vm.itemCode ? `Code: ${vm.itemCode}` : 'Approved catalog item',
                                   badge: vm.defaultUnit
                                 }))}
-                                placeholder="Choose Approved Vendor Material *"
-                                className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                placeholder="Search & choose Vendor Material *"
+                                emptyHint="Is vendor ke approved catalog me matching material nahi mila."
+                                className="w-full h-10 px-3 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
                               />
                             ) : (
-                              <div className="h-10 px-3 rounded-[12px] bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
-                                <Lock className="w-3.5 h-3.5 shrink-0" />
-                                <span>No approved materials found for this vendor. Contact Higher Authority (Plant Head / Director / Super Admin).</span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <CenteredSelectModal
+                                  title="Select Chemical Classification"
+                                  value={item.materialType || 'paint'}
+                                  onChange={val => {
+                                    const newType = val as StockMaterialType;
+                                    handleItemChange(item.id, 'materialType', newType);
+                                    if (['paint', 'thinner', 'hardener', 'primer', 'clear_coat', 'activator'].includes(newType) && item.unit === 'Pcs') {
+                                      handleItemChange(item.id, 'unit', 'Litres');
+                                    }
+                                  }}
+                                  options={MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate').map(opt => ({
+                                    value: opt.value,
+                                    label: opt.label
+                                  }))}
+                                  placeholder="Classification *"
+                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                />
+                                <input
+                                  type="text"
+                                  required
+                                  value={item.materialName}
+                                  onChange={e => {
+                                    handleItemChange(item.id, 'materialName', e.target.value);
+                                    if (formError) setFormError(null);
+                                  }}
+                                  placeholder="Chemical / Shade Name *"
+                                  className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                />
                               </div>
                             )}
 

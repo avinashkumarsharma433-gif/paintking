@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-12: Restore Inline Searchable `SmartSuggestInput` (Zero Double Popup) & Walk-In One-Time Customer Typing in Gate Inward (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`SmartSuggestInput`, `customerSuggestOptions`, `handleStep1Next`, `handleInwardSubmit`, search `walk-in allowed`): Removed extra `<CenteredSelectModal>` popups on Customer/Vendor/Material inputs inside New Inward & Edit Inward, restored clean inline searchable `SmartSuggestInput` dropdowns, allowed walk-in/one-time Customers to type any Customer Name + Material freely without blocking, while preserving the Higher-Authority Master Directory lock (`SUPER_ADMIN | DIRECTOR | PLANT_HEAD`) and Finalised Vendor verification.
+  - Status: Verified with `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-12: Authority-Locked Finalised Customer & Vendor Master Catalog & Strict Select-Only Gate Inward (`portalTypes.ts`, `portalAuth.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts`, `src/portal/utils/portalAuth.ts` (`FinalisedCustomer`, `FinalisedPartyKind`, `isHigherAuthorityRole`, search `isHigherAuthorityRole`): Added `FinalisedCustomer` parallel to `FinalisedVendor` (`FinalisedCatalogUnit` incl. `'Rolls'`) and restricted catalog authority to `SUPER_ADMIN | DIRECTOR | PLANT_HEAD`.
