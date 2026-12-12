@@ -63,6 +63,108 @@ import {
 import { composeGatePassEmailDraft, composeGateOutwardEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { matchesPlant } from '../utils/portalAuth';
 
+const formatIndianVehicleNumber = (raw: string, prevValue = ''): string => {
+  const isDeleting = prevValue.length > 0 && raw.length < prevValue.length;
+  // If user pressed Backspace on an auto-added trailing hyphen, also drop the char right before it cleanly
+  const source =
+    isDeleting && prevValue.endsWith('-') && raw === prevValue.slice(0, -1)
+      ? raw.slice(0, -1)
+      : raw;
+  const stripped = source.replace(/[^a-zA-Z0-9]/g, '');
+  let accepted = '';
+
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    const slot = accepted.length;
+    if (slot >= 10) break;
+    if (slot < 2 || (slot >= 4 && slot < 6)) {
+      if (/[a-zA-Z]/.test(ch)) {
+        accepted += ch.toUpperCase();
+      } else {
+        break;
+      }
+    } else {
+      if (/[0-9]/.test(ch)) {
+        accepted += ch;
+      } else {
+        break;
+      }
+    }
+  }
+
+  const g1 = accepted.slice(0, 2);
+  const g2 = accepted.slice(2, 4);
+  const g3 = accepted.slice(4, 6);
+  const g4 = accepted.slice(6, 10);
+  const formatted = [g1, g2, g3, g4].filter(Boolean).join('-');
+
+  if (!isDeleting && (accepted.length === 2 || accepted.length === 4 || accepted.length === 6)) {
+    return `${formatted}-`;
+  }
+  return formatted;
+};
+
+const INDIAN_TRANSPORTERS: Array<{ name: string; tag: string }> = [
+  { name: 'Direct / Self Delivery', tag: 'Self' },
+  { name: 'Customer Own Vehicle', tag: 'Customer' },
+  { name: 'VRL Logistics', tag: 'Pan-India' },
+  { name: 'TCI Express', tag: 'Express' },
+  { name: 'TCI Freight (Transport Corporation of India)', tag: 'Pan-India' },
+  { name: 'Allcargo Gati (Gati Ltd)', tag: 'Pan-India' },
+  { name: 'Safexpress', tag: 'Express' },
+  { name: 'Blue Dart Express', tag: 'Courier' },
+  { name: 'Delhivery', tag: 'Courier' },
+  { name: 'Rivigo Logistics', tag: 'Pan-India' },
+  { name: 'Mahindra Logistics', tag: 'Enterprise' },
+  { name: 'Om Logistics', tag: 'Pan-India' },
+  { name: 'DTDC Express', tag: 'Courier' },
+  { name: 'Trackon Courier', tag: 'Courier' },
+  { name: 'Associated Road Carriers (ARC)', tag: 'Pan-India' },
+  { name: 'Jaipur Golden Transport Co.', tag: 'Pan-India' },
+  { name: 'Patel Integrated Logistics', tag: 'Pan-India' },
+  { name: 'Nitco Roadways', tag: 'Pan-India' },
+  { name: 'Shree Maruti Courier', tag: 'Courier' },
+  { name: 'Navata Road Transport', tag: 'South' },
+  { name: 'KPN Parcel Service', tag: 'South' },
+  { name: 'ABT Parcel Service', tag: 'South' },
+  { name: 'SRS Parcel & Logistics', tag: 'South' },
+  { name: 'ARC Parcel Service', tag: 'Parcel' },
+  { name: 'Inland World Logistics', tag: 'Pan-India' },
+  { name: 'Premier Road Carriers (PRC)', tag: 'Pan-India' },
+  { name: 'North Eastern Carrying Corporation (NECC)', tag: 'Pan-India' },
+  { name: 'Western Carriers (India)', tag: 'Pan-India' },
+  { name: 'Agarwal Packers & Movers', tag: 'Pan-India' },
+  { name: 'BlackBuck Logistics', tag: 'Freight' },
+  { name: 'Porter Enterprise', tag: 'Intracity' },
+  { name: 'CONCOR (Container Corporation of India)', tag: 'Rail/ICD' },
+  { name: 'DHL Express India', tag: 'Global' },
+  { name: 'FedEx India', tag: 'Global' },
+  { name: 'Ecom Express', tag: 'Express' },
+  { name: 'Xpressbees', tag: 'Express' },
+  { name: 'Shadowfax', tag: 'Express' },
+  { name: 'Deccan Cargo & Express Logistics', tag: 'West/South' },
+  { name: 'Baroda Roadways', tag: 'West' },
+  { name: 'Bombay Goods Carriers', tag: 'West' },
+  { name: 'Mahalaxmi Transport', tag: 'West' },
+  { name: 'Gujarat Freight Co. (GFC Roadways)', tag: 'West' },
+  { name: 'Hindustan Cargo & Transport', tag: 'Pan-India' },
+  { name: 'Eastern Roadways', tag: 'East' },
+  { name: 'Shatabdi Roadways', tag: 'North/West' },
+  { name: 'Kallada Cargo & Parcel', tag: 'South' },
+  { name: 'Shree Anjani Courier', tag: 'Courier' },
+  { name: 'Shree Tirupati Courier', tag: 'Courier' },
+  { name: 'The Professional Couriers', tag: 'Courier' },
+  { name: 'Maruti Nandan Logistics', tag: 'West/North' },
+  { name: 'Kalpana Cargo Movers', tag: 'Pan-India' },
+  { name: 'Pushpak Express', tag: 'Courier' },
+  { name: 'India Post Speed Post / Parcel', tag: 'Govt' }
+];
+
+const naIfEmpty = (val?: string | null): string => {
+  const trimmed = (val ?? '').trim();
+  return trimmed ? trimmed : 'N/A';
+};
+
 interface SmartSuggestOption {
   value: string;
   label: string;
@@ -100,7 +202,7 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
           o.label.toLowerCase().includes(query) ||
           (o.sublabel && o.sublabel.toLowerCase().includes(query))
       )
-    : options.slice(0, 18);
+    : options.slice(0, 60);
 
   return (
     <div className="relative">
@@ -119,7 +221,11 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
         className={className}
       />
       {open && (filtered.length > 0 || (emptyHint && query.length > 0)) && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-[16px] border border-[#f4e5be] shadow-xl max-h-56 overflow-y-auto divide-y divide-[#f2f2f3]">
+        <div
+          className={`absolute left-0 right-0 top-full mt-1.5 z-50 bg-white rounded-[16px] border border-[#f4e5be] shadow-xl max-h-56 overflow-y-auto divide-y divide-[#f2f2f3] ${
+            filtered.length === 0 ? 'pointer-events-none' : ''
+          }`}
+        >
           {filtered.length > 0 ? (
             filtered.map((opt, idx) => (
               <button
@@ -572,17 +678,17 @@ export const GatePassView: React.FC = () => {
     const target = (partyName || '').trim().toLowerCase();
     if (!target) return undefined;
     if (category === 'Internal Company') {
-      const v = plantFinalisedVendors.find(x => x.vendorName.trim().toLowerCase() === target);
-      return v ? { partyName: v.vendorName, materials: v.materials, kind: 'VENDOR' } : undefined;
+      const v = plantFinalisedVendors.find(x => (x.vendorName || '').trim().toLowerCase() === target);
+      return v ? { partyName: v.vendorName, materials: Array.isArray(v.materials) ? v.materials : [], kind: 'VENDOR' } : undefined;
     }
-    const c = plantFinalisedCustomers.find(x => x.customerName.trim().toLowerCase() === target);
-    if (c) return { partyName: c.customerName, materials: c.materials, kind: 'CUSTOMER' };
-    const lp = learnedParties.find(p => p.partyName.trim().toLowerCase() === target);
+    const c = plantFinalisedCustomers.find(x => (x.customerName || '').trim().toLowerCase() === target);
+    if (c) return { partyName: c.customerName, materials: Array.isArray(c.materials) ? c.materials : [], kind: 'CUSTOMER' };
+    const lp = learnedParties.find(p => (p.partyName || '').trim().toLowerCase() === target);
     if (lp) {
       return {
         partyName: lp.partyName,
         kind: 'CUSTOMER',
-        materials: (lp.materials || []).map((m, idx) => ({
+        materials: (Array.isArray(lp.materials) ? lp.materials : []).map((m, idx) => ({
           id: `lp_mat_${idx}`,
           materialName: m.materialName,
           itemCode: m.itemCode,
@@ -599,55 +705,90 @@ export const GatePassView: React.FC = () => {
     const seen = new Set<string>();
     const opts: SmartSuggestOption[] = [];
     plantFinalisedCustomers.forEach(c => {
-      const k = c.customerName.trim().toLowerCase();
-      if (!seen.has(k)) {
+      const name = (c.customerName || '').trim();
+      const k = name.toLowerCase();
+      const mats = Array.isArray(c.materials) ? c.materials : [];
+      if (k && !seen.has(k)) {
         seen.add(k);
         opts.push({
           value: c.id,
-          label: c.customerName,
-          sublabel: c.materials.map(m => m.materialName).slice(0, 3).join(', ') || 'Approved customer',
-          badge: `${c.materials.length} Parts`
+          label: name,
+          sublabel: mats.map(m => m.materialName).filter(Boolean).slice(0, 3).join(', ') || 'Approved customer',
+          badge: `${mats.length} Parts`
         });
       }
     });
     learnedParties.forEach(p => {
-      const k = p.partyName.trim().toLowerCase();
-      if (!seen.has(k)) {
+      const name = (p.partyName || '').trim();
+      const k = name.toLowerCase();
+      const mats = Array.isArray(p.materials) ? p.materials : [];
+      if (k && !seen.has(k)) {
         seen.add(k);
         opts.push({
           value: p.id,
-          label: p.partyName,
-          sublabel: p.materials.map(m => m.materialName).slice(0, 2).join(', ') || 'Saved customer',
-          badge: `${p.materials.length} Past`
+          label: name,
+          sublabel: mats.map(m => m.materialName).filter(Boolean).slice(0, 2).join(', ') || 'Saved customer',
+          badge: `${mats.length} Past`
         });
       }
     });
     return opts;
   }, [plantFinalisedCustomers, learnedParties]);
 
+  // Pan-India transporters merged dynamically with previously used transporters in gate logs
+  const transporterSuggestOptions: SmartSuggestOption[] = React.useMemo(() => {
+    const seen = new Set<string>();
+    const opts: SmartSuggestOption[] = [];
+    INDIAN_TRANSPORTERS.forEach(t => {
+      const k = t.name.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        opts.push({ value: t.name, label: t.name, badge: t.tag });
+      }
+    });
+    [...materialInwardLogs, ...materialOutwardLogs].forEach(rec => {
+      const name = (rec.transporter || '').trim();
+      if (!name || name.toUpperCase() === 'N/A') return;
+      const k = name.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        opts.push({ value: name, label: name, sublabel: 'Recent carrier', badge: 'Recent' });
+      }
+    });
+    return opts;
+  }, [materialInwardLogs, materialOutwardLogs]);
+
   const handleStep1Next = () => {
-    if (!inwardHeader.challanNo.trim() || !inwardHeader.vehicleNo.trim() || !inwardHeader.partyName.trim()) {
+    if (!inwardHeader.partyName.trim()) {
       setFormError(
         inwardHeader.materialCategory === 'Internal Company'
-          ? 'Kripya Challan No, Vehicle No aur Vendor Name bharein!'
-          : 'Kripya Challan No, Vehicle No aur Customer Name bharein!'
+          ? 'Kripya Vendor Name bharein!'
+          : 'Kripya Customer Name bharein!'
       );
+      materialListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     if (inwardHeader.materialCategory === 'Internal Company') {
+      if (!inwardHeader.challanNo.trim() || !inwardHeader.vehicleNo.trim()) {
+        setFormError('Kripya Challan No aur Vehicle No bharein!');
+        materialListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
       if (plantFinalisedVendors.length === 0) {
         setFormError('Is plant ke liye koi Finalised Vendor registered nahi hai. Kripya Plant Head / Director / Super Admin se contact karein.');
+        materialListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
       const matched = findInwardPartyInCatalog('Internal Company', inwardHeader.partyName);
       if (!matched) {
         setFormError('Vendor Inward ke liye sirf Finalised Vendor list me se Vendor select karein.');
+        materialListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
     }
-    // Walk-in / one-time customers can continue cleanly by typing Customer Name
     setFormError(null);
     setInwardStep(2);
+    materialListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Shared Finalised Customer & Vendor Catalog Modal State (Higher Authority Only)
@@ -836,9 +977,13 @@ export const GatePassView: React.FC = () => {
     const newSrNo = `INW-${currentYear}-${Math.floor(100 + Math.random() * 900)}`;
 
     const totalQty = inwardItems.reduce((acc, i) => acc + (Number(i.quantity) || 0), 0);
+    const formatCodePrefix = (code?: string) => {
+      const trimmed = (code || '').trim();
+      return trimmed && trimmed.toUpperCase() !== 'N/A' ? `[${trimmed}] ` : '';
+    };
     const summaryDescription = inwardItems.length === 1
-      ? (inwardItems[0].itemCode ? `[${inwardItems[0].itemCode.trim()}] ` : '') + inwardItems[0].materialName
-      : inwardItems.map(i => `${i.itemCode ? `[${i.itemCode.trim()}] ` : ''}${i.materialName} (${i.quantity} ${i.unit})`).join(', ');
+      ? `${formatCodePrefix(inwardItems[0].itemCode)}${inwardItems[0].materialName.trim()}`
+      : inwardItems.map(i => `${formatCodePrefix(i.itemCode)}${i.materialName.trim()} (${i.quantity} ${i.unit})`).join(', ');
 
     // Check if single unit or mixed units
     const distinctUnits = Array.from(new Set(inwardItems.map(i => (i.unit || 'Pcs').trim())));
@@ -850,39 +995,39 @@ export const GatePassView: React.FC = () => {
     const newInward: MaterialInwardRecord = {
       srNo: newSrNo,
       date: new Date().toISOString().split('T')[0], // Creation Date preserved!
-      challanNo: inwardHeader.challanNo.trim() || `CH-${Math.floor(1000 + Math.random() * 9000)}`,
+      challanNo: naIfEmpty(inwardHeader.challanNo),
       challanDate: inwardHeader.challanDate || new Date().toISOString().split('T')[0],
       receivingDate: inwardHeader.receivingDate || new Date().toISOString().split('T')[0],
       grnNo: 'Pending Store GRN', // GRN is generated later by Stores after IQC!
       inTime: liveInTime, // Creation live In-Time preserved!
-      vehicleNo: inwardHeader.vehicleNo.trim(),
+      vehicleNo: naIfEmpty(inwardHeader.vehicleNo),
       partyName: inwardHeader.partyName.trim(),
       descriptionOfMaterial: summaryDescription,
       quantity: totalQty,
       unit: primaryUnit,
       items: inwardItems.map(i => ({
         id: i.id,
-        itemCode: i.itemCode?.trim() || undefined,
+        itemCode: naIfEmpty(i.itemCode),
         materialName: i.materialName.trim(),
         materialType: i.materialType || (inwardHeader.materialCategory === 'Internal Company' ? 'paint' : 'substrate'),
         quantity: Number(i.quantity) || 1,
         unit: i.unit,
-        batchNo: i.batchNo?.trim() || undefined,
-        expiryDate: i.expiryDate || undefined,
+        batchNo: naIfEmpty(i.batchNo),
+        expiryDate: naIfEmpty(i.expiryDate),
         category: inwardHeader.materialCategory === 'Internal Company' ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
         rawSubstrate: i.rawSubstrate?.trim() || undefined
       })),
       totalQuantity: totalQty,
       materialCategory: inwardHeader.materialCategory,
-      transporter: inwardHeader.transporter.trim() || 'Direct Delivery',
-      driverName: inwardHeader.driverName.trim() || undefined,
-      driverPhone: inwardHeader.driverPhone.trim() || undefined,
-      ewayBillNo: inwardHeader.ewayBillNo.trim() || undefined,
-      poNumber: inwardHeader.poNumber.trim() || undefined,
-      totalBoxes: inwardHeader.totalBoxes.trim() || undefined,
-      receivedBy: inwardHeader.receivedBy,
-      securitySignature: inwardHeader.securitySignature,
-      remarks: inwardHeader.remarks || 'Gate entry logged by Security. Awaiting Store receipt.',
+      transporter: naIfEmpty(inwardHeader.transporter),
+      driverName: naIfEmpty(inwardHeader.driverName),
+      driverPhone: naIfEmpty(inwardHeader.driverPhone),
+      ewayBillNo: naIfEmpty(inwardHeader.ewayBillNo),
+      poNumber: naIfEmpty(inwardHeader.poNumber),
+      totalBoxes: naIfEmpty(inwardHeader.totalBoxes),
+      receivedBy: naIfEmpty(inwardHeader.receivedBy),
+      securitySignature: naIfEmpty(inwardHeader.securitySignature),
+      remarks: naIfEmpty(inwardHeader.remarks),
       plant: activePlant as PlantLocation,
       status: 'Received at Gate'
     };
@@ -2708,11 +2853,16 @@ export const GatePassView: React.FC = () => {
               },
               {
                 label: 'Transporter',
-                value: selectedInward.transporter || 'Direct Delivery',
+                value: selectedInward.transporter || 'N/A',
               },
               {
                 label: 'Total Boxes',
-                value: selectedInward.totalBoxes ? `${selectedInward.totalBoxes} Boxes` : `${rawItems.length} Item(s)`,
+                value:
+                  selectedInward.totalBoxes && selectedInward.totalBoxes !== 'N/A'
+                    ? `${selectedInward.totalBoxes} Boxes`
+                    : selectedInward.totalBoxes === 'N/A'
+                      ? 'N/A'
+                      : `${rawItems.length} Item(s)`,
                 mono: true,
               },
               {
@@ -2989,10 +3139,14 @@ export const GatePassView: React.FC = () => {
                         </label>
                         <input
                           type="text"
+                          maxLength={13}
                           value={editInwardDraft.vehicleNo}
                           onChange={e =>
-                            setEditInwardDraft(prev => (prev ? { ...prev, vehicleNo: e.target.value } : null))
+                            setEditInwardDraft(prev =>
+                              prev ? { ...prev, vehicleNo: formatIndianVehicleNumber(e.target.value, prev.vehicleNo) } : null
+                            )
                           }
+                          placeholder="MH-04-AB-1234"
                           className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs font-mono uppercase text-[#17191c] focus:outline-none focus:border-[#c09748]"
                         />
                       </div>
@@ -3001,12 +3155,17 @@ export const GatePassView: React.FC = () => {
                         <label className="text-[10px] font-bold uppercase tracking-wider text-[#777b86]">
                           Transporter
                         </label>
-                        <input
-                          type="text"
+                        <SmartSuggestInput
                           value={editInwardDraft.transporter}
-                          onChange={e =>
-                            setEditInwardDraft(prev => (prev ? { ...prev, transporter: e.target.value } : null))
+                          onChange={val =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, transporter: val } : null))
                           }
+                          onSelectOption={opt =>
+                            setEditInwardDraft(prev => (prev ? { ...prev, transporter: opt.label } : null))
+                          }
+                          options={transporterSuggestOptions}
+                          placeholder="Search Indian Transporter / Courier..."
+                          emptyHint="Custom transporter — type name directly."
                           className="w-full h-9 px-3 bg-white border border-[#dcdfe4] rounded-[12px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
                         />
                       </div>
@@ -3281,14 +3440,18 @@ export const GatePassView: React.FC = () => {
                               inwardSrNo: selectedInward.srNo,
                               partyName: editInwardDraft.partyName,
                               materialCategory: editInwardDraft.materialCategory,
-                              challanNo: editInwardDraft.challanNo,
+                              challanNo: naIfEmpty(editInwardDraft.challanNo),
                               challanDate: editInwardDraft.challanDate,
                               receivingDate: editInwardDraft.receivingDate,
-                              vehicleNo: editInwardDraft.vehicleNo,
-                              transporter: editInwardDraft.transporter,
-                              totalBoxes: editInwardDraft.totalBoxes,
-                              remarks: editInwardDraft.remarks,
-                              items: editInwardDraft.items,
+                              vehicleNo: naIfEmpty(editInwardDraft.vehicleNo),
+                              transporter: naIfEmpty(editInwardDraft.transporter),
+                              totalBoxes: naIfEmpty(editInwardDraft.totalBoxes),
+                              remarks: naIfEmpty(editInwardDraft.remarks),
+                              items: editInwardDraft.items.map(it => ({
+                                ...it,
+                                itemCode: naIfEmpty(it.itemCode),
+                                batchNo: naIfEmpty(it.batchNo)
+                              })),
                               reason: editInwardDraft.reason
                             });
                             if (!res.success || !res.updatedInward) {
@@ -3685,31 +3848,35 @@ export const GatePassView: React.FC = () => {
                       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:col-span-2">
                         <div className="space-y-1.5">
                           <label className="text-[11px] font-semibold text-[#17191c] block">
-                            Challan / DC No <span className="text-rose-500">*</span>
+                            Challan / DC No {inwardHeader.materialCategory === 'Internal Company' && <span className="text-rose-500">*</span>}
                           </label>
                           <input
                             type="text"
-                            required
+                            required={inwardHeader.materialCategory === 'Internal Company'}
                             value={inwardHeader.challanNo}
                             onChange={e => {
                               setInwardHeader({ ...inwardHeader, challanNo: e.target.value });
                               if (formError) setFormError(null);
                             }}
-                            placeholder="e.g. CH-88219"
+                            placeholder="e.g. CH-88219 (blank = N/A)"
                             className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-mono font-bold text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                           />
                         </div>
 
                         <div className="space-y-1.5">
                           <label className="text-[11px] font-semibold text-[#17191c] block">
-                            Vehicle Number <span className="text-rose-500">*</span>
+                            Vehicle Number {inwardHeader.materialCategory === 'Internal Company' && <span className="text-rose-500">*</span>}
                           </label>
                           <input
                             type="text"
-                            required
+                            maxLength={13}
+                            required={inwardHeader.materialCategory === 'Internal Company'}
                             value={inwardHeader.vehicleNo}
                             onChange={e => {
-                              setInwardHeader({ ...inwardHeader, vehicleNo: e.target.value });
+                              setInwardHeader(prev => ({
+                                ...prev,
+                                vehicleNo: formatIndianVehicleNumber(e.target.value, prev.vehicleNo)
+                              }));
                               if (formError) setFormError(null);
                             }}
                             placeholder="MH-04-AB-1234"
@@ -3749,11 +3916,14 @@ export const GatePassView: React.FC = () => {
                           <label className="text-[11px] font-semibold text-[#777b86] block">
                             Transporter
                           </label>
-                          <input
-                            type="text"
+                          <SmartSuggestInput
+                            key="inward-transporter"
                             value={inwardHeader.transporter}
-                            onChange={e => setInwardHeader({ ...inwardHeader, transporter: e.target.value })}
-                            placeholder="VRL / Direct"
+                            onChange={val => setInwardHeader(prev => ({ ...prev, transporter: val }))}
+                            onSelectOption={opt => setInwardHeader(prev => ({ ...prev, transporter: opt.label }))}
+                            options={transporterSuggestOptions}
+                            placeholder="Search Transporter (e.g. VRL, TCI)"
+                            emptyHint="Custom transporter — type name or leave blank for N/A."
                             className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                           />
                         </div>
@@ -3768,7 +3938,7 @@ export const GatePassView: React.FC = () => {
                             pattern="[0-9]*"
                             value={inwardHeader.totalBoxes}
                             onChange={e => setInwardHeader({ ...inwardHeader, totalBoxes: e.target.value.replace(/\D/g, '') })}
-                            placeholder="e.g. 12"
+                            placeholder="e.g. 12 (blank = N/A)"
                             className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white font-mono text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none transition"
                           />
                         </div>
@@ -3786,7 +3956,7 @@ export const GatePassView: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
                       <div className="min-w-0 text-[11px] truncate">
                         <strong className="text-[#17191c]">{inwardHeader.partyName}</strong>
-                        <span className="text-[#777b86] font-mono"> • Ch: {inwardHeader.challanNo} • {inwardHeader.vehicleNo}</span>
+                        <span className="text-[#777b86] font-mono"> • Ch: {naIfEmpty(inwardHeader.challanNo)} • {naIfEmpty(inwardHeader.vehicleNo)}</span>
                       </div>
                       <button
                         type="button"
@@ -4214,9 +4384,15 @@ export const GatePassView: React.FC = () => {
                   </label>
                   <input
                     type="text"
+                    maxLength={13}
                     required
                     value={outwardForm.vehicleNo}
-                    onChange={e => setOutwardForm({ ...outwardForm, vehicleNo: e.target.value })}
+                    onChange={e =>
+                      setOutwardForm(prev => ({
+                        ...prev,
+                        vehicleNo: formatIndianVehicleNumber(e.target.value, prev.vehicleNo)
+                      }))
+                    }
                     placeholder="e.g. DL-01-EE-7741"
                     className="w-full h-10 px-3.5 rounded-[12px] border border-[#e5e7eb] bg-white font-mono text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#17191c] transition-colors uppercase"
                   />
@@ -4294,12 +4470,15 @@ export const GatePassView: React.FC = () => {
                   <label className="block text-[11px] font-semibold text-[#777b86] uppercase tracking-wider mb-1.5">
                     7. Transporter / Courier <span className="text-[#17191c]">*</span>
                   </label>
-                  <input
-                    type="text"
+                  <SmartSuggestInput
+                    key="outward-transporter"
                     required
                     value={outwardForm.transporter}
-                    onChange={e => setOutwardForm({ ...outwardForm, transporter: e.target.value })}
-                    placeholder="e.g. VRL LOGISTICS / SAFEEXPRESS"
+                    onChange={val => setOutwardForm(prev => ({ ...prev, transporter: val }))}
+                    onSelectOption={opt => setOutwardForm(prev => ({ ...prev, transporter: opt.label }))}
+                    options={transporterSuggestOptions}
+                    placeholder="Search Indian Transporter / Courier..."
+                    emptyHint="Custom transporter — type name directly."
                     className="w-full h-10 px-3.5 rounded-[12px] border border-[#e5e7eb] bg-white text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#17191c] transition-colors"
                   />
                 </div>

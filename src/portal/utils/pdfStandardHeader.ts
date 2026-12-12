@@ -455,15 +455,15 @@ export const downloadStandardGateInwardPdf = (item: MaterialInwardRecord): void 
   drawMetaField('RECEIVING DATE (AT GATE)', formatDateDDMMYYYY(item.receivingDate || item.date), metaCol3X, metaY + 5.5, metaY + 11.0, 48);
 
   // Row 2: CHALLAN / DC NUMBER | CUSTOMER / VENDOR NAME | TRANSPORTER NAME
-  drawMetaField('CHALLAN / DC NUMBER', item.challanNo || '-', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
+  drawMetaField('CHALLAN / DC NUMBER', item.challanNo || 'N/A', metaCol1X, metaY + 18.5, metaY + 24.0, 54);
   drawMetaField(item.materialCategory === 'Internal Company' ? 'VENDOR NAME' : 'CUSTOMER NAME', item.partyName || '-', metaCol2X, metaY + 18.5, metaY + 24.0, 54);
-  drawMetaField('TRANSPORTER NAME', item.transporter || 'Direct Delivery', metaCol3X, metaY + 18.5, metaY + 24.0, 48);
+  drawMetaField('TRANSPORTER NAME', item.transporter || 'N/A', metaCol3X, metaY + 18.5, metaY + 24.0, 48);
 
   // Row 3: VEHICLE NUMBER | OWNERSHIP | PLANT LOCATION
   const matCategoryLabel = item.materialCategory === 'Internal Company' || item.items?.some(i => i.category === 'COMPANY_CONSUMABLE' || i.materialType === 'paint')
     ? 'Vendor'
     : 'Customer';
-  drawMetaField('VEHICLE NUMBER', item.vehicleNo || '-', metaCol1X, metaY + 31.5, metaY + 37.0, 54);
+  drawMetaField('VEHICLE NUMBER', item.vehicleNo || 'N/A', metaCol1X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('MATERIAL OWNERSHIP', matCategoryLabel, metaCol2X, metaY + 31.5, metaY + 37.0, 54);
   drawMetaField('PLANT LOCATION', item.plant || 'Vapi Main Plant', metaCol3X, metaY + 31.5, metaY + 37.0, 48);
 
