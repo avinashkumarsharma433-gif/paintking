@@ -5,6 +5,31 @@ import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
 export const TABLE_LINE_WIDTH = 0.45;
 
+export function numberToWordsINR(num: number): string {
+  const a = [
+    '', 'One ', 'Two ', 'Three ', 'Four ', 'Five ', 'Six ', 'Seven ', 'Eight ', 'Nine ',
+    'Ten ', 'Eleven ', 'Twelve ', 'Thirteen ', 'Fourteen ', 'Fifteen ', 'Sixteen ',
+    'Seventeen ', 'Eighteen ', 'Nineteen ',
+  ];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  const rounded = Math.max(0, Math.round(num));
+  if (rounded === 0) return 'Zero Rupees Only';
+  if (rounded.toString().length > 9) return `Rupees ${rounded.toLocaleString('en-IN')} Only`;
+
+  const n = ('000000000' + rounded).slice(-9).match(/^(\d{2})(\d{2})(\d{2})(\d{1})(\d{2})$/);
+  if (!n) return `Rupees ${rounded.toLocaleString('en-IN')} Only`;
+
+  const pairWords = (pair: string) => a[Number(pair)] || `${b[Number(pair[0])]} ${a[Number(pair[1])]}`;
+  let str = '';
+  str += Number(n[1]) !== 0 ? `${pairWords(n[1])}Crore ` : '';
+  str += Number(n[2]) !== 0 ? `${pairWords(n[2])}Lakh ` : '';
+  str += Number(n[3]) !== 0 ? `${pairWords(n[3])}Thousand ` : '';
+  str += Number(n[4]) !== 0 ? `${pairWords(n[4])}Hundred ` : '';
+  str += Number(n[5]) !== 0 ? `${str ? 'and ' : ''}${pairWords(n[5])}Rupees Only` : 'Rupees Only';
+  return str.replace(/\s+/g, ' ').trim();
+}
+
 export interface StandardPdfHeaderOptions {
   docTitle?: string;       // e.g. 'TAX INVOICE', 'DELIVERY CHALLAN', 'GATE INWARD PASS'
   docNumber?: string;      // e.g. 'INV-2026-081', 'INW-2026-145'

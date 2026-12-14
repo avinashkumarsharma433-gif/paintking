@@ -1,3 +1,6 @@
+export type EmployeePayType = 'DAILY' | 'FIXED_MONTHLY';
+export type EmployeePfMode = 'EPFO_CAP_15K' | 'UNCAPPED_12_PCT' | 'CUSTOM_FIXED';
+
 export interface Employee {
   id: string; // e.g. "PK-EMP-0101"
   name: string;
@@ -13,10 +16,27 @@ export interface Employee {
   embeddingDimensions?: 128 | 512;
   wearsGlasses?: boolean;
   status: 'ACTIVE' | 'ON_LEAVE' | 'INACTIVE';
+  payType?: EmployeePayType; // 'DAILY' (Daily + OT) or 'FIXED_MONTHLY' (MonthlySalary / 26)
   dailyRate?: number; // Per-day standard salary in INR (e.g. 750, 1000)
   monthlySalary?: number; // Standard monthly base salary in INR (e.g. 22000)
-  isOtEligible?: boolean; // Whether employee is eligible for Overtime (default true)
-  otHourlyRate?: number; // Optional custom OT hourly rate; defaults to (dailyRate / 8)
+  isOtEligible?: boolean; // Whether employee is eligible for Overtime (default true for DAILY, false for FIXED_MONTHLY)
+  otMultiplier?: number; // e.g. 1.0, 1.5, 2.0 (default 1.0)
+  otHourlyRate?: number; // Optional custom OT hourly rate; defaults to (dailyRate / dutyHours) * otMultiplier
+  paidHolidays?: boolean;
+  paidWeeklyOff?: boolean;
+  pfEnabled?: boolean;
+  pfMode?: EmployeePfMode;
+  pfRatePct?: number; // default 12
+  pfWageCap?: number; // default 15000 (EPFO statutory cap)
+  pfFixedAmount?: number; // used when pfMode === 'CUSTOM_FIXED'
+  uanNumber?: string;
+  esicEnabled?: boolean;
+  esicNumber?: string;
+  ptAmount?: number; // Professional tax / monthly deduction
+  bankAccountNo?: string;
+  bankIfsc?: string;
+  bankName?: string;
+  upiId?: string;
   plant?: string; // 'Haridwar' | 'Mumbai' | 'Vapi' | 'Vasai'
   locationId?: string; // Optional assigned geofence location ID
   portalUserId?: string; // Linked Supabase pk_portal_users.id
@@ -39,27 +59,147 @@ export interface DailyAttendanceSummary {
   inTime?: string;
   outTime?: string;
   status: AttendanceStatus;
+  dayTag?: 'WORKED' | 'SUNDAY_WORKED' | 'HOLIDAY_WORKED' | 'WEEKLY_OFF' | 'HOLIDAY' | 'UNPAID_LEAVE' | 'ABSENT' | 'HALF_DAY';
+  payableWeight?: number; // 1.0, 0.5, 0
   workHours: number; // e.g. 8.5
-  otHours: number; // hours beyond 8h shift
+  otHours: number; // hours beyond standard duty hours
   earnedAmount: number; // calculated day earnings
+}
+
+export interface PayrollPolicy {
+  standardDutyHours: number; // default 9.0 (synced with Register Shift Timing)
+  fixedSalaryDivisorDays: number; // default 26
+  paidLeaves: boolean; // default false (strict No-Work-No-Pay)
+  paidHolidays: boolean; // default false
+  paidWeeklyOff: boolean; // default false (Sundays unpaid unless punched IN)
+  sundayWorkedMultiplier: number; // default 1.0
+  defaultOtMultiplier: number; // default 1.0
+  minOtMinutesThreshold: number; // default 0 (ignore trivial < X min OT if set)
+  pfDefaultRatePct: number; // default 12
+  pfDefaultWageCap: number; // default 15000
+  esicRatePct: number; // default 0.75
+  esicGrossCap: number; // default 21000
+}
+
+export type ExpenseCategory = 'Travel' | 'Fuel' | 'Toll & Parking' | 'Site Material' | 'Food/Lodging' | 'Other';
+export type ExpenseClaimStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAID_IN_PAYROLL';
+
+export interface HrExpenseClaim {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  plant?: string;
+  expenseDate: string; // YYYY-MM-DD
+  payrollMonth: string; // YYYY-MM
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  receiptUrl?: string;
+  status: ExpenseClaimStatus;
+  createdBy?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  payrollRunId?: string;
+  createdAt?: string;
+}
+
+export interface HrAdvanceRecord {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  plant?: string;
+  advanceDate: string; // YYYY-MM-DD
+  payrollMonth?: string; // YYYY-MM first recovery month
+  amount: number;
+  monthlyDeduction: number;
+  recoveredAmount: number;
+  reason: string;
+  status: 'ACTIVE' | 'CLOSED';
+  approvedBy?: string;
+  createdAt?: string;
 }
 
 export interface EmployeeMonthlyPayrollSummary {
   employee: Employee;
   month: string; // YYYY-MM
+  payType: EmployeePayType;
   totalDaysInMonth: number;
   presentDays: number;
   halfDays: number;
   lateDays: number;
   absentDays: number;
   leaveDays: number;
+  sundayWorkedDays: number;
+  holidayWorkedDays: number;
+  payableDays: number;
+  dutyHoursPerDay: number;
+  hourlyOtRate: number;
   totalWorkHours: number;
+  totalOtHours: number;
+  dailyRate: number;
+  monthlySalaryBase: number;
+  baseSalaryEarned: number;
+  otEarnings: number;
+  attendanceBonus: number;
+  totalGrossPayable: number; // Base + OT + Bonus (PF-eligible gross)
+  pfDeduction: number;
+  employerPfShare: number;
+  esicDeduction: number;
+  ptDeduction: number;
+  advanceDeduction: number;
+  penaltyDeduction: number;
+  totalDeductions: number;
+  reimbursementsTotal: number;
+  reimbursementItems: { id: string; category: string; description: string; amount: number; expenseDate: string }[];
+  netPayable: number; // max(0, gross - deductions + reimbursements)
+  dailyBreakdown: DailyAttendanceSummary[];
+}
+
+export interface HrPayrollRunLineItem {
+  employeeId: string;
+  employeeName: string;
+  department: string;
+  designation: string;
+  payType: EmployeePayType;
+  payableDays: number;
+  presentDays: number;
+  halfDays: number;
+  absentDays: number;
+  sundayWorkedDays: number;
+  holidayWorkedDays: number;
   totalOtHours: number;
   dailyRate: number;
   baseSalaryEarned: number;
   otEarnings: number;
   totalGrossPayable: number;
-  dailyBreakdown: DailyAttendanceSummary[];
+  pfDeduction: number;
+  employerPfShare: number;
+  esicDeduction: number;
+  ptDeduction: number;
+  advanceDeduction: number;
+  totalDeductions: number;
+  reimbursementsTotal: number;
+  netPayable: number;
+  bankAccountNo?: string;
+  bankIfsc?: string;
+  bankName?: string;
+  upiId?: string;
+}
+
+export interface HrPayrollRun {
+  id: string; // e.g. PR-2026-12-ALL
+  month: string; // YYYY-MM
+  plant: string;
+  status: 'DRAFT' | 'FINALIZED' | 'PAID';
+  policySnapshot: PayrollPolicy;
+  lineItems: HrPayrollRunLineItem[];
+  totalGrossPayout: number;
+  totalDeductions: number;
+  totalReimbursements: number;
+  totalNetPayout: number;
+  finalizedBy?: string;
+  finalizedAt?: string;
+  paymentReference?: string;
 }
 
 export type AttendanceStatus = 'PRESENT' | 'LATE' | 'HALF_DAY' | 'ABSENT' | 'ON_LEAVE';

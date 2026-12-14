@@ -26,8 +26,13 @@ import {
   LocationStamp,
   PunchEvidenceMetadata,
   PlantHoliday,
+  PayrollPolicy,
+  HrExpenseClaim,
+  HrAdvanceRecord,
+  HrPayrollRun,
   HrStaffProfileSummary,
 } from '../types/hrAttendanceTypes';
+import { DEFAULT_PAYROLL_POLICY } from '../services/payrollCalculationService';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
 import { compressStaffAvatar, uploadDataUrlToCloudinary } from '../utils/imageCompression';
 import {
@@ -38,6 +43,14 @@ import {
   saveHrAttendanceToSupabase,
   loadHrSettingFromSupabase,
   saveHrSettingToSupabase,
+  loadHrExpensesFromSupabase,
+  saveHrExpenseToSupabase,
+  deleteHrExpenseFromSupabase,
+  loadHrAdvancesFromSupabase,
+  saveHrAdvanceToSupabase,
+  deleteHrAdvanceFromSupabase,
+  loadHrPayrollRunsFromSupabase,
+  saveHrPayrollRunToSupabase,
   fetchPortalStaffRosterForHr,
   subscribeHrRealtime,
   uploadEmployeeAvatarToSupabase,
@@ -67,6 +80,7 @@ const plantMatches = (empPlant: string | undefined, activePlant: string): boolea
 export const HRSuiteView: React.FC = () => {
   const { activeSubTab, setActiveSubTab, currentUser, activePlant } = usePortalStore();
   const canManageHrAdmin = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
+  const canManagePayrollMoney = ['SUPER_ADMIN', 'HR'].includes(currentUser.role);
 
   const isHrTabAllowed = useCallback(
     (tab: string) => canAccessModuleSubTab(currentUser, 'hr_leave', tab),
@@ -107,6 +121,19 @@ export const HRSuiteView: React.FC = () => {
     }
   });
 
+  const [payrollPolicy, setPayrollPolicy] = useState<PayrollPolicy>(() => {
+    try {
+      const saved = localStorage.getItem('pk_payroll_policy');
+      return saved ? { ...DEFAULT_PAYROLL_POLICY, ...JSON.parse(saved) } : DEFAULT_PAYROLL_POLICY;
+    } catch {
+      return DEFAULT_PAYROLL_POLICY;
+    }
+  });
+
+  const [expenses, setExpenses] = useState<HrExpenseClaim[]>([]);
+  const [advances, setAdvances] = useState<HrAdvanceRecord[]>([]);
+  const [payrollRuns, setPayrollRuns] = useState<HrPayrollRun[]>([]);
+
   const [employees, setEmployees] = useState<Employee[]>(() => {
     try {
       const saved = localStorage.getItem('pk_hr_employees');
@@ -142,15 +169,23 @@ export const HRSuiteView: React.FC = () => {
   const hydrateFromSupabase = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const [empRes, attRes, holidays, staff] = await Promise.all([
+      const [empRes, attRes, holidays, policyRes, expList, advList, runList, staff] = await Promise.all([
         loadHrEmployeesFromSupabase(),
         loadHrAttendanceFromSupabase(),
         loadHrSettingFromSupabase<PlantHoliday[]>('pk_plant_holidays', 'pk_plant_holidays', DEFAULT_HOLIDAYS),
+        loadHrSettingFromSupabase<PayrollPolicy>('pk_payroll_policy', 'pk_payroll_policy', DEFAULT_PAYROLL_POLICY),
+        loadHrExpensesFromSupabase(),
+        loadHrAdvancesFromSupabase(),
+        loadHrPayrollRunsFromSupabase(),
         canManageHrAdmin ? fetchPortalStaffRosterForHr(activePlant) : Promise.resolve([]),
       ]);
       setEmployees(empRes.employees);
       setAttendanceRecords(attRes.records);
       setPlantHolidays(holidays);
+      setPayrollPolicy({ ...DEFAULT_PAYROLL_POLICY, ...(policyRes || {}) });
+      setExpenses(expList);
+      setAdvances(advList);
+      setPayrollRuns(runList);
       if (canManageHrAdmin) setPortalStaff(staff);
       setSyncMode(empRes.mode);
       setNeedsSqlHint(empRes.needsSqlMigration || attRes.needsSqlMigration);
@@ -180,7 +215,20 @@ export const HRSuiteView: React.FC = () => {
         if (key === 'pk_plant_holidays' && Array.isArray(data)) {
           setPlantHolidays(data as PlantHoliday[]);
           localStorage.setItem('pk_plant_holidays', JSON.stringify(data));
+        } else if (key === 'pk_payroll_policy' && data && typeof data === 'object') {
+          const next = { ...DEFAULT_PAYROLL_POLICY, ...(data as Partial<PayrollPolicy>) };
+          setPayrollPolicy(next);
+          localStorage.setItem('pk_payroll_policy', JSON.stringify(next));
         }
+      },
+      onExpensesChange: () => {
+        void loadHrExpensesFromSupabase().then(setExpenses);
+      },
+      onAdvancesChange: () => {
+        void loadHrAdvancesFromSupabase().then(setAdvances);
+      },
+      onPayrollRunsChange: () => {
+        void loadHrPayrollRunsFromSupabase().then(setPayrollRuns);
       },
     });
     return unsubscribe;
@@ -629,10 +677,87 @@ export const HRSuiteView: React.FC = () => {
         <HRPayrollView
           employees={scopedEmployees}
           attendanceRecords={scopedAttendance}
+          holidays={plantHolidays}
+          policy={payrollPolicy}
+          expenses={expenses.filter(exp => scopedEmployeeIds.has(exp.employeeId) || plantMatches(exp.plant, activePlant))}
+          advances={advances.filter(adv => scopedEmployeeIds.has(adv.employeeId) || plantMatches(adv.plant, activePlant))}
+          payrollRuns={payrollRuns}
+          activePlant={activePlant}
+          canManagePayrollMoney={canManagePayrollMoney}
+          actorName={currentUser.name || 'HR Admin'}
           onUpdateEmployeeRate={(empId, newRate) => {
             const target = employees.find(e => e.id === empId);
             if (!target) return;
-            handleUpdateEmployee({ ...target, dailyRate: newRate });
+            if (target.payType === 'FIXED_MONTHLY') {
+              handleUpdateEmployee({ ...target, monthlySalary: newRate, dailyRate: Math.round((newRate / 26) * 100) / 100 });
+            } else {
+              handleUpdateEmployee({ ...target, dailyRate: newRate });
+            }
+          }}
+          onSavePolicy={nextPolicy => {
+            setPayrollPolicy(nextPolicy);
+            void saveHrSettingToSupabase(
+              'pk_payroll_policy',
+              'PAYROLL_POLICY',
+              'pk_payroll_policy',
+              nextPolicy,
+              'ALL',
+              currentUser.name || 'HR Admin'
+            );
+          }}
+          onSaveExpense={exp => {
+            const exists = expenses.some(x => x.id === exp.id);
+            const nextList = exists ? expenses.map(x => (x.id === exp.id ? exp : x)) : [exp, ...expenses];
+            setExpenses(nextList);
+            void saveHrExpenseToSupabase(exp, nextList);
+          }}
+          onDeleteExpense={expId => {
+            const nextList = expenses.filter(x => x.id !== expId);
+            setExpenses(nextList);
+            void deleteHrExpenseFromSupabase(expId, nextList);
+          }}
+          onSaveAdvance={adv => {
+            const exists = advances.some(x => x.id === adv.id);
+            const nextList = exists ? advances.map(x => (x.id === adv.id ? adv : x)) : [adv, ...advances];
+            setAdvances(nextList);
+            void saveHrAdvanceToSupabase(adv, nextList);
+          }}
+          onDeleteAdvance={advId => {
+            const nextList = advances.filter(x => x.id !== advId);
+            setAdvances(nextList);
+            void deleteHrAdvanceFromSupabase(advId, nextList);
+          }}
+          onSavePayrollRun={async (run, settledExpenseIds, advanceRecoveries) => {
+            const exists = payrollRuns.some(r => r.id === run.id);
+            const nextRuns = exists ? payrollRuns.map(r => (r.id === run.id ? run : r)) : [run, ...payrollRuns];
+            setPayrollRuns(nextRuns);
+            await saveHrPayrollRunToSupabase(run, nextRuns);
+
+            if (settledExpenseIds.length > 0) {
+              const idSet = new Set(settledExpenseIds);
+              const nextExpenses = expenses.map(exp =>
+                idSet.has(exp.id) ? { ...exp, status: 'PAID_IN_PAYROLL' as const, payrollRunId: run.id } : exp
+              );
+              setExpenses(nextExpenses);
+              for (const exp of nextExpenses.filter(x => idSet.has(x.id))) {
+                await saveHrExpenseToSupabase(exp, nextExpenses);
+              }
+            }
+
+            if (advanceRecoveries.length > 0) {
+              const recMap = new Map(advanceRecoveries.map(r => [r.advanceId, r.recoveredDelta]));
+              const nextAdvances = advances.map(adv => {
+                const delta = recMap.get(adv.id);
+                if (!delta) return adv;
+                const nextRecovered = Math.min(adv.amount, (adv.recoveredAmount || 0) + delta);
+                const nextStatus = nextRecovered >= adv.amount ? ('CLOSED' as const) : ('ACTIVE' as const);
+                return { ...adv, recoveredAmount: nextRecovered, status: nextStatus };
+              });
+              setAdvances(nextAdvances);
+              for (const adv of nextAdvances.filter(a => recMap.has(a.id))) {
+                await saveHrAdvanceToSupabase(adv, nextAdvances);
+              }
+            }
           }}
         />
       )}

@@ -18,6 +18,8 @@ import {
 import {
   AttendanceRecord,
   Employee,
+  EmployeePayType,
+  EmployeePfMode,
   HrStaffProfileSummary,
 } from '../../types/hrAttendanceTypes';
 import { generateEmployeeIdCardPDF } from '../../services/employeeIdCardPdfService';
@@ -86,7 +88,21 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [dailyRate, setDailyRate] = useState<number>(750);
+  const [payType, setPayType] = useState<EmployeePayType>('DAILY');
+  const [monthlySalary, setMonthlySalary] = useState<number>(19500);
+  const [otMultiplier, setOtMultiplier] = useState<number>(1.0);
   const [isOtEligible, setIsOtEligible] = useState<boolean>(true);
+  const [pfEnabled, setPfEnabled] = useState<boolean>(false);
+  const [pfMode, setPfMode] = useState<EmployeePfMode>('EPFO_CAP_15K');
+  const [pfFixedAmount, setPfFixedAmount] = useState<number>(1800);
+  const [uanNumber, setUanNumber] = useState<string>('');
+  const [esicEnabled, setEsicEnabled] = useState<boolean>(false);
+  const [esicNumber, setEsicNumber] = useState<string>('');
+  const [ptAmount, setPtAmount] = useState<number>(0);
+  const [bankName, setBankName] = useState<string>('');
+  const [bankAccountNo, setBankAccountNo] = useState<string>('');
+  const [bankIfsc, setBankIfsc] = useState<string>('');
+  const [upiId, setUpiId] = useState<string>('');
   const [status, setStatus] = useState<Employee['status']>('ACTIVE');
   const [portalUserId, setPortalUserId] = useState<string>('');
   const [joinDate, setJoinDate] = useState(() => new Date().toISOString().split('T')[0]);
@@ -100,7 +116,21 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setPhone('');
     setEmail('');
     setDailyRate(750);
+    setPayType('DAILY');
+    setMonthlySalary(19500);
+    setOtMultiplier(1.0);
     setIsOtEligible(true);
+    setPfEnabled(false);
+    setPfMode('EPFO_CAP_15K');
+    setPfFixedAmount(1800);
+    setUanNumber('');
+    setEsicEnabled(false);
+    setEsicNumber('');
+    setPtAmount(0);
+    setBankName('');
+    setBankAccountNo('');
+    setBankIfsc('');
+    setUpiId('');
     setStatus('ACTIVE');
     setPortalUserId('');
     setJoinDate(new Date().toISOString().split('T')[0]);
@@ -115,8 +145,24 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setPlant(emp.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant));
     setPhone(emp.phone);
     setEmail(emp.email);
-    setDailyRate(emp.dailyRate || 750);
-    setIsOtEligible(emp.isOtEligible !== false);
+    const resolvedPayType: EmployeePayType = emp.payType === 'FIXED_MONTHLY' ? 'FIXED_MONTHLY' : 'DAILY';
+    const resolvedDaily = emp.dailyRate || 750;
+    setDailyRate(resolvedDaily);
+    setPayType(resolvedPayType);
+    setMonthlySalary(emp.monthlySalary || Math.round(resolvedDaily * 26));
+    setOtMultiplier(emp.otMultiplier ?? 1.0);
+    setIsOtEligible(resolvedPayType === 'FIXED_MONTHLY' ? false : emp.isOtEligible !== false);
+    setPfEnabled(Boolean(emp.pfEnabled));
+    setPfMode(emp.pfMode || 'EPFO_CAP_15K');
+    setPfFixedAmount(emp.pfFixedAmount ?? 1800);
+    setUanNumber(emp.uanNumber || '');
+    setEsicEnabled(Boolean(emp.esicEnabled));
+    setEsicNumber(emp.esicNumber || '');
+    setPtAmount(emp.ptAmount ?? 0);
+    setBankName(emp.bankName || '');
+    setBankAccountNo(emp.bankAccountNo || '');
+    setBankIfsc(emp.bankIfsc || '');
+    setUpiId(emp.upiId || '');
     setStatus(emp.status || 'ACTIVE');
     setPortalUserId(emp.portalUserId || '');
     setJoinDate(emp.joinDate || new Date().toISOString().split('T')[0]);
@@ -173,6 +219,11 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     e.preventDefault();
     if (!name.trim()) return;
 
+    const resolvedDailyRate =
+      payType === 'FIXED_MONTHLY'
+        ? Math.round(((Number(monthlySalary) || 19500) / 26) * 100) / 100
+        : Number(dailyRate) || 750;
+
     const payload = {
       name: name.trim(),
       designation: designation.trim() || 'Production Operator',
@@ -182,8 +233,22 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
       locationId: resolveLocationIdForPlant(plant),
       phone: phone.trim() || '+91 98000 00000',
       email: email.trim() || `${name.toLowerCase().replace(/\s+/g, '')}@paintking.in`,
-      dailyRate: Number(dailyRate) || 750,
-      isOtEligible,
+      payType,
+      dailyRate: resolvedDailyRate,
+      monthlySalary: payType === 'FIXED_MONTHLY' ? Number(monthlySalary) || 19500 : undefined,
+      isOtEligible: payType === 'FIXED_MONTHLY' ? false : isOtEligible,
+      otMultiplier: Number(otMultiplier) || 1.0,
+      pfEnabled,
+      pfMode,
+      pfFixedAmount: pfMode === 'CUSTOM_FIXED' ? Number(pfFixedAmount) || 0 : undefined,
+      uanNumber: uanNumber.trim() || undefined,
+      esicEnabled,
+      esicNumber: esicNumber.trim() || undefined,
+      ptAmount: Number(ptAmount) || 0,
+      bankName: bankName.trim() || undefined,
+      bankAccountNo: bankAccountNo.trim() || undefined,
+      bankIfsc: bankIfsc.trim().toUpperCase() || undefined,
+      upiId: upiId.trim() || undefined,
       joinDate,
       portalUserId: portalUserId || undefined,
     };
@@ -355,7 +420,9 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                 <td className="py-2.5 px-3">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-bold text-[#17191c]">
-                      ₹{emp.dailyRate || 750}/d
+                      {emp.payType === 'FIXED_MONTHLY'
+                        ? `₹${(emp.monthlySalary || Math.round((emp.dailyRate || 750) * 26)).toLocaleString('en-IN')}/m`
+                        : `₹${emp.dailyRate || 750}/d`}
                     </span>
                     {emp.faceEnrolled ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
@@ -551,10 +618,21 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                   <strong className="text-[#17191c]">{viewingEmployee.plant || 'Haridwar'}</strong>
                 </div>
                 <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
-                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Wage &amp; OT</span>
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">Pay Structure</span>
                   <strong className="text-[#8a6521] font-mono">
-                    ₹{viewingEmployee.dailyRate || 750}/day • {viewingEmployee.isOtEligible !== false ? 'OT On' : 'Fixed'}
+                    {viewingEmployee.payType === 'FIXED_MONTHLY'
+                      ? `Fixed ₹${(viewingEmployee.monthlySalary || 19500).toLocaleString('en-IN')}/26d`
+                      : `₹${viewingEmployee.dailyRate || 750}/d • ${viewingEmployee.isOtEligible !== false ? `OT ${viewingEmployee.otMultiplier ?? 1}x` : 'No OT'}`}
                   </strong>
+                </div>
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] block">PF / ESIC / Bank</span>
+                  <span className="text-[#17191c] font-mono block truncate">
+                    {viewingEmployee.pfEnabled ? 'PF ON' : 'PF OFF'} • {viewingEmployee.esicEnabled ? 'ESIC ON' : 'ESIC OFF'}
+                  </span>
+                  <span className="text-[10px] font-mono text-[#777b86] truncate block">
+                    {viewingEmployee.bankAccountNo ? `A/C ${viewingEmployee.bankAccountNo}` : viewingEmployee.upiId || 'No Bank/UPI'}
+                  </span>
                 </div>
                 <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec]">
                   <span className="text-[10px] font-mono uppercase text-[#777b86] block">Phone</span>
@@ -708,7 +786,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs">
+            <form onSubmit={handleSubmit} className="p-4 space-y-3 text-xs max-h-[78vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Full Name *</label>
@@ -769,16 +847,90 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Daily Rate (₹) *</label>
-                <input
-                  type="number"
-                  min="100"
-                  step="50"
-                  value={dailyRate}
-                  onChange={e => setDailyRate(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-xs bg-[#fafafb] border border-[#ececec] rounded-[14px] text-[#17191c] font-mono font-bold focus:outline-none focus:border-[#c09748]"
-                />
+              {/* Pay Type & Salary Fields */}
+              <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-[#17191c]">Pay Structure *</label>
+                  <div className="flex gap-1 bg-white p-0.5 rounded-full border border-[#ececec]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayType('DAILY');
+                        setIsOtEligible(true);
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition ${
+                        payType === 'DAILY'
+                          ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                          : 'text-[#777b86]'
+                      }`}
+                    >
+                      Daily + OT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayType('FIXED_MONTHLY');
+                        setIsOtEligible(false);
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition ${
+                        payType === 'FIXED_MONTHLY'
+                          ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
+                          : 'text-[#777b86]'
+                      }`}
+                    >
+                      Fixed Monthly (26d)
+                    </button>
+                  </div>
+                </div>
+
+                {payType === 'FIXED_MONTHLY' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Monthly Salary (₹) *</label>
+                      <input
+                        type="number"
+                        min="2600"
+                        step="100"
+                        value={monthlySalary}
+                        onChange={e => setMonthlySalary(Number(e.target.value))}
+                        className="w-full px-3 py-2 text-xs bg-white border border-[#ececec] rounded-[12px] text-[#17191c] font-mono font-bold focus:outline-none focus:border-[#c09748]"
+                      />
+                    </div>
+                    <div className="p-2 rounded-[12px] bg-[#faf7ed] border border-[#f4e5be] flex flex-col justify-center">
+                      <span className="text-[10px] font-mono text-[#8a6521] uppercase">26-Day Rate (No OT)</span>
+                      <strong className="font-mono text-[#17191c]">
+                        ₹{Math.round((Number(monthlySalary) || 0) / 26).toLocaleString('en-IN')} / worked day
+                      </strong>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#17191c] mb-1">Daily Rate (₹) *</label>
+                      <input
+                        type="number"
+                        min="100"
+                        step="50"
+                        value={dailyRate}
+                        onChange={e => setDailyRate(Number(e.target.value))}
+                        className="w-full px-3 py-2 text-xs bg-white border border-[#ececec] rounded-[12px] text-[#17191c] font-mono font-bold focus:outline-none focus:border-[#c09748]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-[#17191c] mb-1">OT Rate Multiplier</label>
+                      <select
+                        value={otMultiplier}
+                        onChange={e => setOtMultiplier(Number(e.target.value))}
+                        className="w-full px-2.5 py-2 text-xs bg-white border border-[#ececec] rounded-[12px] text-[#17191c] font-mono focus:outline-none focus:border-[#c09748]"
+                      >
+                        <option value={1.0}>1.0x (Standard Hourly)</option>
+                        <option value={1.25}>1.25x</option>
+                        <option value={1.5}>1.5x (Factory OT)</option>
+                        <option value={2.0}>2.0x (Double OT)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -819,19 +971,143 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                 </div>
               )}
 
-              <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
-                <div>
-                  <span className="font-semibold text-[#17191c]">Overtime (OT) Eligible</span>
-                  <span className="text-[10.5px] text-[#777b86] block font-mono">
-                    {isOtEligible ? `₹${Math.round(dailyRate / 8)}/hr` : 'Fixed daily rate'}
-                  </span>
+              {payType === 'DAILY' && (
+                <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center justify-between">
+                  <div>
+                    <span className="font-semibold text-[#17191c]">Overtime (OT) Eligible</span>
+                    <span className="text-[10.5px] text-[#777b86] block font-mono">
+                      {isOtEligible ? `Auto OT beyond duty hours (${otMultiplier}x)` : 'OT disabled'}
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={isOtEligible}
+                    onChange={e => setIsOtEligible(e.target.checked)}
+                    className="h-4 w-4 accent-[#c09748] cursor-pointer"
+                  />
                 </div>
-                <input
-                  type="checkbox"
-                  checked={isOtEligible}
-                  onChange={e => setIsOtEligible(e.target.checked)}
-                  className="h-4 w-4 accent-[#c09748] cursor-pointer"
-                />
+              )}
+
+              {/* Statutory PF / ESIC / PT & Bank Payout Profile */}
+              <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-2.5">
+                <span className="text-[10.5px] font-mono font-bold uppercase text-[#8a6521] block">
+                  PF / ESIC / PT &amp; Bank Details
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="flex items-center justify-between p-2 rounded-[12px] bg-white border border-[#ececec] cursor-pointer">
+                    <span className="font-semibold text-[#17191c]">PF Deduction</span>
+                    <input
+                      type="checkbox"
+                      checked={pfEnabled}
+                      onChange={e => setPfEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#c09748] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between p-2 rounded-[12px] bg-white border border-[#ececec] cursor-pointer">
+                    <span className="font-semibold text-[#17191c]">ESIC (0.75% ≤21k)</span>
+                    <input
+                      type="checkbox"
+                      checked={esicEnabled}
+                      onChange={e => setEsicEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#c09748] cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                {pfEnabled && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-[#17191c] mb-1">PF Rule</label>
+                      <select
+                        value={pfMode}
+                        onChange={e => setPfMode(e.target.value as EmployeePfMode)}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px]"
+                      >
+                        <option value="EPFO_CAP_15K">12% Capped ₹15k (Max ₹1,800)</option>
+                        <option value="UNCAPPED_12_PCT">12% Uncapped Full Basic</option>
+                        <option value="CUSTOM_FIXED">Custom Fixed ₹ / month</option>
+                      </select>
+                    </div>
+                    {pfMode === 'CUSTOM_FIXED' ? (
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-[#17191c] mb-1">Fixed PF ₹</label>
+                        <input
+                          type="number"
+                          value={pfFixedAmount}
+                          onChange={e => setPfFixedAmount(Number(e.target.value))}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px] font-mono"
+                        />
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-[10.5px] font-semibold text-[#17191c] mb-1">UAN Number</label>
+                        <input
+                          type="text"
+                          value={uanNumber}
+                          onChange={e => setUanNumber(e.target.value)}
+                          placeholder="12-digit UAN"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px] font-mono"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-[#17191c] mb-1">PT Ded. (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={ptAmount}
+                      onChange={e => setPtAmount(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px] font-mono"
+                    />
+                  </div>
+                  {esicEnabled && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10.5px] font-semibold text-[#17191c] mb-1">ESIC IP No.</label>
+                      <input
+                        type="text"
+                        value={esicNumber}
+                        onChange={e => setEsicNumber(e.target.value)}
+                        placeholder="10-digit IP"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px] font-mono"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={bankName}
+                    onChange={e => setBankName(e.target.value)}
+                    placeholder="Bank Name (e.g. HDFC / SBI)"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px]"
+                  />
+                  <input
+                    type="text"
+                    value={bankAccountNo}
+                    onChange={e => setBankAccountNo(e.target.value)}
+                    placeholder="Bank Account Number"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px] font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={bankIfsc}
+                    onChange={e => setBankIfsc(e.target.value)}
+                    placeholder="IFSC Code"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px] font-mono uppercase"
+                  />
+                  <input
+                    type="text"
+                    value={upiId}
+                    onChange={e => setUpiId(e.target.value)}
+                    placeholder="UPI ID (Optional)"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#ececec] rounded-[10px]"
+                  />
+                </div>
               </div>
 
               <div className="pt-3 border-t border-[#ececec] flex items-center justify-end gap-2">

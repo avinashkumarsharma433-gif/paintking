@@ -78,6 +78,22 @@ AS $$
   );
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_hr_or_super_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.pk_portal_users
+    WHERE id = auth.uid()
+      AND role IN ('SUPER_ADMIN', 'HR')
+      AND is_active = TRUE
+  );
+$$;
+
 -- RLS Policies for pk_portal_users
 DROP POLICY IF EXISTS "Users can read own profile or super admin reads all" ON public.pk_portal_users;
 CREATE POLICY "Users can read own profile or super admin reads all" ON public.pk_portal_users
@@ -261,6 +277,23 @@ ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS monthly_salary NUMERIC(
 ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS is_ot_eligible BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS ot_hourly_rate NUMERIC(10,2);
 ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS portal_user_id UUID REFERENCES public.pk_portal_users(id) ON DELETE SET NULL;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pay_type TEXT NOT NULL DEFAULT 'DAILY';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS ot_multiplier NUMERIC(4,2) NOT NULL DEFAULT 1.00;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS paid_holidays BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS paid_weekly_off BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pf_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pf_mode TEXT NOT NULL DEFAULT 'EPFO_CAP_15K';
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pf_rate_pct NUMERIC(5,2) NOT NULL DEFAULT 12.00;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pf_wage_cap NUMERIC(10,2) DEFAULT 15000;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pf_fixed_amount NUMERIC(10,2);
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS uan_number TEXT;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS esic_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS esic_number TEXT;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS pt_amount NUMERIC(10,2) NOT NULL DEFAULT 0;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS bank_account_no TEXT;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS bank_ifsc TEXT;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS bank_name TEXT;
+ALTER TABLE public.pk_employees ADD COLUMN IF NOT EXISTS upi_id TEXT;
 
 ALTER TABLE public.pk_employees ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Allow all access to pk_employees" ON public.pk_employees;
@@ -342,6 +375,123 @@ CREATE POLICY "Authenticated active users access pk_hr_settings" ON public.pk_hr
   TO authenticated
   USING (public.is_active_portal_user())
   WITH CHECK (public.is_active_portal_user());
+
+-- =====================================================================
+-- 6C. HR Expenses (HR & SUPER_ADMIN Only Write Access), Advances & Payroll Runs
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS public.pk_hr_expenses (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT NOT NULL,
+  plant TEXT NOT NULL DEFAULT 'Haridwar',
+  expense_date DATE NOT NULL,
+  payroll_month TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Travel',
+  description TEXT NOT NULL DEFAULT '',
+  amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  receipt_url TEXT,
+  status TEXT NOT NULL DEFAULT 'APPROVED',
+  created_by TEXT,
+  approved_by TEXT,
+  approved_at TIMESTAMP WITH TIME ZONE,
+  payroll_run_id TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pk_hr_expenses_month_emp ON public.pk_hr_expenses(payroll_month, employee_id);
+
+ALTER TABLE public.pk_hr_expenses ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Active users read pk_hr_expenses" ON public.pk_hr_expenses;
+CREATE POLICY "Active users read pk_hr_expenses" ON public.pk_hr_expenses
+  FOR SELECT
+  TO authenticated
+  USING (public.is_active_portal_user());
+
+DROP POLICY IF EXISTS "HR or Super Admin manage pk_hr_expenses" ON public.pk_hr_expenses;
+CREATE POLICY "HR or Super Admin manage pk_hr_expenses" ON public.pk_hr_expenses
+  FOR ALL
+  TO authenticated
+  USING (public.is_hr_or_super_admin())
+  WITH CHECK (public.is_hr_or_super_admin());
+
+CREATE TABLE IF NOT EXISTS public.pk_hr_advances (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL,
+  employee_name TEXT NOT NULL,
+  plant TEXT NOT NULL DEFAULT 'Haridwar',
+  advance_date DATE NOT NULL,
+  payroll_month TEXT,
+  amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  monthly_deduction NUMERIC(10,2) NOT NULL DEFAULT 0,
+  recovered_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  approved_by TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_pk_hr_advances_emp ON public.pk_hr_advances(employee_id, status);
+
+ALTER TABLE public.pk_hr_advances ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Active users read pk_hr_advances" ON public.pk_hr_advances;
+CREATE POLICY "Active users read pk_hr_advances" ON public.pk_hr_advances
+  FOR SELECT
+  TO authenticated
+  USING (public.is_active_portal_user());
+
+DROP POLICY IF EXISTS "HR or Super Admin manage pk_hr_advances" ON public.pk_hr_advances;
+CREATE POLICY "HR or Super Admin manage pk_hr_advances" ON public.pk_hr_advances
+  FOR ALL
+  TO authenticated
+  USING (public.is_hr_or_super_admin())
+  WITH CHECK (public.is_hr_or_super_admin());
+
+CREATE TABLE IF NOT EXISTS public.pk_hr_payroll_runs (
+  id TEXT PRIMARY KEY,
+  month TEXT NOT NULL,
+  plant TEXT NOT NULL DEFAULT 'ALL',
+  status TEXT NOT NULL DEFAULT 'DRAFT',
+  policy_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+  line_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  total_gross_payout NUMERIC(12,2) NOT NULL DEFAULT 0,
+  total_deductions NUMERIC(12,2) NOT NULL DEFAULT 0,
+  total_reimbursements NUMERIC(12,2) NOT NULL DEFAULT 0,
+  total_net_payout NUMERIC(12,2) NOT NULL DEFAULT 0,
+  finalized_by TEXT,
+  finalized_at TIMESTAMP WITH TIME ZONE,
+  payment_reference TEXT,
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+ALTER TABLE public.pk_hr_payroll_runs ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Active users read pk_hr_payroll_runs" ON public.pk_hr_payroll_runs;
+CREATE POLICY "Active users read pk_hr_payroll_runs" ON public.pk_hr_payroll_runs
+  FOR SELECT
+  TO authenticated
+  USING (public.is_active_portal_user());
+
+DROP POLICY IF EXISTS "HR or Super Admin manage pk_hr_payroll_runs" ON public.pk_hr_payroll_runs;
+CREATE POLICY "HR or Super Admin manage pk_hr_payroll_runs" ON public.pk_hr_payroll_runs
+  FOR ALL
+  TO authenticated
+  USING (public.is_hr_or_super_admin())
+  WITH CHECK (public.is_hr_or_super_admin());
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_hr_expenses;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_hr_advances;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.pk_hr_payroll_runs;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 -- Enable Realtime replication safely for HR & Portal state tables
 DO $$

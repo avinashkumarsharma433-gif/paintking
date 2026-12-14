@@ -1,5 +1,16 @@
 # WORKING SET
 
+- 2026-12-15: Automated Month-End Payroll Engine, Reimbursements Outside PF, Advance EMIs, Salary Slip PDFs & Month-End Lock (`payrollCalculationService.ts`, `payrollPdfService.ts`, `HRPayrollView.tsx`, `HREmployeeDirectory.tsx`, `HRSuiteView.tsx`, `hrSupabaseService.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `src/portal/types/hrAttendanceTypes.ts` (`EmployeePayType`, `EmployeePfMode`, `PayrollPolicy`, `HrExpenseClaim`, `HrAdvanceRecord`, `HrPayrollRun`, search `EmployeeMonthlyPayrollSummary`): Extended employee pay/PF/ESIC/PT/bank fields and added policy, expense, advance, and payroll-run types.
+    - `supabase_schema.sql` (`is_hr_or_super_admin`, `pk_hr_expenses`, `pk_hr_advances`, `pk_hr_payroll_runs`, search `pk_hr_expenses`): Added compensation columns to `pk_employees` and created RLS-protected tables + Realtime subscriptions.
+    - `src/portal/utils/pdfStandardHeader.ts` (`numberToWordsINR`, search `numberToWordsINR`): Added INR currency words helper for payslip PDFs.
+    - `src/portal/services/payrollCalculationService.ts` (`DEFAULT_PAYROLL_POLICY`, `calculateEmployeeMonthlyPayroll`, `exportBankPayoutCSV`, search `calculateEmployeeMonthlyPayroll`): Implemented Daily+OT vs Fixed Monthly (`/26`) math, no-work-no-pay, EPFO PF/ESIC/PT, advance EMI recovery, and non-PF reimbursements.
+    - `src/portal/services/hrSupabaseService.ts` (`loadHrExpensesFromSupabase`, `upsertHrAdvanceToSupabase`, `upsertHrPayrollRunToSupabase`, search `pk_hr_expenses`): Added relational CRUD + legacy fallback + realtime subscriptions.
+    - `src/portal/services/payrollPdfService.ts` (`generateEmployeeSalarySlipPDF`, `generateBulkSalarySlipsPDF`, `generateCombinedPayrollRegisterPDF`, search `generateEmployeeSalarySlipPDF`): Added itemized Salary Slip, Bulk Slips, and CA Register PDFs with `#f2f2f3` headers.
+    - `src/portal/modules/hr/HREmployeeDirectory.tsx`, `src/portal/modules/hr/HRPayrollView.tsx`, `src/portal/views/HRSuiteView.tsx` (`HRPayrollView`, `showFinalizeModal`, search `Finalize Month`): Added Salary Structure fields, role-locked (`HR`/`SUPER_ADMIN`) Expense & Advance tabs, Policy/Finalize modals, and PDF/Bank CSV downloads.
+  - Status: Verified with `npx.cmd tsc --noEmit` (`0` errors), `--noUnusedLocals` (`0` errors), `npm.cmd run build` (`24.78s`), and 6/6 Vite SSR payroll math assertions (`ALL 6 PAYROLL ASSERTION SUITES PASSED`). One-time `supabase_schema.sql` execution needed in Supabase SQL Editor.
+
 - 2026-12-14: Extend Open Shift Window to 20 Hours for Overnight OT Punches (`shiftPunchService.ts`, `HRAttendanceTerminal.tsx`, `HRSuiteView.tsx`, `hrAttendanceTypes.ts`)
   - Files touched:
     - `src/portal/services/shiftPunchService.ts`, `src/portal/modules/hr/HRAttendanceTerminal.tsx`, `src/portal/views/HRSuiteView.tsx`, `src/portal/types/hrAttendanceTypes.ts` (`maxShiftDurationHours`, `resolveShiftPunch`, `openNightPrev`, search `maxShiftDurationHours`): Upgraded maximum open shift duration from `16h` to `20h` (`09:00 AM` IN accepts rare overnight `OUT` punches up to `05:00 AM` next morning before closing out cleanly into next day's fresh shift), upgrading stale `localStorage` and Supabase terminal configs automatically.

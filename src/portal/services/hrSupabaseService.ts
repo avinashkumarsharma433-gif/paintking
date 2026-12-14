@@ -3,13 +3,25 @@ import { compressStaffAvatar } from '../utils/imageCompression';
 import {
   AttendanceRecord,
   Employee,
+  EmployeePayType,
+  EmployeePfMode,
+  ExpenseCategory,
+  ExpenseClaimStatus,
+  HrAdvanceRecord,
+  HrExpenseClaim,
+  HrPayrollRun,
+  HrPayrollRunLineItem,
   HrStaffProfileSummary,
+  PayrollPolicy,
 } from '../types/hrAttendanceTypes';
 
 export type HrSyncMode = 'RELATIONAL' | 'CLOUD_STATE' | 'LOCAL';
 
 const HR_EMP_LOCAL_KEY = 'pk_hr_employees';
 const HR_ATT_LOCAL_KEY = 'pk_hr_attendance_records';
+const HR_EXPENSES_LOCAL_KEY = 'pk_hr_expenses';
+const HR_ADVANCES_LOCAL_KEY = 'pk_hr_advances';
+const HR_PAYROLL_RUNS_LOCAL_KEY = 'pk_hr_payroll_runs';
 
 function isSchemaMissingError(message?: string, code?: string): boolean {
   if (!message && !code) return false;
@@ -94,7 +106,24 @@ function mapRowToEmployee(row: Record<string, unknown>): Employee {
     dailyRate: row.daily_rate !== null && row.daily_rate !== undefined ? Number(row.daily_rate) : 750,
     monthlySalary: row.monthly_salary !== null && row.monthly_salary !== undefined ? Number(row.monthly_salary) : undefined,
     isOtEligible: row.is_ot_eligible !== false,
+    otMultiplier: row.ot_multiplier !== null && row.ot_multiplier !== undefined ? Number(row.ot_multiplier) : 1.0,
     otHourlyRate: row.ot_hourly_rate !== null && row.ot_hourly_rate !== undefined ? Number(row.ot_hourly_rate) : undefined,
+    payType: (row.pay_type === 'FIXED_MONTHLY' ? 'FIXED_MONTHLY' : 'DAILY') as EmployeePayType,
+    paidHolidays: Boolean(row.paid_holidays),
+    paidWeeklyOff: Boolean(row.paid_weekly_off),
+    pfEnabled: Boolean(row.pf_enabled),
+    pfMode: (row.pf_mode === 'UNCAPPED_12_PCT' || row.pf_mode === 'CUSTOM_FIXED' ? row.pf_mode : 'EPFO_CAP_15K') as EmployeePfMode,
+    pfRatePct: row.pf_rate_pct !== null && row.pf_rate_pct !== undefined ? Number(row.pf_rate_pct) : 12,
+    pfWageCap: row.pf_wage_cap !== null && row.pf_wage_cap !== undefined ? Number(row.pf_wage_cap) : 15000,
+    pfFixedAmount: row.pf_fixed_amount !== null && row.pf_fixed_amount !== undefined ? Number(row.pf_fixed_amount) : undefined,
+    uanNumber: typeof row.uan_number === 'string' ? row.uan_number : undefined,
+    esicEnabled: Boolean(row.esic_enabled),
+    esicNumber: typeof row.esic_number === 'string' ? row.esic_number : undefined,
+    ptAmount: row.pt_amount !== null && row.pt_amount !== undefined ? Number(row.pt_amount) : 0,
+    bankAccountNo: typeof row.bank_account_no === 'string' ? row.bank_account_no : undefined,
+    bankIfsc: typeof row.bank_ifsc === 'string' ? row.bank_ifsc : undefined,
+    bankName: typeof row.bank_name === 'string' ? row.bank_name : undefined,
+    upiId: typeof row.upi_id === 'string' ? row.upi_id : undefined,
     plant,
     locationId: plant.toLowerCase().includes('mumbai')
       ? 'mumbai-hq'
@@ -129,7 +158,24 @@ function mapEmployeeToRow(emp: Employee): Record<string, unknown> {
     daily_rate: emp.dailyRate ?? 750,
     monthly_salary: emp.monthlySalary ?? null,
     is_ot_eligible: emp.isOtEligible !== false,
+    ot_multiplier: emp.otMultiplier ?? 1.0,
     ot_hourly_rate: emp.otHourlyRate ?? null,
+    pay_type: emp.payType || 'DAILY',
+    paid_holidays: Boolean(emp.paidHolidays),
+    paid_weekly_off: Boolean(emp.paidWeeklyOff),
+    pf_enabled: Boolean(emp.pfEnabled),
+    pf_mode: emp.pfMode || 'EPFO_CAP_15K',
+    pf_rate_pct: emp.pfRatePct ?? 12,
+    pf_wage_cap: emp.pfWageCap ?? 15000,
+    pf_fixed_amount: emp.pfFixedAmount ?? null,
+    uan_number: emp.uanNumber || null,
+    esic_enabled: Boolean(emp.esicEnabled),
+    esic_number: emp.esicNumber || null,
+    pt_amount: emp.ptAmount ?? 0,
+    bank_account_no: emp.bankAccountNo || null,
+    bank_ifsc: emp.bankIfsc || null,
+    bank_name: emp.bankName || null,
+    upi_id: emp.upiId || null,
     portal_user_id: emp.portalUserId || null,
     updated_at: new Date().toISOString(),
   };
@@ -204,10 +250,19 @@ export async function loadHrEmployeesFromSupabase(): Promise<{
   const localCache = readLocalJson<Employee[]>(HR_EMP_LOCAL_KEY, []).filter(e => Boolean(e && e.id && e.name));
 
   try {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('pk_employees')
-      .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active')
+      .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_multiplier, ot_hourly_rate, pay_type, paid_holidays, paid_weekly_off, pf_enabled, pf_mode, pf_rate_pct, pf_wage_cap, pf_fixed_amount, uan_number, esic_enabled, esic_number, pt_amount, bank_account_no, bank_ifsc, bank_name, upi_id, portal_user_id, is_active')
       .order('created_at', { ascending: false });
+
+    if (error && isSchemaMissingError(error.message, error.code)) {
+      const legacy = await supabase
+        .from('pk_employees')
+        .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active')
+        .order('created_at', { ascending: false });
+      data = legacy.data as typeof data;
+      error = legacy.error;
+    }
 
     if (error) {
       const schemaMissing = isSchemaMissingError(error.message, error.code);
@@ -451,8 +506,11 @@ export function subscribeHrRealtime(handlers: {
   onEmployeeChange: () => void;
   onAttendanceChange: () => void;
   onSettingsChange: (key: string, data: unknown) => void;
+  onExpensesChange?: () => void;
+  onAdvancesChange?: () => void;
+  onPayrollRunsChange?: () => void;
 }): () => void {
-  const channel = supabase
+  let channel = supabase
     .channel(`pk-hr-live-${Math.random().toString(36).slice(2, 8)}`)
     .on(
       'postgres_changes',
@@ -473,8 +531,22 @@ export function subscribeHrRealtime(handlers: {
           handlers.onSettingsChange(rec.key, rec.data);
         }
       }
-    )
-    .subscribe();
+    );
+
+  if (handlers.onExpensesChange) {
+    const cb = handlers.onExpensesChange;
+    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'pk_hr_expenses' }, () => cb());
+  }
+  if (handlers.onAdvancesChange) {
+    const cb = handlers.onAdvancesChange;
+    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'pk_hr_advances' }, () => cb());
+  }
+  if (handlers.onPayrollRunsChange) {
+    const cb = handlers.onPayrollRunsChange;
+    channel = channel.on('postgres_changes', { event: '*', schema: 'public', table: 'pk_hr_payroll_runs' }, () => cb());
+  }
+
+  channel.subscribe();
 
   return () => {
     void supabase.removeChannel(channel);
@@ -769,4 +841,273 @@ export async function linkHrEmployeeToPortalUser(
     await saveHrEmployeeToSupabase(item, nextEmployees);
   }
   return nextEmployees;
+}
+
+// =====================================================================
+// EXPENSES (Travel / Site Purchase Claims), ADVANCES & PAYROLL RUNS
+// =====================================================================
+
+function mapRowToExpense(row: Record<string, unknown>): HrExpenseClaim {
+  return {
+    id: String(row.id || ''),
+    employeeId: String(row.employee_id || ''),
+    employeeName: String(row.employee_name || ''),
+    plant: typeof row.plant === 'string' ? row.plant : 'Haridwar',
+    expenseDate: String(row.expense_date || '').slice(0, 10),
+    payrollMonth: String(row.payroll_month || ''),
+    category: (String(row.category || 'Travel') as ExpenseCategory),
+    description: String(row.description || ''),
+    amount: Number(row.amount || 0),
+    receiptUrl: typeof row.receipt_url === 'string' ? row.receipt_url : undefined,
+    status: (String(row.status || 'APPROVED') as ExpenseClaimStatus),
+    createdBy: typeof row.created_by === 'string' ? row.created_by : undefined,
+    approvedBy: typeof row.approved_by === 'string' ? row.approved_by : undefined,
+    approvedAt: typeof row.approved_at === 'string' ? row.approved_at : undefined,
+    payrollRunId: typeof row.payroll_run_id === 'string' ? row.payroll_run_id : undefined,
+    createdAt: typeof row.created_at === 'string' ? row.created_at : undefined,
+  };
+}
+
+function mapExpenseToRow(exp: HrExpenseClaim): Record<string, unknown> {
+  return {
+    id: exp.id,
+    employee_id: exp.employeeId,
+    employee_name: exp.employeeName,
+    plant: exp.plant || 'Haridwar',
+    expense_date: exp.expenseDate,
+    payroll_month: exp.payrollMonth,
+    category: exp.category,
+    description: exp.description,
+    amount: exp.amount,
+    receipt_url: exp.receiptUrl || null,
+    status: exp.status,
+    created_by: exp.createdBy || null,
+    approved_by: exp.approvedBy || null,
+    approved_at: exp.approvedAt || null,
+    payroll_run_id: exp.payrollRunId || null,
+  };
+}
+
+export async function loadHrExpensesFromSupabase(): Promise<HrExpenseClaim[]> {
+  const local = readLocalJson<HrExpenseClaim[]>(HR_EXPENSES_LOCAL_KEY, []);
+  try {
+    const { data, error } = await supabase
+      .from('pk_hr_expenses')
+      .select('id, employee_id, employee_name, plant, expense_date, payroll_month, category, description, amount, receipt_url, status, created_by, approved_by, approved_at, payroll_run_id, created_at')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (isSchemaMissingError(error.message, error.code)) {
+        const cloud = await fetchRemoteState<HrExpenseClaim[] | null>(HR_EXPENSES_LOCAL_KEY, null);
+        if (Array.isArray(cloud)) {
+          writeLocalJson(HR_EXPENSES_LOCAL_KEY, cloud);
+          return cloud;
+        }
+      }
+      return local;
+    }
+    const mapped = (Array.isArray(data) ? data : []).map(r => mapRowToExpense(r as Record<string, unknown>));
+    writeLocalJson(HR_EXPENSES_LOCAL_KEY, mapped);
+    return mapped;
+  } catch {
+    return local;
+  }
+}
+
+export async function saveHrExpenseToSupabase(
+  exp: HrExpenseClaim,
+  allExpensesSnapshot: HrExpenseClaim[]
+): Promise<void> {
+  writeLocalJson(HR_EXPENSES_LOCAL_KEY, allExpensesSnapshot);
+  try {
+    const { error } = await supabase.from('pk_hr_expenses').upsert(mapExpenseToRow(exp), { onConflict: 'id' });
+    if (error && isSchemaMissingError(error.message, error.code)) {
+      await persistRemoteState(HR_EXPENSES_LOCAL_KEY, allExpensesSnapshot, 'HR Expense');
+      return;
+    }
+    void persistRemoteState(HR_EXPENSES_LOCAL_KEY, allExpensesSnapshot, 'HR Expense');
+  } catch {
+    await persistRemoteState(HR_EXPENSES_LOCAL_KEY, allExpensesSnapshot, 'HR Expense');
+  }
+}
+
+export async function deleteHrExpenseFromSupabase(
+  expenseId: string,
+  remainingSnapshot: HrExpenseClaim[]
+): Promise<void> {
+  writeLocalJson(HR_EXPENSES_LOCAL_KEY, remainingSnapshot);
+  try {
+    const { error } = await supabase.from('pk_hr_expenses').delete().eq('id', expenseId);
+    void persistRemoteState(HR_EXPENSES_LOCAL_KEY, remainingSnapshot, 'HR Expense');
+    if (error && isSchemaMissingError(error.message, error.code)) return;
+  } catch {
+    await persistRemoteState(HR_EXPENSES_LOCAL_KEY, remainingSnapshot, 'HR Expense');
+  }
+}
+
+function mapRowToAdvance(row: Record<string, unknown>): HrAdvanceRecord {
+  return {
+    id: String(row.id || ''),
+    employeeId: String(row.employee_id || ''),
+    employeeName: String(row.employee_name || ''),
+    plant: typeof row.plant === 'string' ? row.plant : 'Haridwar',
+    advanceDate: String(row.advance_date || '').slice(0, 10),
+    payrollMonth: typeof row.payroll_month === 'string' ? row.payroll_month : undefined,
+    amount: Number(row.amount || 0),
+    monthlyDeduction: Number(row.monthly_deduction || 0),
+    recoveredAmount: Number(row.recovered_amount || 0),
+    reason: String(row.reason || ''),
+    status: row.status === 'CLOSED' ? 'CLOSED' : 'ACTIVE',
+    approvedBy: typeof row.approved_by === 'string' ? row.approved_by : undefined,
+    createdAt: typeof row.created_at === 'string' ? row.created_at : undefined,
+  };
+}
+
+function mapAdvanceToRow(adv: HrAdvanceRecord): Record<string, unknown> {
+  return {
+    id: adv.id,
+    employee_id: adv.employeeId,
+    employee_name: adv.employeeName,
+    plant: adv.plant || 'Haridwar',
+    advance_date: adv.advanceDate,
+    payroll_month: adv.payrollMonth || null,
+    amount: adv.amount,
+    monthly_deduction: adv.monthlyDeduction,
+    recovered_amount: adv.recoveredAmount,
+    reason: adv.reason,
+    status: adv.status,
+    approved_by: adv.approvedBy || null,
+  };
+}
+
+export async function loadHrAdvancesFromSupabase(): Promise<HrAdvanceRecord[]> {
+  const local = readLocalJson<HrAdvanceRecord[]>(HR_ADVANCES_LOCAL_KEY, []);
+  try {
+    const { data, error } = await supabase
+      .from('pk_hr_advances')
+      .select('id, employee_id, employee_name, plant, advance_date, payroll_month, amount, monthly_deduction, recovered_amount, reason, status, approved_by, created_at')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      if (isSchemaMissingError(error.message, error.code)) {
+        const cloud = await fetchRemoteState<HrAdvanceRecord[] | null>(HR_ADVANCES_LOCAL_KEY, null);
+        if (Array.isArray(cloud)) {
+          writeLocalJson(HR_ADVANCES_LOCAL_KEY, cloud);
+          return cloud;
+        }
+      }
+      return local;
+    }
+    const mapped = (Array.isArray(data) ? data : []).map(r => mapRowToAdvance(r as Record<string, unknown>));
+    writeLocalJson(HR_ADVANCES_LOCAL_KEY, mapped);
+    return mapped;
+  } catch {
+    return local;
+  }
+}
+
+export async function saveHrAdvanceToSupabase(
+  adv: HrAdvanceRecord,
+  allAdvancesSnapshot: HrAdvanceRecord[]
+): Promise<void> {
+  writeLocalJson(HR_ADVANCES_LOCAL_KEY, allAdvancesSnapshot);
+  try {
+    const { error } = await supabase.from('pk_hr_advances').upsert(mapAdvanceToRow(adv), { onConflict: 'id' });
+    if (error && isSchemaMissingError(error.message, error.code)) {
+      await persistRemoteState(HR_ADVANCES_LOCAL_KEY, allAdvancesSnapshot, 'HR Advance');
+      return;
+    }
+    void persistRemoteState(HR_ADVANCES_LOCAL_KEY, allAdvancesSnapshot, 'HR Advance');
+  } catch {
+    await persistRemoteState(HR_ADVANCES_LOCAL_KEY, allAdvancesSnapshot, 'HR Advance');
+  }
+}
+
+export async function deleteHrAdvanceFromSupabase(
+  advanceId: string,
+  remainingSnapshot: HrAdvanceRecord[]
+): Promise<void> {
+  writeLocalJson(HR_ADVANCES_LOCAL_KEY, remainingSnapshot);
+  try {
+    await supabase.from('pk_hr_advances').delete().eq('id', advanceId);
+    void persistRemoteState(HR_ADVANCES_LOCAL_KEY, remainingSnapshot, 'HR Advance');
+  } catch {
+    await persistRemoteState(HR_ADVANCES_LOCAL_KEY, remainingSnapshot, 'HR Advance');
+  }
+}
+
+function mapRowToPayrollRun(row: Record<string, unknown>): HrPayrollRun {
+  return {
+    id: String(row.id || ''),
+    month: String(row.month || ''),
+    plant: String(row.plant || 'ALL'),
+    status: row.status === 'PAID' ? 'PAID' : row.status === 'FINALIZED' ? 'FINALIZED' : 'DRAFT',
+    policySnapshot: (row.policy_snapshot as PayrollPolicy) || ({} as PayrollPolicy),
+    lineItems: Array.isArray(row.line_items) ? (row.line_items as HrPayrollRunLineItem[]) : [],
+    totalGrossPayout: Number(row.total_gross_payout || 0),
+    totalDeductions: Number(row.total_deductions || 0),
+    totalReimbursements: Number(row.total_reimbursements || 0),
+    totalNetPayout: Number(row.total_net_payout || 0),
+    finalizedBy: typeof row.finalized_by === 'string' ? row.finalized_by : undefined,
+    finalizedAt: typeof row.finalized_at === 'string' ? row.finalized_at : undefined,
+    paymentReference: typeof row.payment_reference === 'string' ? row.payment_reference : undefined,
+  };
+}
+
+export async function loadHrPayrollRunsFromSupabase(): Promise<HrPayrollRun[]> {
+  const local = readLocalJson<HrPayrollRun[]>(HR_PAYROLL_RUNS_LOCAL_KEY, []);
+  try {
+    const { data, error } = await supabase
+      .from('pk_hr_payroll_runs')
+      .select('id, month, plant, status, policy_snapshot, line_items, total_gross_payout, total_deductions, total_reimbursements, total_net_payout, finalized_by, finalized_at, payment_reference')
+      .order('month', { ascending: false });
+
+    if (error) {
+      if (isSchemaMissingError(error.message, error.code)) {
+        const cloud = await fetchRemoteState<HrPayrollRun[] | null>(HR_PAYROLL_RUNS_LOCAL_KEY, null);
+        if (Array.isArray(cloud)) {
+          writeLocalJson(HR_PAYROLL_RUNS_LOCAL_KEY, cloud);
+          return cloud;
+        }
+      }
+      return local;
+    }
+    const mapped = (Array.isArray(data) ? data : []).map(r => mapRowToPayrollRun(r as Record<string, unknown>));
+    writeLocalJson(HR_PAYROLL_RUNS_LOCAL_KEY, mapped);
+    return mapped;
+  } catch {
+    return local;
+  }
+}
+
+export async function saveHrPayrollRunToSupabase(
+  run: HrPayrollRun,
+  allRunsSnapshot: HrPayrollRun[]
+): Promise<void> {
+  writeLocalJson(HR_PAYROLL_RUNS_LOCAL_KEY, allRunsSnapshot);
+  try {
+    const payload = {
+      id: run.id,
+      month: run.month,
+      plant: run.plant,
+      status: run.status,
+      policy_snapshot: run.policySnapshot,
+      line_items: run.lineItems,
+      total_gross_payout: run.totalGrossPayout,
+      total_deductions: run.totalDeductions,
+      total_reimbursements: run.totalReimbursements,
+      total_net_payout: run.totalNetPayout,
+      finalized_by: run.finalizedBy || null,
+      finalized_at: run.finalizedAt || null,
+      payment_reference: run.paymentReference || null,
+    };
+    const { error } = await supabase.from('pk_hr_payroll_runs').upsert(payload, { onConflict: 'id' });
+    if (error && isSchemaMissingError(error.message, error.code)) {
+      await persistRemoteState(HR_PAYROLL_RUNS_LOCAL_KEY, allRunsSnapshot, 'HR Payroll');
+      return;
+    }
+    void persistRemoteState(HR_PAYROLL_RUNS_LOCAL_KEY, allRunsSnapshot, 'HR Payroll');
+  } catch {
+    await persistRemoteState(HR_PAYROLL_RUNS_LOCAL_KEY, allRunsSnapshot, 'HR Payroll');
+  }
 }
