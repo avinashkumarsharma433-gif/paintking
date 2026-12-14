@@ -27,9 +27,11 @@ import {
   UnknownAttemptLog
 } from '../../types/hrAttendanceTypes';
 import { getLocalIsoDate } from '../../types/portalTypes';
-import { 
-  PAINTKING_LOCATIONS, 
-  getVerifiedDeviceLocation 
+import {
+  HEAD_OFFICE_LOCATION_ID,
+  PAINTKING_LOCATIONS,
+  getVerifiedDeviceLocation,
+  isMobileBrowserDevice,
 } from '../../services/geofenceService';
 import {
   loadHrSettingFromSupabase,
@@ -73,7 +75,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   onRecordPunch,
   onLogUnknownAttempt,
 }) => {
-  const isDevMode = typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const [isMobileDevice] = useState<boolean>(() => isMobileBrowserDevice());
 
   // Terminal Settings with Security Threshold Slider
   const [config, setConfig] = useState<TerminalConfig>(() => {
@@ -100,9 +102,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       }
     } catch {}
     return {
-      activeLocationId: 'mumbai-hq',
-      strictGeofence: false, // Default false so camera and face attendance punch works smoothly everywhere
-      bypassGeofenceForDev: true, // Default true for testing and mobile deployment
+      activeLocationId: HEAD_OFFICE_LOCATION_ID,
+      strictGeofence: isMobileDevice,
+      bypassGeofenceForDev: !isMobileDevice,
       minRecognitionConfidence: 0.62, // Natural free-movement threshold (rejects imposters at 1.15+)
       cooldownMinutes: MIN_PUNCH_WAIT_MINUTES,
       requiredConsecutiveFrames: 3, // Fast ~1s confirmed hold so normal posture movement locks smoothly
@@ -276,25 +278,27 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
   const todayStr = getLocalIsoDate();
 
-  // 1. Verify GPS location
-  const refreshGPS = async () => {
+  // 1. Verify GPS location (100% mandatory within 20m of PaintKing Head Office on Mobile; optional on Desktop PC)
+  const refreshGPS = async (forceFresh: boolean = false) => {
     setIsVerifyingGPS(true);
     setLocationError(null);
+    const shouldBypassLocation = !isMobileDevice;
     const res = await getVerifiedDeviceLocation(
-      config.activeLocationId, 
-      config.bypassGeofenceForDev
+      HEAD_OFFICE_LOCATION_ID,
+      shouldBypassLocation,
+      forceFresh
     );
     setLocationStamp(res.stamp);
-    if (res.error && config.strictGeofence && !config.bypassGeofenceForDev) {
-      setLocationError(res.error);
+    if (isMobileDevice && (res.error || !res.stamp.isHQVerified)) {
+      setLocationError(res.error || 'Head Office (20m) GPS location could not be verified.');
     }
     setIsVerifyingGPS(false);
   };
 
   useEffect(() => {
-    refreshGPS();
+    void refreshGPS(false);
     loadFaceModels().then(() => setIsModelReady(true));
-  }, [config.activeLocationId, config.strictGeofence, config.bypassGeofenceForDev]);
+  }, [isMobileDevice]);
 
   // 2. Enumerate available video inputs
   useEffect(() => {
@@ -418,7 +422,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
   // 4. Live Multi-Face & Anti-Spoofing Recognition Loop
   useEffect(() => {
-    if (!cameraActive || isVerifyingGPS || (locationError && config.strictGeofence && !config.bypassGeofenceForDev)) {
+    const mobileBlocked = isMobileDevice && (!locationStamp?.isHQVerified || Boolean(locationError));
+    if (!cameraActive || isVerifyingGPS || mobileBlocked) {
       return;
     }
 
@@ -762,8 +767,10 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     .sort((a, b) => (b.outTime || b.inTime || '').localeCompare(a.outTime || a.inTime || ''))
     .slice(0, 6);
 
-  const activeLocation = PAINTKING_LOCATIONS.find((l) => l && l.id === config.activeLocationId) || PAINTKING_LOCATIONS[0];
-  const isLockedOut = config.strictGeofence && !config.bypassGeofenceForDev && locationStamp && !locationStamp.isHQVerified;
+  const activeLocation = PAINTKING_LOCATIONS.find((l) => l && l.id === HEAD_OFFICE_LOCATION_ID) || PAINTKING_LOCATIONS[0];
+  const isLockedOut = Boolean(
+    isMobileDevice && !isVerifyingGPS && (!locationStamp?.isHQVerified || Boolean(locationError))
+  );
 
   return (
     <div className="space-y-6">
@@ -783,12 +790,16 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           </div>
 
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[10px] font-semibold uppercase tracking-[0.2em] block">
-                {isLockedOut ? 'Geofence Lockdown' : 'Verified Plant Perimeter'}
+                {isLockedOut
+                  ? 'Head Office 20m Geofence Lock'
+                  : isMobileDevice
+                  ? 'Head Office 20m Mobile Lock Active'
+                  : 'Company PC Kiosk Mode'}
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-white/80 border border-current/20">
-                {activeLocation.name}
+                {activeLocation.name} (20m)
               </span>
               <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
                 Anti-Spoofing: {requireLiveness ? 'ON' : 'OFF'}
@@ -796,12 +807,15 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
             </div>
 
             <p className="text-xs font-medium mt-0.5">
-              {isVerifyingGPS ? (
-                'Verifying device GPS coordinates...'
+              {!isMobileDevice ? (
+                'Desktop Computer detected — Location check not required on fixed company PC.'
+              ) : isVerifyingGPS ? (
+                'Verifying Mobile GPS within 20m of PaintKing Head Office...'
               ) : isLockedOut ? (
-                `Terminal locked: Device is ${locationStamp?.distanceToHQ}m away from PaintKing premises (Max allowed: ${activeLocation.radiusMeters}m).`
+                locationError ||
+                `Locked: ${locationStamp?.distanceToHQ ?? '—'}m away from PaintKing Head Office (Max allowed: 20m on Mobile).`
               ) : (
-                `GPS Locked: Within permitted boundary (${locationStamp?.distanceToHQ || 0}m from gate center, accuracy ±${locationStamp?.accuracy || 0}m).`
+                `Head Office 20m Verified (${locationStamp?.distanceToHQ || 0}m from HQ center, accuracy ±${locationStamp?.accuracy || 0}m).`
               )}
             </p>
           </div>
@@ -818,13 +832,16 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
             <span>{isFullscreen ? 'Exit Full Screen' : 'Full Screen Kiosk'}</span>
           </button>
 
-          <button
-            onClick={refreshGPS}
-            className="px-3 py-1.5 bg-white text-xs font-semibold rounded-full border border-current/30 hover:bg-white/80 transition cursor-pointer flex items-center gap-1 shadow-2xs"
-          >
-            <RefreshCw size={12} className={isVerifyingGPS ? 'animate-spin' : ''} />
-            <span>Recalibrate GPS</span>
-          </button>
+          {isMobileDevice && (
+            <button
+              type="button"
+              onClick={() => void refreshGPS(true)}
+              className="px-3 py-1.5 bg-white text-xs font-semibold rounded-full border border-current/30 hover:bg-white/80 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+            >
+              <RefreshCw size={12} className={isVerifyingGPS ? 'animate-spin' : ''} />
+              <span>Recalibrate GPS</span>
+            </button>
+          )}
 
           <button
             onClick={() => setShowSettings(!showSettings)}
@@ -1017,27 +1034,11 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               </span>
             </label>
 
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={config.strictGeofence}
-                onChange={(e) => setConfig({ ...config, strictGeofence: e.target.checked })}
-                className="rounded border-[#dcdfe4] text-[#c09748] focus:ring-[#c09748]"
-              />
-              <span className="font-medium">Strict Geofence Lock</span>
-            </label>
-
-            {isDevMode && (
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={config.bypassGeofenceForDev}
-                  onChange={(e) => setConfig({ ...config, bypassGeofenceForDev: e.target.checked })}
-                  className="rounded border-[#dcdfe4] text-[#c09748] focus:ring-[#c09748]"
-                />
-                <span className="text-[#8a6521] font-semibold">Dev Bypass (Local Only)</span>
-              </label>
-            )}
+            <span className="text-[11px] font-medium text-[#777b86]">
+              {isMobileDevice
+                ? 'Mobile GPS: Mandatory Head Office (20m)'
+                : 'Desktop PC Mode: GPS Bypassed'}
+            </span>
 
             {/* Voice Audio Speaker Settings */}
             <div className="flex items-center gap-2 border-l border-[#dcdfe4] pl-3">
@@ -1155,25 +1156,20 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
             {/* Locked Out Overlay */}
             {isLockedOut && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#17191c]/80 backdrop-blur-xs text-white z-20">
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-[#17191c]/90 backdrop-blur-xs text-white z-20">
                 <ShieldAlert size={48} className="text-[#f43f5e] mb-3 animate-bounce" />
-                <h3 className="text-xl font-serif">Attendance Terminal Locked</h3>
-                <p className="text-xs text-[#a3a6af] max-w-md mt-1 leading-relaxed">
-                  You are currently outside the verified PaintKing boundary ({locationStamp?.distanceToHQ}m away). 
-                  Please be within the physical Head Office premises to mark attendance.
+                <h3 className="text-xl font-serif">Head Office 20m Location Required</h3>
+                <p className="text-xs text-[#dcdfe4] max-w-md mt-1 leading-relaxed">
+                  {locationError ||
+                    `You are ${locationStamp?.distanceToHQ ?? '—'}m away from PaintKing Head Office. On mobile devices, face attendance works only within 20m of Head Office.`}
                 </p>
                 <div className="mt-4 flex gap-2">
                   <button
-                    onClick={refreshGPS}
-                    className="px-4 py-2 bg-white text-[#17191c] text-xs font-semibold rounded-full hover:bg-neutral-100 transition cursor-pointer"
+                    type="button"
+                    onClick={() => void refreshGPS(true)}
+                    className="px-4 py-2 bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] text-xs font-semibold rounded-full transition cursor-pointer"
                   >
-                    Retry GPS Scan
-                  </button>
-                  <button
-                    onClick={() => setConfig({ ...config, bypassGeofenceForDev: true })}
-                    className="px-4 py-2 bg-[#faf3e0] text-[#8a6521] text-xs font-semibold rounded-full hover:bg-[#f4e5be] transition cursor-pointer"
-                  >
-                    Enable Dev Bypass
+                    Retry GPS Check (20m)
                   </button>
                 </div>
               </div>
@@ -1205,15 +1201,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                       setCameraActive(false);
                       setTimeout(() => setCameraActive(true), 150);
                     }}
-                    className="px-4 py-2 bg-white text-[#17191c] text-xs font-semibold rounded-full hover:bg-neutral-100 transition cursor-pointer"
+                    className="px-4 py-2 bg-[#f2f2f3] text-[#17191c] text-xs font-semibold rounded-full hover:bg-[#e5e7eb] transition cursor-pointer"
                   >
                     Retry Camera
-                  </button>
-                  <button
-                    onClick={() => setConfig({ ...config, bypassGeofenceForDev: true })}
-                    className="px-4 py-2 bg-[#faf3e0] text-[#8a6521] text-xs font-semibold rounded-full hover:bg-[#f4e5be] transition cursor-pointer"
-                  >
-                    Enable Dev Bypass
                   </button>
                 </div>
               </div>

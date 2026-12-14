@@ -1,5 +1,7 @@
 import { GeofenceTarget, LocationStamp } from '../types/hrAttendanceTypes';
 
+export const HEAD_OFFICE_LOCATION_ID = 'mumbai-hq';
+
 // Official PaintKing Units
 export const PAINTKING_LOCATIONS: GeofenceTarget[] = [
   {
@@ -16,7 +18,7 @@ export const PAINTKING_LOCATIONS: GeofenceTarget[] = [
     address: 'Plot 42, Charkop Industrial Estate, Kandivali West, Mumbai 400067',
     lat: 19.2094833,
     lng: 72.8256194,
-    radiusMeters: 300,
+    radiusMeters: 20,
   },
   {
     id: 'vapi-unit',
@@ -68,28 +70,49 @@ export function calculateHaversineDistance(
 }
 
 /**
+ * Detects phones and tablets where hardware GPS is available and geofencing is mandatory.
+ * Returns false on desktop/laptop kiosk computers mounted inside the company premises.
+ */
+export function isMobileBrowserDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const navWithUaData = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+  if (navWithUaData.userAgentData?.mobile === true) return true;
+  const ua = navigator.userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+    return true;
+  }
+  // Modern iPadOS reports MacIntel with multi-touch points
+  if (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Requests device GPS and verifies whether it falls within the authorized PaintKing boundary
  */
 export async function getVerifiedDeviceLocation(
-  targetLocationId: string = 'mumbai-hq',
-  bypassForDev: boolean = false
+  targetLocationId: string = HEAD_OFFICE_LOCATION_ID,
+  bypassForDesktopOrDev: boolean = false,
+  forceFresh: boolean = false
 ): Promise<{
   stamp: LocationStamp;
   error?: string;
 }> {
   const target =
     PAINTKING_LOCATIONS.find((l) => l.id === targetLocationId) ||
+    PAINTKING_LOCATIONS.find((l) => l.id === HEAD_OFFICE_LOCATION_ID) ||
     PAINTKING_LOCATIONS[0];
 
-  if (bypassForDev) {
+  if (bypassForDesktopOrDev) {
     return {
       stamp: {
         lat: target.lat,
         lng: target.lng,
         accuracy: 10,
-        distanceToHQ: 12,
+        distanceToHQ: 0,
         isHQVerified: true,
-        locationName: `${target.name} (Dev Bypass Mode)`,
+        locationName: `${target.name} (Company PC / Desktop Mode)`,
       },
     };
   }
@@ -157,8 +180,8 @@ export async function getVerifiedDeviceLocation(
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
-        maximumAge: 15000,
+        timeout: 12000,
+        maximumAge: forceFresh ? 0 : 5000,
       }
     );
   });

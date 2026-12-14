@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   CreditCard,
   Glasses,
   Loader2,
+  MapPin,
   RefreshCw,
   ShieldCheck,
   UserPlus,
@@ -21,7 +22,12 @@ import {
   submitEmployeeSelfEnrollment,
   SelfEnrollmentResult,
 } from '../../services/hrSupabaseService';
-import { resolveLocationIdForPlant } from '../../services/geofenceService';
+import {
+  HEAD_OFFICE_LOCATION_ID,
+  getVerifiedDeviceLocation,
+  isMobileBrowserDevice,
+  resolveLocationIdForPlant,
+} from '../../services/geofenceService';
 import { generateEmployeeIdCardPDF } from '../../services/employeeIdCardPdfService';
 import { getLocalIsoDate } from '../../types/portalTypes';
 
@@ -56,6 +62,12 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
   const [plant, setPlant] = useState<string>(getInitialPlantFromUrl);
   const [phone, setPhone] = useState('');
   const [wearsGlasses, setWearsGlasses] = useState(false);
+
+  const [isMobileDevice] = useState<boolean>(() => isMobileBrowserDevice());
+  const [isCheckingLocation, setIsCheckingLocation] = useState<boolean>(isMobileDevice);
+  const [isLocationVerified, setIsLocationVerified] = useState<boolean>(!isMobileDevice);
+  const [locationDistanceMeters, setLocationDistanceMeters] = useState<number | null>(null);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   const [formError, setFormError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -124,7 +136,34 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
     }
   };
 
-  const handleDetailsSubmit = (e: React.FormEvent) => {
+  const verifyHeadOfficeGps = async (forceFresh = false): Promise<boolean> => {
+    if (!isMobileDevice) {
+      setIsLocationVerified(true);
+      setLocationError(null);
+      return true;
+    }
+    setIsCheckingLocation(true);
+    setLocationError(null);
+    const res = await getVerifiedDeviceLocation(HEAD_OFFICE_LOCATION_ID, false, forceFresh);
+    setLocationDistanceMeters(res.stamp.distanceToHQ);
+    const verified = Boolean(res.stamp.isHQVerified && !res.error);
+    setIsLocationVerified(verified);
+    if (!verified) {
+      setLocationError(
+        res.error ||
+          `You are ${res.stamp.distanceToHQ}m away from PaintKing Head Office (Max 20m allowed on Mobile).`
+      );
+    }
+    setIsCheckingLocation(false);
+    return verified;
+  };
+
+  useEffect(() => {
+    void verifyHeadOfficeGps(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleDetailsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
@@ -140,6 +179,16 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
     if (digits.length < 10) {
       setFormError('Please enter a valid 10-digit mobile number.');
       return;
+    }
+
+    if (isMobileDevice) {
+      const ok = await verifyHeadOfficeGps(true);
+      if (!ok) {
+        setFormError(
+          'Location Verification Mandatory: Please stand within 20m of PaintKing Head Office to start mobile face enrollment.'
+        );
+        return;
+      }
     }
 
     setPhase('face_scan');
@@ -293,6 +342,41 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
                 </span>
               </div>
 
+              {isMobileDevice ? (
+                <div
+                  className={`p-3 rounded-[16px] border flex flex-wrap items-center justify-between gap-2 text-xs ${
+                    isLocationVerified
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <MapPin size={15} className="shrink-0" />
+                    <span className="font-medium">
+                      {isCheckingLocation
+                        ? 'Checking Mobile GPS (within 20m of PaintKing Head Office)...'
+                        : isLocationVerified
+                        ? `Head Office Location Verified (${locationDistanceMeters ?? 0}m / 20m)`
+                        : locationError || 'Location mandatory: Be within 20m of PaintKing Head Office'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void verifyHeadOfficeGps(true)}
+                    disabled={isCheckingLocation}
+                    className="h-7 px-3 rounded-full bg-white border border-current/25 text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 shrink-0 active:scale-95 disabled:opacity-60"
+                  >
+                    <RefreshCw size={11} className={isCheckingLocation ? 'animate-spin' : ''} />
+                    <span>Verify GPS</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] flex items-center gap-2 text-[11px] text-[#777b86]">
+                  <MapPin size={13} className="text-[#c09748] shrink-0" />
+                  <span>Company Desktop Computer detected — GPS location check not required on PC.</span>
+                </div>
+              )}
+
               {formError && (
                 <div className="flex items-center gap-2 p-3 rounded-[16px] bg-red-50 border border-red-200 text-red-700 text-xs">
                   <AlertCircle size={15} className="shrink-0" />
@@ -377,10 +461,11 @@ export const EmployeeSelfEnrollmentPage: React.FC<EmployeeSelfEnrollmentPageProp
               <div className="pt-2 flex items-center justify-end">
                 <button
                   type="submit"
-                  className="h-10 px-5 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs sm:text-sm font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-2 active:scale-95"
+                  disabled={isCheckingLocation}
+                  className="h-10 px-5 rounded-full bg-[#c09748] hover:bg-[#a97e35] text-white text-xs sm:text-sm font-semibold shadow-2xs transition cursor-pointer inline-flex items-center gap-2 active:scale-95 disabled:opacity-60"
                 >
-                  <Camera size={15} />
-                  <span>Start Face Enrollment</span>
+                  {isCheckingLocation ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
+                  <span>{isCheckingLocation ? 'Verifying Location...' : 'Start Face Enrollment'}</span>
                   <ArrowRight size={14} />
                 </button>
               </div>

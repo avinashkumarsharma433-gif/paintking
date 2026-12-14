@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-14: Mobile-Mandatory 20m PaintKing Head Office Geofence for Face Attendance & Enrollment (Optional on Desktop PC) (`geofenceService.ts`, `HRAttendanceTerminal.tsx`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
+  - Files touched:
+    - `src/portal/services/geofenceService.ts` (`HEAD_OFFICE_LOCATION_ID`, `isMobileBrowserDevice`, `getVerifiedDeviceLocation`, search `isMobileBrowserDevice`): Set Mumbai Head Office (`mumbai-hq`) radius strictly to `20m`, added `forceFresh` high-accuracy GPS option, and added cross-browser `isMobileBrowserDevice()` (phones/tablets vs company PCs).
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`refreshGPS`, `isLockedOut`, search `Head Office 20m Location Required`): Enforced mandatory `20m` Head Office GPS check on Mobile (blocking camera & recognition loop outside 20m without bypass toggle) while skipping GPS requirement on Desktop PCs.
+    - `src/portal/modules/hr/EmployeeSelfEnrollmentPage.tsx`, `src/portal/modules/hr/HREnrollFaceModal.tsx` (`verifyHeadOfficeGps`, `checkEnrollmentLocation`, search `Head Office 20m GPS Mandatory`): Blocked Mobile face enrollment unless GPS is verified inside `20m` of Head Office first, while letting Desktop Computers proceed cleanly without GPS.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`26.73s`).
+
 - 2026-12-14: Biometric ArcFace Pipeline Audit, Multi-Sample Validation Hardening & Live Visual Debugger (`ArcFace512EmbeddingCalculator.ts`, `faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `HRAttendanceTerminal.tsx`, `RecognitionLab.tsx`)
   - Files touched:
     - `src/portal/face-engine/ArcFace512EmbeddingCalculator.ts`, `src/portal/services/faceRecognitionService.ts` (`isValidEmbedding`, `calculateEuclideanDistance`, `findBestFaceMatch`, `getFiveAlignedLandmarks`, `inspectArcFaceDebugFrame`, search `inspectArcFaceDebugFrame`): Added finite/non-zero vector guards and unit re-normalization so corrupt or zero-norm vectors never match falsely, added severe-blur rejection (`blurScore < 8`), set `imageSmoothingQuality = 'high'` on 5-pt `112x112` Umeyama alignment, preserved multi-sample best-pose matching across every enrolled angle (`bestSampleIndex` + `cosineSimilarity` + `topCandidates`), and synchronized `HRAttendanceTerminal.tsx` confirmation margin.

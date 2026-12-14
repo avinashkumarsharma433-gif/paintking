@@ -18,8 +18,14 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldAlert,
+  MapPin,
   Zap
 } from 'lucide-react';
+import {
+  HEAD_OFFICE_LOCATION_ID,
+  getVerifiedDeviceLocation,
+  isMobileBrowserDevice,
+} from '../../services/geofenceService';
 import { Employee, EnrollmentQualityDetails } from '../../types/hrAttendanceTypes';
 import { 
   loadFaceModels,
@@ -92,6 +98,11 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
   }, [capturedPoses]);
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isMobileDevice] = useState<boolean>(() => isMobileBrowserDevice());
+  const [isLocationChecking, setIsLocationChecking] = useState<boolean>(false);
+  const [isLocationVerified, setIsLocationVerified] = useState<boolean>(() => !isMobileBrowserDevice());
+  const [locationErrorMsg, setLocationErrorMsg] = useState<string | null>(null);
+  const [locationDistanceMeters, setLocationDistanceMeters] = useState<number | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [justCapturedFlash, setJustCapturedFlash] = useState(false);
@@ -250,9 +261,35 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
     loadFaceModels();
   }, []);
 
-  // Start Camera Stream
+  const checkEnrollmentLocation = useCallback(async (forceFresh: boolean = false) => {
+    if (!isMobileDevice) {
+      setIsLocationVerified(true);
+      setLocationErrorMsg(null);
+      return;
+    }
+    setIsLocationChecking(true);
+    setLocationErrorMsg(null);
+    const res = await getVerifiedDeviceLocation(HEAD_OFFICE_LOCATION_ID, false, forceFresh);
+    setLocationDistanceMeters(res.stamp.distanceToHQ);
+    const verified = Boolean(res.stamp.isHQVerified && !res.error);
+    setIsLocationVerified(verified);
+    if (!verified) {
+      setLocationErrorMsg(
+        res.error ||
+          `You are ${res.stamp.distanceToHQ}m away from PaintKing Head Office (Max allowed: 20m on Mobile).`
+      );
+    }
+    setIsLocationChecking(false);
+  }, [isMobileDevice]);
+
   useEffect(() => {
     if (!isOpen) return;
+    void checkEnrollmentLocation(false);
+  }, [isOpen, checkEnrollmentLocation]);
+
+  // Start Camera Stream (runs ONLY after Mobile Head Office GPS <= 20m is verified; Desktop runs immediately)
+  useEffect(() => {
+    if (!isOpen || (isMobileDevice && !isLocationVerified)) return;
 
     let isMounted = true;
     const startCamera = async () => {
@@ -300,7 +337,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
         streamRef.current = null;
       }
     };
-  }, [isOpen]);
+  }, [isOpen, isMobileDevice, isLocationVerified]);
 
   // Complete and save enrollment
   const finalizeEnrollment = (allPoses: typeof capturedPoses) => {
@@ -561,7 +598,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
 
   // Live Face Detection Tracker Loop (runs every 180ms - purely visual tracking, NEVER auto-captures)
   useEffect(() => {
-    if (!isOpen || isSuccessModalOpen || duplicateError) {
+    if (!isOpen || isSuccessModalOpen || duplicateError || (isMobileDevice && !isLocationVerified)) {
       return;
     }
 
@@ -610,7 +647,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
     }, 180);
 
     return () => clearInterval(interval);
-  }, [isOpen, isSuccessModalOpen, duplicateError, POSE_STEPS, drawFrameToCanvas]);
+  }, [isOpen, isSuccessModalOpen, duplicateError, isMobileDevice, isLocationVerified, POSE_STEPS, drawFrameToCanvas]);
 
   const handleReset = () => {
     baselineRef.current = null;
@@ -638,6 +675,50 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
   };
 
   if (!isOpen || !employee || !employee.id) return null;
+
+  if (isMobileDevice && !isLocationVerified) {
+    return (
+      <div className="fixed inset-0 z-[9999] bg-[#17191c] flex flex-col items-center justify-center p-6 text-center select-none">
+        <div className="max-w-sm w-full bg-white/5 border border-[#c09748]/35 rounded-[24px] p-6 space-y-4 text-white">
+          <div className="w-14 h-14 rounded-full bg-[#faf3e0]/15 border border-[#c09748]/50 text-[#f4e5be] mx-auto flex items-center justify-center">
+            <MapPin size={26} />
+          </div>
+          <div>
+            <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-[#c09748]">
+              Head Office 20m GPS Mandatory
+            </p>
+            <h3 className="text-lg font-serif text-white mt-1">
+              {isLocationChecking ? 'Verifying Head Office Location...' : 'Location Verification Required'}
+            </h3>
+            <p className="text-xs text-[#dcdfe4] mt-1.5 leading-relaxed">
+              {isLocationChecking
+                ? 'Checking Mobile GPS coordinates against PaintKing Head Office (20m zone)...'
+                : locationErrorMsg ||
+                  `You are ${locationDistanceMeters ?? '—'}m away. Face enrollment on Mobile is permitted only within 20m of PaintKing Head Office.`}
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-4 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              disabled={isLocationChecking}
+              onClick={() => void checkEnrollmentLocation(true)}
+              className="h-9 px-4 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw size={13} className={isLocationChecking ? 'animate-spin' : ''} />
+              <span>{isLocationChecking ? 'Checking...' : 'Retry GPS Check'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[9999] bg-[#17191c] flex flex-col justify-between overflow-hidden select-none">
