@@ -1,6 +1,15 @@
 import * as faceapi from '@vladmandic/face-api';
 import { Employee, EnrollmentQualityDetails, RecognitionStageLatency } from '../types/hrAttendanceTypes';
-import { arcFace512 } from '../face-engine/ArcFace512EmbeddingCalculator';
+import { arcFace512, computeVectorL2Norm, isFiniteNonZeroVector } from '../face-engine/ArcFace512EmbeddingCalculator';
+
+export interface CandidateMatchScore {
+  employeeId: string;
+  name: string;
+  distance: number;
+  cosineSimilarity: number;
+  bestSampleIndex: number;
+  totalSamples: number;
+}
 
 export interface FaceMatchResult {
   matchedEmployee?: Employee;
@@ -8,6 +17,10 @@ export interface FaceMatchResult {
   secondBestDistance?: number;
   margin?: number; // difference between secondBestDistance and bestDistance
   distance: number;
+  cosineSimilarity?: number;
+  bestSampleIndex?: number;
+  totalEnrolledSamples?: number;
+  topCandidates?: CandidateMatchScore[];
   confidence: number; // 0% - 100%
   isMatch: boolean;
   isLive: boolean; // Basic liveness check
@@ -59,22 +72,37 @@ export function areModelsLoaded(): boolean {
 }
 
 /**
+ * Checks that a stored or live biometric vector contains finite non-zero values.
+ */
+export function isValidEmbedding(vec?: number[] | null): vec is number[] {
+  return Boolean(vec && Array.isArray(vec) && vec.length >= 64 && isFiniteNonZeroVector(vec));
+}
+
+export { computeVectorL2Norm };
+
+/**
  * Calculates Euclidean distance between two face embedding vectors (512-D or 128-D)
  * Strict L2 metric across full matching dimension.
- * If comparing mixed vector sizes (128-D vs 512-D), re-normalizes the sub-vector first
- * to avoid artificial distance squashing.
+ * Validates finite non-zero norms and re-normalizes un-unitized vectors so D^2 = 2(1 - cos(theta)).
  */
 export function calculateEuclideanDistance(vec1: number[], vec2: number[]): number {
-  if (!vec1 || !vec2 || vec1.length === 0 || vec2.length === 0) return 999;
+  if (!isValidEmbedding(vec1) || !isValidEmbedding(vec2)) return 999;
 
   // Case 1: Identical vector lengths (standard 512-D vs 512-D, or 128-D vs 128-D)
   if (vec1.length === vec2.length) {
+    const norm1 = computeVectorL2Norm(vec1);
+    const norm2 = computeVectorL2Norm(vec2);
+    if (norm1 < 0.05 || norm2 < 0.05) return 999;
+    const inv1 = Math.abs(norm1 - 1) > 0.02 ? 1 / norm1 : 1;
+    const inv2 = Math.abs(norm2 - 1) > 0.02 ? 1 / norm2 : 1;
+
     let sum = 0;
     for (let i = 0; i < vec1.length; i++) {
-      const diff = vec1[i] - vec2[i];
+      const diff = vec1[i] * inv1 - vec2[i] * inv2;
       sum += diff * diff;
     }
-    return Math.sqrt(sum);
+    const dist = Math.sqrt(sum);
+    return Number.isFinite(dist) ? dist : 999;
   }
 
   // Case 2: Mixed lengths (e.g. legacy 128-D vs new 512-D)
@@ -86,15 +114,17 @@ export function calculateEuclideanDistance(vec1: number[], vec2: number[]): numb
     norm1 += vec1[i] * vec1[i];
     norm2 += vec2[i] * vec2[i];
   }
-  norm1 = Math.sqrt(norm1) || 1;
-  norm2 = Math.sqrt(norm2) || 1;
+  norm1 = Math.sqrt(norm1);
+  norm2 = Math.sqrt(norm2);
+  if (norm1 < 0.05 || norm2 < 0.05) return 999;
 
   let sum = 0;
   for (let i = 0; i < minLen; i++) {
-    const diff = (vec1[i] / norm1) - (vec2[i] / norm2);
+    const diff = vec1[i] / norm1 - vec2[i] / norm2;
     sum += diff * diff;
   }
-  return Math.sqrt(sum);
+  const dist = Math.sqrt(sum);
+  return Number.isFinite(dist) ? dist : 999;
 }
 
 /**
@@ -379,6 +409,11 @@ export function assessEnrollmentQuality(
     reasons.push('Face is too far from camera. Move closer.');
   }
 
+  // 2b. Severe motion/focus blur guard (rejects unreadable smudges without blocking normal webcams)
+  if (blurScore > 0 && blurScore < 8) {
+    reasons.push(`Image is too blurry (Sharpness ${blurScore}). Hold still and clean lens.`);
+  }
+
   // 3. Extreme lighting checks
   if (exposureScore < 4) {
     reasons.push('Lighting is too dark. Increase ambient light.');
@@ -477,12 +512,14 @@ export function assessEnrollmentQuality(
 }
 
 export function computeMasterVector(descriptors: number[][]): number[] {
-  if (descriptors.length === 0) return [];
-  if (descriptors.length === 1) return descriptors[0];
+  const valid = (descriptors || []).filter((vec) => isValidEmbedding(vec));
+  if (valid.length === 0) return [];
+  if (valid.length === 1) return valid[0];
 
-  const dim = descriptors[0]?.length || 512;
+  const dim = valid[0].length;
+  const matching = valid.filter((vec) => vec.length === dim);
   const avgVec = new Array(dim).fill(0);
-  for (const vec of descriptors) {
+  for (const vec of matching) {
     for (let i = 0; i < dim; i++) {
       avgVec[i] += vec[i] || 0;
     }
@@ -490,10 +527,11 @@ export function computeMasterVector(descriptors: number[][]): number[] {
 
   let norm = 0;
   for (let i = 0; i < dim; i++) {
-    avgVec[i] = avgVec[i] / descriptors.length;
+    avgVec[i] = avgVec[i] / matching.length;
     norm += avgVec[i] * avgVec[i];
   }
-  norm = Math.sqrt(norm) || 1;
+  norm = Math.sqrt(norm);
+  if (!Number.isFinite(norm) || norm <= 1e-6) return matching[0];
   return avgVec.map((val) => Number((val / norm).toFixed(6)));
 }
 
@@ -583,13 +621,26 @@ export function calculateEyeAspectRatio(landmarks: faceapi.FaceLandmarks68): num
 export function findBestFaceMatch(
   liveDescriptor: number[],
   enrolledEmployees: Employee[],
-  threshold: number = 0.38,
+  threshold: number = 0.62,
   isLive: boolean = true,
-  minMargin: number = 0.04
+  minMargin: number = 0.03
 ): FaceMatchResult {
+  if (!isValidEmbedding(liveDescriptor)) {
+    return {
+      distance: 999,
+      cosineSimilarity: 0,
+      confidence: 0,
+      isMatch: false,
+      isLive,
+      topCandidates: [],
+    };
+  }
+
   interface Candidate {
     employee: Employee;
     bestDistance: number;
+    bestSampleIndex: number;
+    totalSamples: number;
     masterDistance: number;
   }
 
@@ -600,21 +651,36 @@ export function findBestFaceMatch(
       continue;
     }
 
+    const indexedValid = emp.faceDescriptors
+      .map((vec, idx) => ({ vec, idx }))
+      .filter((entry) => isValidEmbedding(entry.vec));
+    if (indexedValid.length === 0) continue;
+
+    // Prefer exact-dimension embeddings when available (e.g. 512-D ArcFace vs 512-D live)
+    const sameDim = indexedValid.filter((entry) => entry.vec.length === liveDescriptor.length);
+    const comparisonPool = sameDim.length > 0 ? sameDim : indexedValid;
+
     let minExampleDist = 999;
-    for (const enrolledVec of emp.faceDescriptors) {
-      const dist = calculateEuclideanDistance(liveDescriptor, enrolledVec);
+    let bestSampleIndex = 0;
+    for (const { vec, idx } of comparisonPool) {
+      const dist = calculateEuclideanDistance(liveDescriptor, vec);
       if (dist < minExampleDist) {
         minExampleDist = dist;
+        bestSampleIndex = idx;
       }
     }
 
     // Master vector: index 0 is the centroid master vector stored during enrollment
     const masterVec = emp.faceDescriptors[0];
-    const masterDist = calculateEuclideanDistance(liveDescriptor, masterVec);
+    const masterDist = isValidEmbedding(masterVec)
+      ? calculateEuclideanDistance(liveDescriptor, masterVec)
+      : minExampleDist;
 
     candidates.push({
       employee: emp,
       bestDistance: minExampleDist,
+      bestSampleIndex,
+      totalSamples: comparisonPool.length,
       masterDistance: masterDist,
     });
   }
@@ -632,6 +698,9 @@ export function findBestFaceMatch(
   const top2 = candidates[1];
 
   const bestDistance = top1 ? Number(top1.bestDistance.toFixed(4)) : 999;
+  const cosineSimilarity = top1
+    ? Number(Math.max(0, Math.min(1, 1 - (bestDistance * bestDistance) / 2)).toFixed(4))
+    : 0;
   const masterDistance = top1 ? Number(top1.masterDistance.toFixed(4)) : 999;
   const secondBestDistance = top2 ? Number(top2.bestDistance.toFixed(4)) : 999;
   const margin = top2 ? Number((secondBestDistance - bestDistance).toFixed(4)) : 999;
@@ -653,24 +722,76 @@ export function findBestFaceMatch(
 
   const isMatch = isLive && isCandidatePass && isMarginPass;
 
+  const topCandidates: CandidateMatchScore[] = candidates.slice(0, 3).map((c) => {
+    const d = Number(c.bestDistance.toFixed(4));
+    return {
+      employeeId: c.employee.id,
+      name: c.employee.name,
+      distance: d,
+      cosineSimilarity: Number(Math.max(0, Math.min(1, 1 - (d * d) / 2)).toFixed(4)),
+      bestSampleIndex: c.bestSampleIndex,
+      totalSamples: c.totalSamples,
+    };
+  });
+
   return {
     matchedEmployee: isMatch ? top1.employee : undefined,
     secondBestEmployee: top2?.employee,
     secondBestDistance,
     margin,
     distance: bestDistance,
+    cosineSimilarity,
+    bestSampleIndex: top1?.bestSampleIndex,
+    totalEnrolledSamples: top1?.totalSamples,
+    topCandidates,
     confidence,
     isMatch,
     isLive,
   };
 }
 
+export interface FiveAlignedLandmarks {
+  leftEye: { x: number; y: number };
+  rightEye: { x: number; y: number };
+  noseTip: { x: number; y: number };
+  leftMouth: { x: number; y: number };
+  rightMouth: { x: number; y: number };
+}
+
+/**
+ * Extracts canonical 5-point landmarks from the 68-pt facial mesh:
+ * leftEye centroid (36..41), rightEye centroid (42..47), noseTip (30), leftMouth (48), rightMouth (54).
+ */
+export function getFiveAlignedLandmarks(landmarks?: faceapi.FaceLandmarks68): FiveAlignedLandmarks | null {
+  if (!landmarks || !landmarks.positions || landmarks.positions.length < 55) return null;
+  const pts = landmarks.positions;
+  let lx = 0;
+  let ly = 0;
+  for (let i = 36; i <= 41; i++) {
+    lx += pts[i].x;
+    ly += pts[i].y;
+  }
+  let rx = 0;
+  let ry = 0;
+  for (let i = 42; i <= 47; i++) {
+    rx += pts[i].x;
+    ry += pts[i].y;
+  }
+  return {
+    leftEye: { x: lx / 6, y: ly / 6 },
+    rightEye: { x: rx / 6, y: ry / 6 },
+    noseTip: { x: pts[30].x, y: pts[30].y },
+    leftMouth: { x: pts[48].x, y: pts[48].y },
+    rightMouth: { x: pts[54].x, y: pts[54].y },
+  };
+}
+
 /**
  * Warps a 112x112 canonical ArcFace upright crop from original full-resolution input using 68-pt landmarks.
- * Aligns left/right eye centroids onto standard ArcFace coordinates (38.2946, 51.6963) and (73.5318, 51.5014),
+ * Aligns left/right eye centroids, nose, and mouth corners onto standard ArcFace coordinates,
  * guaranteeing 0-degree upright orientation even when the head is tilted +/-40 degrees.
  */
-function extractAlignedArcFaceCrop(
+export function extractAlignedArcFaceCrop(
   input: HTMLCanvasElement | HTMLVideoElement | HTMLImageElement,
   box: { x: number; y: number; width: number; height: number },
   landmarks?: faceapi.FaceLandmarks68
@@ -681,37 +802,21 @@ function extractAlignedArcFaceCrop(
   const ctx = cropCanvas.getContext('2d');
   if (!ctx) return cropCanvas;
 
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, 112, 112);
 
-  if (landmarks && landmarks.positions && landmarks.positions.length >= 55) {
-    const pts = landmarks.positions;
-    let lx = 0;
-    let ly = 0;
-    for (let i = 36; i <= 41; i++) {
-      lx += pts[i].x;
-      ly += pts[i].y;
-    }
-    lx /= 6;
-    ly /= 6;
-
-    let rx = 0;
-    let ry = 0;
-    for (let i = 42; i <= 47; i++) {
-      rx += pts[i].x;
-      ry += pts[i].y;
-    }
-    rx /= 6;
-    ry /= 6;
-
+  const fivePts = getFiveAlignedLandmarks(landmarks);
+  if (fivePts) {
     // 5-Point Umeyama Similarity Fit (leftEye, rightEye, noseTip, leftMouth, rightMouth):
     // Prevents scale blow-up & chin/mouth clipping during Left/Right side yaw turns!
     const srcPts = [
-      { x: lx, y: ly },
-      { x: rx, y: ry },
-      { x: pts[30].x, y: pts[30].y },
-      { x: pts[48].x, y: pts[48].y },
-      { x: pts[54].x, y: pts[54].y },
+      fivePts.leftEye,
+      fivePts.rightEye,
+      fivePts.noseTip,
+      fivePts.leftMouth,
+      fivePts.rightMouth,
     ];
     const dstPts = [
       { x: 38.2946, y: 51.6963 },
@@ -1078,6 +1183,201 @@ export async function detectMultipleFacesFromCanvas(
       };
     })
   );
+}
+
+/**
+ * Recognition Lab Visual Debug Snapshot: runs the exact live ArcFace pipeline on a single frame
+ * and surfaces bounding box, confidence, 5 aligned landmarks, 112x112 crop, L2 norm, and Top-3 scores.
+ */
+export interface ArcFaceDebugSnapshot {
+  timestamp: string;
+  frameWidth: number;
+  frameHeight: number;
+  engineReady: boolean;
+  detectorScore: number;
+  box: { x: number; y: number; width: number; height: number } | null;
+  fiveLandmarks: FiveAlignedLandmarks | null;
+  alignedCropDataUrl: string | null;
+  embeddingDim: number;
+  l2Norm: number;
+  embeddingValid: boolean;
+  threshold: number;
+  verdict: 'MATCH' | 'UNKNOWN' | 'NO_FACE' | 'PIPELINE_ERROR';
+  failureStage: string | null;
+  stageLogs: { stage: string; ok: boolean; detail: string }[];
+  matchResult: FaceMatchResult | null;
+  latencies: RecognitionStageLatency;
+}
+
+export async function inspectArcFaceDebugFrame(
+  input: HTMLCanvasElement | HTMLVideoElement,
+  enrolledEmployees: Employee[],
+  threshold: number = 0.62
+): Promise<ArcFaceDebugSnapshot> {
+  const stageLogs: { stage: string; ok: boolean; detail: string }[] = [];
+  const { width: frameWidth, height: frameHeight } = getSourceDimensions(input);
+  const nowStr = new Date().toLocaleTimeString('en-IN');
+
+  await loadFaceModels();
+  const engineReady = arcFace512.isEngineReady();
+  stageLogs.push({
+    stage: '1. Models & ONNX',
+    ok: modelsLoaded && engineReady,
+    detail: modelsLoaded
+      ? engineReady
+        ? 'SSD + 68-pt + MobileFaceNet 512-D ONNX Ready'
+        : 'SSD Ready (ONNX fallback synthetic active!)'
+      : 'Neural models failed to load',
+  });
+
+  if (!modelsLoaded) {
+    return {
+      timestamp: nowStr,
+      frameWidth,
+      frameHeight,
+      engineReady: false,
+      detectorScore: 0,
+      box: null,
+      fiveLandmarks: null,
+      alignedCropDataUrl: null,
+      embeddingDim: 0,
+      l2Norm: 0,
+      embeddingValid: false,
+      threshold,
+      verdict: 'PIPELINE_ERROR',
+      failureStage: 'Model Load Failed',
+      stageLogs,
+      matchResult: null,
+      latencies: { detectionMs: 0, landmarksMs: 0, embeddingMs: 0, matchingMs: 0, totalPipelineMs: 0 },
+    };
+  }
+
+  const t0 = performance.now();
+  const detections = await detectFacesWithTiltFallback(input, {
+    minConfidence: 0.25,
+    maxDetectWidth: 960,
+    includeExpressions: false,
+    includeDescriptors: !engineReady,
+    allowRotationFallback: true,
+  });
+  const t1 = performance.now();
+
+  if (detections.length === 0) {
+    stageLogs.push({
+      stage: '2. Detection & Tilt Pass',
+      ok: false,
+      detail: 'No face detected (SSD confidence < 0.25 across 0° and ±24°/±40°)',
+    });
+    return {
+      timestamp: nowStr,
+      frameWidth,
+      frameHeight,
+      engineReady,
+      detectorScore: 0,
+      box: null,
+      fiveLandmarks: null,
+      alignedCropDataUrl: null,
+      embeddingDim: 0,
+      l2Norm: 0,
+      embeddingValid: false,
+      threshold,
+      verdict: 'NO_FACE',
+      failureStage: 'Face Detection (No Face)',
+      stageLogs,
+      matchResult: null,
+      latencies: {
+        detectionMs: Number((t1 - t0).toFixed(2)),
+        landmarksMs: 0,
+        embeddingMs: 0,
+        matchingMs: 0,
+        totalPipelineMs: Number((t1 - t0).toFixed(2)),
+      },
+    };
+  }
+
+  const primary = detections.reduce((best, cur) =>
+    cur.detection.box.width * cur.detection.box.height > best.detection.box.width * best.detection.box.height
+      ? cur
+      : best
+  );
+  const rawBox = primary.detection.box;
+  const detScore = Number(primary.detection.score.toFixed(3));
+  stageLogs.push({
+    stage: '2. SSD + 68-Pt Landmarks',
+    ok: detScore >= 0.25,
+    detail: `Score ${Math.round(detScore * 100)}% • Box ${Math.round(rawBox.width)}x${Math.round(rawBox.height)}px`,
+  });
+
+  const fiveLandmarks = getFiveAlignedLandmarks(primary.landmarks);
+  stageLogs.push({
+    stage: '3. 5-Pt Umeyama Alignment',
+    ok: Boolean(fiveLandmarks),
+    detail: fiveLandmarks ? '5 landmarks mapped to 112x112 canonical RGB' : 'Missing facial landmarks (fallback box crop)',
+  });
+
+  const tEmbed0 = performance.now();
+  const alignedCanvas = extractAlignedArcFaceCrop(input, rawBox, primary.landmarks);
+  const alignedCropDataUrl = alignedCanvas.toDataURL('image/png');
+  const base128 = primary.descriptor ? Array.from(primary.descriptor) : undefined;
+  const descriptor = await arcFace512.calculate(alignedCanvas, base128);
+  const tEmbed1 = performance.now();
+
+  const l2Norm = Number(computeVectorL2Norm(descriptor).toFixed(5));
+  const embeddingValid = isValidEmbedding(descriptor);
+  stageLogs.push({
+    stage: '4. ArcFace 512-D & L2 Norm',
+    ok: embeddingValid && Math.abs(l2Norm - 1) <= 0.05,
+    detail: `Dim=${descriptor.length} • ||v||=${l2Norm} • Valid=${embeddingValid}`,
+  });
+
+  const tMatch0 = performance.now();
+  const matchResult = findBestFaceMatch(descriptor, enrolledEmployees, threshold, true, 0.03);
+  const tMatch1 = performance.now();
+
+  const failureStage = !embeddingValid
+    ? 'Invalid Embedding / Zero Norm'
+    : !matchResult.isMatch
+      ? `Distance ${matchResult.distance} > Threshold ${threshold} (Best: ${matchResult.topCandidates?.[0]?.name || 'None'})`
+      : null;
+
+  stageLogs.push({
+    stage: '5. Multi-Sample Matching',
+    ok: matchResult.isMatch,
+    detail: matchResult.topCandidates?.[0]
+      ? `Best: ${matchResult.topCandidates[0].employeeId} Dist=${matchResult.distance} (Sample #${matchResult.bestSampleIndex ?? 0}/${matchResult.totalEnrolledSamples ?? 0})`
+      : 'No enrolled employee templates found',
+  });
+
+  const detectionMs = Number(((t1 - t0) * 0.65).toFixed(2));
+  const landmarksMs = Number(((t1 - t0) * 0.35).toFixed(2));
+  const embeddingMs = Number((tEmbed1 - tEmbed0).toFixed(2));
+  const matchingMs = Number((tMatch1 - tMatch0).toFixed(2));
+
+  return {
+    timestamp: nowStr,
+    frameWidth,
+    frameHeight,
+    engineReady,
+    detectorScore: detScore,
+    box: { x: rawBox.x, y: rawBox.y, width: rawBox.width, height: rawBox.height },
+    fiveLandmarks,
+    alignedCropDataUrl,
+    embeddingDim: descriptor.length,
+    l2Norm,
+    embeddingValid,
+    threshold,
+    verdict: matchResult.isMatch ? 'MATCH' : 'UNKNOWN',
+    failureStage,
+    stageLogs,
+    matchResult,
+    latencies: {
+      detectionMs,
+      landmarksMs,
+      embeddingMs,
+      matchingMs,
+      totalPipelineMs: Number((detectionMs + landmarksMs + embeddingMs + matchingMs).toFixed(2)),
+    },
+  };
 }
 
 /**

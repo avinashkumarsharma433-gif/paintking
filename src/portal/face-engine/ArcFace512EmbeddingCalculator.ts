@@ -125,6 +125,9 @@ export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
           const outputName = this.session.outputNames[0] || 'output';
           const outputTensor = results[outputName];
           const raw512 = Array.from(outputTensor.data as Float32Array);
+          if (!isFiniteNonZeroVector(raw512)) {
+            throw new Error('ArcFace ONNX returned non-finite or zero embedding tensor.');
+          }
 
           // L2 Normalization
           return normalizeL2(raw512);
@@ -186,15 +189,33 @@ export class ArcFace512EmbeddingCalculator implements IEmbeddingCalculator {
 export const arcFace512 = new ArcFace512EmbeddingCalculator();
 
 /**
+ * Computes L2 norm of an embedding vector; returns 0 if vector contains non-finite values.
+ */
+export function computeVectorL2Norm(vector: number[]): number {
+  if (!Array.isArray(vector) || vector.length === 0) return 0;
+  let normSq = 0;
+  for (let i = 0; i < vector.length; i++) {
+    const val = vector[i];
+    if (!Number.isFinite(val)) return 0;
+    normSq += val * val;
+  }
+  return Math.sqrt(normSq);
+}
+
+/**
+ * Validates that every coordinate is finite and the vector is non-zero.
+ */
+export function isFiniteNonZeroVector(vector: number[]): boolean {
+  const norm = computeVectorL2Norm(vector);
+  return Number.isFinite(norm) && norm > 1e-6;
+}
+
+/**
  * L2 Normalization helper: Ensures ||v|| = 1 so dot product == Cosine Similarity
  */
 export function normalizeL2(vector: number[]): number[] {
-  let norm = 0;
-  for (let i = 0; i < vector.length; i++) {
-    norm += vector[i] * vector[i];
-  }
-  norm = Math.sqrt(norm);
-  if (norm === 0) return vector;
+  const norm = computeVectorL2Norm(vector);
+  if (!Number.isFinite(norm) || norm <= 1e-6) return vector;
   return vector.map((v) => Number((v / norm).toFixed(6)));
 }
 

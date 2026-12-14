@@ -455,6 +455,10 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
         base128,
         detection.landmarks
       );
+      if (!descriptor || descriptor.length < 128 || !descriptor.every((v) => Number.isFinite(v))) {
+        setTopErrorMessage('बायोमेट्रिक वेक्टर सही नहीं बना (Invalid embedding). कृपया दोबारा प्रयास करें।');
+        return;
+      }
       const imgDataUrl = canvas.toDataURL('image/jpeg', 0.85);
 
       const newPose = {

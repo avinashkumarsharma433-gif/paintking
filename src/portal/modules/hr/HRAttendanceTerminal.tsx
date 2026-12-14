@@ -581,7 +581,12 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 const avgDist = nextStreak.reduce((acc, f) => acc + f.distance, 0) / nextStreak.length;
                 const avgMargin = nextStreak.reduce((acc, f) => acc + f.margin, 0) / nextStreak.length;
 
-                if (avgDist <= config.minRecognitionConfidence && (avgDist <= 0.54 || avgMargin >= (config.minRecognitionMargin || 0.03))) {
+                const enrolledCount = employees.filter(e => e.faceEnrolled && e.faceDescriptors && e.faceDescriptors.length > 0).length;
+                const isConfirmedMargin =
+                  enrolledCount <= 1 ||
+                  avgDist <= config.minRecognitionConfidence - 0.02 ||
+                  avgMargin >= (config.minRecognitionMargin || 0.03);
+                if (avgDist <= config.minRecognitionConfidence && isConfirmedMargin) {
                   // Phase 3: Shift-Aware Punch Resolution (15-min minimum wait after IN or OUT)
                   const resolution = resolveShiftPunch(emp, attendanceRecords, config, new Date());
                   if (!resolution.allowed || resolution.action === 'REJECT') {

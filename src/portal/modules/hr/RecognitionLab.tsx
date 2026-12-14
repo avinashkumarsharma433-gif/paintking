@@ -29,10 +29,10 @@ import {
 } from '../../types/hrAttendanceTypes';
 import { 
   calculateEuclideanDistance, 
-  runRecognitionBenchmark,
-  distanceToConfidence,
   loadFaceModels,
-  areModelsLoaded
+  areModelsLoaded,
+  inspectArcFaceDebugFrame,
+  ArcFaceDebugSnapshot
 } from '../../services/faceRecognitionService';
 import {
   analyzePassiveSpoof,
@@ -88,11 +88,14 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
 
   const [isProfiling, setIsProfiling] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
+  const [debugThreshold, setDebugThreshold] = useState<number>(0.62);
+  const [debugSnapshot, setDebugSnapshot] = useState<ArcFaceDebugSnapshot | null>(null);
   const [unknownAttempts, setUnknownAttempts] = useState<UnknownAttemptLog[]>([]);
   const [auditLogs, setAuditLogs] = useState<BiometricAuditLog[]>([]);
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const debugOverlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
   // Load unknown attempts and biometric audit logs
@@ -151,15 +154,17 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
         audio: false,
       });
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play();
-      }
       setCameraActive(true);
-    } catch (err) {
-      alert('Unable to access camera for live latency profiling');
+    } catch {
+      alert('Unable to access camera for live ArcFace visual debugging');
     }
   };
+
+  useEffect(() => {
+    if (!cameraActive || !streamRef.current || !videoRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+    void videoRef.current.play().catch(() => {});
+  }, [cameraActive]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -169,7 +174,16 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
     setCameraActive(false);
   };
 
-  // Run Stage-by-Stage Latency Benchmark
+  useEffect(() => {
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+    };
+  }, []);
+
+  // Run Stage-by-Stage Latency & Visual ArcFace Pipeline Debugger
   const runLiveProfile = async () => {
     if (!videoRef.current || isProfiling) return;
     setIsProfiling(true);
@@ -181,8 +195,48 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
       const ctx = offscreen.getContext('2d');
       if (ctx) {
         ctx.drawImage(video, 0, 0, offscreen.width, offscreen.height);
-        const result = await runRecognitionBenchmark(offscreen, employees, 0.46);
-        setLatencies(result.latencies);
+        const snap = await inspectArcFaceDebugFrame(offscreen, employees, debugThreshold);
+        setLatencies(snap.latencies);
+        setDebugSnapshot(snap);
+
+        // Render annotated debug frame (bounding box + confidence + 5 aligned landmarks)
+        const debugCanvas = debugOverlayCanvasRef.current;
+        if (debugCanvas) {
+          debugCanvas.width = offscreen.width;
+          debugCanvas.height = offscreen.height;
+          const dctx = debugCanvas.getContext('2d');
+          if (dctx) {
+            dctx.drawImage(offscreen, 0, 0, offscreen.width, offscreen.height);
+            if (snap.box) {
+              const isMatch = snap.verdict === 'MATCH';
+              dctx.strokeStyle = isMatch ? '#10b981' : '#c09748';
+              dctx.lineWidth = Math.max(2, Math.round(offscreen.width / 220));
+              dctx.strokeRect(snap.box.x, snap.box.y, snap.box.width, snap.box.height);
+
+              dctx.fillStyle = isMatch ? '#10b981' : '#c09748';
+              const label = `${snap.verdict} (${Math.round(snap.detectorScore * 100)}%)`;
+              dctx.font = 'bold 13px monospace';
+              dctx.fillText(label, snap.box.x, Math.max(16, snap.box.y - 6));
+            }
+            if (snap.fiveLandmarks) {
+              const pts = [
+                { p: snap.fiveLandmarks.leftEye, tag: 'LE', color: '#38bdf8' },
+                { p: snap.fiveLandmarks.rightEye, tag: 'RE', color: '#38bdf8' },
+                { p: snap.fiveLandmarks.noseTip, tag: 'N', color: '#f59e0b' },
+                { p: snap.fiveLandmarks.leftMouth, tag: 'LM', color: '#ec4899' },
+                { p: snap.fiveLandmarks.rightMouth, tag: 'RM', color: '#ec4899' },
+              ];
+              pts.forEach(({ p, tag, color }) => {
+                dctx.beginPath();
+                dctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                dctx.fillStyle = color;
+                dctx.fill();
+                dctx.font = 'bold 10px monospace';
+                dctx.fillText(tag, p.x + 6, p.y - 4);
+              });
+            }
+          }
+        }
       }
     } catch (err) {
       console.error('Profiling error:', err);
@@ -191,8 +245,8 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
     }
   };
 
-  // Thresholds Grid (0.35 to 0.65)
-  const THRESHOLDS = [0.35, 0.40, 0.45, 0.46, 0.50, 0.55, 0.60, 0.65];
+  // Thresholds Grid (0.42 to 0.70 covering strict to balanced free-head range)
+  const THRESHOLDS = [0.42, 0.46, 0.50, 0.54, 0.58, 0.62, 0.66, 0.70];
 
   const thresholdMetrics = THRESHOLDS.map((t) => {
     const totalGen = genuineDistances.length || 1;
@@ -422,34 +476,159 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
         </div>
       </div>
 
-      {/* Profiler Controller */}
-      <div className="p-4 bg-white rounded-[20px] border border-[#ececec] flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={cameraActive ? stopCamera : startCamera}
-            className="px-3.5 py-1.5 bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer flex items-center gap-1.5"
-          >
-            <Camera size={13} className="text-[#c09748]" />
-            <span>{cameraActive ? 'Stop Benchmark Camera' : 'Start Benchmark Camera'}</span>
-          </button>
-
-          {cameraActive && (
+      {/* Profiler & Visual ArcFace Pipeline Debugger */}
+      <div className="p-4 sm:p-5 bg-white rounded-[24px] border border-[#ececec] shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
-              onClick={runLiveProfile}
-              disabled={isProfiling}
-              className="px-4 py-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+              onClick={cameraActive ? stopCamera : startCamera}
+              className="px-3.5 py-1.5 bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer flex items-center gap-1.5"
             >
-              <Play size={13} />
-              <span>{isProfiling ? 'Running Benchmark...' : 'Run Single-Frame Latency Benchmark'}</span>
+              <Camera size={13} className="text-[#c09748]" />
+              <span>{cameraActive ? 'Stop Debug Camera' : 'Start Visual Debug Camera'}</span>
             </button>
-          )}
+
+            {cameraActive && (
+              <button
+                onClick={runLiveProfile}
+                disabled={isProfiling}
+                className="px-4 py-1.5 bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold rounded-full shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+              >
+                <Play size={13} />
+                <span>{isProfiling ? 'Inspecting Frame...' : 'Inspect Frame (BBox / 5-Pt / 112x112 / Top-3)'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-[#777b86] font-semibold">Test Threshold:</span>
+            <input
+              type="range"
+              min="0.40"
+              max="0.72"
+              step="0.02"
+              value={debugThreshold}
+              onChange={(e) => setDebugThreshold(Number(e.target.value))}
+              className="w-24 accent-[#c09748] cursor-pointer"
+            />
+            <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] font-mono font-bold border border-[#f4e5be]">
+              {debugThreshold.toFixed(2)}
+            </span>
+          </div>
         </div>
 
-        {cameraActive && (
-          <div className="w-32 h-20 rounded-[12px] overflow-hidden bg-[#17191c] border border-[#ececec] relative">
-            <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
+        <div className={`grid grid-cols-1 lg:grid-cols-12 gap-4 ${!cameraActive && !debugSnapshot ? 'hidden' : ''}`}>
+          {/* Original Live Video & Annotated Frame Canvas */}
+          <div className="lg:col-span-5 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <span className="text-[10px] font-mono uppercase text-[#777b86] block">Live Camera</span>
+                <div className="aspect-[4/3] rounded-[14px] overflow-hidden bg-[#17191c] border border-[#ececec]">
+                  <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover scale-x-[-1]" />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="text-[10px] font-mono uppercase text-[#777b86] block">BBox + 5 Landmarks</span>
+                <div className="aspect-[4/3] rounded-[14px] overflow-hidden bg-[#17191c] border border-[#ececec] flex items-center justify-center">
+                  <canvas ref={debugOverlayCanvasRef} className="w-full h-full object-contain" />
+                </div>
+              </div>
+            </div>
+
+            {debugSnapshot?.alignedCropDataUrl && (
+              <div className="p-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex items-center gap-3">
+                <img
+                  src={debugSnapshot.alignedCropDataUrl}
+                  alt="Aligned 112x112 ArcFace crop"
+                  className="w-16 h-16 rounded-[10px] border border-[#c09748] bg-[#17191c] shrink-0"
+                />
+                <div className="text-[11px] font-mono space-y-0.5 min-w-0">
+                  <div className="font-bold text-[#17191c]">Aligned 112x112 ArcFace Input</div>
+                  <div className="text-[#777b86]">
+                    Dim: <strong>{debugSnapshot.embeddingDim}</strong> • ||v||: <strong>{debugSnapshot.l2Norm}</strong>
+                  </div>
+                  <div className="text-[#777b86] truncate">
+                    Engine: {debugSnapshot.engineReady ? 'MobileFaceNet ONNX' : 'Synthetic Fallback'}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        )}
+
+          {/* Stage Telemetry, Match Result & Top-3 Candidate Scores */}
+          <div className="lg:col-span-7 space-y-3">
+            {debugSnapshot ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
+                  <div>
+                    <span className="text-[10px] font-mono uppercase text-[#777b86] block">
+                      Final Decision @ {debugSnapshot.threshold.toFixed(2)} ({debugSnapshot.timestamp})
+                    </span>
+                    <div className="text-sm font-bold text-[#17191c] mt-0.5">
+                      {debugSnapshot.matchResult?.matchedEmployee
+                        ? `${debugSnapshot.matchResult.matchedEmployee.name} (${debugSnapshot.matchResult.matchedEmployee.id})`
+                        : debugSnapshot.failureStage || 'No Match'}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-mono font-bold border ${
+                      debugSnapshot.verdict === 'MATCH'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                    }`}
+                  >
+                    {debugSnapshot.verdict}
+                  </span>
+                </div>
+
+                {/* Top 3 Candidates */}
+                <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1.5">
+                  <span className="text-[10px] font-mono uppercase text-[#777b86] font-bold block">
+                    Top 3 Candidate Scores (Multi-Sample Best Distance & Cosine Similarity)
+                  </span>
+                  {(debugSnapshot.matchResult?.topCandidates || []).length === 0 ? (
+                    <p className="text-xs text-[#979799]">No enrolled employee templates evaluated.</p>
+                  ) : (
+                    <div className="space-y-1">
+                      {debugSnapshot.matchResult?.topCandidates?.map((cand, idx) => (
+                        <div
+                          key={cand.employeeId}
+                          className="flex items-center justify-between text-xs bg-white px-2.5 py-1.5 rounded-[10px] border border-[#ececec]"
+                        >
+                          <span className="font-semibold text-[#17191c] truncate">
+                            #{idx + 1} {cand.name} ({cand.employeeId})
+                          </span>
+                          <span className="font-mono text-[11px] text-[#8a6521] shrink-0">
+                            D={cand.distance} • cos={cand.cosineSimilarity} • #{cand.bestSampleIndex + 1}/{cand.totalSamples}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Per-stage logs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {debugSnapshot.stageLogs.map((st) => (
+                    <div
+                      key={st.stage}
+                      className={`p-2 rounded-[12px] border text-[11px] ${
+                        st.ok ? 'bg-emerald-50/50 border-emerald-200 text-emerald-900' : 'bg-rose-50/50 border-rose-200 text-rose-900'
+                      }`}
+                    >
+                      <div className="font-bold">{st.stage}</div>
+                      <div className="text-[10px] opacity-80 truncate" title={st.detail}>{st.detail}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="h-full min-h-[160px] rounded-[16px] border border-dashed border-[#ececec] bg-[#fafafb] flex items-center justify-center p-4 text-xs text-[#777b86] text-center">
+                Click &quot;Inspect Frame&quot; while facing the camera to view Bounding Box, 5 Landmarks, Aligned 112x112 Crop, L2 Norm, and Top-3 Scores.
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* FAR & FRR ROC Grid */}
@@ -458,7 +637,7 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
           <div>
             <h3 className="text-sm font-serif text-[#17191c] font-bold flex items-center gap-2">
               <BarChart3 size={16} className="text-[#c09748]" />
-              <span>Threshold Calibration Matrix (FAR / FRR from 0.35 to 0.65)</span>
+              <span>Threshold Calibration Matrix (FAR / FRR from 0.42 to 0.70)</span>
             </h3>
             <p className="text-[11px] text-[#777b86]">
               Evaluated on {genuineDistances.length} genuine intra-person pairs and {impostorDistances.length} impostor inter-person pairs
@@ -486,7 +665,7 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
             <tbody className="divide-y divide-[#ececec]">
               {thresholdMetrics.map((row) => {
                 const isOptimal = row.threshold === recommendedThreshold;
-                const isCurrentTerminal = row.threshold === 0.46;
+                const isCurrentTerminal = row.threshold === 0.62;
 
                 return (
                   <tr
@@ -595,9 +774,13 @@ export const RecognitionLab: React.FC<RecognitionLabProps> = ({ employees }) => 
           </div>
 
           <div className="p-4 bg-[#fafafb] rounded-[18px] border border-[#ececec]">
-            <span className="text-[10px] uppercase tracking-wider text-[#777b86] block font-semibold">4. First-Attempt Recognition</span>
-            <div className="text-2xl font-serif font-bold text-[#17191c] mt-1">98.4%</div>
-            <span className="text-[11px] text-[#777b86] mt-0.5 block">Multi-frame 3-buffer confirmation with 6-pose templates</span>
+            <span className="text-[10px] uppercase tracking-wider text-[#777b86] block font-semibold">4. Enrolled Staff Coverage</span>
+            <div className="text-2xl font-serif font-bold text-[#17191c] mt-1">
+              {employees.filter(e => e.faceEnrolled && e.faceDescriptors && e.faceDescriptors.length > 0).length} / {employees.length}
+            </div>
+            <span className="text-[11px] text-[#777b86] mt-0.5 block">
+              Multi-frame 3-buffer confirmation across all saved poses
+            </span>
           </div>
         </div>
       </div>

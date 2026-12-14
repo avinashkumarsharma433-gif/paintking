@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-14: Biometric ArcFace Pipeline Audit, Multi-Sample Validation Hardening & Live Visual Debugger (`ArcFace512EmbeddingCalculator.ts`, `faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `HRAttendanceTerminal.tsx`, `RecognitionLab.tsx`)
+  - Files touched:
+    - `src/portal/face-engine/ArcFace512EmbeddingCalculator.ts`, `src/portal/services/faceRecognitionService.ts` (`isValidEmbedding`, `calculateEuclideanDistance`, `findBestFaceMatch`, `getFiveAlignedLandmarks`, `inspectArcFaceDebugFrame`, search `inspectArcFaceDebugFrame`): Added finite/non-zero vector guards and unit re-normalization so corrupt or zero-norm vectors never match falsely, added severe-blur rejection (`blurScore < 8`), set `imageSmoothingQuality = 'high'` on 5-pt `112x112` Umeyama alignment, preserved multi-sample best-pose matching across every enrolled angle (`bestSampleIndex` + `cosineSimilarity` + `topCandidates`), and synchronized `HRAttendanceTerminal.tsx` confirmation margin.
+    - `src/portal/modules/hr/RecognitionLab.tsx` (`debugOverlayCanvasRef`, `debugSnapshot`, `startCamera`, search `Inspect Frame`): Fixed `videoRef` stream race on camera start, replaced hardcoded `0.46`/`98.4%` stats with live `0.62` calibration (`0.42–0.70`), and added HR-Admin-only Visual ArcFace Pipeline Debugger showing BBox, detector confidence, 5 landmarks (`LE/RE/N/LM/RM`), `112x112` aligned crop, embedding dim + L2 norm, Top-3 candidate scores, and per-stage failure logs.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`21.75s`).
+
 - 2026-12-12: Preserve Distinct `itemCode` Per Variant When Multiple Catalog Materials Share Same Name (`GatePassView.tsx`, `PortalStoreContext.tsx`)
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`getCatalogMaterialKey`, `toCatalogSuggestOptions`, `resolveCatalogMaterialSelection`, search `resolveCatalogMaterialSelection`): Keyed material suggestion options uniquely by `id + materialName + itemCode + index` instead of `materialName` alone and matched selected options by that composite key across Customer Step 2, Vendor Step 2, and Edit Inward (and cleared stale `itemCode` when switching to a code-less item).
