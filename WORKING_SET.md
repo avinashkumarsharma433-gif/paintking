@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-15: Interactive Month & Year Selector + Decade Jump Strip in ERP Date Pickers (`PaintkingDatePicker.tsx`, `PaintkingDateTimePicker.tsx`)
+  - Files touched:
+    - `src/portal/components/PaintkingDatePicker.tsx` (`CalendarMonthYearTriggers`, `CalendarMonthYearGrid`, `CalendarViewMode`, search `CalendarMonthYearTriggers`): Added clickable Month (`Jan`–`Dec`) and Year (`1950` to `currentYear + 10` with quick decade jump pills `2020s`–`1970s` and 4-column scrollable grid) selectors so historical dates like 2004 joining dates take 2 clicks instead of clicking month arrows.
+    - `src/portal/components/PaintkingDateTimePicker.tsx` (`CalendarMonthYearTriggers`, `CalendarMonthYearGrid`, search `CalendarMonthYearTriggers`): Wired the shared Month & Year picker views into the deadline date-time modal and cleaned up unused `useEffect` / `RotateCcw` imports.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `--noUnusedLocals` (`0` errors on both files).
+
 - 2026-12-15: Automated Month-End Payroll Engine, Reimbursements Outside PF, Advance EMIs, Salary Slip PDFs & Month-End Lock (`payrollCalculationService.ts`, `payrollPdfService.ts`, `HRPayrollView.tsx`, `HREmployeeDirectory.tsx`, `HRSuiteView.tsx`, `hrSupabaseService.ts`, `supabase_schema.sql`)
   - Files touched:
     - `src/portal/types/hrAttendanceTypes.ts` (`EmployeePayType`, `EmployeePfMode`, `PayrollPolicy`, `HrExpenseClaim`, `HrAdvanceRecord`, `HrPayrollRun`, search `EmployeeMonthlyPayrollSummary`): Extended employee pay/PF/ESIC/PT/bank fields and added policy, expense, advance, and payroll-run types.

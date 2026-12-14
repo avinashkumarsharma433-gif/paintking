@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Calendar as CalendarIcon, 
@@ -7,9 +7,15 @@ import {
   ChevronRight, 
   X, 
   Check, 
-  RotateCcw,
   Sparkles
 } from 'lucide-react';
+
+import {
+  CalendarMonthYearTriggers,
+  CalendarMonthYearGrid,
+  CalendarViewMode,
+  MIN_PICKER_YEAR,
+} from './PaintkingDatePicker';
 
 interface PaintkingDateTimePickerProps {
   dateValue: string; // "YYYY-MM-DD" or "DD-MM-YYYY"
@@ -20,11 +26,6 @@ interface PaintkingDateTimePickerProps {
   className?: string;
   disabled?: boolean;
 }
-
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
-];
 
 const DAY_NAMES = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
@@ -102,6 +103,7 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
   const [tempDate, setTempDate] = useState<Date>(initialDate);
   const [viewYear, setViewYear] = useState<number>(initialDate.getFullYear());
   const [viewMonth, setViewMonth] = useState<number>(initialDate.getMonth());
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('days');
   const [tempHour, setTempHour] = useState<number>(initialTime.hour);
   const [tempMinute, setTempMinute] = useState<number>(initialTime.minute);
   const [tempPeriod, setTempPeriod] = useState<'AM' | 'PM'>(initialTime.period);
@@ -114,6 +116,7 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
     setTempDate(d);
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
+    setViewMode('days');
     setTempHour(t.hour);
     setTempMinute(t.minute);
     setTempPeriod(t.period);
@@ -126,18 +129,35 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
   const daysInPrevMonth = new Date(viewYear, viewMonth, 0).getDate();
 
   const prevMonth = () => {
+    if (viewMode === 'month') {
+      setViewYear(v => Math.max(MIN_PICKER_YEAR, v - 1));
+      return;
+    }
+    if (viewMode === 'year') {
+      setViewYear(v => Math.max(MIN_PICKER_YEAR, v - 12));
+      return;
+    }
     if (viewMonth === 0) {
       setViewMonth(11);
-      setViewYear(v => v - 1);
+      setViewYear(v => Math.max(MIN_PICKER_YEAR, v - 1));
     } else {
       setViewMonth(v => v - 1);
     }
   };
 
   const nextMonth = () => {
+    const maxYear = new Date().getFullYear() + 10;
+    if (viewMode === 'month') {
+      setViewYear(v => Math.min(maxYear, v + 1));
+      return;
+    }
+    if (viewMode === 'year') {
+      setViewYear(v => Math.min(maxYear, v + 12));
+      return;
+    }
     if (viewMonth === 11) {
       setViewMonth(0);
-      setViewYear(v => v + 1);
+      setViewYear(v => Math.min(maxYear, v + 1));
     } else {
       setViewMonth(v => v + 1);
     }
@@ -155,6 +175,7 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
     setTempDate(d);
     setViewYear(d.getFullYear());
     setViewMonth(d.getMonth());
+    setViewMode('days');
   };
 
   // Apply quick time preset
@@ -300,20 +321,19 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
               {/* Left Column: Interactive Date Calendar */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between pb-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-xs text-[#17191c]">
-                      {MONTH_NAMES[viewMonth]}
-                    </span>
-                    <span className="font-mono text-xs text-[#777b86]">
-                      {viewYear}
-                    </span>
-                  </div>
+                  <CalendarMonthYearTriggers
+                    viewMonth={viewMonth}
+                    viewYear={viewYear}
+                    viewMode={viewMode}
+                    onToggleMode={(mode) => setViewMode(prev => (prev === mode ? 'days' : mode))}
+                  />
 
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={prevMonth}
                       className="w-7 h-7 rounded-[8px] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] flex items-center justify-center transition cursor-pointer"
+                      title={viewMode === 'year' ? 'Earlier Years' : viewMode === 'month' ? 'Previous Year' : 'Previous Month'}
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
@@ -321,63 +341,82 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
                       type="button"
                       onClick={nextMonth}
                       className="w-7 h-7 rounded-[8px] hover:bg-gray-100 text-[#777b86] hover:text-[#17191c] flex items-center justify-center transition cursor-pointer"
+                      title={viewMode === 'year' ? 'Later Years' : viewMode === 'month' ? 'Next Year' : 'Next Month'}
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                {/* Weekday Labels */}
-                <div className="grid grid-cols-7 gap-1 text-center">
-                  {DAY_NAMES.map(d => (
-                    <div key={d} className="text-[10px] font-bold text-[#777b86] uppercase font-mono">
-                      {d}
+                {viewMode !== 'days' ? (
+                  <CalendarMonthYearGrid
+                    viewMode={viewMode}
+                    viewMonth={viewMonth}
+                    viewYear={viewYear}
+                    onSelectMonth={(m) => {
+                      setViewMonth(m);
+                      setViewMode('days');
+                    }}
+                    onSelectYear={(yr) => {
+                      setViewYear(yr);
+                      setViewMode('days');
+                    }}
+                  />
+                ) : (
+                  <>
+                    {/* Weekday Labels */}
+                    <div className="grid grid-cols-7 gap-1 text-center">
+                      {DAY_NAMES.map(d => (
+                        <div key={d} className="text-[10px] font-bold text-[#777b86] uppercase font-mono">
+                          {d}
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
 
-                {/* Days Matrix */}
-                <div className="grid grid-cols-7 gap-1 text-center text-xs">
-                  {/* Previous month leading days */}
-                  {Array.from({ length: firstDayOfWeek }).map((_, idx) => {
-                    const prevDayNum = daysInPrevMonth - firstDayOfWeek + idx + 1;
-                    return (
-                      <div
-                        key={`prev-${idx}`}
-                        className="h-8 flex items-center justify-center text-[11px] text-gray-300 font-mono"
-                      >
-                        {prevDayNum}
-                      </div>
-                    );
-                  })}
+                    {/* Days Matrix */}
+                    <div className="grid grid-cols-7 gap-1 text-center text-xs">
+                      {/* Previous month leading days */}
+                      {Array.from({ length: firstDayOfWeek }).map((_, idx) => {
+                        const prevDayNum = daysInPrevMonth - firstDayOfWeek + idx + 1;
+                        return (
+                          <div
+                            key={`prev-${idx}`}
+                            className="h-8 flex items-center justify-center text-[11px] text-gray-300 font-mono"
+                          >
+                            {prevDayNum}
+                          </div>
+                        );
+                      })}
 
-                  {/* Current month days */}
-                  {Array.from({ length: daysInMonth }).map((_, idx) => {
-                    const dayNum = idx + 1;
-                    const selected = isSelectedDate(dayNum);
-                    const today = isTodayDate(dayNum);
+                      {/* Current month days */}
+                      {Array.from({ length: daysInMonth }).map((_, idx) => {
+                        const dayNum = idx + 1;
+                        const selected = isSelectedDate(dayNum);
+                        const today = isTodayDate(dayNum);
 
-                    return (
-                      <button
-                        key={dayNum}
-                        type="button"
-                        onClick={() => handleSelectDay(dayNum)}
-                        className={`h-8 rounded-[10px] text-xs font-mono font-bold transition flex items-center justify-center cursor-pointer relative ${
-                          selected
-                            ? 'bg-[#c09748] text-white shadow-2xs font-extrabold'
-                            : today
-                            ? 'bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]'
-                            : 'hover:bg-[#fafafb] text-[#17191c]'
-                        }`}
-                      >
-                        {dayNum}
-                        {today && !selected && (
-                          <span className="w-1 h-1 rounded-full bg-[#c09748] absolute bottom-1" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
+                        return (
+                          <button
+                            key={dayNum}
+                            type="button"
+                            onClick={() => handleSelectDay(dayNum)}
+                            className={`h-8 rounded-[10px] text-xs font-mono font-bold transition flex items-center justify-center cursor-pointer relative ${
+                              selected
+                                ? 'bg-[#c09748] text-white shadow-2xs font-extrabold'
+                                : today
+                                ? 'bg-[#faf7ed] text-[#8a6521] border border-[#f4e5be]'
+                                : 'hover:bg-[#fafafb] text-[#17191c]'
+                            }`}
+                          >
+                            {dayNum}
+                            {today && !selected && (
+                              <span className="w-1 h-1 rounded-full bg-[#c09748] absolute bottom-1" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
 
                 {/* Quick Date Shortcuts */}
                 <div className="pt-2 border-t border-[#f2f2f3] flex items-center gap-1.5 flex-wrap">
