@@ -98,6 +98,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
         if (!parsed.cooldownMinutes || parsed.cooldownMinutes < MIN_PUNCH_WAIT_MINUTES) {
           parsed.cooldownMinutes = MIN_PUNCH_WAIT_MINUTES;
         }
+        if (!parsed.maxShiftDurationHours || parsed.maxShiftDurationHours < 20) {
+          parsed.maxShiftDurationHours = 20;
+        }
         return parsed;
       }
     } catch {}
@@ -111,7 +114,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       minRecognitionMargin: 0.03,
       terminalMode: 'AUTO',
       minPunchGapMinutes: MIN_PUNCH_WAIT_MINUTES,
-      maxShiftDurationHours: 16,
+      maxShiftDurationHours: 20,
       autoScheduleEnabled: false,
       scheduleStartTime: '08:00',
       scheduleEndTime: '21:00',
@@ -139,6 +142,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               : remoteCfg.requiredConsecutiveFrames,
           minPunchGapMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES),
           cooldownMinutes: Math.max(MIN_PUNCH_WAIT_MINUTES, remoteCfg.cooldownMinutes ?? MIN_PUNCH_WAIT_MINUTES),
+          maxShiftDurationHours: Math.max(20, remoteCfg.maxShiftDurationHours ?? 20),
         });
         setSecurityPreset(nextThresh <= 0.57 ? 'STRICT' : nextThresh >= 0.65 ? 'FAST' : 'NORMAL');
       }

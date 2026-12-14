@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-14: Extend Open Shift Window to 20 Hours for Overnight OT Punches (`shiftPunchService.ts`, `HRAttendanceTerminal.tsx`, `HRSuiteView.tsx`, `hrAttendanceTypes.ts`)
+  - Files touched:
+    - `src/portal/services/shiftPunchService.ts`, `src/portal/modules/hr/HRAttendanceTerminal.tsx`, `src/portal/views/HRSuiteView.tsx`, `src/portal/types/hrAttendanceTypes.ts` (`maxShiftDurationHours`, `resolveShiftPunch`, `openNightPrev`, search `maxShiftDurationHours`): Upgraded maximum open shift duration from `16h` to `20h` (`09:00 AM` IN accepts rare overnight `OUT` punches up to `05:00 AM` next morning before closing out cleanly into next day's fresh shift), upgrading stale `localStorage` and Supabase terminal configs automatically.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build` (`13.76s`).
+
 - 2026-12-14: Mobile-Mandatory 20m PaintKing Head Office Geofence for Face Attendance & Enrollment (Optional on Desktop PC) (`geofenceService.ts`, `HRAttendanceTerminal.tsx`, `HREnrollFaceModal.tsx`, `EmployeeSelfEnrollmentPage.tsx`)
   - Files touched:
     - `src/portal/services/geofenceService.ts` (`HEAD_OFFICE_LOCATION_ID`, `isMobileBrowserDevice`, `getVerifiedDeviceLocation`, search `isMobileBrowserDevice`): Set Mumbai Head Office (`mumbai-hq`) radius strictly to `20m`, added `forceFresh` high-accuracy GPS option, and added cross-browser `isMobileBrowserDevice()` (phones/tablets vs company PCs).

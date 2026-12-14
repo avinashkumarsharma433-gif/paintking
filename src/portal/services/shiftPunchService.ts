@@ -61,7 +61,7 @@ export function resolveShiftPunch(
   const shiftName = employee.shift || 'General (09:00 - 18:00)';
   const operationalDate = getOperationalShiftDate(now, shiftName);
   const minGapMinutes = Math.max(MIN_PUNCH_WAIT_MINUTES, config.minPunchGapMinutes ?? MIN_PUNCH_WAIT_MINUTES);
-  const maxShiftHours = config.maxShiftDurationHours ?? 16;
+  const maxShiftHours = Math.max(20, config.maxShiftDurationHours ?? 20);
   const terminalMode = config.terminalMode || 'AUTO';
 
   // Find active or open attendance record for this operational shift date or recent open shift
@@ -172,12 +172,12 @@ export function resolveShiftPunch(
     }
 
     if (elapsedMinutes > maxShiftHours * 60) {
-      // Over max shift length (16h) - start a fresh IN rather than updating stale punch
+      // Over max shift length (20h) - start a fresh IN rather than updating stale punch
       return {
         allowed: true,
         action: 'IN',
         shiftDate: operationalDate,
-        reason: 'Previous shift exceeded maximum duration (16h); starting fresh shift.',
+        reason: `Previous shift exceeded maximum duration (${maxShiftHours}h); starting fresh shift.`,
       };
     }
 

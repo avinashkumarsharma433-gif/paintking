@@ -389,7 +389,15 @@ export const HRSuiteView: React.FC = () => {
     const existingToday = safePrev.find(r => r.employeeId === employee.id && r.date === today);
     const openNightPrev =
       type === 'OUT' && !existingToday
-        ? safePrev.find(r => r.employeeId === employee.id && r.date === yesterdayIso && r.inTime)
+        ? safePrev.find(r => {
+            if (!r || r.employeeId !== employee.id || r.date !== yesterdayIso || !r.inTime || r.outTime) {
+              return false;
+            }
+            const [y, m, d] = r.date.split('-').map(Number);
+            const [ih, im, is] = r.inTime.split(':').map(Number);
+            const inMs = new Date(y, (m || 1) - 1, d || 1, ih || 0, im || 0, is || 0).getTime();
+            return (Date.now() - inMs) / (1000 * 60 * 60) <= 20;
+          })
         : undefined;
     const existing = existingToday || openNightPrev;
 
