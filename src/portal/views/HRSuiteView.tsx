@@ -81,7 +81,7 @@ const plantMatches = (empPlant: string | undefined, activePlant: string): boolea
 };
 
 export const HRSuiteView: React.FC = () => {
-  const { activeSubTab, setActiveSubTab, currentUser, activePlant } = usePortalStore();
+  const { activeSubTab, setActiveSubTab, currentUser, activePlant, requestSuperAdminDelete } = usePortalStore();
   const canManageHrAdmin = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
   const canManagePayrollMoney = ['SUPER_ADMIN', 'HR'].includes(currentUser.role);
 
@@ -679,7 +679,27 @@ export const HRSuiteView: React.FC = () => {
           activePlant={activePlant}
           onAddEmployee={handleAddEmployee}
           onUpdateEmployee={handleUpdateEmployee}
-          onDeleteEmployee={handleDeleteEmployee}
+          onDeleteEmployee={
+            currentUser.role === 'SUPER_ADMIN'
+              ? (empId) => {
+                  const emp = employees.find((e) => e.id === empId);
+                  requestSuperAdminDelete({
+                    entityLabel: 'Employee Record',
+                    refNo: empId,
+                    title: `Delete Employee ${emp?.name || empId}`,
+                    cascadeItems: [
+                      'Employee Master Profile & Avatar',
+                      'Enrolled Face Biometrics (512-D)',
+                      'Daily Attendance & Overtime Logs',
+                    ],
+                    onConfirm: () => {
+                      void handleDeleteEmployee(empId);
+                      return { success: true };
+                    },
+                  });
+                }
+              : undefined
+          }
           onOpenFaceEnroll={emp => setEnrollingEmployee(emp)}
           onDeleteFaceBiometrics={handleDeleteFaceBiometrics}
         />

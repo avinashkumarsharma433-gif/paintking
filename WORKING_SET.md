@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-15: Delete `PK-EMP-0102` + Add `SUPER_ADMIN` Delete Buttons in Employee Master (`HREmployeeDirectory.tsx`, `HRSuiteView.tsx`)
+  - Files touched:
+    - `src/portal/modules/hr/HREmployeeDirectory.tsx`, `src/portal/views/HRSuiteView.tsx` (`onDeleteEmployee`, `requestSuperAdminDelete`, search `Super Admin Permanent Delete Employee`): Added Super Admin red `<Trash2 />` delete pill buttons on Desktop 4-column rows, Mobile cards, and Employee Profile modal opening the standard global `<SuperAdminDeleteModal />` (type `DELETE` confirmation with biometric + attendance cascade cleanup), and removed `PK-EMP-0102` (`Avinash Sharma`) from Supabase DB.
+  - Status: Verified DB deletion (`0` remaining rows for `PK-EMP-0102`), `npm run lint` (`0` errors), and `npm run build`.
+
 - 2026-12-15: Fix Temp Link Punch Saving (`punch_date` Schema Match in `pk_attendance_logs`) & Error Backoff (`attendance-link/index.ts`, `supabase_schema.sql`, `MobileCameraAttendancePage.tsx`)
   - Files touched:
     - `supabase/functions/attendance-link/index.ts`, `supabase_schema.sql` (`punch_date`, search `insertPayload`): Fixed broken `date` / `updated_at` columns when reading/writing `pk_attendance_logs` to match exact table schema (`punch_date`, `type`, `confidence`, `snapshot_url`), added fallback employee lookup in `pk_portal_state` (`pk_hr_employees`) during punch recording.

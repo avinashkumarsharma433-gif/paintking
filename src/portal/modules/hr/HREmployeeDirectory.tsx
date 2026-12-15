@@ -478,6 +478,16 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                     >
                       <Edit2 size={12} />
                     </button>
+                    {onDeleteEmployee && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteEmployee(emp.id)}
+                        className="h-7 w-7 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer transition active:scale-95"
+                        title="Super Admin Permanent Delete Employee"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -556,6 +566,16 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                   <Camera size={12} />
                   <span>{emp.faceEnrolled ? 'Scan' : 'Enroll'}</span>
                 </button>
+                {onDeleteEmployee && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteEmployee(emp.id)}
+                    className="h-7 w-7 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer transition active:scale-95"
+                    title="Super Admin Permanent Delete Employee"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -671,10 +691,8 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm(`Delete employee ${viewingEmployee.name} (${viewingEmployee.id})?`)) {
-                      onDeleteEmployee(viewingEmployee.id);
-                      setViewingEmployee(null);
-                    }
+                    onDeleteEmployee(viewingEmployee.id);
+                    setViewingEmployee(null);
                   }}
                   className="h-8 px-3 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
