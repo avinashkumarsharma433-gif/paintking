@@ -19,12 +19,16 @@ import { Blog } from './pages/Blog';
 import { Careers } from './pages/Careers';
 import { PortalApp } from './portal/PortalApp';
 import { EmployeeSelfEnrollmentPage } from './portal/modules/hr/EmployeeSelfEnrollmentPage';
+import { MobileCameraAttendancePage } from './portal/modules/hr/MobileCameraAttendancePage';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowUp } from 'lucide-react';
 
 const getInitialPage = (): string => {
   try {
     const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('attendance') === '1' || urlParams.get('page') === 'attendance-cam') {
+      return 'attendance-cam';
+    }
     if (urlParams.get('enroll') === '1' || urlParams.get('page') === 'enroll') {
       return 'enroll';
     }
@@ -57,6 +61,10 @@ const App: React.FC = () => {
   useEffect(() => {
     const handlePopState = () => {
       const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('attendance') === '1') {
+        setActivePage('attendance-cam');
+        return;
+      }
       if (urlParams.get('enroll') === '1') {
         setActivePage('enroll');
         return;
@@ -105,9 +113,13 @@ const App: React.FC = () => {
         url.searchParams.delete('page');
         url.searchParams.delete('tab');
         url.searchParams.delete('enroll');
+        url.searchParams.delete('attendance');
+        url.searchParams.delete('token');
         url.searchParams.delete('plant');
       } else {
         url.searchParams.delete('enroll');
+        url.searchParams.delete('attendance');
+        url.searchParams.delete('token');
         url.searchParams.set('page', page);
       }
       window.history.replaceState(null, '', url.toString());
@@ -132,11 +144,17 @@ const App: React.FC = () => {
       'blog': 'Industrial Coating and Finishing Blogs Feed | PaintKing',
       'careers': 'Careers & Technical Operator Vacancies | PaintKing',
       'portal': 'Operations OS & Employee Admin Portal | PaintKing',
-      'enroll': 'Employee Self-Enrollment & Face Setup | PaintKing'
+      'enroll': 'Employee Self-Enrollment & Face Setup | PaintKing',
+      'attendance-cam': 'Live Face Attendance Camera | PaintKing'
     };
 
     document.title = pageTitles[activePage] || 'PaintKing Website';
   }, [activePage]);
+
+  // If viewing an expiring temporary camera attendance link, render camera-only terminal directly
+  if (activePage === 'attendance-cam') {
+    return <MobileCameraAttendancePage onBackToWebsite={() => navigateTo('home')} />;
+  }
 
   // If viewing the public employee self-enrollment onboarding link, render standalone flow
   if (activePage === 'enroll') {

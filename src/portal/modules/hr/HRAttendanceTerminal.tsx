@@ -17,15 +17,18 @@ import {
   Maximize2,
   Minimize2,
   Activity,
-  Zap
+  Zap,
+  Link2
 } from 'lucide-react';
 import { 
   Employee, 
   AttendanceRecord, 
   LocationStamp, 
+  TemporaryAttendanceLink,
   TerminalConfig,
   UnknownAttemptLog
 } from '../../types/hrAttendanceTypes';
+import { TemporaryAttendanceLinksModal } from './TemporaryAttendanceLinksModal';
 import { getLocalIsoDate } from '../../types/portalTypes';
 import {
   HEAD_OFFICE_LOCATION_ID,
@@ -67,6 +70,10 @@ interface HRAttendanceTerminalProps {
     evidence?: PunchEvidenceMetadata
   ) => void;
   onLogUnknownAttempt?: (log: UnknownAttemptLog) => void;
+  activePlant?: string;
+  createdBy?: string;
+  temporaryLinks?: TemporaryAttendanceLink[];
+  onSaveTemporaryLinks?: (nextLinks: TemporaryAttendanceLink[]) => void;
 }
 
 export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
@@ -74,6 +81,10 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   attendanceRecords,
   onRecordPunch,
   onLogUnknownAttempt,
+  activePlant = 'Mumbai',
+  createdBy = 'HR Admin',
+  temporaryLinks = [],
+  onSaveTemporaryLinks,
 }) => {
   const [isMobileDevice] = useState<boolean>(() => isMobileBrowserDevice());
 
@@ -201,6 +212,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
   // Settings Panel Toggle
   const [showSettings, setShowSettings] = useState(false);
+  const [showTempLinksModal, setShowTempLinksModal] = useState(false);
 
   // Cooldown tracker (empId -> timestamp ms)
   const lastPunchCooldownRef = useRef<Map<string, number>>(new Map());
@@ -825,7 +837,23 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onSaveTemporaryLinks && (
+            <button
+              type="button"
+              onClick={() => setShowTempLinksModal(true)}
+              className="px-3.5 py-1.5 bg-white text-[#17191c] border border-[#dcdfe4] text-xs font-semibold rounded-full hover:bg-[#faf7ed] hover:border-[#f4e5be] transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+              title="Create expiring camera-only attendance link for late-working staff"
+            >
+              <Link2 size={13} className="text-[#c09748]" />
+              <span>Temp Camera Link</span>
+              {temporaryLinks.some((l) => !l.revoked && new Date(l.expiresAt).getTime() > Date.now()) && (
+                <span className="px-1.5 py-0.2 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
+                  {temporaryLinks.filter((l) => !l.revoked && new Date(l.expiresAt).getTime() > Date.now()).length}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -1575,6 +1603,17 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               <span className="text-[#17191c] font-medium">Auto-Cooldown {Math.max(MIN_PUNCH_WAIT_MINUTES, config.cooldownMinutes)}m</span>
             </div>
           </div>
+
+          {onSaveTemporaryLinks && (
+            <TemporaryAttendanceLinksModal
+              isOpen={showTempLinksModal}
+              onClose={() => setShowTempLinksModal(false)}
+              links={temporaryLinks}
+              onSaveLinks={onSaveTemporaryLinks}
+              activePlant={activePlant}
+              createdBy={createdBy}
+            />
+          )}
     </div>
   );
 };

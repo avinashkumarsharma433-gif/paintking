@@ -31,6 +31,7 @@ import {
   HrAdvanceRecord,
   HrPayrollRun,
   HrStaffProfileSummary,
+  TemporaryAttendanceLink,
 } from '../types/hrAttendanceTypes';
 import { DEFAULT_PAYROLL_POLICY } from '../services/payrollCalculationService';
 import { biometricVault, recordBiometricAudit } from '../services/secureBiometricStorage';
@@ -51,6 +52,8 @@ import {
   deleteHrAdvanceFromSupabase,
   loadHrPayrollRunsFromSupabase,
   saveHrPayrollRunToSupabase,
+  loadTemporaryAttendanceLinksFromSupabase,
+  saveTemporaryAttendanceLinksToSupabase,
   fetchPortalStaffRosterForHr,
   subscribeHrRealtime,
   uploadEmployeeAvatarToSupabase,
@@ -133,6 +136,7 @@ export const HRSuiteView: React.FC = () => {
   const [expenses, setExpenses] = useState<HrExpenseClaim[]>([]);
   const [advances, setAdvances] = useState<HrAdvanceRecord[]>([]);
   const [payrollRuns, setPayrollRuns] = useState<HrPayrollRun[]>([]);
+  const [temporaryLinks, setTemporaryLinks] = useState<TemporaryAttendanceLink[]>([]);
 
   const [employees, setEmployees] = useState<Employee[]>(() => {
     try {
@@ -169,7 +173,7 @@ export const HRSuiteView: React.FC = () => {
   const hydrateFromSupabase = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const [empRes, attRes, holidays, policyRes, expList, advList, runList, staff] = await Promise.all([
+      const [empRes, attRes, holidays, policyRes, expList, advList, runList, linkList, staff] = await Promise.all([
         loadHrEmployeesFromSupabase(),
         loadHrAttendanceFromSupabase(),
         loadHrSettingFromSupabase<PlantHoliday[]>('pk_plant_holidays', 'pk_plant_holidays', DEFAULT_HOLIDAYS),
@@ -177,6 +181,7 @@ export const HRSuiteView: React.FC = () => {
         loadHrExpensesFromSupabase(),
         loadHrAdvancesFromSupabase(),
         loadHrPayrollRunsFromSupabase(),
+        loadTemporaryAttendanceLinksFromSupabase(),
         canManageHrAdmin ? fetchPortalStaffRosterForHr(activePlant) : Promise.resolve([]),
       ]);
       setEmployees(empRes.employees);
@@ -186,6 +191,7 @@ export const HRSuiteView: React.FC = () => {
       setExpenses(expList);
       setAdvances(advList);
       setPayrollRuns(runList);
+      setTemporaryLinks(linkList);
       if (canManageHrAdmin) setPortalStaff(staff);
       setSyncMode(empRes.mode);
       setNeedsSqlHint(empRes.needsSqlMigration || attRes.needsSqlMigration);
@@ -219,6 +225,9 @@ export const HRSuiteView: React.FC = () => {
           const next = { ...DEFAULT_PAYROLL_POLICY, ...(data as Partial<PayrollPolicy>) };
           setPayrollPolicy(next);
           localStorage.setItem('pk_payroll_policy', JSON.stringify(next));
+        } else if (key === 'pk_hr_attendance_links' && Array.isArray(data)) {
+          setTemporaryLinks(data as TemporaryAttendanceLink[]);
+          localStorage.setItem('pk_hr_attendance_links', JSON.stringify(data));
         }
       },
       onExpensesChange: () => {
@@ -643,6 +652,13 @@ export const HRSuiteView: React.FC = () => {
           employees={scopedEmployees}
           attendanceRecords={scopedAttendance}
           onRecordPunch={handleRecordPunch}
+          activePlant={activePlant}
+          createdBy={currentUser.name || 'HR Admin'}
+          temporaryLinks={temporaryLinks}
+          onSaveTemporaryLinks={(nextLinks) => {
+            setTemporaryLinks(nextLinks);
+            void saveTemporaryAttendanceLinksToSupabase(nextLinks, activePlant, currentUser.name || 'HR Admin');
+          }}
         />
       )}
 

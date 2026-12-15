@@ -611,6 +611,251 @@ GRANT EXECUTE ON FUNCTION public.submit_employee_self_enrollment(
   TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, JSONB, INTEGER, BOOLEAN
 ) TO anon, authenticated, service_role;
 
+-- Temporary Expiring Camera Attendance Link RPCs (Fallback when Edge Function is not deployed)
+CREATE OR REPLACE FUNCTION public.get_temporary_attendance_link_session(p_token TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_token TEXT := TRIM(COALESCE(p_token, ''));
+  v_links JSONB := '[]'::jsonb;
+  v_link JSONB := NULL;
+  v_now TIMESTAMPTZ := NOW();
+  v_exp TIMESTAMPTZ;
+  v_today TEXT := (v_now AT TIME ZONE 'Asia/Kolkata')::DATE::TEXT;
+  v_yesterday TEXT := ((v_now AT TIME ZONE 'Asia/Kolkata')::DATE - 1)::TEXT;
+  v_link_plant TEXT;
+  v_terminal_cfg JSONB := NULL;
+  v_employees JSONB := '[]'::jsonb;
+  v_records JSONB := '[]'::jsonb;
+BEGIN
+  IF v_clean_token = '' THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'INVALID', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'Invalid or missing attendance camera link.');
+  END IF;
+
+  SELECT data INTO v_links FROM public.pk_hr_settings WHERE key = 'pk_hr_attendance_links' LIMIT 1;
+  IF v_links IS NULL THEN
+    SELECT data INTO v_links FROM public.pk_portal_state WHERE key = 'hr_setting_pk_hr_attendance_links' LIMIT 1;
+  END IF;
+
+  IF v_links IS NOT NULL AND jsonb_typeof(v_links) = 'array' THEN
+    SELECT elem INTO v_link
+    FROM jsonb_array_elements(v_links) AS elem
+    WHERE TRIM(COALESCE(elem->>'token', '')) = v_clean_token
+    LIMIT 1;
+  END IF;
+
+  IF v_link IS NULL THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'INVALID', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'Invalid or unknown attendance camera link.');
+  END IF;
+
+  IF COALESCE((v_link->>'revoked')::BOOLEAN, FALSE) THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'REVOKED', 'link', v_link, 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'This attendance link was deactivated by HR / Admin.');
+  END IF;
+
+  v_exp := NULLIF(TRIM(COALESCE(v_link->>'expiresAt', '')), '')::TIMESTAMPTZ;
+  IF v_exp IS NULL OR v_now >= v_exp THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'EXPIRED', 'link', v_link, 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'This temporary attendance link has expired.');
+  END IF;
+
+  v_link_plant := TRIM(COALESCE(v_link->>'plant', 'ALL'));
+  SELECT data INTO v_terminal_cfg FROM public.pk_hr_settings WHERE key = 'pk_terminal_config' LIMIT 1;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', e.id,
+    'name', COALESCE(e.name, 'Staff'),
+    'designation', COALESCE(e.designation, 'Staff'),
+    'department', COALESCE(e.department, 'Operations'),
+    'shift', COALESCE(e.shift, 'General (09:00 - 18:00)'),
+    'plant', COALESCE(e.plant, 'Mumbai'),
+    'locationId', e.location_id,
+    'faceEnrolled', TRUE,
+    'faceDescriptors', e.face_descriptors,
+    'embeddingDimensions', COALESCE(e.embedding_dimensions, 512),
+    'wearsGlasses', COALESCE(e.wears_glasses, FALSE),
+    'status', COALESCE(e.status, 'ACTIVE')
+  )), '[]'::jsonb)
+  INTO v_employees
+  FROM public.pk_employees e
+  WHERE e.is_active = TRUE
+    AND e.face_enrolled = TRUE
+    AND e.face_descriptors IS NOT NULL
+    AND jsonb_typeof(e.face_descriptors) = 'array'
+    AND jsonb_array_length(e.face_descriptors) > 0
+    AND (v_link_plant = '' OR UPPER(v_link_plant) = 'ALL' OR LOWER(COALESCE(e.plant, '')) = LOWER(v_link_plant));
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', a.id,
+    'employeeId', a.employee_id,
+    'employeeName', COALESCE(a.employee_name, 'Staff'),
+    'department', COALESCE(a.department, 'Operations'),
+    'date', a.date,
+    'inTime', a.in_time,
+    'outTime', a.out_time,
+    'totalWorkMinutes', a.total_work_minutes,
+    'status', COALESCE(a.status, 'PRESENT'),
+    'shiftName', a.shift_name,
+    'plant', COALESCE(a.plant, 'Mumbai'),
+    'inLocation', a.in_location,
+    'outLocation', a.out_location
+  )), '[]'::jsonb)
+  INTO v_records
+  FROM public.pk_attendance_logs a
+  WHERE a.date IN (v_today, v_yesterday);
+
+  RETURN jsonb_build_object(
+    'valid', TRUE,
+    'status', 'ACTIVE',
+    'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT,
+    'link', v_link,
+    'terminalConfig', v_terminal_cfg,
+    'employees', v_employees,
+    'attendanceRecords', v_records
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.submit_temporary_attendance_punch(
+  p_token TEXT,
+  p_employee_id TEXT,
+  p_type TEXT,
+  p_location_stamp JSONB DEFAULT NULL,
+  p_evidence JSONB DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_clean_token TEXT := TRIM(COALESCE(p_token, ''));
+  v_emp_id TEXT := TRIM(COALESCE(p_employee_id, ''));
+  v_punch_type TEXT := CASE WHEN UPPER(TRIM(COALESCE(p_type, 'IN'))) = 'OUT' THEN 'OUT' ELSE 'IN' END;
+  v_links JSONB := '[]'::jsonb;
+  v_from_settings BOOLEAN := TRUE;
+  v_link JSONB := NULL;
+  v_now TIMESTAMPTZ := NOW();
+  v_now_ist TIMESTAMP := (v_now AT TIME ZONE 'Asia/Kolkata');
+  v_today TEXT := v_now_ist::DATE::TEXT;
+  v_yesterday TEXT := (v_now_ist::DATE - 1)::TEXT;
+  v_time_str TEXT := TO_CHAR(v_now_ist, 'HH24:MI:SS');
+  v_exp TIMESTAMPTZ;
+  v_emp RECORD;
+  v_target RECORD;
+  v_found_target BOOLEAN := FALSE;
+  v_rec_id TEXT;
+  v_total_mins INTEGER := 0;
+  v_next_status TEXT := 'PRESENT';
+  v_in_ts TIMESTAMP;
+  v_updated_links JSONB;
+  v_result_rec JSONB;
+BEGIN
+  SELECT data INTO v_links FROM public.pk_hr_settings WHERE key = 'pk_hr_attendance_links' LIMIT 1;
+  IF v_links IS NULL THEN
+    v_from_settings := FALSE;
+    SELECT data INTO v_links FROM public.pk_portal_state WHERE key = 'hr_setting_pk_hr_attendance_links' LIMIT 1;
+  END IF;
+
+  IF v_links IS NOT NULL AND jsonb_typeof(v_links) = 'array' THEN
+    SELECT elem INTO v_link FROM jsonb_array_elements(v_links) AS elem WHERE TRIM(COALESCE(elem->>'token', '')) = v_clean_token LIMIT 1;
+  END IF;
+
+  IF v_link IS NULL THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'INVALID', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'Invalid attendance link.');
+  END IF;
+  IF COALESCE((v_link->>'revoked')::BOOLEAN, FALSE) THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'REVOKED', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'This attendance link was revoked.');
+  END IF;
+  v_exp := NULLIF(TRIM(COALESCE(v_link->>'expiresAt', '')), '')::TIMESTAMPTZ;
+  IF v_exp IS NULL OR v_now >= v_exp THEN
+    RETURN jsonb_build_object('valid', FALSE, 'status', 'EXPIRED', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'error', 'This attendance link has expired.');
+  END IF;
+
+  SELECT * INTO v_emp FROM public.pk_employees WHERE id = v_emp_id AND is_active = TRUE LIMIT 1;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('valid', TRUE, 'status', 'ERROR', 'error', 'Active employee not found.');
+  END IF;
+
+  SELECT * INTO v_target FROM public.pk_attendance_logs WHERE employee_id = v_emp_id AND date = v_today LIMIT 1;
+  IF FOUND THEN
+    v_found_target := TRUE;
+  ELSIF v_punch_type = 'OUT' THEN
+    SELECT * INTO v_target
+    FROM public.pk_attendance_logs
+    WHERE employee_id = v_emp_id
+      AND date = v_yesterday
+      AND in_time IS NOT NULL
+      AND out_time IS NULL
+      AND EXTRACT(EPOCH FROM (v_now_ist - (date || ' ' || in_time)::TIMESTAMP)) / 3600.0 <= 20.0
+    LIMIT 1;
+    IF FOUND THEN v_found_target := TRUE; END IF;
+  END IF;
+
+  IF v_punch_type = 'OUT' AND v_found_target AND v_target.in_time IS NOT NULL THEN
+    v_in_ts := (v_target.date || ' ' || v_target.in_time)::TIMESTAMP;
+    v_total_mins := GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (v_now_ist - v_in_ts)) / 60.0)::INTEGER);
+    v_next_status := CASE WHEN v_total_mins < 240 THEN 'HALF_DAY' WHEN v_target.status = 'HALF_DAY' THEN 'PRESENT' ELSE COALESCE(v_target.status, 'PRESENT') END;
+
+    UPDATE public.pk_attendance_logs
+    SET out_time = v_time_str,
+        out_location = p_location_stamp,
+        out_evidence = p_evidence,
+        total_work_minutes = v_total_mins,
+        status = v_next_status,
+        updated_at = v_now
+    WHERE id = v_target.id;
+
+    v_result_rec := jsonb_build_object(
+      'id', v_target.id, 'employeeId', v_emp_id, 'employeeName', COALESCE(v_target.employee_name, v_emp.name),
+      'department', COALESCE(v_target.department, v_emp.department, 'Operations'), 'date', v_target.date,
+      'inTime', v_target.in_time, 'outTime', v_time_str, 'totalWorkMinutes', v_total_mins, 'status', v_next_status,
+      'shiftName', COALESCE(v_target.shift_name, v_emp.shift), 'plant', COALESCE(v_target.plant, v_emp.plant, 'Mumbai')
+    );
+  ELSIF NOT v_found_target OR v_target.in_time IS NULL THEN
+    v_next_status := CASE WHEN v_time_str > '09:15:00' THEN 'LATE' ELSE 'PRESENT' END;
+    v_rec_id := 'REC-' || (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT::TEXT || '-' || SUBSTRING(MD5(RANDOM()::TEXT) FROM 1 FOR 4);
+
+    INSERT INTO public.pk_attendance_logs (
+      id, employee_id, employee_name, department, date, in_time, status, shift_name, plant, in_location, in_evidence, updated_at
+    ) VALUES (
+      v_rec_id, v_emp_id, COALESCE(v_emp.name, 'Staff'), COALESCE(v_emp.department, 'Operations'),
+      v_today, v_time_str, v_next_status, COALESCE(v_emp.shift, 'General (09:00 - 18:00)'),
+      COALESCE(v_emp.plant, 'Mumbai'), p_location_stamp, p_evidence, v_now
+    );
+
+    v_result_rec := jsonb_build_object(
+      'id', v_rec_id, 'employeeId', v_emp_id, 'employeeName', COALESCE(v_emp.name, 'Staff'),
+      'department', COALESCE(v_emp.department, 'Operations'), 'date', v_today,
+      'inTime', v_time_str, 'status', v_next_status, 'shiftName', COALESCE(v_emp.shift, 'General (09:00 - 18:00)'),
+      'plant', COALESCE(v_emp.plant, 'Mumbai')
+    );
+  ELSE
+    RETURN jsonb_build_object('valid', TRUE, 'status', 'ALREADY_RECORDED', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT);
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(
+    CASE
+      WHEN TRIM(COALESCE(elem->>'token', '')) = v_clean_token THEN
+        elem || jsonb_build_object('punchCount', COALESCE((elem->>'punchCount')::INTEGER, 0) + 1, 'lastPunchAt', v_now)
+      ELSE elem
+    END
+  ), '[]'::jsonb) INTO v_updated_links FROM jsonb_array_elements(v_links) AS elem;
+
+  IF v_from_settings THEN
+    UPDATE public.pk_hr_settings SET data = v_updated_links, updated_at = v_now, updated_by = 'Temp Camera Link' WHERE key = 'pk_hr_attendance_links';
+  ELSE
+    UPDATE public.pk_portal_state SET data = v_updated_links, updated_at = v_now, updated_by = 'Temp Camera Link' WHERE key = 'hr_setting_pk_hr_attendance_links';
+  END IF;
+
+  RETURN jsonb_build_object('valid', TRUE, 'status', 'RECORDED', 'serverNow', (EXTRACT(EPOCH FROM v_now) * 1000)::BIGINT, 'record', v_result_rec);
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_temporary_attendance_link_session(TEXT) TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.submit_temporary_attendance_punch(TEXT, TEXT, TEXT, JSONB, JSONB) TO anon, authenticated, service_role;
+
 -- Unified Storage Bucket & RLS for HR Employee & ERP User 500x500 Avatars (staff-avatars)
 INSERT INTO storage.buckets (id, name, public)
 VALUES ('staff-avatars', 'staff-avatars', TRUE)

@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-15: Expiring Camera-Only Late-Work Attendance Links (`MobileCameraAttendancePage.tsx`, `TemporaryAttendanceLinksModal.tsx`, `HRAttendanceTerminal.tsx`, `HRSuiteView.tsx`, `hrSupabaseService.ts`, `hrAttendanceTypes.ts`, `App.tsx`, `supabase/functions/attendance-link/index.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `src/portal/types/hrAttendanceTypes.ts`, `src/portal/services/hrSupabaseService.ts` (`TemporaryAttendanceLink`, `fetchTemporaryAttendanceSession`, `submitTemporaryAttendancePunch`, search `pk_hr_attendance_links`): Added temporary camera link type, persisted link list via `pk_hr_settings`, and Edge Function + Postgres RPC service calls with server-time expiry/revocation validation.
+    - `supabase/functions/attendance-link/index.ts`, `supabase_schema.sql` (`get_temporary_attendance_link_session`, `submit_temporary_attendance_punch`, search `get_temporary_attendance_link_session`): Added server-side token validation, enrolled face roster loading, and IST IN/OUT + 20h overnight OT punch recording (incrementing link punch counts).
+    - `src/portal/modules/hr/TemporaryAttendanceLinksModal.tsx`, `src/portal/modules/hr/HRAttendanceTerminal.tsx`, `src/portal/views/HRSuiteView.tsx` (`Temp Camera Link`, `PaintkingDateTimePicker`, search `TemporaryAttendanceLinksModal`): Added link generator modal with 5m/15m/30m/1h/4h/1d presets, `PaintkingDateTimePicker` custom expiry, optional 20m Head Office GPS toggle, live countdowns, copy/stop/delete actions.
+    - `src/portal/modules/hr/MobileCameraAttendancePage.tsx`, `src/App.tsx` (`?attendance=1&token=...`, `attendance-cam`, search `MobileCameraAttendancePage`): Added camera-only standalone face attendance page with live countdown auto-stop, 20m HQ GPS enforcement (`19.208702, 72.824278`), passive liveness, Cloudinary snapshot capture, and chime/voice confirmation.
+  - Status: Verified with `npm run lint` (`0` errors), `--noUnusedLocals`, `npm run build` (`10.13s`), Chromium `?attendance=1&token=PKL-INVALID-TEST` route check, and deployed live `attendance-link` Edge Function (`iklgqagswphcuwhqgvwd`).
+
 - 2026-12-15: Exact Head Office Pin Drop (`19.208702, 72.824278`) for Face Attendance & Enrollment Geofence (`geofenceService.ts`, `HRAttendanceTerminal.tsx`)
   - Files touched:
     - `src/portal/services/geofenceService.ts` (`PAINTKING_LOCATIONS` -> `mumbai-hq`, search `19.208702`): Updated Mumbai Head Office pin drop coordinates to `lat: 19.208702, lng: 72.824278` (radius `20m`).

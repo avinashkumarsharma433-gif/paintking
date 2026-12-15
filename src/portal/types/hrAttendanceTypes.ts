@@ -330,3 +330,18 @@ export interface PlantHoliday {
   date: string; // YYYY-MM-DD
   isOptional: boolean;
 }
+
+export interface TemporaryAttendanceLink {
+  id: string;
+  token: string;
+  label: string;
+  plant: string;
+  createdBy: string;
+  createdAt: string; // ISO timestamp
+  expiresAt: string; // ISO timestamp
+  durationLabel: string; // e.g. "5 Mins", "1 Day", "Custom"
+  requireHeadOfficeGps: boolean;
+  revoked?: boolean;
+  punchCount?: number;
+  lastPunchAt?: string;
+}

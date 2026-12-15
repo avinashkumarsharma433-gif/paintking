@@ -12,7 +12,11 @@ import {
   HrPayrollRun,
   HrPayrollRunLineItem,
   HrStaffProfileSummary,
+  LocationStamp,
   PayrollPolicy,
+  PunchEvidenceMetadata,
+  TemporaryAttendanceLink,
+  TerminalConfig,
 } from '../types/hrAttendanceTypes';
 
 export type HrSyncMode = 'RELATIONAL' | 'CLOUD_STATE' | 'LOCAL';
@@ -1110,4 +1114,136 @@ export async function saveHrPayrollRunToSupabase(
   } catch {
     await persistRemoteState(HR_PAYROLL_RUNS_LOCAL_KEY, allRunsSnapshot, 'HR Payroll');
   }
+}
+
+export const HR_ATTENDANCE_LINKS_KEY = 'pk_hr_attendance_links';
+
+export async function loadTemporaryAttendanceLinksFromSupabase(): Promise<TemporaryAttendanceLink[]> {
+  const list = await loadHrSettingFromSupabase<TemporaryAttendanceLink[]>(
+    HR_ATTENDANCE_LINKS_KEY,
+    HR_ATTENDANCE_LINKS_KEY,
+    []
+  );
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveTemporaryAttendanceLinksToSupabase(
+  links: TemporaryAttendanceLink[],
+  plant: string = 'ALL',
+  updatedBy: string = 'HR Admin'
+): Promise<void> {
+  await saveHrSettingToSupabase<TemporaryAttendanceLink[]>(
+    HR_ATTENDANCE_LINKS_KEY,
+    'ATTENDANCE_LINKS',
+    HR_ATTENDANCE_LINKS_KEY,
+    links,
+    plant,
+    updatedBy
+  );
+}
+
+export interface TemporaryAttendanceSessionResponse {
+  valid: boolean;
+  status: 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'INVALID' | 'ERROR';
+  serverNow: number;
+  link?: TemporaryAttendanceLink | null;
+  terminalConfig?: Partial<TerminalConfig> | null;
+  employees?: Employee[];
+  attendanceRecords?: AttendanceRecord[];
+  error?: string;
+}
+
+export async function fetchTemporaryAttendanceSession(
+  token: string
+): Promise<TemporaryAttendanceSessionResponse> {
+  const cleanToken = (token || '').trim();
+  if (!cleanToken) {
+    return {
+      valid: false,
+      status: 'INVALID',
+      serverNow: Date.now(),
+      error: 'Missing attendance camera link token.',
+    };
+  }
+
+  try {
+    const { data, error } = await supabase.functions.invoke('attendance-link', {
+      body: { action: 'session', token: cleanToken },
+    });
+    if (!error && data && typeof (data as TemporaryAttendanceSessionResponse).status === 'string') {
+      return data as TemporaryAttendanceSessionResponse;
+    }
+  } catch {
+    // fallback to Postgres SECURITY DEFINER RPC below
+  }
+
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('get_temporary_attendance_link_session', {
+    p_token: cleanToken,
+  });
+
+  if (!rpcErr && rpcData && typeof (rpcData as TemporaryAttendanceSessionResponse).status === 'string') {
+    return rpcData as TemporaryAttendanceSessionResponse;
+  }
+
+  return {
+    valid: false,
+    status: 'ERROR',
+    serverNow: Date.now(),
+    error:
+      rpcErr?.message ||
+      'Attendance link service is unavailable. Please ensure latest Supabase schema / Edge Function is deployed.',
+  };
+}
+
+export interface TemporaryAttendancePunchResponse {
+  valid: boolean;
+  status: 'RECORDED' | 'ALREADY_RECORDED' | 'EXPIRED' | 'REVOKED' | 'INVALID' | 'ERROR';
+  serverNow?: number;
+  record?: AttendanceRecord;
+  error?: string;
+}
+
+export async function submitTemporaryAttendancePunch(params: {
+  token: string;
+  employeeId: string;
+  type: 'IN' | 'OUT';
+  locationStamp: LocationStamp;
+  evidence?: PunchEvidenceMetadata;
+}): Promise<TemporaryAttendancePunchResponse> {
+  const cleanToken = (params.token || '').trim();
+  try {
+    const { data, error } = await supabase.functions.invoke('attendance-link', {
+      body: {
+        action: 'punch',
+        token: cleanToken,
+        employeeId: params.employeeId,
+        type: params.type,
+        locationStamp: params.locationStamp,
+        evidence: params.evidence,
+      },
+    });
+    if (!error && data && typeof (data as TemporaryAttendancePunchResponse).status === 'string') {
+      return data as TemporaryAttendancePunchResponse;
+    }
+  } catch {
+    // fallback to RPC below
+  }
+
+  const { data: rpcData, error: rpcErr } = await supabase.rpc('submit_temporary_attendance_punch', {
+    p_token: cleanToken,
+    p_employee_id: params.employeeId,
+    p_type: params.type,
+    p_location_stamp: params.locationStamp,
+    p_evidence: params.evidence || null,
+  });
+
+  if (!rpcErr && rpcData && typeof (rpcData as TemporaryAttendancePunchResponse).status === 'string') {
+    return rpcData as TemporaryAttendancePunchResponse;
+  }
+
+  return {
+    valid: true,
+    status: 'ERROR',
+    error: rpcErr?.message || 'Could not record punch via temporary link.',
+  };
 }
