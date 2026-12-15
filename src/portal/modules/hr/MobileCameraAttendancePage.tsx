@@ -724,6 +724,11 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
               <span>Valid: {formatCountdown(remainingMs)}</span>
             </span>
             <span>•</span>
+            <span className={employees.length > 0 ? 'text-emerald-300' : 'text-rose-300 font-bold'}>
+              {linkInfo?.plant === 'ALL' ? 'All Units' : `${linkInfo?.plant || 'HQ'}`} ({employees.length}{' '}
+              {employees.length === 1 ? 'Face' : 'Faces'})
+            </span>
+            <span>•</span>
             <span className="inline-flex items-center gap-1">
               <MapPin size={11} className="text-[#c09748]" />
               <span>
@@ -737,6 +742,11 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
               </span>
             </span>
           </div>
+          {employees.length === 0 && (
+            <div className="text-[10.5px] font-semibold text-amber-300 mt-0.5">
+              0 enrolled faces loaded for "{linkInfo?.plant || 'this location'}". Select "All Plants" or check employee plant in HR Directory.
+            </div>
+          )}
         </div>
 
         <button

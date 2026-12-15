@@ -679,12 +679,18 @@ BEGIN
   )), '[]'::jsonb)
   INTO v_employees
   FROM public.pk_employees e
-  WHERE e.is_active = TRUE
-    AND e.face_enrolled = TRUE
+  WHERE COALESCE(e.is_active, TRUE) = TRUE
+    AND UPPER(COALESCE(e.status, 'ACTIVE')) <> 'INACTIVE'
     AND e.face_descriptors IS NOT NULL
     AND jsonb_typeof(e.face_descriptors) = 'array'
     AND jsonb_array_length(e.face_descriptors) > 0
-    AND (v_link_plant = '' OR UPPER(v_link_plant) = 'ALL' OR LOWER(COALESCE(e.plant, '')) = LOWER(v_link_plant));
+    AND (
+      v_link_plant = ''
+      OR UPPER(v_link_plant) = 'ALL'
+      OR UPPER(COALESCE(e.plant, 'ALL')) = 'ALL'
+      OR LOWER(COALESCE(e.plant, '')) LIKE '%' || LOWER(v_link_plant) || '%'
+      OR LOWER(v_link_plant) LIKE '%' || LOWER(COALESCE(e.plant, '')) || '%'
+    );
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
     'id', a.id,

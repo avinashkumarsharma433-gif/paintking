@@ -1612,6 +1612,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               onSaveLinks={onSaveTemporaryLinks}
               activePlant={activePlant}
               createdBy={createdBy}
+              employees={employees}
             />
           )}
     </div>

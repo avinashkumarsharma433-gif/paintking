@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { TemporaryAttendanceLink } from '../../types/hrAttendanceTypes';
+import { Employee, TemporaryAttendanceLink } from '../../types/hrAttendanceTypes';
 import { PaintkingDateTimePicker } from '../../components/PaintkingDateTimePicker';
 
 interface TemporaryAttendanceLinksModalProps {
@@ -22,6 +22,23 @@ interface TemporaryAttendanceLinksModalProps {
   onSaveLinks: (nextLinks: TemporaryAttendanceLink[]) => void;
   activePlant: string;
   createdBy: string;
+  employees?: Employee[];
+}
+
+const PLANT_SCOPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'ALL', label: 'All Plants (Any Staff)' },
+  { value: 'Mumbai', label: 'Mumbai HQ' },
+  { value: 'Haridwar', label: 'Haridwar Unit' },
+  { value: 'Vasai', label: 'Vasai Unit' },
+  { value: 'Vapi', label: 'Vapi Unit' },
+];
+
+function plantScopeMatches(empPlant: string | undefined, targetPlant: string): boolean {
+  const tp = (targetPlant || '').trim().toLowerCase();
+  if (!tp || tp === 'all') return true;
+  const ep = (empPlant || '').trim().toLowerCase();
+  if (!ep || ep === 'all') return true;
+  return ep === tp || ep.includes(tp) || tp.includes(ep);
 }
 
 interface DurationPreset {
@@ -106,8 +123,10 @@ export const TemporaryAttendanceLinksModal: React.FC<TemporaryAttendanceLinksMod
   onSaveLinks,
   activePlant,
   createdBy,
+  employees = [],
 }) => {
   const [selectedPreset, setSelectedPreset] = useState<string>('1d');
+  const [selectedPlant, setSelectedPlant] = useState<string>(() => activePlant || 'ALL');
   const [label, setLabel] = useState<string>('Late Shift Camera Punch');
   const [requireGps, setRequireGps] = useState<boolean>(true);
   const [customDate, setCustomDate] = useState<string>(() => {
@@ -122,11 +141,21 @@ export const TemporaryAttendanceLinksModal: React.FC<TemporaryAttendanceLinksMod
 
   useEffect(() => {
     if (!isOpen) return;
+    setSelectedPlant(activePlant || 'ALL');
     const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [isOpen]);
+  }, [isOpen, activePlant]);
 
   if (!isOpen || typeof document === 'undefined') return null;
+
+  const enrolledMatchCount = employees.filter(
+    (e) =>
+      e.faceEnrolled &&
+      Array.isArray(e.faceDescriptors) &&
+      e.faceDescriptors.length > 0 &&
+      e.status !== 'INACTIVE' &&
+      plantScopeMatches(e.plant, selectedPlant)
+  ).length;
 
   const copyText = async (url: string, itemId: string) => {
     try {
@@ -169,7 +198,7 @@ export const TemporaryAttendanceLinksModal: React.FC<TemporaryAttendanceLinksMod
       id: `ALNK-${createdAt.getTime()}`,
       token,
       label: label.trim() || 'Late Work Attendance Camera',
-      plant: activePlant || 'ALL',
+      plant: selectedPlant || 'ALL',
       createdBy: createdBy || 'HR Admin',
       createdAt: createdAt.toISOString(),
       expiresAt: expiresAt.toISOString(),
@@ -321,9 +350,55 @@ export const TemporaryAttendanceLinksModal: React.FC<TemporaryAttendanceLinksMod
               </div>
             )}
 
+            {/* Location / Plant Face Match Selector */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-[11px] font-semibold text-[#17191c]">
+                  Match Employees From Location *
+                </label>
+                {employees.length > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                      enrolledMatchCount > 0
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 text-rose-700 border-rose-200'
+                    }`}
+                  >
+                    {enrolledMatchCount} Enrolled Face{enrolledMatchCount === 1 ? '' : 's'}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PLANT_SCOPE_OPTIONS.map((loc) => {
+                  const active = selectedPlant.toLowerCase() === loc.value.toLowerCase();
+                  return (
+                    <button
+                      key={loc.value}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPlant(loc.value);
+                        setErrorMsg(null);
+                      }}
+                      className={`h-8 px-3 rounded-full text-xs font-semibold transition cursor-pointer border ${
+                        active
+                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748] shadow-2xs'
+                          : 'bg-white text-[#777b86] border-[#dcdfe4] hover:text-[#17191c]'
+                      }`}
+                    >
+                      {loc.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="text-[11px] text-[#777b86]">
-                Plant Scope: <strong className="text-[#17191c]">{activePlant || 'ALL'}</strong>
+                Selected Location:{' '}
+                <strong className="text-[#17191c]">
+                  {PLANT_SCOPE_OPTIONS.find((o) => o.value.toLowerCase() === selectedPlant.toLowerCase())?.label ||
+                    selectedPlant}
+                </strong>
               </span>
               <button
                 type="submit"

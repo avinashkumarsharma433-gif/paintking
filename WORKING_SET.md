@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-15: Location Selector in Temp Camera Link + Fix Unregistered Face Matching Across `pk_employees` & `pk_portal_state` (`TemporaryAttendanceLinksModal.tsx`, `MobileCameraAttendancePage.tsx`, `HRAttendanceTerminal.tsx`, `attendance-link/index.ts`, `supabase_schema.sql`)
+  - Files touched:
+    - `src/portal/modules/hr/TemporaryAttendanceLinksModal.tsx`, `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`PLANT_SCOPE_OPTIONS`, `plantScopeMatches`, `enrolledMatchCount`, search `Match Employees From Location`): Added explicit Location/Plant selector (`All Plants`, `Mumbai HQ`, `Haridwar Unit`, `Vasai Unit`, `Vapi Unit`) with live enrolled face count preview inside the link generator modal.
+    - `supabase/functions/attendance-link/index.ts`, `supabase_schema.sql` (`plantMatches`, `parseDescriptors`, search `parseDescriptors`): Fixed missing faces / Unregistered bug by dropping strict `.eq('is_active', true)` SQL exclusion, parsing JSON/string descriptors safely, normalizing plant matching (`Mumbai` vs `Mumbai Unit`), and merging fallback `pk_portal_state` (`pk_hr_employees`) faces alongside `pk_employees`.
+    - `src/portal/modules/hr/MobileCameraAttendancePage.tsx`: Added live Location + loaded face count badge (`X Faces`) and `0 enrolled faces` diagnostic alert in the camera header.
+  - Status: Verified with `npm run lint`, `npm run build`, and re-deployed live `attendance-link` Edge Function.
+
 - 2026-12-15: Expiring Camera-Only Late-Work Attendance Links (`MobileCameraAttendancePage.tsx`, `TemporaryAttendanceLinksModal.tsx`, `HRAttendanceTerminal.tsx`, `HRSuiteView.tsx`, `hrSupabaseService.ts`, `hrAttendanceTypes.ts`, `App.tsx`, `supabase/functions/attendance-link/index.ts`, `supabase_schema.sql`)
   - Files touched:
     - `src/portal/types/hrAttendanceTypes.ts`, `src/portal/services/hrSupabaseService.ts` (`TemporaryAttendanceLink`, `fetchTemporaryAttendanceSession`, `submitTemporaryAttendancePunch`, search `pk_hr_attendance_links`): Added temporary camera link type, persisted link list via `pk_hr_settings`, and Edge Function + Postgres RPC service calls with server-time expiry/revocation validation.

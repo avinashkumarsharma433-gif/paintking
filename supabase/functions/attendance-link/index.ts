@@ -143,12 +143,36 @@ Deno.serve(async (req: Request) => {
     const { today, yesterday, timeStr } = getIstParts(serverNow);
 
     if (body.action === 'session' || !body.action) {
-      const [{ data: empRows }, { data: attRows }, { data: cfgRow }] = await Promise.all([
+      const plantMatches = (empPlant: unknown, linkPlant: unknown): boolean => {
+        const lp = String(linkPlant || '').trim().toLowerCase();
+        if (!lp || lp === 'all') return true;
+        const ep = String(empPlant || '').trim().toLowerCase();
+        if (!ep || ep === 'all') return true;
+        return ep === lp || ep.includes(lp) || lp.includes(ep);
+      };
+
+      const parseDescriptors = (raw: unknown): number[][] => {
+        let arr: unknown = raw;
+        if (typeof raw === 'string') {
+          try {
+            arr = JSON.parse(raw);
+          } catch {
+            return [];
+          }
+        }
+        if (!Array.isArray(arr)) return [];
+        return arr.filter((v): v is number[] => Array.isArray(v) && v.length > 0);
+      };
+
+      const [{ data: empRows }, { data: stateEmpRow }, { data: attRows }, { data: cfgRow }] = await Promise.all([
         adminClient
           .from('pk_employees')
-          .select('id, name, designation, department, shift, plant, location_id, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, is_active')
-          .eq('is_active', true)
-          .eq('face_enrolled', true),
+          .select('id, name, designation, department, shift, plant, location_id, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, is_active'),
+        adminClient
+          .from('pk_portal_state')
+          .select('data')
+          .eq('key', 'pk_hr_employees')
+          .maybeSingle(),
         adminClient
           .from('pk_attendance_logs')
           .select('id, employee_id, employee_name, department, date, in_time, out_time, total_work_minutes, status, shift_name, plant, in_location, out_location, in_evidence, out_evidence')
@@ -160,26 +184,60 @@ Deno.serve(async (req: Request) => {
           .maybeSingle(),
       ]);
 
-      const employees = (Array.isArray(empRows) ? empRows : [])
-        .filter((r) => Array.isArray(r.face_descriptors) && r.face_descriptors.length > 0)
-        .filter((r) => {
-          if (!activeLink.plant || activeLink.plant === 'ALL') return true;
-          return String(r.plant || '').trim().toLowerCase() === activeLink.plant.trim().toLowerCase();
-        })
-        .map((r) => ({
-          id: String(r.id),
-          name: String(r.name || 'Staff'),
-          designation: String(r.designation || 'Staff'),
-          department: String(r.department || 'Operations'),
-          shift: String(r.shift || 'General (09:00 - 18:00)'),
-          plant: String(r.plant || 'Mumbai'),
-          locationId: r.location_id ? String(r.location_id) : undefined,
+      const empById = new Map<string, Record<string, unknown>>();
+
+      for (const r of Array.isArray(empRows) ? empRows : []) {
+        const id = String(r?.id || '').trim();
+        if (!id) continue;
+        if (r?.is_active === false || String(r?.status || '').toUpperCase() === 'INACTIVE') continue;
+        const vecs = parseDescriptors(r?.face_descriptors);
+        if (vecs.length === 0) continue;
+        if (!plantMatches(r?.plant, activeLink.plant)) continue;
+        const firstLen = vecs[0]?.length || 128;
+        empById.set(id, {
+          id,
+          name: String(r?.name || 'Staff'),
+          designation: String(r?.designation || 'Staff'),
+          department: String(r?.department || 'Operations'),
+          shift: String(r?.shift || 'General (09:00 - 18:00)'),
+          plant: String(r?.plant || 'Mumbai'),
+          locationId: r?.location_id ? String(r.location_id) : undefined,
           faceEnrolled: true,
-          faceDescriptors: r.face_descriptors as number[][],
-          embeddingDimensions: r.embedding_dimensions === 512 ? 512 : 128,
-          wearsGlasses: Boolean(r.wears_glasses),
-          status: String(r.status || 'ACTIVE'),
-        }));
+          faceDescriptors: vecs,
+          embeddingDimensions: r?.embedding_dimensions === 512 || firstLen === 512 ? 512 : 128,
+          wearsGlasses: Boolean(r?.wears_glasses),
+          status: String(r?.status || 'ACTIVE'),
+        });
+      }
+
+      // Merge fallback employees stored in pk_portal_state (pk_hr_employees) when not present in pk_employees
+      if (stateEmpRow && Array.isArray(stateEmpRow.data)) {
+        for (const emp of stateEmpRow.data as Array<Record<string, unknown>>) {
+          const id = String(emp?.id || '').trim();
+          if (!id || empById.has(id)) continue;
+          if (emp?.isActive === false || String(emp?.status || '').toUpperCase() === 'INACTIVE') continue;
+          const vecs = parseDescriptors(emp?.faceDescriptors);
+          if (vecs.length === 0) continue;
+          if (!plantMatches(emp?.plant, activeLink.plant)) continue;
+          const firstLen = vecs[0]?.length || 128;
+          empById.set(id, {
+            id,
+            name: String(emp?.name || 'Staff'),
+            designation: String(emp?.designation || emp?.role || 'Staff'),
+            department: String(emp?.department || 'Operations'),
+            shift: String(emp?.shift || 'General (09:00 - 18:00)'),
+            plant: String(emp?.plant || 'Mumbai'),
+            locationId: emp?.locationId ? String(emp.locationId) : undefined,
+            faceEnrolled: true,
+            faceDescriptors: vecs,
+            embeddingDimensions: emp?.embeddingDimensions === 512 || firstLen === 512 ? 512 : 128,
+            wearsGlasses: Boolean(emp?.wearsGlasses),
+            status: String(emp?.status || 'ACTIVE'),
+          });
+        }
+      }
+
+      const employees = Array.from(empById.values());
 
       const attendanceRecords = (Array.isArray(attRows) ? attRows : []).map((r) => ({
         id: String(r.id),
