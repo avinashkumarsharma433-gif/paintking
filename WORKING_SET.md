@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-15: Fix Temp Link Punch Saving (`punch_date` Schema Match in `pk_attendance_logs`) & Error Backoff (`attendance-link/index.ts`, `supabase_schema.sql`, `MobileCameraAttendancePage.tsx`)
+  - Files touched:
+    - `supabase/functions/attendance-link/index.ts`, `supabase_schema.sql` (`punch_date`, search `insertPayload`): Fixed broken `date` / `updated_at` columns when reading/writing `pk_attendance_logs` to match exact table schema (`punch_date`, `type`, `confidence`, `snapshot_url`), added fallback employee lookup in `pk_portal_state` (`pk_hr_employees`) during punch recording.
+    - `src/portal/modules/hr/MobileCameraAttendancePage.tsx`: Added 2.5s Cloudinary upload timeout guard and applied short 6s backoff on punch failure instead of 15m lockout.
+  - Status: Verified with `npm run lint` (`0` errors), `npm run build`, and live `attendance-link` Edge Function re-deploy (`iklgqagswphcuwhqgvwd`).
+
 - 2026-12-15: Location Selector in Temp Camera Link + Fix Unregistered Face Matching Across `pk_employees` & `pk_portal_state` (`TemporaryAttendanceLinksModal.tsx`, `MobileCameraAttendancePage.tsx`, `HRAttendanceTerminal.tsx`, `attendance-link/index.ts`, `supabase_schema.sql`)
   - Files touched:
     - `src/portal/modules/hr/TemporaryAttendanceLinksModal.tsx`, `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`PLANT_SCOPE_OPTIONS`, `plantScopeMatches`, `enrolledMatchCount`, search `Match Employees From Location`): Added explicit Location/Plant selector (`All Plants`, `Mumbai HQ`, `Haridwar Unit`, `Vasai Unit`, `Vapi Unit`) with live enrolled face count preview inside the link generator modal.

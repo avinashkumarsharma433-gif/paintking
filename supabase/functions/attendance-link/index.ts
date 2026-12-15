@@ -175,8 +175,8 @@ Deno.serve(async (req: Request) => {
           .maybeSingle(),
         adminClient
           .from('pk_attendance_logs')
-          .select('id, employee_id, employee_name, department, date, in_time, out_time, total_work_minutes, status, shift_name, plant, in_location, out_location, in_evidence, out_evidence')
-          .in('date', [today, yesterday]),
+          .select('id, employee_id, employee_name, department, punch_date, in_time, out_time, total_work_minutes, status, shift_name, plant, in_location, out_location, in_evidence, out_evidence')
+          .in('punch_date', [today, yesterday]),
         adminClient
           .from('pk_hr_settings')
           .select('data')
@@ -244,7 +244,7 @@ Deno.serve(async (req: Request) => {
         employeeId: String(r.employee_id),
         employeeName: String(r.employee_name || 'Staff'),
         department: String(r.department || 'Operations'),
-        date: String(r.date),
+        date: String(r.punch_date || '').slice(0, 10),
         inTime: r.in_time ? String(r.in_time) : undefined,
         outTime: r.out_time ? String(r.out_time) : undefined,
         totalWorkMinutes: typeof r.total_work_minutes === 'number' ? r.total_work_minutes : undefined,
@@ -275,30 +275,68 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ valid: true, status: 'ERROR', error: 'Employee ID missing.' }, 400);
       }
 
-      const { data: empRow, error: empErr } = await adminClient
+      const { data: tableEmp } = await adminClient
         .from('pk_employees')
-        .select('id, name, department, shift, plant, is_active')
+        .select('id, name, department, shift, plant, is_active, status')
         .eq('id', empId)
         .maybeSingle();
 
-      if (empErr || !empRow || empRow.is_active === false) {
+      let empRow: { id: string; name: string; department: string; shift: string; plant: string; isActive: boolean } | null = null;
+      if (tableEmp && tableEmp.is_active !== false && String(tableEmp.status || '').toUpperCase() !== 'INACTIVE') {
+        empRow = {
+          id: String(tableEmp.id),
+          name: String(tableEmp.name || 'Staff'),
+          department: String(tableEmp.department || 'Operations'),
+          shift: String(tableEmp.shift || 'General (09:00 - 18:00)'),
+          plant: String(tableEmp.plant || 'Mumbai'),
+          isActive: true,
+        };
+      } else {
+        const { data: stateEmpRow } = await adminClient
+          .from('pk_portal_state')
+          .select('data')
+          .eq('key', 'pk_hr_employees')
+          .maybeSingle();
+        if (stateEmpRow && Array.isArray(stateEmpRow.data)) {
+          const found = (stateEmpRow.data as Array<Record<string, unknown>>).find(
+            (e) => String(e?.id || '').trim() === empId && e?.isActive !== false && String(e?.status || '').toUpperCase() !== 'INACTIVE'
+          );
+          if (found) {
+            empRow = {
+              id: empId,
+              name: String(found.name || 'Staff'),
+              department: String(found.department || 'Operations'),
+              shift: String(found.shift || 'General (09:00 - 18:00)'),
+              plant: String(found.plant || 'Mumbai'),
+              isActive: true,
+            };
+          }
+        }
+      }
+
+      if (!empRow) {
         return jsonResponse({ valid: true, status: 'ERROR', error: 'Employee profile not active.' }, 404);
       }
 
-      const { data: recentLogs } = await adminClient
+      const { data: recentLogs, error: logReadErr } = await adminClient
         .from('pk_attendance_logs')
         .select('*')
         .eq('employee_id', empId)
-        .in('date', [today, yesterday]);
+        .in('punch_date', [today, yesterday]);
+
+      if (logReadErr) {
+        return jsonResponse({ valid: true, status: 'ERROR', error: logReadErr.message }, 500);
+      }
 
       const rows = Array.isArray(recentLogs) ? recentLogs : [];
-      const existingToday = rows.find((r) => String(r.date) === today);
+      const existingToday = rows.find((r) => String(r.punch_date || '').slice(0, 10) === today);
 
       const openNightPrev =
         punchType === 'OUT' && !existingToday
           ? rows.find((r) => {
-              if (String(r.date) !== yesterday || !r.in_time || r.out_time) return false;
-              const [y, m, d] = String(r.date).split('-').map(Number);
+              const rowDate = String(r.punch_date || '').slice(0, 10);
+              if (rowDate !== yesterday || !r.in_time || r.out_time) return false;
+              const [y, m, d] = rowDate.split('-').map(Number);
               const [ih, im, is] = String(r.in_time).split(':').map(Number);
               const inUtcApprox = Date.UTC(y, (m || 1) - 1, d || 1, ih || 0, im || 0, is || 0) - IST_OFFSET_MS;
               return (serverNow - inUtcApprox) / 3600000 <= 20;
@@ -307,8 +345,12 @@ Deno.serve(async (req: Request) => {
 
       const targetRow = existingToday || openNightPrev;
       let savedRecord: Record<string, unknown>;
+      const evObj = body.evidence as Record<string, unknown> | undefined;
+      const snapshotUrl = typeof evObj?.snapshotDataUrl === 'string' ? evObj.snapshotDataUrl : null;
+      const similarityNum = typeof evObj?.similarity === 'number' ? Number((evObj.similarity * 100).toFixed(2)) : null;
 
       if (punchType === 'OUT' && targetRow && targetRow.in_time) {
+        const targetDate = String(targetRow.punch_date || today).slice(0, 10);
         const [inH, inM] = String(targetRow.in_time || '09:00').split(':').map(Number);
         const [outH, outM] = timeStr.split(':').map(Number);
         let diffMins = outH * 60 + outM - (inH * 60 + inM);
@@ -324,12 +366,13 @@ Deno.serve(async (req: Request) => {
         const { error: updErr } = await adminClient
           .from('pk_attendance_logs')
           .update({
+            type: 'OUT',
             out_time: timeStr,
             out_location: body.locationStamp || null,
             out_evidence: body.evidence || null,
             total_work_minutes: totalMinutes,
             status: nextStatus,
-            updated_at: new Date(serverNow).toISOString(),
+            snapshot_url: snapshotUrl || targetRow.snapshot_url || null,
           })
           .eq('id', String(targetRow.id));
 
@@ -342,7 +385,7 @@ Deno.serve(async (req: Request) => {
           employeeId: empId,
           employeeName: String(targetRow.employee_name || empRow.name),
           department: String(targetRow.department || empRow.department || 'Operations'),
-          date: String(targetRow.date),
+          date: targetDate,
           inTime: String(targetRow.in_time),
           outTime: timeStr,
           totalWorkMinutes: totalMinutes,
@@ -363,16 +406,19 @@ Deno.serve(async (req: Request) => {
         const insertPayload = {
           id: recId,
           employee_id: empId,
-          employee_name: String(empRow.name || 'Staff'),
-          department: String(empRow.department || 'Operations'),
-          date: today,
+          employee_name: empRow.name,
+          department: empRow.department,
+          punch_date: today,
+          type: 'IN',
           in_time: timeStr,
           status: nextStatus,
-          shift_name: String(empRow.shift || 'General (09:00 - 18:00)'),
+          shift_name: empRow.shift,
+          total_work_minutes: 0,
           plant: resolvedPlant,
           in_location: body.locationStamp || null,
           in_evidence: body.evidence || null,
-          updated_at: new Date(serverNow).toISOString(),
+          confidence: similarityNum,
+          snapshot_url: snapshotUrl,
         };
 
         const { error: insErr } = await adminClient

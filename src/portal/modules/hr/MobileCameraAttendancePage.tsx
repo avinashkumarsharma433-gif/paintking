@@ -482,7 +482,6 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
             continue;
           }
 
-          lastPunchCooldownRef.current.set(emp.id, nowMs);
           matchHistoryRef.current.delete(emp.id);
           resetPassiveMicroLiveness(emp.id);
 
@@ -506,7 +505,7 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
               sctx.drawImage(canvas, sx, sy, sq, sq, 0, 0, size, size);
               const rawDataUrl = snapCanvas.toDataURL('image/jpeg', 0.78);
               try {
-                snapshotUrl = await uploadDataUrlToCloudinary(rawDataUrl, {
+                const uploadPromise = uploadDataUrlToCloudinary(rawDataUrl, {
                   plant: emp.plant || 'Mumbai',
                   category: 'hr_attendance',
                   referenceNo: emp.id,
@@ -517,6 +516,10 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
                   quality: 0.82,
                   tags: ['temp_camera_link', emp.id],
                 });
+                const timeoutPromise = new Promise<string>((resolve) =>
+                  window.setTimeout(() => resolve(rawDataUrl), 2500)
+                );
+                snapshotUrl = await Promise.race([uploadPromise, timeoutPromise]);
               } catch {
                 snapshotUrl = rawDataUrl;
               }
@@ -560,6 +563,7 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
           }
 
           if (punchRes.status === 'RECORDED' && punchRes.record) {
+            lastPunchCooldownRef.current.set(emp.id, nowMs);
             const savedRec = punchRes.record;
             setAttendanceRecords((prev) => {
               const exists = prev.some((r) => r.id === savedRec.id);
@@ -587,11 +591,14 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
             window.setTimeout(() => {
               setRecentPunch((prev) => (prev?.employeeName === emp.name ? null : prev));
             }, 4500);
-          } else if (punchRes.error) {
-            setCooldownNotice({ name: emp.name, reason: punchRes.error });
-            window.setTimeout(() => {
-              setCooldownNotice((prev) => (prev?.name === emp.name ? null : prev));
-            }, 4000);
+          } else {
+            lastPunchCooldownRef.current.set(emp.id, nowMs - cooldownMs + 6000);
+            if (punchRes.error) {
+              setCooldownNotice({ name: emp.name, reason: punchRes.error });
+              window.setTimeout(() => {
+                setCooldownNotice((prev) => (prev?.name === emp.name ? null : prev));
+              }, 4000);
+            }
           }
         }
       } catch {
