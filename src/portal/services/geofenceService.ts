@@ -16,8 +16,8 @@ export const PAINTKING_LOCATIONS: GeofenceTarget[] = [
     id: 'mumbai-hq',
     name: 'Mumbai Head Office & R&D Lab',
     address: 'Plot 42, Charkop Industrial Estate, Kandivali West, Mumbai 400067',
-    lat: 19.2094833,
-    lng: 72.8256194,
+    lat: 19.208702,
+    lng: 72.824278,
     radiusMeters: 20,
   },
   {

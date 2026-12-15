@@ -1508,7 +1508,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1.5 text-xs text-[#777b86]">
                   <MapPin size={13} className="text-[#c09748]" />
-                  <span>Geofence 300m Active</span>
+                  <span>Geofence {activeLocation.radiusMeters}m Active</span>
                 </span>
                 <span className="text-xs px-3 py-1 rounded-full bg-[#fafafb] border border-[#ececec] text-[#17191c] font-semibold">
                   {todayPunches.length} recorded
@@ -1570,7 +1570,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
             <div className="mt-4 pt-3 border-t border-[#f2f2f3] flex items-center justify-between text-[11px] text-[#777b86]">
               <span className="flex items-center gap-1">
                 <MapPin size={12} className="text-[#c09748]" />
-                <span>Geofence 300m Active</span>
+                <span>Geofence {activeLocation.radiusMeters}m Active</span>
               </span>
               <span className="text-[#17191c] font-medium">Auto-Cooldown {Math.max(MIN_PUNCH_WAIT_MINUTES, config.cooldownMinutes)}m</span>
             </div>

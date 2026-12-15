@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-15: Exact Head Office Pin Drop (`19.208702, 72.824278`) for Face Attendance & Enrollment Geofence (`geofenceService.ts`, `HRAttendanceTerminal.tsx`)
+  - Files touched:
+    - `src/portal/services/geofenceService.ts` (`PAINTKING_LOCATIONS` -> `mumbai-hq`, search `19.208702`): Updated Mumbai Head Office pin drop coordinates to `lat: 19.208702, lng: 72.824278` (radius `20m`).
+    - `src/portal/modules/hr/HRAttendanceTerminal.tsx` (search `activeLocation.radiusMeters`): Updated the two stale `Geofence 300m Active` badges to display `{activeLocation.radiusMeters}m` (`20m`).
+  - Status: Verified with `npm run lint` (`0` errors) and Haversine distance check.
+
 - 2026-12-15: Interactive Month & Year Selector + Decade Jump Strip in ERP Date Pickers (`PaintkingDatePicker.tsx`, `PaintkingDateTimePicker.tsx`)
   - Files touched:
     - `src/portal/components/PaintkingDatePicker.tsx` (`CalendarMonthYearTriggers`, `CalendarMonthYearGrid`, `CalendarViewMode`, search `CalendarMonthYearTriggers`): Added clickable Month (`Jan`–`Dec`) and Year (`1950` to `currentYear + 10` with quick decade jump pills `2020s`–`1970s` and 4-column scrollable grid) selectors so historical dates like 2004 joining dates take 2 clicks instead of clicking month arrows.
