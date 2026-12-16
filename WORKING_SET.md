@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-16: Fix Vanishing Newly-Enrolled HR Employees (`pk_employees` Schema Migration + `hrSupabaseService.ts`, `HRSuiteView.tsx`)
+  - DB + Data fixes: Applied missing 17 payroll/bank columns (`pay_type`..`upi_id`) from `supabase_schema.sql` (`lines 280–296`) to live remote `public.pk_employees` (`iklgqagswphcuwhqgvwd`, now 41 columns), reloaded PostgREST schema, and restored `PK-EMP-0134` (`Aditya`) from `pk_portal_state` into `pk_employees`.
+  - Files touched:
+    - `src/portal/services/hrSupabaseService.ts` (`mapEmployeeToLegacyRow`, `saveHrEmployeeToSupabase`, `loadHrEmployeesFromSupabase`, search `mapEmployeeToLegacyRow`): Added legacy-column `upsert` fallback on `pk_employees` when extended schema columns are missing, accurate `schemaMissing` flag, and reconciliation of cloud-state pending records so `pk_employees` reload never wipes newly added employees.
+    - `src/portal/views/HRSuiteView.tsx` (`employeesRef`, `persistEmployeeChange`, `saveSyncError`, search `persistEmployeeChange`): Eliminated stale closure overwrites during async avatar upload/enrollment via `employeesRef` and added visible Supabase save error banner.
+  - Status: Live DB schema + `PK-EMP-0134` verified; running `npm run lint` and `npm run build`.
+
 - 2026-12-16: Floor Custody EOD Gate + Opened Job Card Redesign (`portalTypes.ts`, `PortalStoreContext.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`, `ListFilterBar.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`evaluateAssignmentFloorCustodyGate`, `isMrnAcceptedByProduction`, search `evaluateAssignmentFloorCustodyGate`): Enforces strict gate blocking EOD updates until linked Store MRN is dispatched (`Dispatched by Store` / `Partially Issued`) AND accepted on floor by Production (`Received by Production` or accepted discrepancy).

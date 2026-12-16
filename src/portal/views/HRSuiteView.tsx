@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ScanFace,
   Users,
@@ -113,6 +113,7 @@ export const HRSuiteView: React.FC = () => {
   const [syncMode, setSyncMode] = useState<HrSyncMode>('LOCAL');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [needsSqlHint, setNeedsSqlHint] = useState<boolean>(false);
+  const [saveSyncError, setSaveSyncError] = useState<string | null>(null);
   const [portalStaff, setPortalStaff] = useState<HrStaffProfileSummary[]>([]);
 
   const [plantHolidays, setPlantHolidays] = useState<PlantHoliday[]>(() => {
@@ -152,6 +153,8 @@ export const HRSuiteView: React.FC = () => {
     }
     return [];
   });
+  const employeesRef = useRef<Employee[]>(employees);
+  employeesRef.current = employees;
 
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>(() => {
     try {
@@ -184,6 +187,7 @@ export const HRSuiteView: React.FC = () => {
         loadTemporaryAttendanceLinksFromSupabase(),
         canManageHrAdmin ? fetchPortalStaffRosterForHr(activePlant) : Promise.resolve([]),
       ]);
+      employeesRef.current = empRes.employees;
       setEmployees(empRes.employees);
       setAttendanceRecords(attRes.records);
       setPlantHolidays(holidays);
@@ -208,8 +212,10 @@ export const HRSuiteView: React.FC = () => {
     const unsubscribe = subscribeHrRealtime({
       onEmployeeChange: () => {
         void loadHrEmployeesFromSupabase().then(res => {
+          employeesRef.current = res.employees;
           setEmployees(res.employees);
           setSyncMode(res.mode);
+          setNeedsSqlHint(res.needsSqlMigration);
         });
       },
       onAttendanceChange: () => {
@@ -288,9 +294,21 @@ export const HRSuiteView: React.FC = () => {
     [attendanceRecords, scopedEmployeeIds, activePlant]
   );
 
+  const persistEmployeeChange = async (empToSave: Employee, nextList: Employee[]) => {
+    employeesRef.current = nextList;
+    setEmployees(nextList);
+    setSaveSyncError(null);
+    const res = await saveHrEmployeeToSupabase(empToSave, nextList);
+    setSyncMode(res.mode);
+    if (res.error) {
+      setSaveSyncError(`Could not save "${empToSave.name}" to Supabase: ${res.error}`);
+    }
+  };
+
   const handleAddEmployee = (empData: Omit<Employee, 'id' | 'faceEnrolled' | 'faceDescriptors' | 'status'>) => {
+    const currentList = employeesRef.current;
     let maxNum = 100;
-    for (const e of employees) {
+    for (const e of currentList) {
       const match = (e.id || '').match(/PK-EMP-(\d+)/i);
       if (match) {
         const num = parseInt(match[1], 10);
@@ -306,21 +324,20 @@ export const HRSuiteView: React.FC = () => {
       faceEnrolled: false,
       status: 'ACTIVE',
     };
-    const nextList = [newEmp, ...employees];
-    setEmployees(nextList);
-    void saveHrEmployeeToSupabase(newEmp, nextList).then(res => setSyncMode(res.mode));
+    const nextList = [newEmp, ...currentList];
+    void persistEmployeeChange(newEmp, nextList);
   };
 
   const handleUpdateEmployee = (updatedEmp: Employee) => {
-    const nextList = employees.map(e => (e.id === updatedEmp.id ? updatedEmp : e));
-    setEmployees(nextList);
-    void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
+    const nextList = employeesRef.current.map(e => (e.id === updatedEmp.id ? updatedEmp : e));
+    void persistEmployeeChange(updatedEmp, nextList);
   };
 
   const handleDeleteEmployee = async (empId: string) => {
     await biometricVault.deleteBiometrics(empId);
-    const remainingEmps = employees.filter(e => e.id !== empId);
+    const remainingEmps = employeesRef.current.filter(e => e.id !== empId);
     const remainingAtt = attendanceRecords.filter(r => r.employeeId !== empId);
+    employeesRef.current = remainingEmps;
     setEmployees(remainingEmps);
     setAttendanceRecords(remainingAtt);
     const res = await deleteHrEmployeeFromSupabase(empId, remainingEmps, remainingAtt);
@@ -328,7 +345,7 @@ export const HRSuiteView: React.FC = () => {
   };
 
   const handleSaveFaceDescriptors = async (empId: string, descriptors: number[][], avatarUrl?: string) => {
-    const targetEmp = employees.find(e => e.id === empId);
+    const initialEmp = employeesRef.current.find(e => e.id === empId);
     let resolvedAvatarUrl = avatarUrl;
     if (avatarUrl && avatarUrl.startsWith('data:image')) {
       try {
@@ -343,11 +360,13 @@ export const HRSuiteView: React.FC = () => {
     recordBiometricAudit(
       'ENROLL',
       empId,
-      targetEmp?.name || 'Staff',
+      initialEmp?.name || 'Staff',
       currentUser.name || 'HR Admin',
       `Enrolled biometric templates. Examples: ${descriptors.length}`
     );
 
+    const latestList = employeesRef.current;
+    const targetEmp = latestList.find(e => e.id === empId) || initialEmp;
     if (!targetEmp) return;
     const updatedEmp: Employee = {
       ...targetEmp,
@@ -356,14 +375,15 @@ export const HRSuiteView: React.FC = () => {
       embeddingDimensions: descriptors[0]?.length === 512 ? 512 : 128,
       avatarUrl: resolvedAvatarUrl || targetEmp.avatarUrl,
     };
-    const nextList = employees.map(e => (e.id === empId ? updatedEmp : e));
-    setEmployees(nextList);
-    void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
+    const nextList = latestList.some(e => e.id === empId)
+      ? latestList.map(e => (e.id === empId ? updatedEmp : e))
+      : [updatedEmp, ...latestList];
+    await persistEmployeeChange(updatedEmp, nextList);
   };
 
   const handleDeleteFaceBiometrics = async (empId: string) => {
     await biometricVault.deleteBiometrics(empId);
-    const targetEmp = employees.find(e => e.id === empId);
+    const targetEmp = employeesRef.current.find(e => e.id === empId);
     recordBiometricAudit(
       'DELETE',
       empId,
@@ -378,9 +398,8 @@ export const HRSuiteView: React.FC = () => {
       faceDescriptors: undefined,
       avatarUrl: undefined,
     };
-    const nextList = employees.map(e => (e.id === empId ? updatedEmp : e));
-    setEmployees(nextList);
-    void saveHrEmployeeToSupabase(updatedEmp, nextList).then(res => setSyncMode(res.mode));
+    const nextList = employeesRef.current.map(e => (e.id === empId ? updatedEmp : e));
+    await persistEmployeeChange(updatedEmp, nextList);
   };
 
   const persistPunchWithCloudinarySnapshot = async (
@@ -622,6 +641,19 @@ export const HRSuiteView: React.FC = () => {
       </div>
 
       {/* Single-Row Scrollable HR Navigation Tabs */}
+      {saveSyncError && (
+        <div className="px-4 py-2.5 rounded-[16px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 flex items-center justify-between gap-3">
+          <span>{saveSyncError}</span>
+          <button
+            type="button"
+            onClick={() => setSaveSyncError(null)}
+            className="px-2.5 py-0.5 rounded-full bg-white text-rose-800 border border-rose-200 text-[11px] font-semibold cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       <div className="overflow-x-auto pb-0.5">
         <div className="inline-flex sm:flex items-center gap-1.5 min-w-max border-b border-[#ececec] pb-2 w-full">
           {visibleTabs.map(tab => {

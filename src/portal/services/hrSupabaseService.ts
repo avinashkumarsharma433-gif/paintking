@@ -140,7 +140,7 @@ function mapRowToEmployee(row: Record<string, unknown>): Employee {
   };
 }
 
-function mapEmployeeToRow(emp: Employee): Record<string, unknown> {
+function mapEmployeeToLegacyRow(emp: Employee): Record<string, unknown> {
   return {
     id: emp.id,
     name: emp.name,
@@ -162,8 +162,16 @@ function mapEmployeeToRow(emp: Employee): Record<string, unknown> {
     daily_rate: emp.dailyRate ?? 750,
     monthly_salary: emp.monthlySalary ?? null,
     is_ot_eligible: emp.isOtEligible !== false,
-    ot_multiplier: emp.otMultiplier ?? 1.0,
     ot_hourly_rate: emp.otHourlyRate ?? null,
+    portal_user_id: emp.portalUserId || null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function mapEmployeeToRow(emp: Employee): Record<string, unknown> {
+  return {
+    ...mapEmployeeToLegacyRow(emp),
+    ot_multiplier: emp.otMultiplier ?? 1.0,
     pay_type: emp.payType || 'DAILY',
     paid_holidays: Boolean(emp.paidHolidays),
     paid_weekly_off: Boolean(emp.paidWeeklyOff),
@@ -180,8 +188,6 @@ function mapEmployeeToRow(emp: Employee): Record<string, unknown> {
     bank_ifsc: emp.bankIfsc || null,
     bank_name: emp.bankName || null,
     upi_id: emp.upiId || null,
-    portal_user_id: emp.portalUserId || null,
-    updated_at: new Date().toISOString(),
   };
 }
 
@@ -259,7 +265,9 @@ export async function loadHrEmployeesFromSupabase(): Promise<{
       .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_multiplier, ot_hourly_rate, pay_type, paid_holidays, paid_weekly_off, pf_enabled, pf_mode, pf_rate_pct, pf_wage_cap, pf_fixed_amount, uan_number, esic_enabled, esic_number, pt_amount, bank_account_no, bank_ifsc, bank_name, upi_id, portal_user_id, is_active')
       .order('created_at', { ascending: false });
 
+    let schemaMissing = false;
     if (error && isSchemaMissingError(error.message, error.code)) {
+      schemaMissing = true;
       const legacy = await supabase
         .from('pk_employees')
         .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active')
@@ -269,32 +277,48 @@ export async function loadHrEmployeesFromSupabase(): Promise<{
     }
 
     if (error) {
-      const schemaMissing = isSchemaMissingError(error.message, error.code);
+      const errSchemaMissing = schemaMissing || isSchemaMissingError(error.message, error.code);
       const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
       if (Array.isArray(cloudFallback)) {
         writeLocalJson(HR_EMP_LOCAL_KEY, cloudFallback);
-        return { employees: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: schemaMissing };
+        return { employees: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: errSchemaMissing };
       }
-      return { employees: localCache, mode: 'LOCAL', needsSqlMigration: schemaMissing };
+      return { employees: localCache, mode: 'LOCAL', needsSqlMigration: errSchemaMissing };
     }
 
     const rows = Array.isArray(data) ? data : [];
     if (rows.length > 0) {
-      const mapped = rows.map(r => mapRowToEmployee(r as Record<string, unknown>));
+      let mapped = rows.map(r => mapRowToEmployee(r as Record<string, unknown>));
+      if (schemaMissing) {
+        // Reconcile any employees queued only in cloud state when extended columns were missing
+        const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
+        if (Array.isArray(cloudFallback) && cloudFallback.length > 0) {
+          const existingIds = new Set(mapped.map(e => e.id));
+          const missingFromTable = cloudFallback.filter(e => e && e.id && e.name && !existingIds.has(e.id));
+          if (missingFromTable.length > 0) {
+            mapped = [...missingFromTable, ...mapped];
+            void supabase
+              .from('pk_employees')
+              .upsert(missingFromTable.map(mapEmployeeToLegacyRow), { onConflict: 'id' });
+          }
+        }
+      }
       writeLocalJson(HR_EMP_LOCAL_KEY, mapped);
-      return { employees: mapped, mode: 'RELATIONAL', needsSqlMigration: false };
+      return { employees: mapped, mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
     }
 
     // Migrate legacy cloud state / localStorage employees into relational pk_employees once
     const legacyCloud = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
     const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
     if (seedSource.length > 0) {
-      await supabase.from('pk_employees').upsert(seedSource.map(mapEmployeeToRow), { onConflict: 'id' });
+      await supabase
+        .from('pk_employees')
+        .upsert(seedSource.map(schemaMissing ? mapEmployeeToLegacyRow : mapEmployeeToRow), { onConflict: 'id' });
       writeLocalJson(HR_EMP_LOCAL_KEY, seedSource);
-      return { employees: seedSource, mode: 'RELATIONAL', needsSqlMigration: false };
+      return { employees: seedSource, mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
     }
 
-    return { employees: [], mode: 'RELATIONAL', needsSqlMigration: false };
+    return { employees: [], mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
   } catch {
     return { employees: localCache, mode: 'LOCAL', needsSqlMigration: false };
   }
@@ -306,16 +330,20 @@ export async function saveHrEmployeeToSupabase(
 ): Promise<{ mode: HrSyncMode; error?: string }> {
   writeLocalJson(HR_EMP_LOCAL_KEY, allEmployeesSnapshot);
   try {
-    const { error } = await supabase
+    let { error } = await supabase
       .from('pk_employees')
       .upsert(mapEmployeeToRow(emp), { onConflict: 'id' });
 
+    if (error && isSchemaMissingError(error.message, error.code)) {
+      const legacyRes = await supabase
+        .from('pk_employees')
+        .upsert(mapEmployeeToLegacyRow(emp), { onConflict: 'id' });
+      error = legacyRes.error;
+    }
+
     if (error) {
-      if (isSchemaMissingError(error.message, error.code)) {
-        const res = await persistRemoteState(HR_EMP_LOCAL_KEY, allEmployeesSnapshot, 'HR Suite');
-        return { mode: res.ok ? 'CLOUD_STATE' : 'LOCAL', error: error.message };
-      }
-      return { mode: 'LOCAL', error: error.message };
+      const res = await persistRemoteState(HR_EMP_LOCAL_KEY, allEmployeesSnapshot, 'HR Suite');
+      return { mode: res.ok ? 'CLOUD_STATE' : 'LOCAL', error: error.message };
     }
 
     // Keep state backup updated too so offline/state sync never diverges
