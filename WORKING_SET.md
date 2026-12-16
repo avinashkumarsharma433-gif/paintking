@@ -1,5 +1,14 @@
 # WORKING SET
 
+- 2026-12-16: Floor Custody EOD Gate + Opened Job Card Redesign (`portalTypes.ts`, `PortalStoreContext.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`, `ListFilterBar.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`evaluateAssignmentFloorCustodyGate`, `isMrnAcceptedByProduction`, search `evaluateAssignmentFloorCustodyGate`): Enforces strict gate blocking EOD updates until linked Store MRN is dispatched (`Dispatched by Store` / `Partially Issued`) AND accepted on floor by Production (`Received by Production` or accepted discrepancy).
+    - `src/portal/context/PortalStoreContext.tsx` (`recordAssignmentStageOutput`, search `evaluateAssignmentFloorCustodyGate`): Rejects EOD progress mutations and QA notifications when `evaluateAssignmentFloorCustodyGate` fails.
+    - `src/portal/views/JobCardsView.tsx` (lines `1692`, `1726`, `1825`, search `ISSUE DATE`): Changed Priority Queue table/mobile date column from `TARGET DATE` to `ISSUE DATE` (`masterCard?.issueDate || prio.assignedAt`).
+    - `src/portal/components/ListFilterBar.tsx` (`allPartyLabel`, `categoryAsDropdown`, search `categoryAsDropdown`): Fixed hardcoded `'All Customers'` fallback to dynamic `All ${partyLabel}(s)` (`All Painters`) and added `categoryAsDropdown` + `searchable` on `InlineSearchSelect` for large part lists.
+    - `src/portal/components/JobCardModal.tsx` (`handleSaveOutputBatch`, `floorCustodyGate`, Tab 2 workspace, search `isEodLocked`): Streamlined opened Job Card across Tab 1 & Tab 2 (zero header/footer duplication, compact `Order Summary`, 4-cell metadata, `Active`/`Expired` + `ListFilterBar` search/filters on both tabs), Card A clean header + 4-column structured metadata + lock-protected `Log EOD Output` button/form + `Store Requisition` dispatch/accept status, Card B unified 4-column `Materials & Chemicals` table + mobile cards (`Accepted on Floor` vs `Dispatched (Accept Pending)` vs `Pending Store Transfer`), Card C `Activity Logs`, and `All Painters` 5-col table.
+  - Status: Verified with `npm run lint` (`0` errors), `git diff --check`, and `npm run build`.
+
 - 2026-12-15: Delete `PK-EMP-0102` + Add `SUPER_ADMIN` Delete Buttons in Employee Master (`HREmployeeDirectory.tsx`, `HRSuiteView.tsx`)
   - Files touched:
     - `src/portal/modules/hr/HREmployeeDirectory.tsx`, `src/portal/views/HRSuiteView.tsx` (`onDeleteEmployee`, `requestSuperAdminDelete`, search `Super Admin Permanent Delete Employee`): Added Super Admin red `<Trash2 />` delete pill buttons on Desktop 4-column rows, Mobile cards, and Employee Profile modal opening the standard global `<SuperAdminDeleteModal />` (type `DELETE` confirmation with biometric + attendance cascade cleanup), and removed `PK-EMP-0102` (`Avinash Sharma`) from Supabase DB.

@@ -80,7 +80,8 @@ import {
   getLocalIsoDate,
   isLegacyDemoJobCard,
   extractJobCardSeq,
-  getNextJobCardNo
+  getNextJobCardNo,
+  evaluateAssignmentFloorCustodyGate
 } from '../types/portalTypes';
 import {
   applyIssueToBatches,
@@ -287,7 +288,7 @@ interface PortalContextType {
     goodDelta: number,
     reworkDelta: number,
     scrapDelta: number
-  ) => void;
+  ) => { success: boolean; error?: string };
   getPainterConsumablesLedger: (painterIdOrName?: string) => {
     totalIssuedLitres: number;
     totalReturnedGoodLitres: number;
@@ -6980,29 +6981,46 @@ export const PortalProvider: React.FC<{
     goodDelta: number,
     reworkDelta: number,
     scrapDelta: number
-  ) => {
-    const matchedAsg = painterAssignments.find(a => a.id === assignmentId || a.assignmentId === assignmentId);
-    setPainterAssignments(prev => prev.map(a => {
-      if (a.id !== assignmentId && a.assignmentId !== assignmentId) return a;
+  ): { success: boolean; error?: string } => {
+    const matchedAsg =
+      latestAssignmentsRef.current.find(a => a.id === assignmentId || a.assignmentId === assignmentId) ||
+      painterAssignments.find(a => a.id === assignmentId || a.assignmentId === assignmentId);
 
-      // Count as Completed Good Output ONLY once all stages pass (Stage 3: Clear Topcoat)
-      const newActualCompleted = (a.actualCompletedQty || 0) + (stage === 'stage_3_topcoat' ? goodDelta : 0);
-      const newRework = (a.rejectReworkQty || 0) + reworkDelta;
-      const newScrap = (a.scrapQty || 0) + scrapDelta;
-      const eff = a.dailyTargetQty > 0 ? Math.min(100, Math.round((newActualCompleted / a.dailyTargetQty) * 100)) : 0;
-
+    const custodyGate = evaluateAssignmentFloorCustodyGate(matchedAsg, latestReqsRef.current);
+    if (!custodyGate.allowed) {
       return {
-        ...a,
-        actualCompletedQty: newActualCompleted,
-        rejectReworkQty: newRework,
-        scrapQty: newScrap,
-        stageOkQty: (a.stageOkQty || 0) + goodDelta,
-        stageReworkQty: (a.stageReworkQty || 0) + reworkDelta,
-        stageScrapQty: (a.stageScrapQty || 0) + scrapDelta,
-        efficiencyPercent: eff,
-        efficiency: eff
+        success: false,
+        error:
+          custodyGate.reason ||
+          'Material must be dispatched by Store and accepted by Production before updating EOD output.'
       };
-    }));
+    }
+
+    setPainterAssignments(prev => {
+      const next = prev.map(a => {
+        if (a.id !== assignmentId && a.assignmentId !== assignmentId) return a;
+
+        // Count as Completed Good Output ONLY once all stages pass (Stage 3: Clear Topcoat)
+        const newActualCompleted = (a.actualCompletedQty || 0) + (stage === 'stage_3_topcoat' ? goodDelta : 0);
+        const newRework = (a.rejectReworkQty || 0) + reworkDelta;
+        const newScrap = (a.scrapQty || 0) + scrapDelta;
+        const eff = a.dailyTargetQty > 0 ? Math.min(100, Math.round((newActualCompleted / a.dailyTargetQty) * 100)) : 0;
+
+        return {
+          ...a,
+          actualCompletedQty: newActualCompleted,
+          rejectReworkQty: newRework,
+          scrapQty: newScrap,
+          stageOkQty: (a.stageOkQty || 0) + goodDelta,
+          stageReworkQty: (a.stageReworkQty || 0) + reworkDelta,
+          stageScrapQty: (a.stageScrapQty || 0) + scrapDelta,
+          efficiencyPercent: eff,
+          efficiency: eff
+        };
+      });
+      latestAssignmentsRef.current = next;
+      return next;
+    });
     if (stage === 'stage_3_topcoat' || reworkDelta > 0 || scrapDelta > 0) {
       dispatchWorkflowPushNotification({
         eventType: 'PRODUCTION_STAGE_OUTPUT',
@@ -7030,6 +7048,7 @@ export const PortalProvider: React.FC<{
         tag: `stage-${assignmentId}`,
       });
     }
+    return { success: true };
   };
 
   const getPainterConsumablesLedger = (painterIdOrName?: string) => {

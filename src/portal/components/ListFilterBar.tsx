@@ -390,6 +390,7 @@ interface ListFilterModalProps {
   dateLabel?: string;
   categoryLabel?: string;
   categoryOptions?: FilterChipOption[];
+  categoryAsDropdown?: boolean;
   statusLabel?: string;
   statusOptions?: FilterChipOption[];
   getMatchCount?: (draft: ListFilterState) => number;
@@ -418,6 +419,7 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
   dateLabel = 'Date Range',
   categoryLabel = 'Type',
   categoryOptions = [],
+  categoryAsDropdown = false,
   statusLabel = 'Status',
   statusOptions = [],
   getMatchCount,
@@ -435,8 +437,15 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
   const draftActiveCount = countActiveFilters(draft);
   const previewCount = getMatchCount ? getMatchCount(draft) : undefined;
 
+  const allPartyLabel =
+    partyLabel === 'Customer / Vendor'
+      ? 'All Customers & Vendors'
+      : partyLabel.endsWith('s')
+        ? `All ${partyLabel}`
+        : `All ${partyLabel}s`;
+
   const selectOptions: InlineSelectOption[] = [
-    { value: 'ALL', label: `All ${partyLabel === 'Customer / Vendor' ? 'Customers & Vendors' : partyLabel === 'Vendor' ? 'Vendors' : 'Customers'}` },
+    { value: 'ALL', label: allPartyLabel },
     ...partyOptions.map(name => ({ value: name, label: name })),
   ];
 
@@ -642,7 +651,7 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
 
           {/* 3. Tab-Aware Category */}
           {categoryOptions.length > 0 &&
-            (categoryOptions.length <= 4 ? (
+            (!categoryAsDropdown && categoryOptions.length <= 4 ? (
               renderChipGroup(categoryLabel, categoryOptions, draft.category, val =>
                 setDraft(prev => ({ ...prev, category: val }))
               )
@@ -655,6 +664,9 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
                   options={[{ value: 'ALL', label: `All ${categoryLabel}` }, ...categoryOptions]}
                   value={draft.category}
                   onChange={val => setDraft(prev => ({ ...prev, category: val || 'ALL' }))}
+                  placeholder={`All ${categoryLabel}`}
+                  searchable
+                  searchPlaceholder={`Search ${categoryLabel.toLowerCase()}...`}
                 />
               </div>
             ))}

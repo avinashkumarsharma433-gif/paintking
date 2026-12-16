@@ -1689,7 +1689,7 @@ export const JobCardsView: React.FC = () => {
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                     <tr>
                       <th className="py-2.5 px-3 w-[22%]">ORDER / JC NO</th>
-                      <th className="py-2.5 px-2.5 w-[13%]">TARGET DATE</th>
+                      <th className="py-2.5 px-2.5 w-[13%]">ISSUE DATE</th>
                       <th className="py-2.5 px-3 w-[28%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[13%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[24%] text-right">ACTION</th>
@@ -1723,7 +1723,9 @@ export const JobCardsView: React.FC = () => {
                             </div>
                           </td>
                           <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
-                            {formatDateDDMMYYYY(prio.targetDate)}
+                            {formatDateDDMMYYYY(
+                              masterCard?.issueDate || (prio.assignedAt ? prio.assignedAt.split('T')[0].split(' ')[0] : '-')
+                            )}
                           </td>
                           <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={prio.customer}>
                             {prio.customer}
@@ -1810,7 +1812,7 @@ export const JobCardsView: React.FC = () => {
 
                   return (
                     <div key={prio.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
-                      {/* Row 1: JC/Order No + Priority Pill + Target Date */}
+                      {/* Row 1: JC/Order No + Priority Pill + Issue Date */}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <UnreadRecordDot show={isUnread} title="New priority order" />
@@ -1822,7 +1824,9 @@ export const JobCardsView: React.FC = () => {
                           </span>
                         </div>
                         <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                          {formatDateDDMMYYYY(prio.targetDate)}
+                          {formatDateDDMMYYYY(
+                            masterCard?.issueDate || (prio.assignedAt ? prio.assignedAt.split('T')[0].split(' ')[0] : '-')
+                          )}
                         </span>
                       </div>
 

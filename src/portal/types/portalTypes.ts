@@ -2228,3 +2228,117 @@ export interface LearnedPartyDirectoryEntry {
   materials: LearnedPartyMaterial[];
   lastInwardDate?: string;
 }
+
+// ============================================================================
+// FLOOR CUSTODY GATE: EOD LOCKED UNTIL STORE DISPATCH + PRODUCTION ACCEPTANCE
+// ============================================================================
+
+export type FloorCustodyStageLabel =
+  | 'Accepted'
+  | 'Pending Store Dispatch'
+  | 'Pending Production Acceptance'
+  | 'Discrepancy Flagged';
+
+export interface FloorCustodyGateResult {
+  allowed: boolean;
+  stageLabel: FloorCustodyStageLabel;
+  reason?: string;
+  blockingMrn?: MaterialRequisitionNote;
+}
+
+/**
+ * Returns true when an MRN has been dispatched by Store and accepted on the floor by Production.
+ */
+export function isMrnAcceptedByProduction(req: MaterialRequisitionNote | null | undefined): boolean {
+  if (!req) return false;
+  if (req.status === 'Received by Production') return true;
+  if (req.status === 'Discrepancy Flagged' && Boolean(req.receivedBy)) return true;
+  return false;
+}
+
+function evaluateMrnForGate(mrn: MaterialRequisitionNote): FloorCustodyGateResult {
+  if (isMrnAcceptedByProduction(mrn)) {
+    return { allowed: true, stageLabel: 'Accepted', blockingMrn: mrn };
+  }
+  if (mrn.status === 'Pending Store Issue' || mrn.status === 'DEMAND_RAISED_TO_STORE') {
+    return {
+      allowed: false,
+      stageLabel: 'Pending Store Dispatch',
+      blockingMrn: mrn,
+      reason: `Store has not dispatched ${mrn.mrnNo} yet. EOD updates unlock after Store issues material and Production accepts floor custody.`
+    };
+  }
+  if (mrn.status === 'Dispatched by Store' || mrn.status === 'Partially Issued') {
+    return {
+      allowed: false,
+      stageLabel: 'Pending Production Acceptance',
+      blockingMrn: mrn,
+      reason: `${mrn.issuedSlipNo || mrn.mrnNo} is dispatched by Store — Production Team must accept floor custody before updating EOD output.`
+    };
+  }
+  return {
+    allowed: false,
+    stageLabel: 'Discrepancy Flagged',
+    blockingMrn: mrn,
+    reason: `${mrn.mrnNo} has a discrepancy flagged. Resolve & accept floor custody before updating EOD output.`
+  };
+}
+
+/**
+ * Enforces that EOD production output cannot be updated until Store dispatches material
+ * and Production accepts floor custody for the assignment/job card MRN.
+ */
+export function evaluateAssignmentFloorCustodyGate(
+  asg: PainterAssignment | null | undefined,
+  materialRequisitions: MaterialRequisitionNote[]
+): FloorCustodyGateResult {
+  if (!asg) {
+    return {
+      allowed: false,
+      stageLabel: 'Pending Store Dispatch',
+      reason: 'Select a painter assignment with accepted Store floor material before logging EOD output.'
+    };
+  }
+
+  const activeReqs = materialRequisitions.filter(r => r.status !== 'Cancelled');
+
+  if (asg.storeDemandMrnNo) {
+    const exactMrn = activeReqs.find(r => r.mrnNo === asg.storeDemandMrnNo);
+    if (exactMrn) {
+      return evaluateMrnForGate(exactMrn);
+    }
+  }
+
+  const linkedMrns = activeReqs.filter(r =>
+    (r.painterDemands || []).some(
+      pd => pd.assignmentId === asg.id || (asg.assignmentId && pd.assignmentId === asg.assignmentId)
+    )
+  );
+  if (linkedMrns.length > 0) {
+    return evaluateMrnForGate(linkedMrns[0]);
+  }
+
+  const jcMrns = activeReqs.filter(r => r.jobCardNo === asg.masterJobCardNo);
+  if (jcMrns.length > 0) {
+    const acceptedJcMrn = jcMrns.find(isMrnAcceptedByProduction);
+    if (acceptedJcMrn) {
+      return { allowed: true, stageLabel: 'Accepted', blockingMrn: acceptedJcMrn };
+    }
+    return evaluateMrnForGate(jcMrns[0]);
+  }
+
+  // Legacy/seeded assignments that already recorded output before MRN tracking
+  const hasPriorOutput =
+    Number(asg.actualCompletedQty || 0) > 0 ||
+    Number(asg.rejectReworkQty || 0) > 0 ||
+    Number(asg.scrapQty || 0) > 0;
+  if (asg.storeTransferStatus === 'Pending Store Transfer' || !hasPriorOutput) {
+    return {
+      allowed: false,
+      stageLabel: 'Pending Store Dispatch',
+      reason: 'Material must be dispatched by Store and accepted by Production before updating EOD output.'
+    };
+  }
+
+  return { allowed: true, stageLabel: 'Accepted' };
+}
