@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-16: Calibrate Duplicate Face Guard Thresholds (`faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `self-enroll/index.ts`)
+  - Files touched:
+    - `src/portal/services/faceRecognitionService.ts` (`checkDuplicateFace`, search `checkDuplicateFace`): Raised 512-D duplicate threshold from `0.35 && 0.30` (which let distance `0.4331` between Avinash & Aditya slip through) to calibrated `0.58` (`masterDist <= 0.58 || minVectorDist <= 0.54`, empirical distinct-staff minimum is `1.0155`), keeping `<= 0.45` cap for 128-D descriptors.
+    - `src/portal/modules/hr/HREnrollFaceModal.tsx` (`handleCapturePose`, `finalizeEnrollment`, `handleForceReassignToCurrent`, search `0.58`): Updated Step 1 and final master-vector duplicate gates to `0.58` and fixed override continuation when triggered at `finalizeEnrollment`.
+    - `supabase/functions/self-enroll/index.ts` (`findMatchingEmployee`, search `0.58`): Aligned server-side duplicate check threshold to `0.58` with dimension matching.
+  - Status: Deploying `self-enroll` Edge Function and verifying `npm run lint` + `npm run build`.
+
 - 2026-12-16: Fix Vanishing Newly-Enrolled HR Employees (`pk_employees` Schema Migration + `hrSupabaseService.ts`, `HRSuiteView.tsx`)
   - DB + Data fixes: Applied missing 17 payroll/bank columns (`pay_type`..`upi_id`) from `supabase_schema.sql` (`lines 280–296`) to live remote `public.pk_employees` (`iklgqagswphcuwhqgvwd`, now 41 columns), reloaded PostgREST schema, and restored `PK-EMP-0134` (`Aditya`) from `pk_portal_state` into `pk_employees`.
   - Files touched:

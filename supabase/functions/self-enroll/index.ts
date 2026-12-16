@@ -177,15 +177,17 @@ async function loadActiveFaceCandidates(
 function findMatchingEmployee(
   probeVec: number[],
   candidates: EnrolledCandidate[],
-  threshold = 0.38
+  threshold = 0.58
 ): { matched: EnrolledCandidate; distance: number } | null {
   let closestDist = 999;
   let closestEmp: EnrolledCandidate | null = null;
 
   for (const emp of candidates) {
     for (const vec of emp.faceDescriptors) {
+      if (vec.length !== probeVec.length) continue;
       const d = euclideanDistance(probeVec, vec);
-      if (d <= threshold && d < closestDist) {
+      const effectiveThreshold = probeVec.length === 128 ? Math.min(threshold, 0.45) : threshold;
+      if (d <= effectiveThreshold && d < closestDist) {
         closestDist = d;
         closestEmp = emp;
       }
@@ -231,7 +233,7 @@ Deno.serve(async (req: Request) => {
         });
       }
       const { candidates } = await loadActiveFaceCandidates(adminClient);
-      const hit = findMatchingEmployee(probeVec, candidates, 0.38);
+      const hit = findMatchingEmployee(probeVec, candidates, 0.58);
       if (hit) {
         return new Response(
           JSON.stringify({
@@ -289,8 +291,8 @@ Deno.serve(async (req: Request) => {
     const { candidates, maxEmployeeNum } = await loadActiveFaceCandidates(adminClient);
     const probeVec = descriptors[0];
 
-    // Server-side duplicate face guard (strict <= 0.38 Euclidean threshold)
-    const dupHit = findMatchingEmployee(probeVec, candidates, 0.38);
+    // Server-side duplicate face guard (calibrated 0.58 threshold for 512-D ArcFace)
+    const dupHit = findMatchingEmployee(probeVec, candidates, 0.58);
     if (dupHit) {
       return new Response(
         JSON.stringify({

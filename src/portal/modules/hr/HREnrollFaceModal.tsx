@@ -345,11 +345,11 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
     const rawDescriptors = allPoses.map((p) => p.descriptor);
     const masterVector = computeMasterVector(rawDescriptors);
 
-    // Final security gate: Check master vector against existing enrolled staff (strict 0.35 threshold)
+    // Final security gate: Check master vector against existing enrolled staff (calibrated 0.58 threshold)
     if (!bypassDuplicateCheckRef.current && allEmployees.length > 0) {
-      const dup = checkDuplicateFace(masterVector, allEmployees, employee.id, 0.35);
+      const dup = checkDuplicateFace(masterVector, allEmployees, employee.id, 0.58);
       if (dup.isDuplicate && dup.matchedEmployee) {
-        const similarity = Math.round(Math.max(70, Math.min(99, (1 - dup.distance / 0.40) * 30 + 70)));
+        const similarity = Math.round(Math.max(70, Math.min(99, (1 - dup.distance / 0.65) * 30 + 70)));
         setDuplicateError({
           matchedEmployee: dup.matchedEmployee,
           distance: dup.distance,
@@ -395,6 +395,8 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       } else {
         setCurrentStepIndex((prev) => prev + 1);
       }
+    } else if (capturedPosesRef.current.length >= POSE_STEPS.length) {
+      finalizeEnrollment(capturedPosesRef.current);
     }
   };
 
@@ -508,9 +510,9 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
       // Strict Duplicate Face Check on Step 1 (Frontal Neutral): Blocks early if face belongs to another employee
       if (!bypassDuplicateCheckRef.current && activeIdx === 0) {
         if (allEmployees.length > 0) {
-          const dup = checkDuplicateFace(descriptor, allEmployees, employee.id, 0.35);
+          const dup = checkDuplicateFace(descriptor, allEmployees, employee.id, 0.58);
           if (dup.isDuplicate && dup.matchedEmployee) {
-            const similarity = Math.round(Math.max(70, Math.min(99, (1 - dup.distance / 0.40) * 30 + 70)));
+            const similarity = Math.round(Math.max(70, Math.min(99, (1 - dup.distance / 0.65) * 30 + 70)));
             setDuplicateError({
               matchedEmployee: dup.matchedEmployee,
               distance: dup.distance,
@@ -524,7 +526,7 @@ export const HREnrollFaceModal: React.FC<HREnrollFaceModalProps> = ({
           const serverDup = await onCheckServerDuplicate(descriptor);
           if (serverDup?.isDuplicate && serverDup.duplicateEmployeeName) {
             const dist = typeof serverDup.distance === 'number' ? serverDup.distance : 0.25;
-            const similarity = Math.round(Math.max(70, Math.min(99, (1 - dist / 0.40) * 30 + 70)));
+            const similarity = Math.round(Math.max(70, Math.min(99, (1 - dist / 0.65) * 30 + 70)));
             setDuplicateError({
               matchedEmployee: {
                 ...employee,

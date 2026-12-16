@@ -536,16 +536,16 @@ export function computeMasterVector(descriptors: number[][]): number[] {
 }
 
 /**
- * Duplicate Face Detection: Checks whether a live face matches another employee in the company
- * Uses strict Master Vector identity matching (<= 0.35) and pose minimum distance (<= 0.30)
- * to avoid false positive duplicate alerts across 200+ employees.
+ * Duplicate Face Detection: Checks whether a live face matches another employee in the company.
+ * Calibrated to MobileFaceNet 512-D embeddings (same-person cross-session range ~0.18-0.58,
+ * distinct staff >= 1.01) while keeping a stricter cap (<= 0.45) for legacy 128-D descriptors.
  * Safely skips the current employee (case-insensitive) for smooth re-enrollment.
  */
 export function checkDuplicateFace(
   newDescriptor: number[],
   existingEmployees: Employee[],
   currentEmployeeId: string,
-  strictThreshold: number = 0.35 // strict identical identity threshold
+  strictThreshold: number = 0.58
 ): { isDuplicate: boolean; matchedEmployee?: Employee; distance: number } {
   let closestDistance = 999;
   let duplicateEmp: Employee | undefined = undefined;
@@ -559,25 +559,35 @@ export function checkDuplicateFace(
     if (normalizedEmpId === normalizedCurrentId) continue;
     if (!emp.faceEnrolled || !emp.faceDescriptors || emp.faceDescriptors.length === 0) continue;
 
-    // Index 0 is the master vector
-    const masterVec = emp.faceDescriptors[0];
+    const validPool = emp.faceDescriptors.filter((vec) => isValidEmbedding(vec));
+    const sameDimPool = validPool.filter((vec) => vec.length === newDescriptor.length);
+    const pool = sameDimPool.length > 0 ? sameDimPool : validPool;
+    if (pool.length === 0) continue;
+
+    const effectiveThreshold =
+      newDescriptor.length === 128 || pool[0].length === 128
+        ? Math.min(strictThreshold, 0.45)
+        : strictThreshold;
+
+    const masterVec = isValidEmbedding(emp.faceDescriptors[0]) && emp.faceDescriptors[0].length === newDescriptor.length
+      ? emp.faceDescriptors[0]
+      : pool[0];
     const masterDist = calculateEuclideanDistance(newDescriptor, masterVec);
 
-    // Also check all individual sample vectors
     let minVectorDist = masterDist;
-    for (const vec of emp.faceDescriptors) {
+    for (const vec of pool) {
       const d = calculateEuclideanDistance(newDescriptor, vec);
       if (d < minVectorDist) {
         minVectorDist = d;
       }
     }
 
-    // A person is genuinely a duplicate if both their master vector matches (<= 0.35)
-    // AND at least one sample vector confirms with high confidence (<= 0.30)
-    const isEmpDuplicate = masterDist <= strictThreshold && minVectorDist <= 0.30;
+    const bestMatchedDist = Math.min(masterDist, minVectorDist);
+    const isEmpDuplicate =
+      masterDist <= effectiveThreshold || minVectorDist <= Number((effectiveThreshold - 0.04).toFixed(2));
 
-    if (minVectorDist < closestDistance) {
-      closestDistance = minVectorDist;
+    if (bestMatchedDist < closestDistance) {
+      closestDistance = bestMatchedDist;
       if (isEmpDuplicate) {
         duplicateEmp = emp;
       }
