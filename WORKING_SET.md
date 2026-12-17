@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-17: Unify Job Card into Single View + Painter Details Popup Modal (`JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx` (`openPainterDetailsModal`, `closePainterDetailsModal`, `activeTab2Assignment`, search `PAINTER DETAILS & QUANTITY EXECUTION POPUP MODAL`): Removed the separate `1. Order Overview` / `2. Painters & Materials` tab split so everything is managed directly from Order Overview (`+ Assign Painter` right on Section 3 toolbar, `View Details` pill button on every desktop row and mobile card). Clicking `View Details` opens a responsive modal (`max-w-4xl rounded-[24px]` on desktop, full-screen on mobile `<640px`) containing Shift Execution + EOD Quantity Update (still gated on Store dispatch + Production floor acceptance), `Add Target`, `Reassign`, `Painter PDF`, `Materials & Chemicals`, and `Activity Logs`.
+  - Status: Running `npm run lint`, `git diff --check`, and `npm run build`.
+
 - 2026-12-16: Calibrate Duplicate Face Guard Thresholds (`faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `self-enroll/index.ts`)
   - Files touched:
     - `src/portal/services/faceRecognitionService.ts` (`checkDuplicateFace`, search `checkDuplicateFace`): Raised 512-D duplicate threshold from `0.35 && 0.30` (which let distance `0.4331` between Avinash & Aditya slip through) to calibrated `0.58` (`masterDist <= 0.58 || minVectorDist <= 0.54`, empirical distinct-staff minimum is `1.0155`), keeping `<= 0.45` cap for 128-D descriptors.

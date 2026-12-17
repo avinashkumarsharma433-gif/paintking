@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { 
   JobCard, 
@@ -62,7 +63,6 @@ import { downloadStandardJobCardPdf } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from './BalanceReturnModal';
 import { ReassignPainterModal } from './ReassignPainterModal';
 import { DailyAssignmentModal } from './DailyAssignmentModal';
-import { PKDropdown } from './PKDropdown';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -567,18 +567,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   // Dedicated Audit Trail Popup Modal state
   const [showAuditLogsModal, setShowAuditLogsModal] = useState<boolean>(false);
 
-  // Dedicated Tab state for Existing Job Card ('EXECUTION' | 'PAINTER_ASSIGNMENTS')
-  const [existingCardTab, setExistingCardTab] = useState<'EXECUTION' | 'PAINTER_ASSIGNMENTS'>('EXECUTION');
   const [shiftLedgerTab, setShiftLedgerTab] = useState<'ACTIVE' | 'EXPIRED'>('ACTIVE');
   const [shiftSearchQuery, setShiftSearchQuery] = useState<string>('');
   const [isShiftFilterOpen, setIsShiftFilterOpen] = useState<boolean>(false);
   const [shiftFilters, setShiftFilters] = useState<ListFilterState>({ ...DEFAULT_LIST_FILTERS });
-  const [tab2StatusTab, setTab2StatusTab] = useState<'ACTIVE' | 'EXPIRED'>('ACTIVE');
-  const [tab2SearchQuery, setTab2SearchQuery] = useState<string>('');
-  const [isTab2FilterOpen, setIsTab2FilterOpen] = useState<boolean>(false);
-  const [tab2Filters, setTab2Filters] = useState<ListFilterState>({ ...DEFAULT_LIST_FILTERS });
 
-  // Selected Painter Filter inside Merged Tab 2 ('' before init -> auto-selects first painter; 'ALL' -> All Painters)
+  // Selected Painter Shift opened in the Painter Details & Quantity Execution Popup Modal
   const [selectedAssignmentId, setSelectedAssignmentId] = useState<string>('');
 
   // Inline Chemical Issue & Usage Update states inside Merged Tab 2
@@ -744,70 +738,36 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     return true;
   };
 
-  const tab2BaseShifts = tab2StatusTab === 'ACTIVE' ? activeJcShifts : expiredJcShifts;
+  const activeTab2Assignment = useMemo(() => {
+    if (!selectedAssignmentId) return null;
+    return currentJcAssignments.find(a => a.id === selectedAssignmentId || a.assignmentId === selectedAssignmentId) || null;
+  }, [currentJcAssignments, selectedAssignmentId]);
 
-  const tab2Assignments = useMemo(
-    () => tab2BaseShifts.filter(a => matchesShiftQueryAndFilters(a, tab2SearchQuery, tab2Filters)),
-    [tab2BaseShifts, tab2SearchQuery, tab2Filters]
-  );
+  const openPainterDetailsModal = (assignmentId: string) => {
+    setSelectedAssignmentId(assignmentId);
+    setShowOutputLogger(false);
+    setShowIssueChemDrawer(false);
+    setShowAddTargetDrawer(false);
+  };
+
+  const closePainterDetailsModal = () => {
+    setSelectedAssignmentId('');
+    setShowOutputLogger(false);
+    setShowIssueChemDrawer(false);
+    setShowAddTargetDrawer(false);
+  };
 
   useEffect(() => {
-    if (selectedAssignmentId === 'ALL') return;
-    if (tab2Assignments.length === 0) return;
-    if (
-      !selectedAssignmentId ||
-      !tab2Assignments.some(a => a.id === selectedAssignmentId || a.assignmentId === selectedAssignmentId)
-    ) {
-      setSelectedAssignmentId(tab2Assignments[0].id);
-    }
-  }, [tab2Assignments, selectedAssignmentId]);
-
-  const activeTab2Assignment = useMemo(() => {
-    if (selectedAssignmentId === 'ALL' || !selectedAssignmentId) return null;
-    return tab2Assignments.find(a => a.id === selectedAssignmentId || a.assignmentId === selectedAssignmentId) || null;
-  }, [tab2Assignments, selectedAssignmentId]);
-
-  const uniquePainterGroups = useMemo(() => {
-    const map = new Map<string, {
-      painterKey: string;
-      displayName: string;
-      assignments: PainterAssignment[];
-      hasActive: boolean;
-    }>();
-
-    tab2Assignments.forEach(asg => {
-      const displayName = (asg.painterName || 'Painter').split('(')[0].trim() || 'Painter';
-      const painterKey = (asg.painterId && asg.painterId !== 'unknown'
-        ? asg.painterId
-        : displayName
-      ).trim().toLowerCase();
-
-      if (!map.has(painterKey)) {
-        map.set(painterKey, {
-          painterKey,
-          displayName,
-          assignments: [],
-          hasActive: false
-        });
-      }
-      const grp = map.get(painterKey)!;
-      grp.assignments.push(asg);
-      if (!asg.status.startsWith('Closed')) {
-        grp.hasActive = true;
-      }
-    });
-
-    return Array.from(map.values());
-  }, [tab2Assignments]);
-
-  const selectedPainterGroup = useMemo(() => {
-    if (!activeTab2Assignment) return null;
-    return (
-      uniquePainterGroups.find(grp =>
-        grp.assignments.some(a => a.id === activeTab2Assignment.id || a.assignmentId === activeTab2Assignment.id)
-      ) || null
-    );
-  }, [uniquePainterGroups, activeTab2Assignment]);
+    if (!activeTab2Assignment || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [activeTab2Assignment]);
 
   const jcPainters = useMemo(() => {
     const set = new Set<string>();
@@ -1145,7 +1105,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     const resolvedFocusPainter =
       typeof painterOverride === 'string'
         ? painterOverride
-        : selectedAssignmentId !== 'ALL' && activeTab2Assignment
+        : activeTab2Assignment
           ? activeTab2Assignment.painterName
           : undefined;
 
@@ -2667,38 +2627,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         {viewMode === 'PORTAL' && isExistingCard && (
           <div className="space-y-5">
 
-            {/* Dedicated 3-Tab Pill Navigation (Zero Duplicate Hero Card) */}
-            <div className="flex items-center gap-2 border-b border-[#ececec] pb-3.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setExistingCardTab('EXECUTION')}
-                className={`px-4 py-2 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                  existingCardTab === 'EXECUTION'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs ring-1 ring-[#c09748]/20'
-                    : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>1. Order Overview</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setExistingCardTab('PAINTER_ASSIGNMENTS')}
-                className={`px-4 py-2 rounded-full text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-                  existingCardTab === 'PAINTER_ASSIGNMENTS'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs ring-1 ring-[#c09748]/20'
-                    : 'bg-white text-[#777b86] hover:text-[#17191c] border border-[#ececec]'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>2. Painters &amp; Materials ({currentJcAssignments.length})</span>
-              </button>
-            </div>
-
-            {existingCardTab === 'EXECUTION' ? (
-              <div className="space-y-5">
-
                 {/* SECTION 1: EXECUTION SUMMARY */}
                 <div className="bg-white p-5 sm:p-6 rounded-[24px] border border-[#ececec] shadow-xs space-y-4">
                   <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#f2f2f3]">
@@ -2998,8 +2926,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-2 w-full sm:w-auto sm:justify-end">
-                          <div className="relative flex-1 sm:w-64">
+                        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:justify-end">
+                          <div className="relative flex-1 sm:w-60 sm:flex-none">
                             <Search className="w-3.5 h-3.5 text-[#777b86] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                               type="text"
@@ -3025,6 +2953,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             onToggle={() => setIsShiftFilterOpen(prev => !prev)}
                             activeCount={shiftFilterCount}
                           />
+
+                          <button
+                            type="button"
+                            onClick={() => setShowDailyAssignModal(true)}
+                            className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 shrink-0"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                            <span>Assign Painter</span>
+                          </button>
                         </div>
                       </div>
 
@@ -3091,13 +3028,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             {!hasSearchOrFilter && shiftLedgerTab === 'ACTIVE' && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setExistingCardTab('PAINTER_ASSIGNMENTS');
-                                  setShowDailyAssignModal(true);
-                                }}
-                                className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                                onClick={() => setShowDailyAssignModal(true)}
+                                className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
                               >
-                                <Plus className="w-3.5 h-3.5 text-[#c09748]" />
+                                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
                                 <span>Assign Painter</span>
                               </button>
                             )}
@@ -3114,7 +3048,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   <th className="py-2.5 px-4">Painter &amp; Booth</th>
                                   <th className="py-2.5 px-4">Part &amp; Colour Shade</th>
                                   <th className="py-2.5 px-3 text-right whitespace-nowrap">Quota / OK / Scrap</th>
-                                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Status</th>
+                                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Status &amp; Action</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#ececec]">
@@ -3129,12 +3063,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   return (
                                     <tr
                                       key={asg.id || idx}
-                                      onClick={() => {
-                                        setSelectedAssignmentId(asg.id);
-                                        setExistingCardTab('PAINTER_ASSIGNMENTS');
-                                      }}
+                                      onClick={() => openPainterDetailsModal(asg.id)}
                                       className={`${idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'} hover:bg-[#faf7ed]/60 cursor-pointer transition`}
-                                      title="Open painter workspace in Tab 2"
+                                      title="View painter shift details & update output"
                                     >
                                       <td className="py-3 px-4 font-mono whitespace-nowrap">
                                         <div className="flex items-center gap-2 font-bold text-[#17191c]">
@@ -3185,19 +3116,32 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                       </td>
 
                                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                                        <span
-                                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                            asg.status.includes('Met')
-                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                              : asg.status === 'Expired'
-                                              ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                              : asg.status.includes('Active')
-                                              ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                                              : 'bg-[#f2f2f3] text-[#777b86] border-[#ececec]'
-                                          }`}
-                                        >
-                                          {asg.status}
-                                        </span>
+                                        <div className="inline-flex items-center justify-end gap-2">
+                                          <span
+                                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                              asg.status.includes('Met')
+                                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                                : asg.status === 'Expired'
+                                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                                : asg.status.includes('Active')
+                                                ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                                                : 'bg-[#f2f2f3] text-[#777b86] border-[#ececec]'
+                                            }`}
+                                          >
+                                            {asg.status}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={e => {
+                                              e.stopPropagation();
+                                              openPainterDetailsModal(asg.id);
+                                            }}
+                                            className="px-3 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                                          >
+                                            <Eye className="w-3 h-3 text-[#8a6521]" />
+                                            <span>View Details</span>
+                                          </button>
+                                        </div>
                                       </td>
                                     </tr>
                                   );
@@ -3214,10 +3158,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               return (
                                 <div
                                   key={asg.id || idx}
-                                  onClick={() => {
-                                    setSelectedAssignmentId(asg.id);
-                                    setExistingCardTab('PAINTER_ASSIGNMENTS');
-                                  }}
+                                  onClick={() => openPainterDetailsModal(asg.id)}
                                   className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs cursor-pointer"
                                 >
                                   <div className="flex items-center justify-between gap-2">
@@ -3243,9 +3184,21 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     </div>
                                   </div>
 
-                                  <div className="flex items-center justify-between pt-1.5 border-t border-[#ececec] font-mono text-[11px]">
-                                    <span className="text-[#17191c] font-bold">{metrics.completedGood} / {quota} Pcs OK</span>
-                                    <span className="text-[#8a6521] font-bold">{metrics.efficiency}% Achieved</span>
+                                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#ececec] font-mono text-[11px]">
+                                    <span className="text-[#17191c] font-bold">
+                                      {metrics.completedGood} / {quota} Pcs OK ({metrics.efficiency}%)
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        openPainterDetailsModal(asg.id);
+                                      }}
+                                      className="px-3 py-1 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-sans font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Eye className="w-3 h-3 text-[#8a6521]" />
+                                      <span>View Details</span>
+                                    </button>
                                   </div>
                                 </div>
                               );
@@ -3307,13 +3260,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             Total Materials &amp; Chemicals Consumed
                           </h3>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setExistingCardTab('PAINTER_ASSIGNMENTS')}
-                          className="text-xs font-bold text-[#8a6521] hover:underline cursor-pointer self-start sm:self-auto"
-                        >
-                          Issue / Audit Chemicals in Tab 2 →
-                        </button>
                       </div>
 
                       {hasTier3Logs ? (
@@ -3393,243 +3339,63 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           </div>
                         </div>
                       ) : (
-                        <div className="px-4 py-3 rounded-[16px] bg-[#fafafb] border border-dashed border-[#dcdfe4] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#777b86]">
-                          <span>No paints, thinners, or hardeners issued yet on this job card.</span>
-                          <button
-                            type="button"
-                            onClick={() => setExistingCardTab('PAINTER_ASSIGNMENTS')}
-                            className="text-xs font-bold text-[#8a6521] hover:underline cursor-pointer self-start sm:self-auto shrink-0"
-                          >
-                            Open Painter Operations →
-                          </button>
+                        <div className="px-4 py-3 rounded-[16px] bg-[#fafafb] border border-dashed border-[#dcdfe4] text-xs text-[#777b86]">
+                          No paints, thinners, or hardeners issued yet on this job card.
                         </div>
                       )}
                     </div>
                   );
                 })()}
-              </div>
-      ) : (
-        /* TAB 2: PAINTER OPERATIONS & MATERIALS */
-        (() => {
-          const tab2FilterCount = countActiveFilters(tab2Filters);
-          const hasTab2SearchOrFilter = tab2SearchQuery.trim().length > 0 || tab2FilterCount > 0;
 
-          return (
-        <div className="space-y-5">
-          {/* Standard Filter Toolbar: Left Active/Expired Tabs | Right Search + Filter Modal + Assign Painter */}
-          <div className="p-4 sm:p-5 bg-white rounded-[24px] border border-[#ececec] shadow-xs space-y-3">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="inline-flex items-center p-0.5 rounded-full bg-[#fafafb] border border-[#ececec] gap-0.5 self-start lg:self-auto shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setTab2StatusTab('ACTIVE')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border ${
-                    tab2StatusTab === 'ACTIVE'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                      : 'border-transparent text-[#777b86] hover:text-[#17191c]'
-                  }`}
+            {/* PAINTER DETAILS & QUANTITY EXECUTION POPUP MODAL (Desktop centered popup, Mobile full-screen) */}
+            {activeTab2Assignment && typeof document !== 'undefined' && createPortal(
+              <div
+                className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none"
+                onClick={closePainterDetailsModal}
+              >
+                <div
+                  className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
+                  onClick={e => e.stopPropagation()}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  <span>Active</span>
-                  <span className="px-1.5 rounded-full text-[11px] leading-4 font-mono bg-white/90 text-[#17191c] border border-[#ececec]">
-                    {activeJcShifts.length}
-                  </span>
-                </button>
+                  {/* Sticky Header */}
+                  <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center text-[#8a6521] shrink-0">
+                        <User className="w-5 h-5 text-[#8a6521]" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c] truncate">
+                            {activeTab2Assignment.painterName}
+                          </h3>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            activeTab2Assignment.status.startsWith('Closed')
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : activeTab2Assignment.status === 'Expired'
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                          }`}>
+                            {activeTab2Assignment.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-[#777b86] truncate">
+                          {activeTab2Assignment.assignmentId || activeTab2Assignment.id} • {activeTab2Assignment.shift}
+                        </p>
+                      </div>
+                    </div>
 
-                <button
-                  type="button"
-                  onClick={() => setTab2StatusTab('EXPIRED')}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border ${
-                    tab2StatusTab === 'EXPIRED'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                      : 'border-transparent text-[#777b86] hover:text-[#17191c]'
-                  }`}
-                >
-                  <span>Expired</span>
-                  <span className="px-1.5 rounded-full text-[11px] leading-4 font-mono bg-white/90 text-[#777b86] border border-[#ececec]">
-                    {expiredJcShifts.length}
-                  </span>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap w-full lg:w-auto lg:justify-end">
-                <div className="relative flex-1 sm:w-60 sm:flex-none">
-                  <Search className="w-3.5 h-3.5 text-[#777b86] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={tab2SearchQuery}
-                    onChange={e => setTab2SearchQuery(e.target.value)}
-                    placeholder="Search painter, part, shade..."
-                    style={{ paddingLeft: '28px' }}
-                    className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
-                  />
-                  {tab2SearchQuery && (
                     <button
                       type="button"
-                      onClick={() => setTab2SearchQuery('')}
-                      className="absolute inset-y-0 right-0 pr-2.5 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                      onClick={closePainterDetailsModal}
+                      className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
+                      aria-label="Close"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
-                  )}
-                </div>
-
-                <FilterToggleButton
-                  isOpen={isTab2FilterOpen}
-                  onToggle={() => setIsTab2FilterOpen(prev => !prev)}
-                  activeCount={tab2FilterCount}
-                />
-
-                <button
-                  type="button"
-                  onClick={() => setShowDailyAssignModal(true)}
-                  className="h-8 px-4 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 shrink-0"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                  <span>Assign Painter</span>
-                </button>
-              </div>
-            </div>
-
-            <ActiveFilterChips
-              filters={tab2Filters}
-              onChange={setTab2Filters}
-              onOpenFilter={() => setIsTab2FilterOpen(true)}
-              categoryOptions={shiftPartFilterOptions}
-              statusOptions={shiftTimingFilterOptions}
-            />
-
-            <ListFilterModal
-              isOpen={isTab2FilterOpen}
-              onClose={() => setIsTab2FilterOpen(false)}
-              filters={tab2Filters}
-              onApply={setTab2Filters}
-              title="Filter Painters & Shifts"
-              partyLabel="Painter"
-              partyOptions={shiftPainterFilterOptions}
-              dateLabel="Shift Date Range"
-              categoryLabel="Part / Substrate"
-              categoryOptions={shiftPartFilterOptions}
-              categoryAsDropdown
-              statusLabel="Shift Timing"
-              statusOptions={shiftTimingFilterOptions}
-              getMatchCount={draft =>
-                tab2BaseShifts.filter(a =>
-                  matchesShiftQueryAndFilters(a, tab2SearchQuery, draft)
-                ).length
-              }
-            />
-
-            {tab2Assignments.length > 0 && (
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pt-3 border-t border-[#f2f2f3]">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedAssignmentId('ALL');
-                      setShowOutputLogger(false);
-                      setShowIssueChemDrawer(false);
-                    }}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer flex items-center gap-1.5 border ${
-                      selectedAssignmentId === 'ALL'
-                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                        : 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5 text-[#8a6521]" />
-                    <span>All Painters</span>
-                  </button>
-
-                  {uniquePainterGroups.map(grp => {
-                    const isSelected = selectedPainterGroup?.painterKey === grp.painterKey;
-                    return (
-                      <button
-                        key={grp.painterKey}
-                        type="button"
-                        onClick={() => {
-                          const targetAsg =
-                            (isSelected && activeTab2Assignment) ? activeTab2Assignment : grp.assignments[0];
-                          setSelectedAssignmentId(targetAsg.id);
-                          setShowOutputLogger(false);
-                          setShowIssueChemDrawer(false);
-                          setShowAddTargetDrawer(false);
-                        }}
-                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-2 border ${
-                          isSelected
-                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] font-bold shadow-2xs'
-                            : 'bg-white hover:bg-[#fafafb] text-[#17191c] border-[#ececec]'
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${grp.hasActive ? 'bg-[#c09748]' : 'bg-emerald-500'}`} />
-                        <span>{grp.displayName}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {selectedPainterGroup && (
-                  <div className="w-full lg:w-80 lg:shrink-0">
-                    <PKDropdown
-                      value={activeTab2Assignment?.id || selectedPainterGroup.assignments[0]?.id || ''}
-                      onChange={val => {
-                        setSelectedAssignmentId(val);
-                        setShowOutputLogger(false);
-                        setShowIssueChemDrawer(false);
-                        setShowAddTargetDrawer(false);
-                      }}
-                      options={selectedPainterGroup.assignments.map(asg => ({
-                        value: asg.id,
-                        label: `${asg.partDescription || asg.partCode || 'Substrate'} (${asg.colorShade || 'Standard'})`,
-                        sublabel: `${asg.assignmentDate} • ${asg.status}`,
-                        badge: `${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')} Pcs`
-                      }))}
-                    />
                   </div>
-                )}
-              </div>
-            )}
-          </div>
 
-          {currentJcAssignments.length === 0 ? (
-            <div className="p-6 text-center text-xs text-[#777b86] bg-white rounded-[24px] border border-dashed border-[#ececec]">
-              No painters assigned yet.
-            </div>
-          ) : tab2Assignments.length === 0 ? (
-            <div className="p-5 rounded-[24px] bg-white border border-dashed border-[#dcdfe4] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#777b86]">
-              <span>
-                {hasTab2SearchOrFilter
-                  ? 'No painter shifts match your search or selected filters.'
-                  : tab2StatusTab === 'ACTIVE'
-                    ? 'No active painter shifts right now.'
-                    : 'No expired painter shifts for this job card.'}
-              </span>
-              <div className="flex items-center gap-2 flex-wrap">
-                {hasTab2SearchOrFilter && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTab2SearchQuery('');
-                      setTab2Filters({ ...DEFAULT_LIST_FILTERS });
-                    }}
-                    className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Reset Filters
-                  </button>
-                )}
-                {!hasTab2SearchOrFilter && tab2StatusTab === 'ACTIVE' && expiredJcShifts.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setTab2StatusTab('EXPIRED')}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer transition"
-                  >
-                    View Expired ({expiredJcShifts.length})
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : activeTab2Assignment ? (
-            /* SELECTED PAINTER WORKSPACE (3 CLEAN CARDS) */
-            <div className="space-y-5 animate-in fade-in duration-150">
+                  {/* Scrollable Modal Body */}
+                  <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#fafafb]">
               {(() => {
                 const metrics = getAssignmentLiveMetrics(activeTab2Assignment);
                 const partBalInfo = computeAssignmentBalance(
@@ -3662,27 +3428,11 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 return (
                   /* CARD A: UNIFIED SHIFT SUMMARY, KPIs & EOD / ADD-TARGET DRAWERS */
                   <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-4">
-                    {/* Header Row: Painter Identity + Status on Left, Action Pills on Right */}
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-[#f2f2f3]">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center text-[#8a6521] shrink-0">
-                          <User className="w-5 h-5 text-[#8a6521]" />
-                        </div>
-                        <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                          <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c] truncate">
-                            {activeTab2Assignment.painterName}
-                          </h3>
-                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                            activeTab2Assignment.status.startsWith('Closed')
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : activeTab2Assignment.status === 'Expired'
-                              ? 'bg-rose-50 text-rose-800 border-rose-200'
-                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                          }`}>
-                            {activeTab2Assignment.status}
-                          </span>
-                        </div>
-                      </div>
+                    {/* Action Pills Row */}
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3] flex-wrap">
+                      <span className="font-serif font-normal text-base text-[#17191c]">
+                        Shift Execution &amp; Output
+                      </span>
 
                       <div className="flex items-center gap-2 flex-wrap shrink-0">
                         <button
@@ -4783,265 +4533,25 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   </div>
                 );
               })()}
-            </div>
-          ) : (
-            /* ALL PAINTERS COMBINED SUMMARY VIEW */
-            <div className="space-y-5">
-              {/* Clean 5-Col Painter Assignments Table + Mobile Cards */}
-              <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-[#f2f2f3]">
-                  <h4 className="font-serif font-normal text-lg text-[#17191c]">
-                    All Painter Shifts ({tab2Assignments.length})
-                  </h4>
-                </div>
-
-                {tab2Assignments.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[18px] border border-dashed border-[#dcdfe4]">
-                    No painter shifts match the current selection.
                   </div>
-                ) : (
-                <>
-                <div className="hidden md:block border border-[#ececec] rounded-[18px] overflow-hidden bg-white shadow-2xs">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold uppercase border-b border-[#ececec]">
-                      <tr>
-                        <th className="py-2.5 px-4 whitespace-nowrap">Date &amp; Shift</th>
-                        <th className="py-2.5 px-4">Painter &amp; Booth</th>
-                        <th className="py-2.5 px-4">Part &amp; Shade</th>
-                        <th className="py-2.5 px-3 text-right whitespace-nowrap">Quota / OK</th>
-                        <th className="py-2.5 px-4 text-right whitespace-nowrap">Action &amp; Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec]">
-                      {tab2Assignments.map((asg, idx) => {
-                        const metrics = getAssignmentLiveMetrics(asg);
-                        const canReassign =
-                          asg.status === 'Active' &&
-                          Math.max(0, Number(asg.dailyTargetQty || 0) - Number(asg.actualCompletedQty || 0) - Number(asg.scrapQty || 0)) > 0;
-                        return (
-                          <tr key={asg.id} className={`${idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'} hover:bg-[#faf7ed]/50 transition`}>
-                            <td className="py-3 px-4 font-mono whitespace-nowrap">
-                              <div className="font-bold text-[#17191c]">{asg.assignmentDate}</div>
-                              <div className="text-[11px] text-[#777b86]">{asg.shift}</div>
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="font-semibold text-[#17191c]">{asg.painterName}</div>
-                              <div className="text-[11px] font-mono text-[#777b86]">
-                                {(asg.boothNumber || (asg as any).boothNo || 'Booth #1').split('(')[0].trim()}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {(asg.partDescription || asg.partCode) && (
-                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4]">
-                                    {asg.partDescription || asg.partCode}
-                                  </span>
-                                )}
-                                {asg.colorShade && (
-                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                                    {asg.colorShade}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 text-right font-mono whitespace-nowrap">
-                              <div className="font-bold text-[#17191c]">
-                                {metrics.completedGood.toLocaleString('en-IN')} / {asg.dailyTargetQty.toLocaleString('en-IN')} Pcs
-                              </div>
-                              <div className="text-[11px] text-emerald-700 font-semibold">{metrics.efficiency}% OK</div>
-                            </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                {canReassign && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setReassigningAssignment(asg)}
-                                    className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-semibold text-[11px] transition cursor-pointer inline-flex items-center gap-1"
-                                  >
-                                    <ArrowRightLeft className="w-3 h-3 text-[#c09748]" />
-                                    <span>Reassign</span>
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedAssignmentId(asg.id)}
-                                  className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-[11px] transition cursor-pointer inline-flex items-center gap-1"
-                                >
-                                  <Eye className="w-3 h-3 text-[#8a6521]" />
-                                  <span>Open</span>
-                                </button>
-                                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                  asg.status === 'Closed - Target Met'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : asg.status === 'Closed - Partial/Incomplete'
-                                      ? 'bg-amber-50 text-amber-900 border-amber-200'
-                                      : asg.status === 'Expired'
-                                      ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                      : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                                }`}>
-                                  {asg.status}
-                                </span>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
 
-                <div className="md:hidden space-y-2.5">
-                  {tab2Assignments.map(asg => {
-                    const metrics = getAssignmentLiveMetrics(asg);
-                    return (
-                      <div key={asg.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-[#17191c]">{asg.assignmentDate} ({asg.shift})</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                            asg.status === 'Closed - Target Met'
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : asg.status === 'Expired'
-                              ? 'bg-rose-50 text-rose-800 border-rose-200'
-                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                          }`}>
-                            {asg.status}
-                          </span>
-                        </div>
-                        <div className="font-bold text-[#17191c]">{asg.painterName} • {(asg.boothNumber || (asg as any).boothNo || 'Booth #1').split('(')[0].trim()}</div>
-                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#ececec]">
-                          <span className="font-mono text-[11px] font-bold text-[#8a6521]">{metrics.completedGood} / {asg.dailyTargetQty} Pcs OK</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedAssignmentId(asg.id)}
-                            className="px-3 py-1 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold text-[11px] cursor-pointer"
-                          >
-                            Open Workspace
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-                </>
-                )}
-              </div>
-
-              {/* Combined Chemical Material Traceability Ledger */}
-              <div className="bg-white rounded-[24px] p-6 border border-[#ececec] shadow-xs space-y-4">
-                <h4 className="font-serif font-normal text-base text-[#17191c]">
-                  All Chemicals Issued &amp; Consumed Across Painters
-                </h4>
-
-                {(() => {
-                  const validAsgIds = new Set(tab2Assignments.map(a => a.id));
-                  const validJcMatLogs = tab2Assignments.length === 0
-                    ? []
-                    : assignmentMaterialLogs.filter(
-                        l =>
-                          (l.masterJobCardNo === jobCardNo || (l as any).masterJobCardId === jobCardNo) &&
-                          Boolean(l.assignmentId && validAsgIds.has(l.assignmentId))
-                      );
-                  return validJcMatLogs.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                      No shift chemical logs recorded yet for this job card. Select a painter above to issue paints or thinners.
-                    </div>
-                  ) : (
-                    <>
-                      <div className="hidden md:block overflow-x-auto border border-[#ececec] rounded-[18px]">
-                        <table className="w-full text-left text-xs bg-white border-collapse">
-                          <thead className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold border-b border-[#ececec]">
-                            <tr>
-                              <th className="p-3">Date</th>
-                              <th className="p-3">Painter</th>
-                              <th className="p-3">Material &amp; Batch</th>
-                              <th className="p-3">MIN / MRN</th>
-                              <th className="p-3 text-right text-[#8a6521]">Issued (= Consumed)</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#ececec]">
-                            {validJcMatLogs.map(log => (
-                              <tr key={log.id} className="hover:bg-[#fafafb] transition">
-                                <td className="p-3 font-mono text-[11px] text-[#777b86]">{log.logDate}</td>
-                                <td className="p-3 font-semibold text-[#17191c]">{log.painterName}</td>
-                                <td className="p-3 font-mono text-[11px]">
-                                  <div className="font-sans font-semibold text-[#17191c]">{log.materialName}</div>
-                                  <span className="text-[11px] text-[#777b86]">{log.materialType} • Batch: {log.batchNumber || 'N/A'}</span>
-                                </td>
-                                <td className="p-3 font-mono text-[11px] text-[#17191c]">{log.minNo || log.mrnNo || '-'}</td>
-                                <td className="p-3 text-right font-mono font-bold text-[#8a6521]">{log.issuedQty} {log.uom}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      <div className="md:hidden space-y-2.5">
-                        {validJcMatLogs.map(log => (
-                          <div key={log.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs">
-                            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-                              <span className="text-[#777b86]">{log.logDate}</span>
-                              <span className="font-bold text-[#8a6521]">{log.issuedQty} {log.uom}</span>
-                            </div>
-                            <div className="font-semibold text-[#17191c]">{log.materialName}</div>
-                            <div className="text-[11px] text-[#777b86] flex items-center justify-between gap-2">
-                              <span>{log.painterName}</span>
-                              <span className="font-mono">{log.minNo || log.mrnNo || '-'}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </>
-                  );
-                })()}
-              </div>
-
-              {/* Combined Timestamped Logs */}
-              <div className="bg-white rounded-[24px] p-6 border border-[#ececec] shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-[#ececec]">
-                  <div className="flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#c09748]" />
-                    <h4 className="font-serif font-normal text-base text-[#17191c]">
-                      All Painter Activity &amp; EOD Output Logs ({liveProgressLogs.length})
-                    </h4>
+                  {/* Sticky Modal Footer */}
+                  <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-white flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-mono text-[#777b86]">
+                      {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'Shift Details'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={closePainterDetailsModal}
+                      className="px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer active:scale-95"
+                    >
+                      Close
+                    </button>
                   </div>
                 </div>
-                {liveProgressLogs.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                    No EOD production output logs recorded yet. Select any painter above to log EOD Final Output.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {liveProgressLogs.slice(0, 15).map(log => (
-                      <div key={log.id} className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-[10.5px] font-bold text-[#8a6521] bg-[#faf3e0] px-2 py-0.5 rounded-full border border-[#f4e5be]">
-                            {log.dateLabel} • {log.timeLabel}
-                          </span>
-                          {log.painterName && <strong className="text-[#17191c]">{log.painterName.split('(')[0].trim()}</strong>}
-                          <span className="text-[#777b86]">{log.actionTitle}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
-                            +{log.goodPieces ?? log.piecesCompleted ?? 0} OK
-                          </span>
-                          {(log.reworkPieces || 0) > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">+{log.reworkPieces} RW</span>
-                          )}
-                          {(log.scrapPieces || 0) > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-bold">+{log.scrapPieces} Scrap</span>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-          );
-        })()
-      )}
+              </div>,
+              document.body
+            )}
 
             <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#ececec]">
               <button
@@ -5587,7 +5097,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
       {/* Floating Feedback Toast */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#17191c] text-white px-5 py-3 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 border border-[#c09748]/50 animate-in slide-in-from-bottom-5">
+        <div className="fixed bottom-6 right-6 z-[90] bg-[#17191c] text-white px-5 py-3 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 border border-[#c09748]/50 animate-in slide-in-from-bottom-5">
           <CheckCircle2 className="w-4 h-4 text-[#c09748]" />
           <span>{toastMessage}</span>
         </div>
@@ -5618,6 +5128,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           onAssignBatch={(batchData) => {
             const res = createPainterAssignmentsBatch(batchData, currentJcForModals);
             if (res?.success) {
+              setShiftLedgerTab('ACTIVE');
               const totalPcs = batchData.taskLines.reduce((s, t) => s + Number(t.dailyTargetQty || 0), 0);
               setToastMessage(
                 `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${batchData.painterName} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
@@ -5629,6 +5140,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           onAssign={(assignmentData) => {
             const res = createPainterAssignment(assignmentData, currentJcForModals);
             if (res?.success) {
+              setShiftLedgerTab('ACTIVE');
               setToastMessage(`✓ Daily Customer & Vendor materials assigned to ${assignmentData.painterName} — Floor Demand (${res.assignment?.storeDemandMrnNo || 'MRN'}) sent to Store!`);
               setTimeout(() => setToastMessage(null), 4000);
             }
