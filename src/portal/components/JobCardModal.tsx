@@ -701,14 +701,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     [currentJcAssignments]
   );
 
-  const shiftTimingFilterOptions = useMemo(
-    () =>
-      Array.from(new Set(currentJcAssignments.map(a => (a.shift || '').trim()).filter(Boolean)))
-        .sort()
-        .map(v => ({ value: v, label: v })),
-    [currentJcAssignments]
-  );
-
   const matchesShiftQueryAndFilters = (
     asg: PainterAssignment,
     searchQuery: string,
@@ -718,7 +710,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     if (!matchesDateRange(asg.assignmentDate, f.fromDate, f.toDate)) return false;
     const partLabel = (asg.partDescription || asg.partCode || '').trim();
     if (f.category !== 'ALL' && partLabel !== f.category) return false;
-    if (f.status !== 'ALL' && (asg.shift || '').trim() !== f.status) return false;
     const q = searchQuery.trim().toLowerCase();
     if (q) {
       const hay = [
@@ -727,7 +718,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         asg.partCode,
         asg.colorShade,
         asg.boothNumber,
-        asg.shift,
         asg.assignmentDate
       ]
         .filter(Boolean)
@@ -2970,7 +2960,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         onChange={setShiftFilters}
                         onOpenFilter={() => setIsShiftFilterOpen(true)}
                         categoryOptions={shiftPartFilterOptions}
-                        statusOptions={shiftTimingFilterOptions}
                       />
 
                       <ListFilterModal
@@ -2985,8 +2974,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         categoryLabel="Part / Substrate"
                         categoryOptions={shiftPartFilterOptions}
                         categoryAsDropdown
-                        statusLabel="Shift Timing"
-                        statusOptions={shiftTimingFilterOptions}
                         getMatchCount={draft =>
                           tabBaseShifts.filter(a =>
                             matchesShiftQueryAndFilters(a, shiftSearchQuery, draft)
@@ -3044,7 +3031,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             <table className="w-full text-left text-xs border-collapse">
                               <thead>
                                 <tr className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold uppercase border-b border-[#ececec]">
-                                  <th className="py-2.5 px-4 whitespace-nowrap">Date &amp; Shift</th>
+                                  <th className="py-2.5 px-4 whitespace-nowrap">Date</th>
                                   <th className="py-2.5 px-4">Painter &amp; Booth</th>
                                   <th className="py-2.5 px-4">Part &amp; Colour Shade</th>
                                   <th className="py-2.5 px-3 text-right whitespace-nowrap">Quota / OK / Scrap</th>
@@ -3077,7 +3064,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                             </span>
                                           )}
                                         </div>
-                                        <div className="text-[11px] text-[#777b86] pl-4">{asg.shift}</div>
                                       </td>
 
                                       <td className="py-3 px-4">
@@ -3162,7 +3148,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs cursor-pointer"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="font-mono font-bold text-[#17191c]">{asg.assignmentDate} ({asg.shift})</span>
+                                    <span className="font-mono font-bold text-[#17191c]">{asg.assignmentDate}</span>
                                     <span
                                       className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                                         asg.status.includes('Met')
@@ -3349,54 +3335,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
             {/* PAINTER DETAILS & QUANTITY EXECUTION POPUP MODAL (Desktop centered popup, Mobile full-screen) */}
             {activeTab2Assignment && typeof document !== 'undefined' && createPortal(
-              <div
-                className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none"
-                onClick={closePainterDetailsModal}
-              >
-                <div
-                  className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
-                  onClick={e => e.stopPropagation()}
-                >
-                  {/* Sticky Header */}
-                  <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center text-[#8a6521] shrink-0">
-                        <User className="w-5 h-5 text-[#8a6521]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c] truncate">
-                            {activeTab2Assignment.painterName}
-                          </h3>
-                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                            activeTab2Assignment.status.startsWith('Closed')
-                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                              : activeTab2Assignment.status === 'Expired'
-                              ? 'bg-rose-50 text-rose-800 border-rose-200'
-                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                          }`}>
-                            {activeTab2Assignment.status}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-mono text-[#777b86] truncate">
-                          {activeTab2Assignment.assignmentId || activeTab2Assignment.id} • {activeTab2Assignment.shift}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={closePainterDetailsModal}
-                      className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
-                      aria-label="Close"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Scrollable Modal Body */}
-                  <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#fafafb]">
-              {(() => {
+              (() => {
                 const metrics = getAssignmentLiveMetrics(activeTab2Assignment);
                 const partBalInfo = computeAssignmentBalance(
                   currentJcForModals,
@@ -3425,16 +3364,148 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   appliedCoats.topcoat ? 'Topcoat' : null
                 ].filter(Boolean) as string[];
 
+                const storeReqDisplay = floorCustodyGate.allowed
+                  ? {
+                      text: `${activeTab2Assignment.storeMinNo || floorCustodyGate.blockingMrn?.issuedSlipNo || 'On Floor'} (Accepted)`,
+                      cls: 'text-emerald-700'
+                    }
+                  : floorCustodyGate.stageLabel === 'Pending Production Acceptance'
+                    ? {
+                        text: `${activeTab2Assignment.storeMinNo || floorCustodyGate.blockingMrn?.issuedSlipNo || floorCustodyGate.blockingMrn?.mrnNo} (Accept Pending)`,
+                        cls: 'text-[#8a6521]'
+                      }
+                    : floorCustodyGate.stageLabel === 'Discrepancy Flagged'
+                      ? {
+                          text: `${floorCustodyGate.blockingMrn?.mrnNo || 'MRN'} (Discrepancy)`,
+                          cls: 'text-rose-700'
+                        }
+                      : activeTab2Assignment.storeDemandMrnNo || floorCustodyGate.blockingMrn
+                        ? {
+                            text: `${activeTab2Assignment.storeDemandMrnNo || floorCustodyGate.blockingMrn?.mrnNo} (Pending Store)`,
+                            cls: 'text-[#8a6521]'
+                          }
+                        : { text: 'Not Issued', cls: 'text-[#a3a6af]' };
+
                 return (
-                  /* CARD A: UNIFIED SHIFT SUMMARY, KPIs & EOD / ADD-TARGET DRAWERS */
-                  <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-4">
-                    {/* Action Pills Row */}
-                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3] flex-wrap">
-                      <span className="font-serif font-normal text-base text-[#17191c]">
-                        Shift Execution &amp; Output
+              <div
+                className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none"
+                onClick={closePainterDetailsModal}
+              >
+                <div
+                  className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
+                  onClick={e => e.stopPropagation()}
+                >
+                  {/* 1. Compact Editorial Popup Header */}
+                  <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 mb-0.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
+                        <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
+                          {activeTab2Assignment.assignmentId || activeTab2Assignment.id}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
+                          {activeTab2Assignment.painterName}
+                        </h3>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                          activeTab2Assignment.status.startsWith('Closed')
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : activeTab2Assignment.status === 'Expired'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200'
+                            : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                        }`}>
+                          {activeTab2Assignment.status}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={closePainterDetailsModal}
+                      className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
+                      aria-label="Close"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* 2. Compact 5-Metric Output Strip (Matches RecordDetailsModal Hero) */}
+                  <div className="shrink-0 bg-[#faf7ed]/75 border-b border-[#f4e5be]/70 px-4 sm:px-6 py-2.5">
+                    <div className="grid grid-cols-5 gap-2 text-center sm:text-left">
+                      <div>
+                        <div className="text-[10px] font-mono uppercase text-[#777b86]">Target</div>
+                        <div className="font-mono text-sm sm:text-base font-bold text-[#17191c]">
+                          {activeTab2Assignment.dailyTargetQty.toLocaleString()} <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-mono uppercase text-[#8a6521]">Completed</div>
+                        <div className="font-mono text-sm sm:text-base font-bold text-[#8a6521]">
+                          {metrics.completedGood.toLocaleString()} <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-mono uppercase text-amber-800">Rework</div>
+                        <div className="font-mono text-sm sm:text-base font-bold text-amber-900">
+                          {metrics.rework.toLocaleString()} <span className="text-[10px] font-normal text-amber-700">Pcs</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-mono uppercase text-rose-800">Scrap</div>
+                        <div className="font-mono text-sm sm:text-base font-bold text-rose-900">
+                          {metrics.scrap.toLocaleString()} <span className="text-[10px] font-normal text-rose-700">Pcs</span>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-mono uppercase text-[#777b86]">Pending</div>
+                        <div className="font-mono text-sm sm:text-base font-bold text-[#17191c]">
+                          {metrics.pending.toLocaleString()} <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Flat Scrollable Popup Body */}
+                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5 bg-white">
+                    {/* Open 4-Column Spec Grid (Max 2 details per cell, no truncation of MRN) */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                      <div>
+                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Date &amp; Booth</div>
+                        <div className="font-mono text-xs font-semibold text-[#17191c] mt-0.5">
+                          {activeTab2Assignment.assignmentDate} • {(activeTab2Assignment.boothNumber || (activeTab2Assignment as any).boothNo || 'Booth #1').split('(')[0].trim()}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Part / Substrate</div>
+                        <div className="text-xs font-semibold text-[#17191c] mt-0.5 wrap-break-word">
+                          {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'All Substrates'}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Colour Shade</div>
+                        <div className="text-xs font-semibold text-[#8a6521] mt-0.5 wrap-break-word">
+                          {activeTab2Assignment.colorShade || 'Standard'}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Store Requisition</div>
+                        <div className={`font-mono text-xs font-semibold mt-0.5 wrap-break-word ${storeReqDisplay.cls}`}>
+                          {storeReqDisplay.text}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Action Pills Strip + Inline EOD / Add Target Controls */}
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#f2f2f3] flex-wrap">
+                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#777b86]">
+                        Quantity &amp; Shift Actions
                       </span>
 
-                      <div className="flex items-center gap-2 flex-wrap shrink-0">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <button
                           type="button"
                           disabled={isEodLocked}
@@ -3514,53 +3585,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       </div>
                     </div>
 
-                    {/* Structured 4-Column Shift Metadata Grid */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                      <div className="px-3.5 py-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                        <div className="text-[11px] font-medium text-[#777b86]">Shift Date &amp; Booth</div>
-                        <div className="font-mono text-xs font-semibold text-[#17191c] mt-0.5 truncate">
-                          {activeTab2Assignment.assignmentDate} • {(activeTab2Assignment.boothNumber || (activeTab2Assignment as any).boothNo || 'Booth #1').split('(')[0].trim()}
-                        </div>
-                      </div>
-
-                      <div className="px-3.5 py-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                        <div className="text-[11px] font-medium text-[#777b86]">Part / Substrate</div>
-                        <div className="text-xs font-semibold text-[#17191c] mt-0.5 truncate">
-                          {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'All Substrates'}
-                        </div>
-                      </div>
-
-                      <div className="px-3.5 py-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                        <div className="text-[11px] font-medium text-[#777b86]">Colour Shade</div>
-                        <div className="text-xs font-semibold text-[#8a6521] mt-0.5 truncate">
-                          {activeTab2Assignment.colorShade || 'Standard'}
-                        </div>
-                      </div>
-
-                      <div className="px-3.5 py-2.5 rounded-[16px] bg-[#fafafb] border border-[#ececec]">
-                        <div className="text-[11px] font-medium text-[#777b86]">Store Requisition</div>
-                        {floorCustodyGate.allowed ? (
-                          <div className="font-mono text-xs font-bold text-emerald-700 mt-0.5 truncate">
-                            Accepted • {activeTab2Assignment.storeMinNo || floorCustodyGate.blockingMrn?.issuedSlipNo || 'On Floor'}
-                          </div>
-                        ) : floorCustodyGate.stageLabel === 'Pending Production Acceptance' ? (
-                          <div className="font-mono text-xs font-bold text-[#8a6521] mt-0.5 truncate">
-                            Dispatched (Accept Pending) • {activeTab2Assignment.storeMinNo || floorCustodyGate.blockingMrn?.issuedSlipNo || floorCustodyGate.blockingMrn?.mrnNo}
-                          </div>
-                        ) : floorCustodyGate.stageLabel === 'Discrepancy Flagged' ? (
-                          <div className="font-mono text-xs font-bold text-rose-700 mt-0.5 truncate">
-                            Discrepancy • {floorCustodyGate.blockingMrn?.mrnNo}
-                          </div>
-                        ) : activeTab2Assignment.storeDemandMrnNo || floorCustodyGate.blockingMrn ? (
-                          <div className="font-mono text-xs font-bold text-[#8a6521] mt-0.5 truncate">
-                            Pending Store • {activeTab2Assignment.storeDemandMrnNo || floorCustodyGate.blockingMrn?.mrnNo}
-                          </div>
-                        ) : (
-                          <div className="text-xs font-medium text-[#a3a6af] mt-0.5">Not Issued</div>
-                        )}
-                      </div>
-                    </div>
-
                     {isEodLocked && floorCustodyGate.reason && (
                       <div className="px-3.5 py-2.5 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#8a6521] flex items-center gap-2">
                         <Lock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
@@ -3574,59 +3598,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         {activeTab2Assignment.supervisorNotes}
                       </div>
                     )}
-
-                    {/* Single Unified 5-KPI Row (Matches Section 1 Order Summary) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                      <div className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-1">
-                        <span className="text-[11px] font-mono uppercase text-[#777b86] font-bold flex items-center gap-1">
-                          <Layers className="w-3.5 h-3.5 text-[#c09748]" />
-                          Target
-                        </span>
-                        <div className="font-mono text-xl font-bold text-[#17191c]">
-                          {activeTab2Assignment.dailyTargetQty.toLocaleString()} <span className="text-xs font-normal text-[#777b86]">Pcs</span>
-                        </div>
-                      </div>
-
-                      <div className="bg-[#faf7ed] p-3.5 rounded-[18px] border border-[#f4e5be] space-y-1">
-                        <span className="text-[11px] font-mono uppercase text-[#8a6521] font-bold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#c09748]" />
-                          Completed
-                        </span>
-                        <div className="font-mono text-xl font-bold text-[#8a6521]">
-                          {metrics.completedGood.toLocaleString()} <span className="text-xs font-normal text-[#777b86]">Pcs</span>
-                        </div>
-                      </div>
-
-                      <div className="bg-amber-50/70 p-3.5 rounded-[18px] border border-amber-200 space-y-1">
-                        <span className="text-[11px] font-mono uppercase text-amber-800 font-bold flex items-center gap-1">
-                          <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                          Rework
-                        </span>
-                        <div className="font-mono text-xl font-bold text-amber-900">
-                          {metrics.rework.toLocaleString()} <span className="text-xs font-normal text-amber-700">Pcs</span>
-                        </div>
-                      </div>
-
-                      <div className="bg-rose-50/70 p-3.5 rounded-[18px] border border-rose-200 space-y-1">
-                        <span className="text-[11px] font-mono uppercase text-rose-800 font-bold flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                          Scrap
-                        </span>
-                        <div className="font-mono text-xl font-bold text-rose-900">
-                          {metrics.scrap.toLocaleString()} <span className="text-xs font-normal text-rose-700">Pcs</span>
-                        </div>
-                      </div>
-
-                      <div className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-1 col-span-2 sm:col-span-1">
-                        <span className="text-[11px] font-mono uppercase text-[#777b86] font-bold flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5 text-[#979799]" />
-                          Pending
-                        </span>
-                        <div className="font-mono text-xl font-bold text-[#17191c]">
-                          {metrics.pending.toLocaleString()} <span className="text-xs font-normal text-[#777b86]">Pcs</span>
-                        </div>
-                      </div>
-                    </div>
 
                     {anomaly.isFlagged && (
                       <div className="p-3.5 rounded-[18px] bg-amber-50/90 border border-amber-300 flex items-start gap-2.5 text-xs text-amber-950">
@@ -4088,11 +4059,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         </div>
                       </form>
                     )}
-                  </div>
-                );
-              })()}
 
-              {/* 3. Company Paints, Thinners & Consumables (Total Assigned to Painter — Independent of Model Tab) */}
+              {/* Section: Materials & Chemicals */}
               {(() => {
                 const activePainterKey = activeTab2Assignment.painterName.trim().toLowerCase();
                 const samePainterAsgIds = new Set<string>();
@@ -4227,14 +4195,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 };
 
                 return (
-                  <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f2f2f3]">
+                  <div className="pt-4 border-t border-[#f2f2f3] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <FlaskConical className="w-4 h-4 text-[#c09748]" />
-                        <h4 className="font-serif font-normal text-lg text-[#17191c]">
+                        <h4 className="font-serif font-normal text-base text-[#17191c]">
                           Materials &amp; Chemicals
                         </h4>
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
                           {unifiedChemRows.length}
                         </span>
                       </div>
@@ -4242,7 +4210,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       <button
                         type="button"
                         onClick={() => setShowIssueChemDrawer(prev => !prev)}
-                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs transition cursor-pointer flex items-center gap-1.5 self-start sm:self-auto active:scale-95 shadow-2xs"
+                        className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95 shadow-2xs"
                       >
                         {showIssueChemDrawer ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                         <span>{showIssueChemDrawer ? 'Close Form' : 'Add Chemical'}</span>
@@ -4466,29 +4434,29 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 );
 
                 return (
-                  <div className="bg-white rounded-[24px] p-5 sm:p-6 border border-[#ececec] shadow-xs space-y-4">
-                    <div className="flex items-center justify-between pb-3 border-b border-[#f2f2f3]">
+                  <div className="pt-4 border-t border-[#f2f2f3] space-y-3">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <History className="w-4 h-4 text-[#c09748]" />
-                        <h4 className="font-serif font-normal text-lg text-[#17191c]">
+                        <h4 className="font-serif font-normal text-base text-[#17191c]">
                           Activity Logs
                         </h4>
                       </div>
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
                         {painterActivityLogs.length} Entries
                       </span>
                     </div>
 
                     {painterActivityLogs.length === 0 ? (
-                      <div className="px-4 py-3 text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#dcdfe4]">
+                      <div className="px-4 py-3 text-xs text-[#777b86] bg-[#fafafb] rounded-[14px] border border-dashed border-[#dcdfe4]">
                         No output logs recorded yet for this shift.
                       </div>
                     ) : (
-                      <div className="space-y-2.5">
+                      <div className="space-y-2">
                         {painterActivityLogs.map(log => (
                           <div
                             key={log.id}
-                            className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                            className="p-3 rounded-[14px] bg-[#fafafb] border border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                           >
                             <div className="space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -4536,20 +4504,22 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   </div>
 
                   {/* Sticky Modal Footer */}
-                  <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-white flex items-center justify-between gap-3">
-                    <span className="text-[11px] font-mono text-[#777b86]">
+                  <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-between gap-3">
+                    <span className="text-[11px] font-mono text-[#777b86] truncate">
                       {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'Shift Details'}
                     </span>
                     <button
                       type="button"
                       onClick={closePainterDetailsModal}
-                      className="px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer active:scale-95"
+                      className="px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer active:scale-95 shrink-0"
                     >
                       Close
                     </button>
                   </div>
                 </div>
-              </div>,
+              </div>
+                );
+              })(),
               document.body
             )}
 
