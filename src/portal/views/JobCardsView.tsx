@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionLineItem, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PaintingBooth, PainterProfile, PainterAssignment, groupPainterDemandsByPainter, resolveJobCardInwardParts } from '../types/portalTypes';
+import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionLineItem, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PainterAssignment, groupPainterDemandsByPainter, resolveJobCardInwardParts } from '../types/portalTypes';
 import { 
   AlertTriangle, 
   Plus, 
@@ -28,7 +28,6 @@ import {
   Package,
   Eye,
   Building2,
-  Settings,
   Sliders,
   Trash2,
   X,
@@ -40,20 +39,14 @@ import {
   Lock,
   Flag,
   Calendar,
-  Zap,
-  Edit,
-  UserX,
-  Star
+  Zap
 } from 'lucide-react';
 import { JobCardModal } from '../components/JobCardModal';
 import { FPAModal } from '../components/FPAModal';
 import { IPQCModal } from '../components/IPQCModal';
-import { BoothConfigModal } from '../components/BoothConfigModal';
-import { PainterConfigModal } from '../components/PainterConfigModal';
 import { DailyAssignmentModal } from '../components/DailyAssignmentModal';
 import { ShiftCloseModal } from '../components/ShiftCloseModal';
 import { ReassignPainterModal } from '../components/ReassignPainterModal';
-import { PainterDetailProfileView } from './PainterDetailProfileView';
 import { downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
 import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
@@ -98,15 +91,7 @@ export const JobCardsView: React.FC = () => {
     activeSubTab,
     setActiveSubTab,
     paintingBooths,
-    addPaintingBooth,
-    updatePaintingBooth,
-    deletePaintingBooth,
-    toggleBoothStatus,
     painters,
-    addPainter,
-    updatePainter,
-    deletePainter,
-    togglePainterStatus,
     getPainterActiveJobCount,
     canAssignPainter,
     assignJobCardToPainter,
@@ -150,8 +135,8 @@ export const JobCardsView: React.FC = () => {
   const [selectedJcForQuota, setSelectedJcForQuota] = useState<JobCard | null>(null);
   const [nextQuotaInput, setNextQuotaInput] = useState<number>(2000);
 
-  // Active filter tab: PRIORITY_QUEUE, REQUISITIONS, BOOTH_FLEET (Filtered by Sub-Access)
-  type JobCardsTabKey = 'PRIORITY_QUEUE' | 'REQUISITIONS' | 'BOOTH_FLEET';
+  // Active filter tab: PRIORITY_QUEUE, REQUISITIONS (Filtered by Sub-Access)
+  type JobCardsTabKey = 'PRIORITY_QUEUE' | 'REQUISITIONS';
   const allowedJobTabs = useMemo(
     () => getAllowedSubKeys(currentUser, 'jobcards') as JobCardsTabKey[],
     [currentUser]
@@ -161,8 +146,8 @@ export const JobCardsView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<JobCardsTabKey>(() => {
     const initialAllowed = getAllowedSubKeys(currentUser, 'jobcards') as JobCardsTabKey[];
     const fallback = initialAllowed[0] || 'PRIORITY_QUEUE';
-    if ((activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') && initialAllowed.includes(activeSubTab)) {
-      return activeSubTab;
+    if (activeSubTab === 'REQUISITIONS' && initialAllowed.includes('REQUISITIONS')) {
+      return 'REQUISITIONS';
     }
     if ((activeSubTab === 'PRIORITY_QUEUE' || activeSubTab === 'ALL' || activeSubTab === 'PAINTERS' || activeSubTab === 'REWORK') && initialAllowed.includes('PRIORITY_QUEUE')) {
       return 'PRIORITY_QUEUE';
@@ -182,7 +167,7 @@ export const JobCardsView: React.FC = () => {
   // Synchronize with sidebar sub-item clicks & clamp to permitted sub-tabs
   useEffect(() => {
     if (
-      (activeSubTab === 'PRIORITY_QUEUE' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'BOOTH_FLEET') &&
+      (activeSubTab === 'PRIORITY_QUEUE' || activeSubTab === 'REQUISITIONS') &&
       allowedJobTabs.includes(activeSubTab)
     ) {
       setActiveTab(activeSubTab);
@@ -201,23 +186,14 @@ export const JobCardsView: React.FC = () => {
     setActiveTab(tab);
     setActiveSubTab(tab);
   };
-  const [fleetSubTab, setFleetSubTab] = useState<'BOOTHS' | 'PAINTERS'>('BOOTHS');
   const [prioritySubTab, setPrioritySubTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
   const [requisitionSubTab, setRequisitionSubTab] = useState<'REQUESTED' | 'FULFILLED'>('REQUESTED');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<Record<JobCardsTabKey, ListFilterState>>({
     PRIORITY_QUEUE: { ...DEFAULT_LIST_FILTERS },
-    REQUISITIONS: { ...DEFAULT_LIST_FILTERS },
-    BOOTH_FLEET: { ...DEFAULT_LIST_FILTERS }
+    REQUISITIONS: { ...DEFAULT_LIST_FILTERS }
   });
-  const handleSwitchFleetSubTab = (sub: 'BOOTHS' | 'PAINTERS') => {
-    setFleetSubTab(sub);
-    setFiltersByTab(prev => ({
-      ...prev,
-      BOOTH_FLEET: { ...DEFAULT_LIST_FILTERS }
-    }));
-  };
   const activeFilters = filtersByTab[activeTab];
   const activeFilterCount = countActiveFilters(activeFilters);
   const setActiveFilters = (next: ListFilterState) => {
@@ -282,15 +258,8 @@ export const JobCardsView: React.FC = () => {
   // Expanded master cards for sub-tree view
   const [expandedMasterIds, setExpandedMasterIds] = useState<Record<string, boolean>>({});
 
-  // Floor Booth / Line Fleet & Painter Fleet Modals
+  // Target Spray Line for MRN Requests
   const [targetLineForReq, setTargetLineForReq] = useState<string>('Booth #1 (Continuous Conveyor Line)');
-  const [showBoothModal, setShowBoothModal] = useState<boolean>(false);
-  const [editingBooth, setEditingBooth] = useState<PaintingBooth | null>(null);
-  const [selectedBoothForView, setSelectedBoothForView] = useState<PaintingBooth | null>(null);
-  const [showPainterModal, setShowPainterModal] = useState<boolean>(false);
-  const [editingPainter, setEditingPainter] = useState<PainterProfile | null>(null);
-  const [selectedPainterForView, setSelectedPainterForView] = useState<PainterProfile | null>(null);
-  const [selectedPainterForDetail, setSelectedPainterForDetail] = useState<PainterProfile | null>(null);
 
   // Material Requisition (MRN) Raise Modal State
   const [showRequisitionModal, setShowRequisitionModal] = useState<boolean>(false);
@@ -683,51 +652,6 @@ export const JobCardsView: React.FC = () => {
     }
   };
 
-  // Delete confirmation handlers for Booths and Painters
-  const handleDeleteBooth = (id: string, name: string) => {
-    if (filteredBooths.length <= 1) {
-      alert("At least one painting booth must remain configured in this plant's fleet.");
-      return;
-    }
-    if (window.confirm(`Are you sure you want to remove "${name}" from the booth fleet?`)) {
-      deletePaintingBooth(id);
-      setToastMessage(`✓ Removed ${name} from booth fleet`);
-      setTimeout(() => setToastMessage(null), 3500);
-    }
-  };
-
-  const handleDeletePainter = (id: string, name: string) => {
-    if (filteredPainters.length <= 1) {
-      alert("At least one painter must remain configured in this plant's fleet.");
-      return;
-    }
-    const targetPainter = filteredPainters.find(p => p.id === id);
-    if (targetPainter) {
-      const pName = targetPainter.name.toLowerCase().trim();
-      const pCode = targetPainter.code?.toLowerCase().trim();
-      const count = jobCards.filter(jc => {
-        const assigned = (jc.assignedPainterName || (jc as any).painterName || '').toLowerCase().trim();
-        const assignedId = (jc.assignedPainterId || '').toLowerCase().trim();
-        return (
-          assignedId === id.toLowerCase() ||
-          (pCode && (assigned.includes(pCode) || assignedId === pCode)) ||
-          assigned === pName ||
-          assigned.includes(pName)
-        );
-      }).length;
-
-      if (count > 0) {
-        alert(`Cannot delete "${name}": This technician has ${count} Job Card(s) recorded in the system. In order to preserve manufacturing audit trails and quality history, deletion is blocked. You can set their status to "On Leave" instead.`);
-        return;
-      }
-    }
-    if (window.confirm(`Are you sure you want to remove painter "${name}" from the fleet?`)) {
-      deletePainter(id);
-      setToastMessage(`✓ Removed painter ${name} from fleet`);
-      setTimeout(() => setToastMessage(null), 3500);
-    }
-  };
-
   // Live calculation of Store Stock available for Production Manager to inspect
   const storeStockList = useMemo(() => {
     return grnList
@@ -921,68 +845,6 @@ export const JobCardsView: React.FC = () => {
     );
   };
 
-  const matchesBoothFilters = (booth: PaintingBooth, f: ListFilterState, rawQ: string) => {
-    if (!matchesPlant(booth.plant, activePlant)) return false;
-    if (f.status !== 'ALL' && booth.status !== f.status) return false;
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (booth.id || '').toLowerCase().includes(q) ||
-      (booth.name || '').toLowerCase().includes(q) ||
-      (booth.type || '').toLowerCase().includes(q)
-    );
-  };
-
-  const displayedBooths = useMemo(
-    () => filteredBooths.filter(b => matchesBoothFilters(b, filtersByTab.BOOTH_FLEET, searchQuery)),
-    [filteredBooths, filtersByTab.BOOTH_FLEET, searchQuery, activePlant]
-  );
-
-  const matchesPainterFilters = (p: PainterProfile, f: ListFilterState, rawQ: string) => {
-    if (f.status !== 'ALL' && (p.status || 'Active') !== f.status) return false;
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      (p.name || '').toLowerCase().includes(q) ||
-      (p.code || '').toLowerCase().includes(q) ||
-      (p.id || '').toLowerCase().includes(q) ||
-      (p.specialization || '').toLowerCase().includes(q) ||
-      (p.boothNo || '').toLowerCase().includes(q)
-    );
-  };
-
-  const displayedPainters = useMemo(
-    () => filteredPainters.filter(p => matchesPainterFilters(p, filtersByTab.BOOTH_FLEET, searchQuery)),
-    [filteredPainters, filtersByTab.BOOTH_FLEET, searchQuery]
-  );
-
-  const getPainterLinkedJobCards = (painter: PainterProfile) => {
-    const pName = painter.name.toLowerCase().trim();
-    const firstName = pName.split(' ')[0];
-    const pCode = painter.code?.toLowerCase().trim();
-    return jobCards.filter(jc => {
-      const assigned = (jc.assignedPainterName || '').toLowerCase().trim();
-      const assignedId = (jc.assignedPainterId || '').toLowerCase().trim();
-      return (
-        assignedId === painter.id.toLowerCase() ||
-        (Boolean(pCode) && (assigned.includes(pCode) || assignedId === pCode)) ||
-        assigned === pName ||
-        assigned.includes(pName) ||
-        (Boolean(firstName) && assigned.includes(firstName))
-      );
-    });
-  };
-
-  const getBoothPrimaryTechLabel = (booth: PaintingBooth) => {
-    const bName = (booth.name || '').toLowerCase();
-    const bId = (booth.id || '').toLowerCase();
-    const matched = filteredPainters.filter(p => {
-      const st = (p.boothNo || p.boothNumber || '').toLowerCase();
-      return Boolean(st) && (st.includes(bName) || bName.includes(st) || (Boolean(bId) && st.includes(bId)));
-    });
-    return matched.length > 0 ? matched.map(p => p.name).join(', ') : 'Dynamic Allocation';
-  };
-
   const resolvePriorityMeta = (prio: PlantHeadPriorityAssignment) => {
     const prioCust = (prio.customer || '').trim().toLowerCase();
     const prioGrn = (prio.grnNo || '').trim().toLowerCase();
@@ -1164,18 +1026,12 @@ export const JobCardsView: React.FC = () => {
         return matchesPriorityFilters(p, draft, searchQuery);
       }).length;
     }
-    if (activeTab === 'REQUISITIONS') {
-      return plantMaterialRequisitions.filter(r => {
-        if (r.status === 'Cancelled') return false;
-        const done = isRequisitionFulfilled(r);
-        if (requisitionSubTab === 'FULFILLED' ? !done : done) return false;
-        return matchesRequisitionFilters(r, draft, searchQuery);
-      }).length;
-    }
-    if (fleetSubTab === 'PAINTERS') {
-      return filteredPainters.filter(p => matchesPainterFilters(p, draft, searchQuery)).length;
-    }
-    return filteredBooths.filter(b => matchesBoothFilters(b, draft, searchQuery)).length;
+    return plantMaterialRequisitions.filter(r => {
+      if (r.status === 'Cancelled') return false;
+      const done = isRequisitionFulfilled(r);
+      if (requisitionSubTab === 'FULFILLED' ? !done : done) return false;
+      return matchesRequisitionFilters(r, draft, searchQuery);
+    }).length;
   };
 
   const tabFilterConfig = useMemo(() => {
@@ -1201,147 +1057,28 @@ export const JobCardsView: React.FC = () => {
         ]
       };
     }
-    if (activeTab === 'REQUISITIONS') {
-      return {
-        title: 'Filter Store Demands (MRN)',
-        partyOptions: collectParties(plantMaterialRequisitions.map(r => r.customer)),
-        partyLabel: 'Customer',
-        dateLabel: 'Demand Date Range',
-        categoryLabel: 'Type',
-        categoryOptions: [],
-        statusLabel: 'Store Handshake Status',
-        statusOptions: [
-          { value: 'Pending Store Issue', label: 'Pending Store Issue' },
-          { value: 'Partially Issued', label: 'Partially Issued' },
-          { value: 'Dispatched by Store', label: 'Dispatched by Store' },
-          { value: 'Received by Production', label: 'Received by Production' },
-          { value: 'Discrepancy Flagged', label: 'Discrepancy Flagged' }
-        ]
-      };
-    }
-    if (fleetSubTab === 'PAINTERS') {
-      return {
-        title: 'Filter Floor Painters & Technicians',
-        partyOptions: [] as string[],
-        partyLabel: 'Party',
-        dateLabel: 'Date Range',
-        categoryLabel: 'Type',
-        categoryOptions: [],
-        statusLabel: 'Painter Status',
-        statusOptions: [
-          { value: 'Active', label: 'Active' },
-          { value: 'On Leave', label: 'On Leave' },
-          { value: 'Inactive', label: 'Inactive' }
-        ]
-      };
-    }
     return {
-      title: 'Filter Booth & Line Fleet',
-      partyOptions: [] as string[],
-      partyLabel: 'Party',
-      dateLabel: 'Date Range',
+      title: 'Filter Store Demands (MRN)',
+      partyOptions: collectParties(plantMaterialRequisitions.map(r => r.customer)),
+      partyLabel: 'Customer',
+      dateLabel: 'Demand Date Range',
       categoryLabel: 'Type',
       categoryOptions: [],
-      statusLabel: 'Booth Status',
+      statusLabel: 'Store Handshake Status',
       statusOptions: [
-        { value: 'Active', label: 'Active' },
-        { value: 'Under Maintenance', label: 'Under Maintenance' },
-        { value: 'Changeover', label: 'Changeover' }
+        { value: 'Pending Store Issue', label: 'Pending Store Issue' },
+        { value: 'Partially Issued', label: 'Partially Issued' },
+        { value: 'Dispatched by Store', label: 'Dispatched by Store' },
+        { value: 'Received by Production', label: 'Received by Production' },
+        { value: 'Discrepancy Flagged', label: 'Discrepancy Flagged' }
       ]
     };
-  }, [activeTab, fleetSubTab, plantHeadPriorities, plantMaterialRequisitions, activePlant]);
-
-  const getTabTitleSummary = () => {
-    if (activeTab === 'PRIORITY_QUEUE') {
-      const subTotal = prioritySubTabCounts[prioritySubTab];
-      const subLabel = prioritySubTab === 'PENDING' ? 'Pending Job' : 'Completed Job';
-      return filteredPriorityOrders.length === subTotal
-        ? `${subTotal} ${subLabel}${subTotal === 1 ? '' : 's'}`
-        : `${filteredPriorityOrders.length} of ${subTotal} ${subLabel}s`;
-    }
-    if (activeTab === 'REQUISITIONS') {
-      const subTotal = requisitionSubTabCounts[requisitionSubTab];
-      const subLabel = requisitionSubTab === 'REQUESTED' ? 'Requested Demand' : 'Fulfilled Demand';
-      return filteredMaterialRequisitions.length === subTotal
-        ? `${subTotal} ${subLabel}${subTotal === 1 ? '' : 's'}`
-        : `${filteredMaterialRequisitions.length} of ${subTotal} ${subLabel}s`;
-    }
-    if (fleetSubTab === 'PAINTERS') {
-      return displayedPainters.length === filteredPainters.length
-        ? `${filteredPainters.length} Floor Painter${filteredPainters.length === 1 ? '' : 's'}`
-        : `${displayedPainters.length} of ${filteredPainters.length} Painters`;
-    }
-    return displayedBooths.length === filteredBooths.length
-      ? `${filteredBooths.length} Painting Booth${filteredBooths.length === 1 ? '' : 's'}`
-      : `${displayedBooths.length} of ${filteredBooths.length} Booths`;
-  };
+  }, [activeTab, plantHeadPriorities, plantMaterialRequisitions, activePlant]);
 
   // Calculate high-signal metrics
   const totalSprayed = jobCards.reduce((acc, j) => acc + (j.jobCardType === 'painter_child' ? j.sprayedQty : 0), 0) ||
                        jobCards.reduce((acc, j) => acc + (j.jobCardType === 'master' ? j.sprayedQty : 0), 0);
   const totalRework = jobCards.filter(j => j.jobCardType === 'rework_child').reduce((acc, j) => acc + j.targetQty, 0);
-
-  // Dedicated Full Page View: Painter Profile & Date-wise Production History (No popups)
-  if (selectedPainterForDetail) {
-    return (
-      <div className="space-y-6">
-        <PainterDetailProfileView
-          painter={selectedPainterForDetail}
-          onBack={() => setSelectedPainterForDetail(null)}
-          onEdit={(p) => {
-            setEditingPainter(p);
-            setShowPainterModal(true);
-          }}
-          onViewJobCard={(jc) => {
-            setSelectedJobCardForView(jc);
-            setShowJobCardModal(true);
-          }}
-        />
-
-        {/* Edit Painter Modal if triggered from profile view */}
-        <PainterConfigModal
-          isOpen={showPainterModal}
-          onClose={() => {
-            setShowPainterModal(false);
-            setEditingPainter(null);
-          }}
-          editingPainter={editingPainter}
-          availableBooths={filteredBooths}
-          currentPlant={activePlant}
-          onSave={(data) => {
-            addPainter(data);
-            setToastMessage(`✓ Added painter ${data.name} to technician fleet!`);
-            setTimeout(() => setToastMessage(null), 3500);
-          }}
-          onUpdate={(id, updates) => {
-            updatePainter(id, updates);
-            setSelectedPainterForDetail(prev => prev && prev.id === id ? { ...prev, ...updates } : prev);
-            setToastMessage(`✓ Updated painter ${updates.name || ''} profile`);
-            setTimeout(() => setToastMessage(null), 3500);
-          }}
-        />
-
-        {/* Job Card View/Edit Modal if triggered from profile ledger */}
-        <JobCardModal
-          isOpen={showJobCardModal}
-          onClose={() => {
-            setShowJobCardModal(false);
-            setSelectedJobCardForView(null);
-          }}
-          initialData={selectedJobCardForView}
-          isViewOnly={true}
-        />
-
-        {/* Floating Feedback Toast */}
-        {toastMessage && (
-          <div className="fixed bottom-6 right-6 z-50 bg-[#17191c] text-white px-5 py-3 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 border border-[#c09748]/50 animate-in slide-in-from-bottom-5">
-            <CheckCircle2 className="w-4 h-4 text-[#c09748]" />
-            <span>{toastMessage}</span>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-4">
@@ -1489,44 +1226,100 @@ export const JobCardsView: React.FC = () => {
           </span>
         </button>
         )}
-
-        {allowedJobTabs.includes('BOOTH_FLEET') && (
-        <button
-          type="button"
-          onClick={() => handleSelectTab('BOOTH_FLEET')}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-            activeTab === 'BOOTH_FLEET'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <Settings className={`w-3.5 h-3.5 ${activeTab === 'BOOTH_FLEET' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Booth &amp; Painter Fleet</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'BOOTH_FLEET' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {filteredBooths.length}
-          </span>
-        </button>
-        )}
       </div>
 
-      {/* Unified Job Cards Container: Serif Count + Search + Filters + Tab Action */}
+      {/* Unified Job Cards Container: Sub-Tab Selector + Search + Filters */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
-        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
-          <div className="hidden md:flex items-center gap-2 shrink-0">
-            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
-              {getTabTitleSummary()}
-            </span>
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
+          <div className="order-1 flex items-center gap-2 shrink-0 max-w-full">
+            {activeTab === 'PRIORITY_QUEUE' ? (
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec] overflow-x-auto no-scrollbar max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setPrioritySubTab('PENDING')}
+                  className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                    prioritySubTab === 'PENDING'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <Clock className={`w-3.5 h-3.5 ${prioritySubTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Pending</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      prioritySubTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                    }`}
+                  >
+                    {prioritySubTabCounts.PENDING}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrioritySubTab('COMPLETED')}
+                  className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                    prioritySubTab === 'COMPLETED'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <CheckCircle2 className={`w-3.5 h-3.5 ${prioritySubTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Completed</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      prioritySubTab === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                    }`}
+                  >
+                    {prioritySubTabCounts.COMPLETED}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec] overflow-x-auto no-scrollbar max-w-full">
+                <button
+                  type="button"
+                  onClick={() => setRequisitionSubTab('REQUESTED')}
+                  className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                    requisitionSubTab === 'REQUESTED'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <Clock className={`w-3.5 h-3.5 ${requisitionSubTab === 'REQUESTED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Requested</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      requisitionSubTab === 'REQUESTED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                    }`}
+                  >
+                    {requisitionSubTabCounts.REQUESTED}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRequisitionSubTab('FULFILLED')}
+                  className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                    requisitionSubTab === 'FULFILLED'
+                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                  }`}
+                >
+                  <PackageCheck className={`w-3.5 h-3.5 ${requisitionSubTab === 'FULFILLED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Fulfilled</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                      requisitionSubTab === 'FULFILLED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                    }`}
+                  >
+                    {requisitionSubTabCounts.FULFILLED}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
-            <div
-              className={`relative flex-1 min-w-0 ${
-                activeTab === 'BOOTH_FLEET' ? 'md:max-w-[250px]' : 'md:max-w-[280px]'
-              }`}
-            >
-              <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
+          <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm md:ml-auto flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <Search className="w-3.5 h-3.5 text-[#777b86]" />
               </div>
               <input
@@ -1536,20 +1329,16 @@ export const JobCardsView: React.FC = () => {
                 placeholder={
                   activeTab === 'PRIORITY_QUEUE'
                     ? 'Search party, JC, part, challan, GRN...'
-                    : activeTab === 'REQUISITIONS'
-                      ? 'Search MRN, JC, party, material, slip...'
-                      : fleetSubTab === 'PAINTERS'
-                        ? 'Search painter, code, station...'
-                        : 'Search booth, type, ID...'
+                    : 'Search MRN, JC, party, material, slip...'
                 }
-                style={{ paddingLeft: '28px' }}
-                className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+                style={{ paddingLeft: '32px' }}
+                className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute inset-y-0 right-0 pr-2.5 sm:pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1561,25 +1350,6 @@ export const JobCardsView: React.FC = () => {
               onToggle={() => setIsFilterOpen(prev => !prev)}
               activeCount={activeFilterCount}
             />
-
-            {activeTab === 'BOOTH_FLEET' && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (fleetSubTab === 'PAINTERS') {
-                    setEditingPainter(null);
-                    setShowPainterModal(true);
-                  } else {
-                    setEditingBooth(null);
-                    setShowBoothModal(true);
-                  }
-                }}
-                className="h-8 px-2.5 sm:px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] sm:text-xs font-bold shadow-2xs transition cursor-pointer inline-flex items-center gap-1 sm:gap-1.5 shrink-0 whitespace-nowrap active:scale-95"
-              >
-                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-                <span>{fleetSubTab === 'PAINTERS' ? 'Add Painter' : 'Add Booth'}</span>
-              </button>
-            )}
           </div>
         </div>
 
@@ -1612,51 +1382,6 @@ export const JobCardsView: React.FC = () => {
       {/* ====================================================================== */}
       {activeTab === 'PRIORITY_QUEUE' ? (
         <div className="p-3 sm:p-4 space-y-3">
-          {/* Inner Switcher: Pending vs Completed Master Job Cards */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setPrioritySubTab('PENDING')}
-                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  prioritySubTab === 'PENDING'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${prioritySubTab === 'PENDING' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Pending</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  prioritySubTab === 'PENDING' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                }`}>
-                  {prioritySubTabCounts.PENDING}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPrioritySubTab('COMPLETED')}
-                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  prioritySubTab === 'COMPLETED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                }`}
-              >
-                <CheckCircle2 className={`w-3.5 h-3.5 ${prioritySubTab === 'COMPLETED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Completed</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  prioritySubTab === 'COMPLETED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                }`}>
-                  {prioritySubTabCounts.COMPLETED}
-                </span>
-              </button>
-            </div>
-
-            <span className="text-[11px] font-mono text-[#777b86]">
-              {prioritySubTab === 'PENDING'
-                ? `${prioritySubTabCounts.PENDING} active • ${prioritySubTabCounts.COMPLETED} completed`
-                : `${prioritySubTabCounts.COMPLETED} 100% finished lots`}
-            </span>
-          </div>
 
           {filteredPriorityOrders.length === 0 ? (
             <div className="p-8 text-center text-[#777b86] space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
@@ -1914,52 +1639,6 @@ export const JobCardsView: React.FC = () => {
         </div>
       ) : activeTab === 'REQUISITIONS' ? (
         <div className="p-3 sm:p-4 space-y-3">
-          {/* Inner Switcher: Requested vs Fulfilled Store Demands */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => setRequisitionSubTab('REQUESTED')}
-                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  requisitionSubTab === 'REQUESTED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                }`}
-              >
-                <Clock className={`w-3.5 h-3.5 ${requisitionSubTab === 'REQUESTED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Requested</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  requisitionSubTab === 'REQUESTED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                }`}>
-                  {requisitionSubTabCounts.REQUESTED}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRequisitionSubTab('FULFILLED')}
-                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  requisitionSubTab === 'FULFILLED'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                }`}
-              >
-                <PackageCheck className={`w-3.5 h-3.5 ${requisitionSubTab === 'FULFILLED' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Fulfilled</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  requisitionSubTab === 'FULFILLED' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                }`}>
-                  {requisitionSubTabCounts.FULFILLED}
-                </span>
-              </button>
-            </div>
-
-            <span className="text-[11px] font-mono text-[#777b86]">
-              {requisitionSubTab === 'REQUESTED'
-                ? `${requisitionSubTabCounts.REQUESTED} pending issue / receipt • ${requisitionSubTabCounts.FULFILLED} fulfilled`
-                : `${requisitionSubTabCounts.FULFILLED} received by production`}
-            </span>
-          </div>
-
           {filteredMaterialRequisitions.length === 0 ? (
             <div className="p-8 text-center text-[#777b86] space-y-2 bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
               <ArrowRightLeft className="w-8 h-8 text-[#979799] mx-auto" />
@@ -2188,325 +1867,7 @@ export const JobCardsView: React.FC = () => {
             </>
           )}
         </div>
-      ) : (
-        /* ====================================================================== */
-        /* TAB 3: SPRAY BOOTH & PAINTER TECHNICIAN FLEET MANAGEMENT               */
-        /* ====================================================================== */
-        <div className="p-3 sm:p-4 space-y-3">
-          {/* Inner Switcher: Spray Booths vs Floor Painters (Zero Vertical Scroll) */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ececec]">
-            <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
-              <button
-                type="button"
-                onClick={() => handleSwitchFleetSubTab('BOOTHS')}
-                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  fleetSubTab === 'BOOTHS'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                }`}
-              >
-                <Settings className={`w-3.5 h-3.5 ${fleetSubTab === 'BOOTHS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Spray Booths</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  fleetSubTab === 'BOOTHS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                }`}>
-                  {filteredBooths.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchFleetSubTab('PAINTERS')}
-                className={`flex-1 sm:flex-none h-7 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 ${
-                  fleetSubTab === 'PAINTERS'
-                    ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                    : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                }`}
-              >
-                <Users className={`w-3.5 h-3.5 ${fleetSubTab === 'PAINTERS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                <span>Floor Painters</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                  fleetSubTab === 'PAINTERS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                }`}>
-                  {filteredPainters.length}
-                </span>
-              </button>
-            </div>
-
-            <span className="text-[11px] font-mono text-[#777b86]">
-              {fleetSubTab === 'BOOTHS'
-                ? `${filteredBooths.filter(b => b.status === 'Active').length} of ${filteredBooths.length} active lines`
-                : `${filteredPainters.length} technicians • Max 2 active slots`}
-            </span>
-          </div>
-
-          {fleetSubTab === 'BOOTHS' ? (
-            /* SUB-VIEW 1: SPRAY BOOTHS & PAINTING LINES */
-            displayedBooths.length === 0 ? (
-              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
-                <div>Koi Spray Booth current search/filter se match nahi hua.</div>
-                {(searchQuery.trim() || activeFilterCount > 0) && (
-                  <button
-                    type="button"
-                    onClick={clearCurrentSearchAndFilters}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Clear Search &amp; Filters
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                {/* DESKTOP VIEW (>=1024px): 4-Key Zero-Scroll List Table */}
-                <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
-                  <table className="w-full table-fixed text-left text-xs">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
-                      <tr>
-                        <th className="py-2.5 px-3 w-[18%]">BOOTH ID</th>
-                        <th className="py-2.5 px-3 w-[31%]">BOOTH / LINE NAME</th>
-                        <th className="py-2.5 px-2.5 w-[16%]">STATUS</th>
-                        <th className="py-2.5 px-2.5 w-[14%] text-right">CAP / SHIFT</th>
-                        <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                      {displayedBooths.map(booth => {
-                        const isActive = booth.status === 'Active';
-                        const isMaintenance = booth.status === 'Under Maintenance';
-                        const statusText = isActive ? 'Active Line' : isMaintenance ? 'Maintenance' : 'Changeover';
-                        const statusClass = isActive
-                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                          : isMaintenance
-                            ? 'bg-amber-50 text-amber-800 border-amber-200'
-                            : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]';
-
-                        return (
-                          <tr key={booth.id} className="hover:bg-[#fafafb] transition-colors">
-                            <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748] truncate">
-                              {booth.id}
-                            </td>
-                            <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={`${booth.name} (${booth.type})`}>
-                              {booth.name}
-                            </td>
-                            <td className="py-2.5 px-2.5 whitespace-nowrap">
-                              <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${statusClass}`}>
-                                {statusText}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
-                              {(booth.capacityPerShift || 1000).toLocaleString('en-IN')} Pcs
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedBoothForView(booth)}
-                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>View Details</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-                  {displayedBooths.map(booth => {
-                    const isActive = booth.status === 'Active';
-                    const isMaintenance = booth.status === 'Under Maintenance';
-                    const statusText = isActive ? 'Active Line' : isMaintenance ? 'Maintenance' : 'Changeover';
-                    const statusTone = isActive ? 'text-[#8a6521]' : isMaintenance ? 'text-amber-800' : 'text-[#777b86]';
-
-                    return (
-                      <div key={booth.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
-                        {/* Row 1: Booth ID + Status */}
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
-                            {booth.id}
-                          </span>
-                          <span className={`font-mono font-bold text-[11px] shrink-0 ${statusTone}`}>
-                            {statusText}
-                          </span>
-                        </div>
-
-                        {/* Row 2: Booth Name */}
-                        <div className="font-semibold text-[13px] text-[#17191c] truncate" title={booth.name}>
-                          {booth.name}
-                        </div>
-
-                        {/* Row 3: Booth Type + Shift Capacity */}
-                        <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
-                          <span className="text-[#777b86] truncate">{booth.type}</span>
-                          <span className="font-mono font-bold text-[#17191c] shrink-0">
-                            {(booth.capacityPerShift || 1000).toLocaleString('en-IN')} / shift
-                          </span>
-                        </div>
-
-                        {/* Row 4: Technical Specs + View Details */}
-                        <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-                          <span className="font-mono text-[11px] text-[#777b86]">
-                            {booth.airPressureBar || 4.0} Bar • {booth.curingTempC || 60}°C
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedBoothForView(booth)}
-                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs shrink-0"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Details</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )
-          ) : (
-            /* SUB-VIEW 2: FLOOR PAINTERS & COATING TECHNICIANS */
-            displayedPainters.length === 0 ? (
-              <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
-                <div>Koi Painter current search/filter se match nahi hua.</div>
-                {(searchQuery.trim() || activeFilterCount > 0) && (
-                  <button
-                    type="button"
-                    onClick={clearCurrentSearchAndFilters}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Clear Search &amp; Filters
-                  </button>
-                )}
-              </div>
-            ) : (
-              <>
-                {/* DESKTOP VIEW (>=1024px): 4-Key Zero-Scroll List Table */}
-                <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
-                  <table className="w-full table-fixed text-left text-xs">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
-                      <tr>
-                        <th className="py-2.5 px-3 w-[18%]">CODE / ID</th>
-                        <th className="py-2.5 px-3 w-[29%]">PAINTER NAME</th>
-                        <th className="py-2.5 px-2.5 w-[18%]">STATION / BOOTH</th>
-                        <th className="py-2.5 px-2.5 w-[14%] text-right">WORKLOAD</th>
-                        <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                      {displayedPainters.map(painter => {
-                        const activeJobsCount = getPainterActiveJobCount(painter.name);
-                        const isCapped = !canAssignPainter(painter.name);
-
-                        return (
-                          <tr key={painter.id} className="hover:bg-[#fafafb] transition-colors">
-                            <td className="py-2.5 px-3 font-mono font-bold text-xs text-[#c09748]">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="px-1.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-bold shrink-0">
-                                  {painter.code}
-                                </span>
-                                <span className="truncate">{painter.id}</span>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={`${painter.name} • ${painter.specialization || 'General Spray Coating'}`}>
-                              {painter.name}
-                            </td>
-                            <td className="py-2.5 px-2.5 text-xs text-[#777b86] truncate" title={painter.boothNo || 'Dynamic'}>
-                              {painter.boothNo || 'Dynamic'}
-                            </td>
-                            <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap">
-                              <span className={isCapped ? 'text-amber-700' : 'text-[#8a6521]'}>
-                                {activeJobsCount} / 2 Slots
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedPainterForView(painter)}
-                                className="px-2.5 lg:px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>View Details</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* MOBILE & TABLET VIEW (<1024px): Balanced Cards (1-Col Mobile / 2-Col Tablet) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-                  {displayedPainters.map(painter => {
-                    const activeJobsCount = getPainterActiveJobCount(painter.name);
-                    const isCapped = !canAssignPainter(painter.name);
-                    const stats = getPainterPerformanceStats(painter.id);
-
-                    return (
-                      <div key={painter.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
-                        {/* Row 1: Code & ID + Status */}
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="px-1.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono text-[10px] font-bold shrink-0">
-                              {painter.code}
-                            </span>
-                            <span className="font-mono font-bold text-xs text-[#c09748] truncate">
-                              {painter.id}
-                            </span>
-                          </div>
-                          <span className="font-mono font-bold text-[11px] text-[#8a6521] shrink-0">
-                            {painter.status || 'Active'}
-                          </span>
-                        </div>
-
-                        {/* Row 2: Painter Name + Station */}
-                        <div className="flex items-baseline justify-between gap-2">
-                          <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">
-                            {painter.name}
-                          </div>
-                          <span className="font-mono text-[11px] text-[#777b86] shrink-0 truncate max-w-[42%]">
-                            {painter.boothNo || 'Dynamic'}
-                          </span>
-                        </div>
-
-                        {/* Row 3: Specialization + Workload */}
-                        <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
-                          <span className="text-[#777b86] truncate">
-                            {painter.specialization || 'General Spray Coating'}
-                          </span>
-                          <span className={`font-mono font-bold shrink-0 ${isCapped ? 'text-amber-700' : 'text-[#8a6521]'}`}>
-                            {activeJobsCount} / 2 Slots
-                          </span>
-                        </div>
-
-                        {/* Row 4: Pass Rate & Rating + View Details */}
-                        <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#777b86]">
-                            <span>Pass: <strong className="text-[#8a6521]">{stats.passRate}%</strong></span>
-                            <span>•</span>
-                            <Star className="w-3 h-3 text-[#c09748]" />
-                            <strong className="text-[#17191c]">{stats.rating}</strong>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPainterForView(painter)}
-                            className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center justify-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs shrink-0"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Details</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )
-          )}
-        </div>
-      )}
+      ) : null}
       </div>
 
       {/* Modal 1: Log Shift Progress */}
@@ -3649,48 +3010,6 @@ export const JobCardsView: React.FC = () => {
         </div>
       )}
 
-      {/* Modal 7A: Painting Booth Fleet Configuration Modal */}
-      <BoothConfigModal
-        isOpen={showBoothModal}
-        onClose={() => {
-          setShowBoothModal(false);
-          setEditingBooth(null);
-        }}
-        editingBooth={editingBooth}
-        onSave={(data) => {
-          addPaintingBooth(data);
-          setToastMessage(`✓ Added ${data.name} to spray booth fleet!`);
-          setTimeout(() => setToastMessage(null), 3500);
-        }}
-        onUpdate={(id, updates) => {
-          updatePaintingBooth(id, updates);
-          setToastMessage(`✓ Updated booth specifications`);
-          setTimeout(() => setToastMessage(null), 3500);
-        }}
-      />
-
-      {/* Modal 7B: Painter / Operator Fleet Configuration Modal */}
-      <PainterConfigModal
-        isOpen={showPainterModal}
-        onClose={() => {
-          setShowPainterModal(false);
-          setEditingPainter(null);
-        }}
-        editingPainter={editingPainter}
-        availableBooths={filteredBooths}
-        currentPlant={activePlant}
-        onSave={(data) => {
-          addPainter(data);
-          setToastMessage(`✓ Added painter ${data.name} to technician fleet!`);
-          setTimeout(() => setToastMessage(null), 3500);
-        }}
-        onUpdate={(id, updates) => {
-          updatePainter(id, updates);
-          setToastMessage(`✓ Updated painter ${updates.name || ''} profile`);
-          setTimeout(() => setToastMessage(null), 3500);
-        }}
-      />
-
       {/* ====================================================================== */}
       {/* MODAL 8: PAINTER FLOOR ASSIGNMENT WITH MAX-2 GUARDRAIL                 */}
       {/* ====================================================================== */}
@@ -4545,227 +3864,6 @@ export const JobCardsView: React.FC = () => {
               </div>
             )}
           </RecordDetailsModal>
-        );
-      })()}
-
-      {/* Spray Booth / Painting Line Details Modal */}
-      {selectedBoothForView && (() => {
-        const booth = paintingBooths.find(b => b.id === selectedBoothForView.id) || selectedBoothForView;
-        const isActive = booth.status === 'Active';
-        const isMaintenance = booth.status === 'Under Maintenance';
-        const statusBadge = isActive
-          ? { label: 'Active Line', tone: 'gold' as const }
-          : isMaintenance
-            ? { label: 'Maintenance', tone: 'amber' as const }
-            : { label: 'Changeover', tone: 'neutral' as const };
-
-        const bNameLower = (booth.name || '').toLowerCase();
-        const boothAssignments = painterAssignments.filter(a => {
-          const bn = (a.boothNumber || '').toLowerCase();
-          return Boolean(bn) && (bn.includes(bNameLower) || bNameLower.includes(bn) || bn.includes((booth.id || '').toLowerCase()));
-        });
-
-        const columns: RecordDetailTableColumn[] = boothAssignments.length > 0 ? [
-          { key: 'asg', label: 'TASK ID', align: 'left', widthClass: 'w-28', mono: true, emphasis: 'gold' },
-          { key: 'jc', label: 'JOB CARD / PAINTER', align: 'left' },
-          { key: 'part', label: 'PART / COLOR', align: 'left', widthClass: 'w-40' },
-          { key: 'qty', label: 'PROGRESS', align: 'right', widthClass: 'w-28', mono: true }
-        ] : [];
-
-        const rows: RecordDetailTableRow[] = boothAssignments.map(asg => ({
-          id: asg.id,
-          cells: {
-            asg: asg.assignmentId || asg.id,
-            jc: `${asg.jobCardNo} • ${asg.painterName}`,
-            part: asg.partDescription || asg.partCode || asg.color || '-',
-            qty: `${Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')} / ${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')}`
-          },
-          mobileTitle: `${asg.jobCardNo} • ${asg.painterName}`,
-          mobileSubcode: asg.assignmentId || asg.id,
-          mobileQty: `${Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')} / ${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')}`,
-          mobileSubQty: asg.status || 'Active'
-        }));
-
-        return (
-          <RecordDetailsModal
-            isOpen={true}
-            onClose={() => setSelectedBoothForView(null)}
-            title="Spray Booth & Line Specs"
-            refNo={booth.id}
-            statusBadge={statusBadge}
-            badges={[
-              { label: `${booth.plant} Unit`, tone: 'neutral' },
-              { label: booth.type, tone: 'neutral' }
-            ]}
-            heroSlots={[
-              { label: 'Line Name', value: booth.name },
-              { label: 'Capacity / Shift', value: `${(booth.capacityPerShift || 1000).toLocaleString('en-IN')} Pcs`, mono: true, tone: 'gold' },
-              { label: 'Air Pressure', value: `${booth.airPressureBar || 4.0} Bar`, mono: true },
-              { label: 'Curing Temp', value: `${booth.curingTempC || 60}°C`, mono: true }
-            ]}
-            metadataColsClass="grid-cols-2 sm:grid-cols-3"
-            metadataFields={[
-              { label: 'Assigned Technician(s)', value: getBoothPrimaryTechLabel(booth), tone: 'gold' },
-              { label: 'Line Type', value: booth.type },
-              { label: 'Floor Tasks Linked', value: `${boothAssignments.length} Tasks`, mono: true }
-            ]}
-            tableTitle={boothAssignments.length > 0 ? `Floor Tasks on Booth (${boothAssignments.length})` : undefined}
-            tableTotalLabel={boothAssignments.length > 0 ? `${boothAssignments.length} Task${boothAssignments.length === 1 ? '' : 's'}` : undefined}
-            columns={columns}
-            rows={rows}
-            remarks={booth.notes}
-            remarksLabel="Booth Technical Notes"
-            actions={[
-              ...(isActive && !isPlantDayClosed
-                ? [
-                    {
-                      label: 'Request MRN',
-                      icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
-                      variant: 'gold' as const,
-                      onClick: () => {
-                        setSelectedBoothForView(null);
-                        handleOpenRequisitionModal(undefined, booth.name);
-                      }
-                    }
-                  ]
-                : []),
-              {
-                label: 'Toggle Status',
-                icon: <Settings className="w-3.5 h-3.5" />,
-                variant: 'primary',
-                onClick: () => toggleBoothStatus(booth.id)
-              },
-              {
-                label: 'Edit Booth',
-                icon: <Edit className="w-3.5 h-3.5" />,
-                variant: 'primary',
-                onClick: () => {
-                  setSelectedBoothForView(null);
-                  setEditingBooth(booth);
-                  setShowBoothModal(true);
-                }
-              },
-              ...(paintingBooths.length > 1
-                ? [
-                    {
-                      label: 'Delete Booth',
-                      icon: <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
-                      variant: 'secondary' as const,
-                      onClick: () => {
-                        handleDeleteBooth(booth.id, booth.name);
-                        setSelectedBoothForView(null);
-                      }
-                    }
-                  ]
-                : [])
-            ]}
-          />
-        );
-      })()}
-
-      {/* Floor Painter & Coating Technician Details Modal */}
-      {selectedPainterForView && (() => {
-        const painter = painters.find(p => p.id === selectedPainterForView.id) || selectedPainterForView;
-        const activeJobsCount = getPainterActiveJobCount(painter.name);
-        const isCapped = !canAssignPainter(painter.name);
-        const stats = getPainterPerformanceStats(painter.id);
-        const painterJobCards = getPainterLinkedJobCards(painter);
-        const hasExistingJobs = painterJobCards.length > 0;
-
-        const columns: RecordDetailTableColumn[] = painterJobCards.length > 0 ? [
-          { key: 'jc', label: 'JOB CARD NO', align: 'left', widthClass: 'w-36', mono: true, emphasis: 'gold' },
-          { key: 'customer', label: 'CUSTOMER', align: 'left' },
-          { key: 'part', label: 'PART & COLOR', align: 'left', widthClass: 'w-44' },
-          { key: 'qty', label: 'QTY / STATUS', align: 'right', widthClass: 'w-32', mono: true }
-        ] : [];
-
-        const rows: RecordDetailTableRow[] = painterJobCards.map(jc => ({
-          id: jc.jobCardNo,
-          cells: {
-            jc: jc.jobCardNo,
-            customer: jc.customer,
-            part: `${jc.partDescription || jc.partCode || '-'} (${jc.color || '-'})`,
-            qty: `${Number(jc.goodQty || 0).toLocaleString('en-IN')} / ${Number(jc.targetQty || 0).toLocaleString('en-IN')} • ${jc.status}`
-          },
-          mobileTitle: `${jc.jobCardNo} • ${jc.customer}`,
-          mobileSubcode: `${jc.partDescription || jc.partCode || '-'} (${jc.color || '-'})`,
-          mobileQty: `${Number(jc.goodQty || 0).toLocaleString('en-IN')} / ${Number(jc.targetQty || 0).toLocaleString('en-IN')}`,
-          mobileSubQty: jc.status
-        }));
-
-        return (
-          <RecordDetailsModal
-            isOpen={true}
-            onClose={() => setSelectedPainterForView(null)}
-            title="Painter & Technician Dossier"
-            refNo={`${painter.code} • ${painter.id}`}
-            statusBadge={{
-              label: painter.status || 'Active',
-              tone: painter.status && painter.status !== 'Active' ? 'amber' : 'gold'
-            }}
-            badges={[
-              { label: `${painter.boothNo || 'Dynamic'} Station`, tone: 'neutral' },
-              { label: painter.shift || 'Day Shift', tone: 'neutral' },
-              { label: `${activeJobsCount}/2 Active Slots`, tone: isCapped ? 'amber' : 'gold' }
-            ]}
-            heroSlots={[
-              { label: 'Technician Name', value: painter.name },
-              { label: 'Active Workload', value: `${activeJobsCount} / 2 Slots`, mono: true, tone: isCapped ? 'amber' : 'gold' },
-              { label: 'QA Pass Rate', value: `${stats.passRate}%`, mono: true, tone: 'gold' },
-              { label: 'Floor Rating', value: `${stats.rating} / 5.0`, mono: true, tone: 'gold' }
-            ]}
-            metadataColsClass="grid-cols-2 sm:grid-cols-3"
-            metadataFields={[
-              { label: 'Specialization', value: painter.specialization || 'General Spray Coating' },
-              { label: 'Assigned Station', value: painter.boothNo || 'Dynamic' },
-              { label: 'Phone / Contact', value: painter.phone || 'Not Recorded', mono: true },
-              { label: 'Completed Jobs', value: `${stats.completedJobs}`, mono: true },
-              { label: 'Linked Job Cards', value: `${painterJobCards.length}`, mono: true },
-              { label: 'Unit / Plant', value: painter.plant || activePlant }
-            ]}
-            tableTitle={painterJobCards.length > 0 ? `Linked Job Cards (${painterJobCards.length})` : undefined}
-            tableTotalLabel={painterJobCards.length > 0 ? `${painterJobCards.length} Card${painterJobCards.length === 1 ? '' : 's'}` : undefined}
-            columns={columns}
-            rows={rows}
-            actions={[
-              {
-                label: 'Full Ledger View',
-                icon: <Eye className="w-3.5 h-3.5" />,
-                variant: 'gold',
-                onClick: () => {
-                  setSelectedPainterForView(null);
-                  setSelectedPainterForDetail(painter);
-                }
-              },
-              {
-                label: 'Edit Painter',
-                icon: <Edit className="w-3.5 h-3.5" />,
-                variant: 'primary',
-                onClick: () => {
-                  setSelectedPainterForView(null);
-                  setEditingPainter(painter);
-                  setShowPainterModal(true);
-                }
-              },
-              ...(painters.length > 1
-                ? [
-                    {
-                      label: hasExistingJobs ? `Locked (${painterJobCards.length})` : 'Delete Painter',
-                      icon: hasExistingJobs ? <Lock className="w-3.5 h-3.5 text-amber-700" /> : <Trash2 className="w-3.5 h-3.5 text-rose-600" />,
-                      variant: 'secondary' as const,
-                      onClick: () => {
-                        if (hasExistingJobs) {
-                          alert(`Cannot delete "${painter.name}": This technician has ${painterJobCards.length} Job Card(s) in system records. Set their status to "On Leave" instead.`);
-                          return;
-                        }
-                        handleDeletePainter(painter.id, painter.name);
-                        setSelectedPainterForView(null);
-                      }
-                    }
-                  ]
-                : [])
-            ]}
-          />
         );
       })()}
     </div>

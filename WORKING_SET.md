@@ -1,10 +1,18 @@
 # WORKING SET
 
+- 2026-12-22: Relocate Booth & Painter Fleet and Final Parties into Executive Cockpit + Unified Sub-Tab Toolbars (`DashboardView`, `portalAuth`, `PortalSidebar`, `JobCardsView`, `BoothPainterFleetPanel`, `FinalPartiesPanel`, `FinalPartyCatalogModal`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`MODULE_SUB_OPTIONS.dashboard`, search `dashboard:final_parties`): Added `dashboard:operations`, `dashboard:booth_fleet`, and `dashboard:final_parties` sub-options under Executive Cockpit (`dashboard`) and removed `jobcards:booth_fleet` and `gatepass:vendors` from `jobcards`/`gatepass`.
+    - `src/portal/components/PortalSidebar.tsx` (`navItems`, search `BOOTH_FLEET`): Moved `Booth & Painter Fleet` and `Final Parties` sub-links under `Executive Cockpit` (`dashboard`) and removed them from `Job Cards & Batches` and `Inward and Outward`.
+    - `src/portal/components/BoothPainterFleetPanel.tsx`, `src/portal/components/FinalPartiesPanel.tsx`, `src/portal/components/FinalPartyCatalogModal.tsx`: Extracted full `Booth & Painter Fleet` (Spray Booths + Floor Painters) and `Final Parties` (Customer + Vendor + shared `FinalPartyCatalogModal`) panels with unified segmented pill toolbars.
+    - `src/portal/views/DashboardView.tsx`, `src/portal/views/JobCardsView.tsx`, `src/portal/views/GatePassView.tsx`, `src/portal/views/PainterWorkspaceView.tsx`: Added `Operations | Booth & Painter Fleet | Final Parties` module pills to Executive Cockpit (`DashboardView`), unified sub-tab toolbars across Operations & JobCards (`Master Job Cards` + `Store Demands`), removed relocated tabs from `JobCardsView` & `GatePassView`, and preserved quick `+ Add Customer`/`+ Add Vendor` shortcut in Gate Inward via shared `FinalPartyCatalogModal`.
+  - Status: Verified with `npm run lint` and `npm run build` (`9.51s`), rebased onto `3af19e1`, and pushed to `main`.
+
 - 2026-12-22: Rename Gate Pass Security Tab to Inward and Outward (`PortalSidebar.tsx`, `portalAuth.ts`)
   - Files touched:
     - `src/portal/components/PortalSidebar.tsx` (`TAB_LABELS.gatepass`, `navItems`, search `Inward and Outward`): Renamed `Gate Pass Security` / `Gate Security & Inward` to `Inward and Outward`.
     - `src/portal/utils/portalAuth.ts` (`ERP_MODULE_CATALOG`, search `PK-ADM-GTP-001`): Renamed `gatepass` module label to `Inward and Outward`.
-  - Status: Committed locally; Node.js/npm not yet installed on this PC so `npm run lint` pending.
+  - Status: Merged via `origin/main` (`3af19e1`).
 
 - 2026-12-22: Zero-Admin Face Kiosk Mode (Pure Video Screen, Zero Buttons/PiP) + Windows Setup Kit (`portalAuth.ts`, `PortalApp.tsx`, `HRSuiteView.tsx`, `HRAttendanceTerminal.tsx`, `scripts/kiosk-setup/*`)
   - Files touched:

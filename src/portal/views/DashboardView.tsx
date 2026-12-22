@@ -14,7 +14,9 @@ import {
   matchesDateRange
 } from '../components/ListFilterBar';
 import { RecordDetailsModal, RecordDetailBadge } from '../components/RecordDetailsModal';
-import { canAccessPortalTab, matchesPlant, ROLE_PRESETS } from '../utils/portalAuth';
+import { BoothPainterFleetPanel } from '../components/BoothPainterFleetPanel';
+import { FinalPartiesPanel } from '../components/FinalPartiesPanel';
+import { canAccessPortalTab, getAllowedSubKeys, matchesPlant, ROLE_PRESETS } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { isChemicalConsumable } from '../utils/stockEngine';
 import {
@@ -28,6 +30,7 @@ import { HrStaffProfileSummary } from '../types/hrAttendanceTypes';
 import {
   AlertTriangle,
   ArrowRight,
+  Building2,
   CheckCircle2,
   Clock,
   Eye,
@@ -36,6 +39,7 @@ import {
   Moon,
   Search,
   Send,
+  Settings,
   ShieldAlert,
   Users,
   X,
@@ -53,6 +57,7 @@ interface DashboardViewProps {
 }
 
 type CockpitSubTab = 'PENDING_PRIORITY' | 'WORKING' | 'COMPLETED';
+type ExecutiveCockpitSection = 'OPERATIONS' | 'BOOTH_FLEET' | 'FINAL_PARTIES';
 
 interface DashboardStoreLotItem {
   grnNo: string;
@@ -123,13 +128,54 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     packingSlips = [],
     plantHeadPriorities = [],
     assignProductionPriority,
+    paintingBooths = [],
+    finalisedVendors = [],
+    finalisedCustomers = [],
     currentUser,
     activePlant,
-    isPlantDayClosed
+    isPlantDayClosed,
+    activeSubTab,
+    setActiveSubTab
   } = usePortalStore();
 
+  const allowedCockpitSections = useMemo(
+    () => getAllowedSubKeys(currentUser, 'dashboard') as ExecutiveCockpitSection[],
+    [currentUser]
+  );
+  const firstAllowedSection: ExecutiveCockpitSection = allowedCockpitSections[0] || 'OPERATIONS';
+
+  const resolveSectionFromSubTab = (sub: string | null): ExecutiveCockpitSection | null => {
+    if (sub === 'BOOTH_FLEET') return 'BOOTH_FLEET';
+    if (sub === 'FINAL_PARTIES' || sub === 'MASTER_DIRECTORY') return 'FINAL_PARTIES';
+    if (sub === 'OPERATIONS' || sub === 'PENDING_PRIORITY' || sub === 'WORKING' || sub === 'COMPLETED') {
+      return 'OPERATIONS';
+    }
+    return null;
+  };
+
+  const [cockpitSection, setCockpitSection] = useState<ExecutiveCockpitSection>(() => {
+    const mapped = resolveSectionFromSubTab(activeSubTab);
+    if (mapped && allowedCockpitSections.includes(mapped)) return mapped;
+    return firstAllowedSection;
+  });
+
+  useEffect(() => {
+    const mapped = resolveSectionFromSubTab(activeSubTab);
+    if (mapped && allowedCockpitSections.includes(mapped)) {
+      setCockpitSection(mapped);
+    } else if (allowedCockpitSections.length > 0 && !allowedCockpitSections.includes(cockpitSection)) {
+      setCockpitSection(firstAllowedSection);
+    }
+  }, [activeSubTab, allowedCockpitSections, firstAllowedSection, cockpitSection]);
+
+  const handleSelectSection = (sec: ExecutiveCockpitSection) => {
+    if (!allowedCockpitSections.includes(sec)) return;
+    setCockpitSection(sec);
+    setActiveSubTab(sec);
+  };
+
   // Plant Head Cockpit Sub-Dashboard Tab (Pending Priority | Working | Completed)
-  const [activeSubTab, setActiveSubTab] = useState<CockpitSubTab>('PENDING_PRIORITY');
+  const [operationsBucket, setOperationsBucket] = useState<CockpitSubTab>('PENDING_PRIORITY');
 
   // Plant Head Store Priority Scheduling State
   const [showPriorityModal, setShowPriorityModal] = useState<boolean>(false);
@@ -448,13 +494,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
     );
   };
 
+  const plantBoothCount = useMemo(
+    () => paintingBooths.filter(b => matchesPlant(b.plant, activePlant)).length,
+    [paintingBooths, activePlant]
+  );
+
+  const plantFinalPartiesCount = useMemo(() => {
+    const matchVendorPlant = (p?: string) => !activePlant || activePlant === 'ALL' || !p || p === 'ALL' || matchesPlant(p, activePlant);
+    return (
+      finalisedVendors.filter(v => matchVendorPlant(v.plant)).length +
+      finalisedCustomers.filter(c => matchVendorPlant(c.plant)).length
+    );
+  }, [finalisedVendors, finalisedCustomers, activePlant]);
+
   const filteredStoreStockItems = useMemo(() => {
     return storeStockItems.filter(
-      item => item.bucket === activeSubTab && matchesLotFilters(item, listFilters, prioritySearch)
+      item => item.bucket === operationsBucket && matchesLotFilters(item, listFilters, prioritySearch)
     );
-  }, [storeStockItems, activeSubTab, listFilters, prioritySearch]);
-
-  const activeTabTotalCount = bucketCounts[activeSubTab];
+  }, [storeStockItems, operationsBucket, listFilters, prioritySearch]);
 
   const activeFilterCount = countActiveFilters(listFilters);
 
@@ -533,6 +590,81 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         </div>
       )}
 
+      {/* Executive Cockpit Top Module Pill Bar */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        {allowedCockpitSections.includes('OPERATIONS') && (
+          <button
+            type="button"
+            onClick={() => handleSelectSection('OPERATIONS')}
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+              cockpitSection === 'OPERATIONS'
+                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+            }`}
+          >
+            <Layers className={`w-3.5 h-3.5 ${cockpitSection === 'OPERATIONS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+            <span>Operations</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                cockpitSection === 'OPERATIONS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}
+            >
+              {bucketCounts.PENDING_PRIORITY + bucketCounts.WORKING}
+            </span>
+          </button>
+        )}
+
+        {allowedCockpitSections.includes('BOOTH_FLEET') && (
+          <button
+            type="button"
+            onClick={() => handleSelectSection('BOOTH_FLEET')}
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+              cockpitSection === 'BOOTH_FLEET'
+                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+            }`}
+          >
+            <Settings className={`w-3.5 h-3.5 ${cockpitSection === 'BOOTH_FLEET' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+            <span>Booth &amp; Painter Fleet</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                cockpitSection === 'BOOTH_FLEET' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}
+            >
+              {plantBoothCount}
+            </span>
+          </button>
+        )}
+
+        {allowedCockpitSections.includes('FINAL_PARTIES') && (
+          <button
+            type="button"
+            onClick={() => handleSelectSection('FINAL_PARTIES')}
+            className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
+              cockpitSection === 'FINAL_PARTIES'
+                ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
+                : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
+            }`}
+          >
+            <Building2 className={`w-3.5 h-3.5 ${cockpitSection === 'FINAL_PARTIES' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+            <span>Final Parties</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                cockpitSection === 'FINAL_PARTIES' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+              }`}
+            >
+              {plantFinalPartiesCount}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {cockpitSection === 'BOOTH_FLEET' ? (
+        <BoothPainterFleetPanel onNavigateTab={onNavigateTab} />
+      ) : cockpitSection === 'FINAL_PARTIES' ? (
+        <FinalPartiesPanel />
+      ) : (
+        <>
       {isSupervisorRole && absentLinkedStaff.length > 0 && !hideAttendanceGuard && (
         <div className="bg-[#faf7ed] border border-[#f4e5be] rounded-[20px] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-2xs">
           <div className="flex items-start gap-2.5 min-w-0">
@@ -621,78 +753,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
       {/* 2. Unified Store Material Priority Container */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
-        {/* Sub-Dashboard Pill Tabs: Pending Priority | Working | Completed */}
-        <div className="px-3 sm:px-4 pt-3 pb-2.5 border-b border-[#ececec] bg-[#fafafb] flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
-          {(
-            [
-              {
-                id: 'PENDING_PRIORITY' as CockpitSubTab,
-                label: 'Pending Priority',
-                count: bucketCounts.PENDING_PRIORITY,
-                icon: Clock
-              },
-              {
-                id: 'WORKING' as CockpitSubTab,
-                label: 'Working',
-                count: bucketCounts.WORKING,
-                icon: Zap
-              },
-              {
-                id: 'COMPLETED' as CockpitSubTab,
-                label: 'Completed',
-                count: bucketCounts.COMPLETED,
-                icon: CheckCircle2
-              }
-            ] as const
-          ).map(tab => {
-            const Icon = tab.icon;
-            const isActive = activeSubTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSubTab(tab.id)}
-                className={`px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 border active:scale-95 ${
-                  isActive
-                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] shadow-2xs'
-                    : 'bg-white text-[#777b86] hover:text-[#17191c] border-[#ececec]'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#c09748]' : 'text-[#979799]'}`} />
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                    isActive ? 'bg-white text-[#8a6521] border border-[#f4e5be]' : 'bg-[#f2f2f3] text-[#777b86]'
-                  }`}
-                >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Toolbar: Serif Count + Search + Filters */}
-        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex items-center justify-between gap-2.5">
-          <div className="hidden md:flex items-center gap-2 shrink-0">
-            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
-              {filteredStoreStockItems.length}{' '}
-              {activeSubTab === 'PENDING_PRIORITY'
-                ? 'Pending Priority Lots'
-                : activeSubTab === 'WORKING'
-                  ? 'Working Lots'
-                  : 'Completed Lots'}
-            </span>
-            {(activeFilterCount > 0 || prioritySearch.trim() !== '') && (
-              <span className="text-[11px] font-mono text-[#777b86]">
-                of {activeTabTotalCount}
-              </span>
-            )}
+        {/* Toolbar: Unified Sub-Tab Segmented Capsule + Search + Filters + Production Queue CTA */}
+        <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
+          <div className="order-1 flex items-center gap-2 min-w-0 max-w-full">
+            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec] overflow-x-auto no-scrollbar max-w-full">
+              {(
+                [
+                  {
+                    id: 'PENDING_PRIORITY' as CockpitSubTab,
+                    label: 'Pending Priority',
+                    count: bucketCounts.PENDING_PRIORITY,
+                    icon: Clock
+                  },
+                  {
+                    id: 'WORKING' as CockpitSubTab,
+                    label: 'Working',
+                    count: bucketCounts.WORKING,
+                    icon: Zap
+                  },
+                  {
+                    id: 'COMPLETED' as CockpitSubTab,
+                    label: 'Completed',
+                    count: bucketCounts.COMPLETED,
+                    icon: CheckCircle2
+                  }
+                ] as const
+              ).map(tab => {
+                const Icon = tab.icon;
+                const isActive = operationsBucket === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setOperationsBucket(tab.id)}
+                    className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
+                      isActive
+                        ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
+                        : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
+                        isActive ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="w-full md:w-auto md:flex-1 flex items-center md:justify-end gap-1.5 sm:gap-2 min-w-0">
-            <div className="relative flex-1 min-w-0 md:max-w-[280px]">
-              <div className="absolute inset-y-0 left-0 pl-2.5 sm:pl-3 flex items-center pointer-events-none">
+          <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 md:max-w-sm md:ml-auto flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                 <Search className="w-3.5 h-3.5 text-[#777b86]" />
               </div>
               <input
@@ -700,14 +817,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                 value={prioritySearch}
                 onChange={e => setPrioritySearch(e.target.value)}
                 placeholder="Search party, GRN, part code, JC..."
-                style={{ paddingLeft: '28px' }}
-                className="w-full h-8 pr-7 sm:pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
+                style={{ paddingLeft: '32px' }}
+                className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
               />
               {prioritySearch && (
                 <button
                   type="button"
                   onClick={() => setPrioritySearch('')}
-                  className="absolute inset-y-0 right-0 pr-2.5 sm:pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-[#777b86] hover:text-[#17191c] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -719,17 +836,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
               onToggle={() => setIsFilterModalOpen(true)}
               activeCount={activeFilterCount}
             />
-
-            <button
-              type="button"
-              onClick={() => onNavigateTab('jobcards')}
-              className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-            >
-              <span className="hidden sm:inline">Production Queue</span>
-              <span className="sm:hidden">Queue</span>
-              <ArrowRight className="w-3.5 h-3.5 text-[#8a6521]" />
-            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('jobcards')}
+            className="order-2 md:order-3 h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition inline-flex items-center gap-1.5 shadow-2xs cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+          >
+            <span className="hidden sm:inline">Production Queue</span>
+            <span className="sm:hidden">Queue</span>
+            <ArrowRight className="w-3.5 h-3.5 text-[#8a6521]" />
+          </button>
         </div>
 
         <ActiveFilterChips
@@ -745,9 +862,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
               <p className="text-xs text-[#777b86]">
                 {activeFilterCount > 0 || prioritySearch.trim() !== ''
                   ? 'No Store lots match the current filter in this tab.'
-                  : activeSubTab === 'PENDING_PRIORITY'
+                  : operationsBucket === 'PENDING_PRIORITY'
                     ? 'All IQC-cleared lots already have Production Priority set.'
-                    : activeSubTab === 'WORKING'
+                    : operationsBucket === 'WORKING'
                       ? 'No lots are currently running in Working stage.'
                       : 'No fully completed lots yet (partial lots stay in Working until 100% finish).'}
               </p>
@@ -775,9 +892,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                       <th className="py-2.5 px-2.5 w-[12%]">REC. DATE</th>
                       <th className="py-2.5 px-3 w-[26%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[15%] text-right">
-                        {activeSubTab === 'PENDING_PRIORITY'
+                        {operationsBucket === 'PENDING_PRIORITY'
                           ? 'STORE QTY'
-                          : activeSubTab === 'WORKING'
+                          : operationsBucket === 'WORKING'
                             ? 'PROGRESS / BAL'
                             : 'COMPLETED QTY'}
                       </th>
@@ -823,7 +940,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                             {item.customer}
                           </td>
                           <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
-                            {activeSubTab === 'WORKING' ? (
+                            {operationsBucket === 'WORKING' ? (
                               <div className="leading-tight">
                                 <div>
                                   <span className="text-[#8a6521]">{item.finishedQty.toLocaleString('en-IN')}</span> /{' '}
@@ -833,7 +950,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                                   Bal: {item.balanceAvailable.toLocaleString('en-IN')} • {item.stageLabel}
                                 </div>
                               </div>
-                            ) : activeSubTab === 'COMPLETED' ? (
+                            ) : operationsBucket === 'COMPLETED' ? (
                               <div className="leading-tight">
                                 <div className="text-[#8a6521]">
                                   {item.totalInward.toLocaleString('en-IN')} / {item.totalInward.toLocaleString('en-IN')} {item.uom}
@@ -857,7 +974,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                                 <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                                 <span className="hidden xl:inline">Details</span>
                               </button>
-                              {activeSubTab !== 'COMPLETED' && (
+                              {operationsBucket !== 'COMPLETED' && (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenPriorityModal(item)}
@@ -918,7 +1035,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-[#17191c] truncate">{item.customer}</span>
                         <span className="font-mono font-bold text-[#17191c] shrink-0">
-                          {activeSubTab === 'PENDING_PRIORITY'
+                          {operationsBucket === 'PENDING_PRIORITY'
                             ? `${item.balanceAvailable.toLocaleString('en-IN')} ${item.uom}`
                             : `${item.finishedQty.toLocaleString('en-IN')} / ${item.totalInward.toLocaleString('en-IN')} ${item.uom}`}
                         </span>
@@ -926,7 +1043,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
 
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ececec]">
                         <span className="text-[11px] font-mono text-[#8a6521] truncate">
-                          {activeSubTab === 'PENDING_PRIORITY'
+                          {operationsBucket === 'PENDING_PRIORITY'
                             ? item.partCode
                             : `${item.partCode} • ${item.stageLabel}`}
                         </span>
@@ -939,7 +1056,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
                             <Eye className="w-3 h-3 text-[#c09748]" />
                             <span>Details</span>
                           </button>
-                          {activeSubTab !== 'COMPLETED' && (
+                          {operationsBucket !== 'COMPLETED' && (
                             <button
                               type="button"
                               onClick={() => handleOpenPriorityModal(item)}
@@ -979,7 +1096,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         statusOptions={PRIORITY_FILTER_OPTIONS}
         getMatchCount={draft =>
           storeStockItems.filter(
-            item => item.bucket === activeSubTab && matchesLotFilters(item, draft, prioritySearch)
+            item => item.bucket === operationsBucket && matchesLotFilters(item, draft, prioritySearch)
           ).length
         }
       />
@@ -1296,6 +1413,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

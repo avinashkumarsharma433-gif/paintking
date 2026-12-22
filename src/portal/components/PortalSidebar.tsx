@@ -701,7 +701,11 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       icon: LayoutDashboard,
       badge: null,
       roles: ['DIRECTOR', 'PLANT_HEAD'],
-      subItems: [{ label: 'Operations', subTab: 'OPERATIONS' }]
+      subItems: [
+        { label: 'Operations', subTab: 'OPERATIONS' },
+        { label: 'Booth & Painter Fleet', subTab: 'BOOTH_FLEET' },
+        { label: 'Final Parties', subTab: 'FINAL_PARTIES' }
+      ]
     },
     {
       id: 'jobcards',
@@ -712,8 +716,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       roles: ['DIRECTOR', 'PLANT_HEAD', 'PRODUCTION', 'QA_QC', 'MANAGER_QA', 'OPERATOR', 'DEPT_INCHARGE'],
       subItems: [
         { label: 'Priority Queue & JCs', subTab: 'PRIORITY_QUEUE' },
-        { label: 'Store Demands (MRN)', subTab: 'REQUISITIONS' },
-        { label: 'Booth Fleet', subTab: 'BOOTH_FLEET' }
+        { label: 'Store Demands (MRN)', subTab: 'REQUISITIONS' }
       ]
     },
     {
@@ -763,8 +766,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       subItems: [
         { label: 'Inward (RGP / NRGP)', subTab: 'INWARD' },
         { label: 'Outward (OGP)', subTab: 'OUTWARD' },
-        { label: 'Vehicle Log', subTab: 'GATE_PASS' },
-        { label: 'Final Parties', subTab: 'MASTER_DIRECTORY' }
+        { label: 'Vehicle Log', subTab: 'GATE_PASS' }
       ]
     },
     {

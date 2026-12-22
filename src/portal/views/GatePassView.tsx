@@ -9,12 +9,8 @@ import {
   MaterialOutwardRecord,
   InwardMaterialLineItem,
   CHEMICAL_TYPE_OPTIONS,
-  MATERIAL_TYPE_OPTIONS,
-  getMaterialTypeLabel,
   StockMaterialType,
-  FinalisedVendor,
   FinalisedVendorMaterial,
-  FinalisedCustomer,
   FinalisedPartyKind,
   PlantLocation,
   getLocalIsoDate
@@ -39,7 +35,6 @@ import {
   Download,
   Printer,
   Mail,
-  Building2,
   Layers,
   Lock,
   Unlock,
@@ -50,6 +45,7 @@ import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
 import { CenteredSelectModal } from '../components/CenteredSelectModal';
 import { ScrollRemainingToast } from '../components/ScrollRemainingToast';
 import { UniversalEmailModal } from '../components/UniversalEmailModal';
+import { FinalPartyCatalogModal } from '../components/FinalPartyCatalogModal';
 import { RecordDetailsModal, RecordDetailAction, RecordDetailTableColumn, RecordDetailTableRow, RecordDetailFooterRow } from '../components/RecordDetailsModal';
 import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
 import { PKDropdown } from '../components/PKDropdown';
@@ -377,12 +373,6 @@ export const GatePassView: React.FC = () => {
     finalisedVendors,
     finalisedCustomers,
     learnedParties,
-    addFinalisedVendor,
-    updateFinalisedVendor,
-    deleteFinalisedVendor,
-    addFinalisedCustomer,
-    updateFinalisedCustomer,
-    deleteFinalisedCustomer,
     billingInvoices,
     packingSlips,
     qualityReleases,
@@ -397,7 +387,7 @@ export const GatePassView: React.FC = () => {
     openSuperAdminDeleteConfirm
   } = usePortalStore();
 
-  type GateTabKey = 'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY';
+  type GateTabKey = 'INWARD' | 'OUTWARD' | 'GATE_PASS';
   const allowedGateTabs = useMemo(
     () => getAllowedSubKeys(currentUser, 'gatepass') as GateTabKey[],
     [currentUser]
@@ -410,8 +400,7 @@ export const GatePassView: React.FC = () => {
     if (
       (activeSubTab === 'INWARD' ||
         activeSubTab === 'OUTWARD' ||
-        activeSubTab === 'GATE_PASS' ||
-        activeSubTab === 'MASTER_DIRECTORY') &&
+        activeSubTab === 'GATE_PASS') &&
       initialAllowed.includes(activeSubTab)
     ) {
       return activeSubTab;
@@ -423,8 +412,7 @@ export const GatePassView: React.FC = () => {
     if (
       (activeSubTab === 'INWARD' ||
         activeSubTab === 'OUTWARD' ||
-        activeSubTab === 'GATE_PASS' ||
-        activeSubTab === 'MASTER_DIRECTORY') &&
+        activeSubTab === 'GATE_PASS') &&
       allowedGateTabs.includes(activeSubTab)
     ) {
       setActiveTab(activeSubTab);
@@ -435,16 +423,14 @@ export const GatePassView: React.FC = () => {
   const [showInwardModal, setShowInwardModal] = useState<boolean>(false);
   const [showOutwardModal, setShowOutwardModal] = useState<boolean>(false);
   const [showUniversalModal, setShowUniversalModal] = useState<boolean>(false);
-  const [finalPartiesTab, setFinalPartiesTab] = useState<'CUSTOMER' | 'VENDOR'>('CUSTOMER');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<
-    Record<'INWARD' | 'OUTWARD' | 'GATE_PASS' | 'MASTER_DIRECTORY', ListFilterState>
+    Record<'INWARD' | 'OUTWARD' | 'GATE_PASS', ListFilterState>
   >({
     INWARD: { ...DEFAULT_LIST_FILTERS },
     OUTWARD: { ...DEFAULT_LIST_FILTERS },
-    GATE_PASS: { ...DEFAULT_LIST_FILTERS },
-    MASTER_DIRECTORY: { ...DEFAULT_LIST_FILTERS }
+    GATE_PASS: { ...DEFAULT_LIST_FILTERS }
   });
   const activeFilters = filtersByTab[activeTab];
   const activeFilterCount = countActiveFilters(activeFilters);
@@ -457,20 +443,9 @@ export const GatePassView: React.FC = () => {
   };
   const [submittedToast, setSubmittedToast] = useState<string | null>(null);
 
-  // Selected Inward, Outward & Directory Records for "View Details" Popups
+  // Selected Inward & Outward Records for "View Details" Popups
   const [selectedInward, setSelectedInward] = useState<MaterialInwardRecord | null>(null);
   const [selectedOutward, setSelectedOutward] = useState<MaterialOutwardRecord | null>(null);
-  const [selectedDirectoryEntry, setSelectedDirectoryEntry] = useState<{
-    kind: FinalisedPartyKind;
-    id: string;
-    name: string;
-    plant?: PlantLocation | 'ALL';
-    contactPerson?: string;
-    phone?: string;
-    gstNo?: string;
-    materials: FinalisedVendorMaterial[];
-    updatedAt?: string;
-  } | null>(null);
   const [editInwardOpen, setEditInwardOpen] = useState<boolean>(false);
   const [editInwardDraft, setEditInwardDraft] = useState<{
     partyName: string;
@@ -900,130 +875,14 @@ export const GatePassView: React.FC = () => {
     materialListRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Shared Finalised Customer & Vendor Catalog Modal State (Higher Authority Only)
+  // Quick Finalised Customer & Vendor Catalog Modal State (Higher Authority Shortcut inside Inward)
   const [showPartyCatalogModal, setShowPartyCatalogModal] = useState<boolean>(false);
   const [partyCatalogKind, setPartyCatalogKind] = useState<FinalisedPartyKind>('VENDOR');
-  const [editingPartyCatalogId, setEditingPartyCatalogId] = useState<string | null>(null);
-  const [partyFormName, setPartyFormName] = useState<string>('');
-  const [partyFormContact, setPartyFormContact] = useState<string>('');
-  const [partyFormPhone, setPartyFormPhone] = useState<string>('');
-  const [partyFormGst, setPartyFormGst] = useState<string>('');
-  const [partyFormMaterials, setPartyFormMaterials] = useState<FinalisedVendorMaterial[]>([
-    { id: 'pm_init_1', materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
-  ]);
-  const [partyFormError, setPartyFormError] = useState<string | null>(null);
 
   const openNewPartyCatalogModal = (kind: FinalisedPartyKind) => {
     if (!isHigherAuthority) return;
     setPartyCatalogKind(kind);
-    setEditingPartyCatalogId(null);
-    setPartyFormName('');
-    setPartyFormContact('');
-    setPartyFormPhone('');
-    setPartyFormGst('');
-    setPartyFormMaterials([
-      kind === 'CUSTOMER'
-        ? { id: `cm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
-        : { id: `vm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
-    ]);
-    setPartyFormError(null);
     setShowPartyCatalogModal(true);
-  };
-
-  const openEditPartyCatalogModal = (
-    kind: FinalisedPartyKind,
-    entry: {
-      id: string;
-      name: string;
-      contactPerson?: string;
-      phone?: string;
-      gstNo?: string;
-      materials: FinalisedVendorMaterial[];
-    }
-  ) => {
-    if (!isHigherAuthority) return;
-    setPartyCatalogKind(kind);
-    setEditingPartyCatalogId(entry.id);
-    setPartyFormName(entry.name);
-    setPartyFormContact(entry.contactPerson || '');
-    setPartyFormPhone(entry.phone || '');
-    setPartyFormGst(entry.gstNo || '');
-    setPartyFormMaterials(
-      entry.materials.length > 0
-        ? entry.materials.map(m => ({
-            ...m,
-            materialType:
-              kind === 'VENDOR' && !CHEMICAL_TYPE_OPTIONS.some(o => o.value === m.materialType)
-                ? 'paint'
-                : m.materialType
-          }))
-        : [
-            kind === 'CUSTOMER'
-              ? { id: `cm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
-              : { id: `vm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
-          ]
-    );
-    setPartyFormError(null);
-    setShowPartyCatalogModal(true);
-  };
-
-  const handleSavePartyCatalog = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isHigherAuthority) {
-      setPartyFormError('Sirf Plant Head / Director / Super Admin hi catalog modify kar sakte hain.');
-      return;
-    }
-    setPartyFormError(null);
-    const label = partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer';
-    if (!partyFormName.trim()) {
-      setPartyFormError(`${label} Name bharna zaroori hai.`);
-      return;
-    }
-    const validMats = partyFormMaterials.filter(m => m.materialName.trim());
-    if (validMats.length === 0) {
-      setPartyFormError('Kam se kam 1 approved material add karein.');
-      return;
-    }
-
-    const commonMeta = {
-      contactPerson: partyFormContact.trim() || undefined,
-      phone: partyFormPhone.trim() || undefined,
-      gstNo: partyFormGst.trim() || undefined,
-      materials: validMats
-    };
-
-    if (editingPartyCatalogId) {
-      if (partyCatalogKind === 'VENDOR') {
-        updateFinalisedVendor(editingPartyCatalogId, { vendorName: partyFormName.trim(), ...commonMeta });
-      } else {
-        updateFinalisedCustomer(editingPartyCatalogId, { customerName: partyFormName.trim(), ...commonMeta });
-      }
-      setSubmittedToast(`✓ Finalised ${label} "${partyFormName.trim()}" aur ${validMats.length} materials update ho gaye!`);
-    } else {
-      const plantScope = activePlant && String(activePlant) !== 'ALL' ? (activePlant as PlantLocation) : 'ALL';
-      const savedName = partyFormName.trim();
-      if (partyCatalogKind === 'VENDOR') {
-        const res = addFinalisedVendor({ vendorName: savedName, plant: plantScope, ...commonMeta });
-        if (!res.success || !res.vendor) {
-          setPartyFormError(res.error || 'Vendor save nahi ho saka.');
-          return;
-        }
-        if (showInwardModal && inwardHeader.materialCategory === 'Internal Company') {
-          setInwardHeader(prev => ({ ...prev, partyName: res.vendor!.vendorName }));
-        }
-      } else {
-        const res = addFinalisedCustomer({ customerName: savedName, plant: plantScope, ...commonMeta });
-        if (!res.success || !res.customer) {
-          setPartyFormError(res.error || 'Customer save nahi ho saka.');
-          return;
-        }
-        if (showInwardModal && inwardHeader.materialCategory === 'Party Material') {
-          setInwardHeader(prev => ({ ...prev, partyName: res.customer!.customerName }));
-        }
-      }
-      setSubmittedToast(`✓ Finalised ${label} "${savedName}" catalog save ho gaya!`);
-    }
-    setShowPartyCatalogModal(false);
   };
 
   const matchedInwardCatalogParty = findInwardPartyInCatalog(
@@ -1340,30 +1199,6 @@ export const GatePassView: React.FC = () => {
     );
   };
 
-  const matchesCatalogPartyFilters = (
-    name: string,
-    materials: FinalisedVendorMaterial[],
-    updatedAt: string | undefined,
-    excludeCategory: 'FINALISED' | 'LEARNED',
-    f: ListFilterState,
-    rawQ: string
-  ) => {
-    if (f.category === excludeCategory) return false;
-    if (f.party !== 'ALL' && name.trim() !== f.party) return false;
-    if (!matchesDateRange(updatedAt, f.fromDate, f.toDate)) return false;
-
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      name.toLowerCase().includes(q) ||
-      materials.some(
-        m =>
-          m.materialName.toLowerCase().includes(q) ||
-          (m.itemCode && m.itemCode.toLowerCase().includes(q))
-      )
-    );
-  };
-
   const filteredInward = React.useMemo(
     () => plantInwards.filter(item => matchesInwardFilters(item, filtersByTab.INWARD, searchQuery)),
     [plantInwards, filtersByTab.INWARD, searchQuery]
@@ -1379,22 +1214,6 @@ export const GatePassView: React.FC = () => {
     [plantGatePasses, filtersByTab.GATE_PASS, searchQuery]
   );
 
-  const filteredFinalisedVendors = React.useMemo(
-    () =>
-      plantFinalisedVendors.filter(v =>
-        matchesCatalogPartyFilters(v.vendorName, v.materials, v.updatedAt, 'LEARNED', filtersByTab.MASTER_DIRECTORY, searchQuery)
-      ),
-    [plantFinalisedVendors, filtersByTab.MASTER_DIRECTORY, searchQuery]
-  );
-
-  const filteredFinalisedCustomers = React.useMemo(
-    () =>
-      plantFinalisedCustomers.filter(c =>
-        matchesCatalogPartyFilters(c.customerName, c.materials, c.updatedAt, 'FINALISED', filtersByTab.MASTER_DIRECTORY, searchQuery)
-      ),
-    [plantFinalisedCustomers, filtersByTab.MASTER_DIRECTORY, searchQuery]
-  );
-
   const getDraftMatchCount = (draft: ListFilterState): number => {
     if (activeTab === 'INWARD') {
       return plantInwards.filter(item => matchesInwardFilters(item, draft, searchQuery)).length;
@@ -1402,17 +1221,7 @@ export const GatePassView: React.FC = () => {
     if (activeTab === 'OUTWARD') {
       return plantOutwards.filter(item => matchesOutwardFilters(item, draft, searchQuery)).length;
     }
-    if (activeTab === 'GATE_PASS') {
-      return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
-    }
-    if (finalPartiesTab === 'CUSTOMER') {
-      return plantFinalisedCustomers.filter(c =>
-        matchesCatalogPartyFilters(c.customerName, c.materials, c.updatedAt, 'FINALISED', draft, searchQuery)
-      ).length;
-    }
-    return plantFinalisedVendors.filter(v =>
-      matchesCatalogPartyFilters(v.vendorName, v.materials, v.updatedAt, 'LEARNED', draft, searchQuery)
-    ).length;
+    return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
   };
 
   const tabFilterConfig = React.useMemo(() => {
@@ -1446,41 +1255,26 @@ export const GatePassView: React.FC = () => {
         statusOptions: []
       };
     }
-    if (activeTab === 'GATE_PASS') {
-      return {
-        title: 'Filter Vehicle Passes',
-        partyOptions: gatePassParties,
-        partyLabel: 'Customer / Visitor',
-        dateLabel: 'Gate Pass Date Range',
-        categoryLabel: 'Movement Type',
-        categoryOptions: [
-          { value: 'Customer Material', label: 'Customer Material' },
-          { value: 'Finished Goods', label: 'Finished Goods' },
-          { value: 'Returnable', label: 'Returnable' },
-          { value: 'Scrap', label: 'Scrap' },
-          { value: 'Tool/Sample', label: 'Tool / Sample' }
-        ],
-        statusLabel: 'Pass Status',
-        statusOptions: [
-          { value: 'Open', label: 'Open' },
-          { value: 'Closed', label: 'Closed' }
-        ]
-      };
-    }
     return {
-      title: finalPartiesTab === 'CUSTOMER' ? 'Filter Final Customers' : 'Filter Final Vendors',
-      partyOptions:
-        finalPartiesTab === 'CUSTOMER'
-          ? collectUniqueParties(plantFinalisedCustomers.map(c => c.customerName))
-          : collectUniqueParties(plantFinalisedVendors.map(v => v.vendorName)),
-      partyLabel: finalPartiesTab === 'CUSTOMER' ? 'Customer' : 'Vendor',
-      dateLabel: 'Updated Date Range',
-      categoryLabel: 'Category',
-      categoryOptions: [],
-      statusLabel: 'Status',
-      statusOptions: []
+      title: 'Filter Vehicle Passes',
+      partyOptions: gatePassParties,
+      partyLabel: 'Customer / Visitor',
+      dateLabel: 'Gate Pass Date Range',
+      categoryLabel: 'Movement Type',
+      categoryOptions: [
+        { value: 'Customer Material', label: 'Customer Material' },
+        { value: 'Finished Goods', label: 'Finished Goods' },
+        { value: 'Returnable', label: 'Returnable' },
+        { value: 'Scrap', label: 'Scrap' },
+        { value: 'Tool/Sample', label: 'Tool / Sample' }
+      ],
+      statusLabel: 'Pass Status',
+      statusOptions: [
+        { value: 'Open', label: 'Open' },
+        { value: 'Closed', label: 'Closed' }
+      ]
     };
-  }, [activeTab, finalPartiesTab, inwardParties, outwardParties, gatePassParties, plantFinalisedCustomers, plantFinalisedVendors]);
+  }, [activeTab, inwardParties, outwardParties, gatePassParties]);
 
   return (
     <div className="space-y-4">
@@ -1567,100 +1361,27 @@ export const GatePassView: React.FC = () => {
           </span>
         </button>
         )}
-
-        {allowedGateTabs.includes('MASTER_DIRECTORY') && (
-        <button
-          onClick={() => {
-            setActiveTab('MASTER_DIRECTORY');
-            setActiveSubTab('MASTER_DIRECTORY');
-          }}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-            activeTab === 'MASTER_DIRECTORY'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <Building2 className={`w-3.5 h-3.5 ${activeTab === 'MASTER_DIRECTORY' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Final Parties</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'MASTER_DIRECTORY' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {plantFinalisedVendors.length + plantFinalisedCustomers.length}
-          </span>
-        </button>
-        )}
       </div>
 
-      {/* Unified Register Card: Count / Sub-tabs + Search + Filters + Primary CTA Toolbar */}
+      {/* Unified Register Card: Count + Search + Filters + Primary CTA Toolbar */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
         <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5">
-          {/* Left: Clear Serif Record Count OR Final Parties Customer/Vendor 2-Pill Tabs */}
+          {/* Left: Clear Serif Record Count */}
           <div className="order-1 flex items-center gap-2 shrink-0">
-            {activeTab === 'MASTER_DIRECTORY' ? (
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="inline-flex items-center gap-1 p-1 rounded-full bg-[#fafafb] border border-[#ececec]">
-                  {(
-                    [
-                      { id: 'CUSTOMER' as const, label: 'Customer', count: plantFinalisedCustomers.length },
-                      { id: 'VENDOR' as const, label: 'Vendor', count: plantFinalisedVendors.length }
-                    ] as const
-                  ).map(tab => {
-                    const active = finalPartiesTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => {
-                          setFinalPartiesTab(tab.id);
-                          setFiltersByTab(prev => ({
-                            ...prev,
-                            MASTER_DIRECTORY: { ...DEFAULT_LIST_FILTERS }
-                          }));
-                        }}
-                        className={`h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                          active
-                            ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] shadow-2xs'
-                            : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                        }`}
-                      >
-                        <span>{tab.label}</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                            active ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-                          }`}
-                        >
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {!isHigherAuthority && (
-                  <span
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#fafafb] border border-[#ececec] text-[10px] font-medium text-[#777b86]"
-                    title="Only Plant Head / Director / Super Admin can add or edit parties"
-                  >
-                    <Lock className="w-3 h-3 text-[#c09748]" />
-                    <span>Read-Only</span>
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
-                {activeTab === 'INWARD' &&
-                  (filteredInward.length === plantInwards.length
-                    ? `${plantInwards.length} Inwards`
-                    : `${filteredInward.length} of ${plantInwards.length} Inwards`)}
-                {activeTab === 'OUTWARD' &&
-                  (filteredOutward.length === plantOutwards.length
-                    ? `${plantOutwards.length} Outwards`
-                    : `${filteredOutward.length} of ${plantOutwards.length} Outwards`)}
-                {activeTab === 'GATE_PASS' &&
-                  (filteredGatePasses.length === plantGatePasses.length
-                    ? `${plantGatePasses.length} Vehicle Passes`
-                    : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
-              </span>
-            )}
+            <span className="text-base sm:text-[18px] font-serif font-normal text-[#17191c] tracking-tight">
+              {activeTab === 'INWARD' &&
+                (filteredInward.length === plantInwards.length
+                  ? `${plantInwards.length} Inwards`
+                  : `${filteredInward.length} of ${plantInwards.length} Inwards`)}
+              {activeTab === 'OUTWARD' &&
+                (filteredOutward.length === plantOutwards.length
+                  ? `${plantOutwards.length} Outwards`
+                  : `${filteredOutward.length} of ${plantOutwards.length} Outwards`)}
+              {activeTab === 'GATE_PASS' &&
+                (filteredGatePasses.length === plantGatePasses.length
+                  ? `${plantGatePasses.length} Vehicle Passes`
+                  : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
+            </span>
           </div>
 
           {/* Search + Filters (Row 2 on Mobile, Right Group on Tablet/Desktop before CTA) */}
@@ -1673,7 +1394,7 @@ export const GatePassView: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder={activeTab === 'MASTER_DIRECTORY' ? 'Search party, contact, material...' : 'Search ref, party, vehicle...'}
+                placeholder="Search ref, party, vehicle..."
                 style={{ paddingLeft: '32px' }}
                 className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
               />
@@ -1733,18 +1454,6 @@ export const GatePassView: React.FC = () => {
             >
               <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
               <span>New Outward Pass</span>
-            </button>
-          )}
-
-          {activeTab === 'MASTER_DIRECTORY' && isHigherAuthority && (
-            <button
-              type="button"
-              onClick={() => openNewPartyCatalogModal(finalPartiesTab)}
-              className="order-2 md:order-3 h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"
-              title={finalPartiesTab === 'CUSTOMER' ? 'Add Finalised Customer' : 'Add Finalised Vendor'}
-            >
-              <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
-              <span>{finalPartiesTab === 'CUSTOMER' ? 'Add Customer' : 'Add Vendor'}</span>
             </button>
           )}
         </div>
@@ -2533,331 +2242,6 @@ export const GatePassView: React.FC = () => {
           )}
         </div>
       )}
-
-      {/* -------------------------------------------------------------------------- */}
-      {/* TAB 4: FINAL PARTIES (CLEAN CUSTOMER / VENDOR 2-TAB 4-COLUMN LIST)         */}
-      {/* -------------------------------------------------------------------------- */}
-      {activeTab === 'MASTER_DIRECTORY' && (() => {
-        const activeList =
-          finalPartiesTab === 'CUSTOMER'
-            ? filteredFinalisedCustomers.map(c => ({
-                id: c.id,
-                name: c.customerName,
-                plant: c.plant,
-                contactPerson: c.contactPerson,
-                phone: c.phone,
-                gstNo: c.gstNo,
-                materials: c.materials,
-                updatedAt: c.updatedAt
-              }))
-            : filteredFinalisedVendors.map(v => ({
-                id: v.id,
-                name: v.vendorName,
-                plant: v.plant,
-                contactPerson: v.contactPerson,
-                phone: v.phone,
-                gstNo: v.gstNo,
-                materials: v.materials,
-                updatedAt: v.updatedAt
-              }));
-        const totalForTab =
-          finalPartiesTab === 'CUSTOMER' ? plantFinalisedCustomers.length : plantFinalisedVendors.length;
-        const kindLabel = finalPartiesTab === 'CUSTOMER' ? 'Customer' : 'Vendor';
-
-        return (
-          <div className="p-3 sm:p-4 space-y-3">
-            {activeList.length === 0 ? (
-              <div className="p-8 text-center bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] space-y-2">
-                <Building2 className="w-8 h-8 text-[#979799] mx-auto" />
-                <p className="font-serif text-base text-[#17191c]">
-                  {totalForTab === 0 ? `No Final ${kindLabel}s Added Yet` : `No Matching ${kindLabel}s Found`}
-                </p>
-                {totalForTab > 0 ? (
-                  <button
-                    type="button"
-                    onClick={clearCurrentSearchAndFilters}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Clear Search &amp; Filters
-                  </button>
-                ) : isHigherAuthority ? (
-                  <button
-                    type="button"
-                    onClick={() => openNewPartyCatalogModal(finalPartiesTab)}
-                    className="px-4 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 transition"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add {kindLabel}</span>
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <>
-                {/* DESKTOP TABLE VIEW (4 Main Details + View Details & Super Admin Delete) */}
-                <div className="hidden lg:block max-h-[calc(100dvh-210px)] overflow-y-auto no-scrollbar border border-[#ececec] rounded-[16px]">
-                  <table className="w-full table-fixed text-left text-xs">
-                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold sticky top-0 z-10 text-[11px] uppercase tracking-wider">
-                      <tr>
-                        <th className="py-2.5 px-3.5 w-[31%]">
-                          {finalPartiesTab === 'CUSTOMER' ? 'CUSTOMER NAME' : 'VENDOR NAME'}
-                        </th>
-                        <th className="py-2.5 px-3 w-[22%]">CONTACT / PHONE</th>
-                        <th className="py-2.5 px-3 w-[18%]">APPROVED ITEMS</th>
-                        <th className="py-2.5 px-3 w-[13%]">UPDATED</th>
-                        <th className="py-2.5 px-3.5 w-[16%] text-right">ACTION</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                      {activeList.map(entry => {
-                        const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
-                        return (
-                          <tr key={entry.id} className="hover:bg-[#fafafb] transition-colors">
-                            <td className="py-2.5 px-3.5">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
-                                  {entry.name}
-                                </span>
-                                {entry.plant && entry.plant !== 'ALL' && (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
-                                    {entry.plant}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-xs text-[#777b86] truncate" title={contactText}>
-                              {contactText}
-                            </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-bold">
-                                {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 font-mono text-[11px] text-[#777b86] whitespace-nowrap">
-                              {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
-                            </td>
-                            <td className="py-2.5 px-3.5 text-right">
-                              <div className="inline-flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedDirectoryEntry({ kind: finalPartiesTab, ...entry })}
-                                  className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                  <span>View Details</span>
-                                </button>
-                                {currentUser.role === 'SUPER_ADMIN' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (window.confirm(`Delete Final ${kindLabel} "${entry.name}"?`)) {
-                                        if (finalPartiesTab === 'VENDOR') deleteFinalisedVendor(entry.id);
-                                        else deleteFinalisedCustomer(entry.id);
-                                      }
-                                    }}
-                                    className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
-                                    title={`Super Admin Delete ${kindLabel}`}
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* MOBILE & TABLET VIEW (<1024px): Clean 3-Row Responsive Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 lg:hidden">
-                  {activeList.map(entry => {
-                    const contactText = entry.contactPerson || entry.phone || 'Direct / Standard';
-                    return (
-                      <div key={entry.id} className="bg-[#fafafb] p-3.5 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-semibold text-[13px] text-[#17191c] truncate" title={entry.name}>
-                              {entry.name}
-                            </span>
-                            {entry.plant && entry.plant !== 'ALL' && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
-                                {entry.plant}
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-[11px] font-mono text-[#777b86] shrink-0">
-                            {entry.updatedAt ? formatDateDDMMYYYY(entry.updatedAt) : '-'}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="text-[#777b86] truncate">{contactText}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-mono font-bold shrink-0">
-                            {entry.materials.length} Material{entry.materials.length === 1 ? '' : 's'}
-                          </span>
-                        </div>
-
-                        <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDirectoryEntry({ kind: finalPartiesTab, ...entry })}
-                            className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Details</span>
-                          </button>
-                          {currentUser.role === 'SUPER_ADMIN' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (window.confirm(`Delete Final ${kindLabel} "${entry.name}"?`)) {
-                                  if (finalPartiesTab === 'VENDOR') deleteFinalisedVendor(entry.id);
-                                  else deleteFinalisedCustomer(entry.id);
-                                }
-                              }}
-                              className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
-                              title={`Super Admin Delete ${kindLabel}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* PLANNED VIEW DETAILS MODAL FOR MASTER CUSTOMER / VENDOR CATALOG */}
-      {selectedDirectoryEntry && (() => {
-        const isCustCatalog = selectedDirectoryEntry.kind === 'CUSTOMER';
-        const dirColumns: RecordDetailTableColumn[] = [
-          { key: 'idx', label: '#', align: 'center', widthClass: 'w-12', mono: true },
-          { key: 'materialName', label: isCustCatalog ? 'Material / Part Name' : 'Chemical / Material Name' },
-          ...(isCustCatalog ? [{ key: 'itemCode', label: 'Item Code', mono: true }] : []),
-          { key: 'materialType', label: isCustCatalog ? 'Classification' : 'Chemical Type', emphasis: 'muted' },
-          { key: 'defaultUnit', label: 'Default Unit', align: 'right', mono: true, emphasis: 'gold' }
-        ];
-        const dirRows: RecordDetailTableRow[] = selectedDirectoryEntry.materials.map((mat, idx) => {
-          const typeLabel = getMaterialTypeLabel(mat.materialType);
-          return {
-            id: mat.id || `${mat.materialName}-${idx}`,
-            cells: {
-              idx: idx + 1,
-              materialName: mat.materialName,
-              itemCode: mat.itemCode || '-',
-              materialType: typeLabel,
-              defaultUnit: mat.defaultUnit
-            },
-            mobileTitle: mat.materialName,
-            mobileSubcode: `${isCustCatalog && mat.itemCode ? `Code: ${mat.itemCode} • ` : ''}${typeLabel}`,
-            mobileQty: mat.defaultUnit
-          };
-        });
-
-        const dirActions: RecordDetailAction[] = [];
-        if (isHigherAuthority) {
-          dirActions.push({
-            label: 'Edit Catalog',
-            icon: <Edit className="w-3.5 h-3.5" />,
-            variant: 'gold',
-            onClick: () => {
-              const target = selectedDirectoryEntry;
-              setSelectedDirectoryEntry(null);
-              openEditPartyCatalogModal(target.kind, target);
-            }
-          });
-        }
-        if (currentUser.role === 'SUPER_ADMIN') {
-          dirActions.push({
-            label: `Delete ${selectedDirectoryEntry.kind === 'VENDOR' ? 'Vendor' : 'Customer'}`,
-            icon: <Trash2 className="w-3.5 h-3.5" />,
-            variant: 'danger',
-            onClick: () => {
-              const kindName = selectedDirectoryEntry.kind === 'VENDOR' ? 'Vendor' : 'Customer';
-              if (window.confirm(`Delete Finalised ${kindName} "${selectedDirectoryEntry.name}"?`)) {
-                if (selectedDirectoryEntry.kind === 'VENDOR') deleteFinalisedVendor(selectedDirectoryEntry.id);
-                else deleteFinalisedCustomer(selectedDirectoryEntry.id);
-                setSelectedDirectoryEntry(null);
-              }
-            }
-          });
-        }
-
-        return (
-          <RecordDetailsModal
-            isOpen={true}
-            onClose={() => setSelectedDirectoryEntry(null)}
-            refNo={selectedDirectoryEntry.id}
-            title={
-              selectedDirectoryEntry.kind === 'CUSTOMER'
-                ? 'Approved Customer Catalog'
-                : 'Approved Vendor Catalog'
-            }
-            statusBadge={{
-              label: `${selectedDirectoryEntry.materials.length} Approved Material${selectedDirectoryEntry.materials.length === 1 ? '' : 's'}`,
-              tone: 'gold'
-            }}
-            badges={[
-              {
-                label:
-                  selectedDirectoryEntry.plant && selectedDirectoryEntry.plant !== 'ALL'
-                    ? `${selectedDirectoryEntry.plant} Unit`
-                    : 'All Units',
-                tone: 'neutral'
-              },
-              {
-                label: selectedDirectoryEntry.kind === 'CUSTOMER' ? 'Customer Material' : 'Vendor Material',
-                tone: 'neutral'
-              }
-            ]}
-            heroSlots={[
-              {
-                label: selectedDirectoryEntry.kind === 'CUSTOMER' ? 'Customer Name' : 'Vendor Name',
-                value: selectedDirectoryEntry.name
-              },
-              {
-                label: 'Plant Scope',
-                value:
-                  selectedDirectoryEntry.plant && selectedDirectoryEntry.plant !== 'ALL'
-                    ? selectedDirectoryEntry.plant
-                    : 'All Plants',
-                tone: 'gold'
-              },
-              {
-                label: 'GST No.',
-                value: selectedDirectoryEntry.gstNo || '-',
-                mono: true
-              },
-              {
-                label: 'Last Updated',
-                value: selectedDirectoryEntry.updatedAt ? formatDateDDMMYYYY(selectedDirectoryEntry.updatedAt) : '-',
-                mono: true
-              }
-            ]}
-            metadataColsClass="grid-cols-2 sm:grid-cols-3"
-            metadataFields={[
-              { label: 'Contact Person', value: selectedDirectoryEntry.contactPerson || 'Not Specified' },
-              { label: 'Phone Number', value: selectedDirectoryEntry.phone || 'Not Specified', mono: true },
-              {
-                label: 'Approved Items',
-                value: `${selectedDirectoryEntry.materials.length} Material(s)`,
-                tone: 'gold',
-                mono: true
-              }
-            ]}
-            tableTitle={`Approved Materials (${selectedDirectoryEntry.materials.length})`}
-            columns={dirColumns}
-            rows={dirRows}
-            actions={dirActions}
-          />
-        );
-      })()}
       </div>
 
       {/* -------------------------------------------------------------------------- */}
@@ -4793,245 +4177,24 @@ export const GatePassView: React.FC = () => {
         }}
       />
 
-      {/* SHARED FINALISED CUSTOMER & VENDOR CATALOG MODAL (Higher Authority Only) */}
-      {showPartyCatalogModal && isHigherAuthority && (
-        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-5 overflow-y-auto">
-          <div className="bg-white rounded-[24px] max-w-3xl w-full p-4 sm:p-7 shadow-2xl border border-[#ececec] space-y-4 sm:space-y-5 max-h-[92dvh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150">
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#ececec]">
-              <div>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold uppercase">
-                  {partyCatalogKind === 'VENDOR' ? 'Finalised Vendor Catalog' : 'Finalised Customer Catalog'}
-                </span>
-                <h3 className="font-serif font-normal text-xl text-[#17191c] mt-1">
-                  {editingPartyCatalogId
-                    ? `Edit Finalised ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'} & Materials`
-                    : `Register Finalised ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'} & Materials`}
-                </h3>
-                <p className="text-xs text-[#777b86]">
-                  {partyCatalogKind === 'VENDOR'
-                    ? 'Exact vendor names and approved paint/chemical items saved here appear strictly as selectable options during Vendor Inward.'
-                    : 'Exact customer names and approved substrate/part descriptions saved here appear strictly as selectable options during Customer Inward.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPartyCatalogModal(false)}
-                className="w-8 h-8 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] flex items-center justify-center cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {partyFormError && (
-              <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{partyFormError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSavePartyCatalog} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="text-[11px] font-bold text-[#17191c] font-mono uppercase">
-                    {partyCatalogKind === 'VENDOR' ? 'Vendor Company Name *' : 'Customer Company Name *'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={partyFormName}
-                    onChange={e => setPartyFormName(e.target.value)}
-                    placeholder={
-                      partyCatalogKind === 'VENDOR'
-                        ? 'e.g. Asian Paints PPG Pvt Ltd'
-                        : 'e.g. Bajaj Auto Components Pvt Ltd'
-                    }
-                    className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs font-semibold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-[#777b86] font-mono uppercase">
-                    Contact Person (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={partyFormContact}
-                    onChange={e => setPartyFormContact(e.target.value)}
-                    placeholder="e.g. Rajesh Verma"
-                    className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-[#777b86] font-mono uppercase">Phone</label>
-                    <input
-                      type="text"
-                      value={partyFormPhone}
-                      onChange={e => setPartyFormPhone(e.target.value)}
-                      placeholder="98XXXXXXXX"
-                      className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs font-mono text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-[#777b86] font-mono uppercase">GST No</label>
-                    <input
-                      type="text"
-                      value={partyFormGst}
-                      onChange={e => setPartyFormGst(e.target.value)}
-                      placeholder="Optional"
-                      className="w-full h-10 px-3 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] focus:bg-white text-xs font-mono uppercase text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3.5 sm:p-4 rounded-[18px] bg-[#faf7ed]/70 border border-[#f4e5be] space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#f4e5be]">
-                  <div>
-                    <span className="text-[11px] font-bold text-[#8a6521] font-mono uppercase">
-                      {partyCatalogKind === 'VENDOR'
-                        ? 'Approved Materials Purchased from This Vendor *'
-                        : 'Approved Materials / Parts Supplied by This Customer *'}
-                    </span>
-                    <p className="text-[10.5px] text-[#777b86]">
-                      {partyCatalogKind === 'VENDOR'
-                        ? 'Add exact names (e.g. Black 2K PU Basecoat, PU Thinner 400) so Gate Inward picks strictly from this list.'
-                        : 'Add exact substrate/part names and item codes so Gate Inward picks strictly from this list.'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPartyFormMaterials(prev => [
-                        ...prev,
-                        partyCatalogKind === 'CUSTOMER'
-                          ? { id: `cm_${Date.now()}_${prev.length}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
-                          : { id: `vm_${Date.now()}_${prev.length}`, materialName: '', itemCode: '', materialType: 'paint', defaultUnit: 'Litres' }
-                      ])
-                    }
-                    className="w-full sm:w-auto justify-center px-3 py-2 sm:py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ Add Material</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2 p-1 max-h-64 overflow-y-auto no-scrollbar">
-                  {partyFormMaterials.map((mat, idx) => (
-                    <div
-                      key={mat.id}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-[14px] border border-[#ececec]"
-                    >
-                      <div className="sm:col-span-3">
-                        <select
-                          value={mat.materialType}
-                          onChange={e => {
-                            const nextType = e.target.value as StockMaterialType;
-                            setPartyFormMaterials(prev =>
-                              prev.map((r, i) => (i === idx ? { ...r, materialType: nextType } : r))
-                            );
-                          }}
-                          className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] text-[11px] font-semibold text-[#17191c]"
-                        >
-                          {(partyCatalogKind === 'CUSTOMER'
-                            ? MATERIAL_TYPE_OPTIONS
-                            : CHEMICAL_TYPE_OPTIONS
-                          ).map(opt => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className={partyCatalogKind === 'CUSTOMER' ? 'sm:col-span-4' : 'sm:col-span-6'}>
-                        <input
-                          type="text"
-                          required
-                          value={mat.materialName}
-                          onChange={e =>
-                            setPartyFormMaterials(prev =>
-                              prev.map((r, i) => (i === idx ? { ...r, materialName: e.target.value } : r))
-                            )
-                          }
-                          placeholder={partyCatalogKind === 'CUSTOMER' ? 'Exact Material Name *' : 'Exact Chemical Name *'}
-                          className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] text-xs font-semibold text-[#17191c]"
-                        />
-                      </div>
-                      {partyCatalogKind === 'CUSTOMER' && (
-                        <div className="sm:col-span-2">
-                          <input
-                            type="text"
-                            value={mat.itemCode || ''}
-                            onChange={e =>
-                              setPartyFormMaterials(prev =>
-                                prev.map((r, i) => (i === idx ? { ...r, itemCode: e.target.value } : r))
-                              )
-                            }
-                            placeholder="Item Code"
-                            className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-[11px] text-[#17191c]"
-                          />
-                        </div>
-                      )}
-                      <div className="sm:col-span-3 flex items-center gap-2">
-                        <select
-                          value={mat.defaultUnit}
-                          onChange={e =>
-                            setPartyFormMaterials(prev =>
-                              prev.map((r, i) =>
-                                i === idx
-                                  ? { ...r, defaultUnit: e.target.value as FinalisedVendorMaterial['defaultUnit'] }
-                                  : r
-                              )
-                            )
-                          }
-                          className="flex-1 h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-xs text-[#17191c]"
-                        >
-                          <option value="Pcs">Pcs</option>
-                          <option value="Boxes">Boxes</option>
-                          <option value="Litres">Litres</option>
-                          <option value="Kg">Kg</option>
-                          <option value="Drums">Drums</option>
-                          <option value="Rolls">Rolls</option>
-                          <option value="Packets">Packets</option>
-                        </select>
-                        {partyFormMaterials.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setPartyFormMaterials(prev => prev.filter((_, i) => i !== idx))}
-                            className="w-9 h-9 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
-                            title="Remove Row"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-[#ececec]">
-                <button
-                  type="button"
-                  onClick={() => setShowPartyCatalogModal(false)}
-                  className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer flex items-center"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="w-full sm:w-auto justify-center px-5 py-2.5 sm:py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>
-                    {editingPartyCatalogId
-                      ? `Update ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'} Catalog`
-                      : `Save Finalised ${partyCatalogKind === 'VENDOR' ? 'Vendor' : 'Customer'}`}
-                  </span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {isHigherAuthority && (
+        <FinalPartyCatalogModal
+          isOpen={showPartyCatalogModal}
+          kind={partyCatalogKind}
+          editingEntry={null}
+          onClose={() => setShowPartyCatalogModal(false)}
+          onSaved={({ kind, partyName, isEdit, message }) => {
+            if (!isEdit && showInwardModal) {
+              if (
+                (kind === 'VENDOR' && inwardHeader.materialCategory === 'Internal Company') ||
+                (kind === 'CUSTOMER' && inwardHeader.materialCategory === 'Party Material')
+              ) {
+                setInwardHeader(prev => ({ ...prev, partyName }));
+              }
+            }
+            setSubmittedToast(message);
+          }}
+        />
       )}
     </div>
   );

@@ -493,7 +493,7 @@ export const PainterWorkspaceView: React.FC = () => {
             {filteredPainters.length === 0 && (
               <div className="col-span-full p-8 rounded-[20px] bg-white border border-[#ececec] text-center space-y-2">
                 <p className="text-xs font-semibold text-[#17191c]">Is Plant ({activePlant}) me koi floor painter configured nahi hai.</p>
-                <p className="text-[11px] text-[#777b86]">Naye technicians add karne ke liye Job Cards &gt; Painting Lines & Spray Booth Fleet me jayein.</p>
+                <p className="text-[11px] text-[#777b86]">Naye technicians add karne ke liye Executive Cockpit &gt; Booth &amp; Painter Fleet me jayein.</p>
               </div>
             )}
           </div>

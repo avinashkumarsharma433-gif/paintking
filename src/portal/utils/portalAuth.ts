@@ -72,6 +72,31 @@ export const STORE_QA_GATE_IDS = ['qa:iqc', 'qa:pdi'];
 export const PRODUCTION_QA_GATE_IDS = ['qa:fpa', 'qa:ipqc', 'qa:oqc'];
 
 export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
+  dashboard: [
+    {
+      id: 'dashboard:operations',
+      subTabKey: 'OPERATIONS',
+      aliasSubTabs: ['OPERATIONS', 'PENDING_PRIORITY', 'WORKING', 'COMPLETED'],
+      shortLabel: 'Operations',
+      label: 'Operations & Priority',
+      description: 'Plant KPIs, priority queue, working lots & EOD overview',
+    },
+    {
+      id: 'dashboard:booth_fleet',
+      subTabKey: 'BOOTH_FLEET',
+      shortLabel: 'Booth & Painter Fleet',
+      label: 'Booth & Painter Fleet',
+      description: 'Spray booths, coating lines & floor painter SLA metrics',
+    },
+    {
+      id: 'dashboard:final_parties',
+      subTabKey: 'FINAL_PARTIES',
+      aliasSubTabs: ['FINAL_PARTIES', 'MASTER_DIRECTORY'],
+      shortLabel: 'Final Parties',
+      label: 'Final Parties',
+      description: 'Approved customers, vendors & item codes catalog',
+    },
+  ],
   gatepass: [
     {
       id: 'gatepass:inward',
@@ -93,13 +118,6 @@ export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
       shortLabel: 'Vehicles',
       label: 'Vehicle Log',
       description: 'Vehicle entry & exit passes',
-    },
-    {
-      id: 'gatepass:vendors',
-      subTabKey: 'MASTER_DIRECTORY',
-      shortLabel: 'Vendors',
-      label: 'Vendors & Parties',
-      description: 'Finalised vendor & material catalog',
     },
   ],
   stores: [
@@ -151,13 +169,6 @@ export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
       shortLabel: 'Store Demands',
       label: 'Store Demands (MRN)',
       description: 'Material requisitions & floor confirmations',
-    },
-    {
-      id: 'jobcards:booth_fleet',
-      subTabKey: 'BOOTH_FLEET',
-      shortLabel: 'Booth Fleet',
-      label: 'Booth & Painter Fleet',
-      description: 'Spray booths & painter SLA metrics',
     },
   ],
   qa: QA_GATE_CATALOG.map(q => ({
@@ -294,7 +305,7 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
   {
     id: 'dashboard',
     label: 'Executive Cockpit',
-    description: 'Plant KPI, production priority allocation & EOD closures',
+    description: 'Plant KPI, priority allocation, booth & painter fleet & final parties',
     docCode: 'PK-SYS-DSH-001',
   },
   {
@@ -312,7 +323,7 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
   {
     id: 'jobcards',
     label: 'Job Cards & Batches',
-    description: 'Production scheduling, booths, painters & batch logs',
+    description: 'Production scheduling, floor assignments & batch logs',
     docCode: 'PK-PRD-JCR-001',
   },
   {
