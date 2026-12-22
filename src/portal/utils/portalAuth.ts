@@ -522,6 +522,15 @@ export function canAccessQaGate(
   return canAccessModuleSubTab(user, 'qa', gate);
 }
 
+export function isTerminalOnlyKioskUser(
+  user?: { role: UserRole; allowedModules?: string[] } | null
+): boolean {
+  if (!user || user.role === 'SUPER_ADMIN') return false;
+  if (!Array.isArray(user.allowedModules) || user.allowedModules.length === 0) return false;
+  const cleaned = user.allowedModules.map(m => m.trim()).filter(Boolean);
+  return cleaned.length > 0 && cleaned.every(m => m === 'hr_leave:terminal');
+}
+
 export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
   if (user.role === 'SUPER_ADMIN') return true;
   if (tab === 'user_management') return false;

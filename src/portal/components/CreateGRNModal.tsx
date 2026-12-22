@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, MATERIAL_TYPE_OPTIONS, StockMaterialType, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
+import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, CHEMICAL_TYPE_OPTIONS, MATERIAL_TYPE_OPTIONS, StockMaterialType, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
 import { matchesPlant } from '../utils/portalAuth';
 import { isChemicalConsumable } from '../utils/stockEngine';
 import { 
@@ -136,7 +136,10 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
               rejectionQty: rejQ,
               sampleCheckedQty: Number(it.sampleSize || it.passQty || pendingJob.aqlSampleChecked || 0),
               remark: it.defectDetail || it.notes || 'IQC Cleared',
-              supplierBatchNo: it.supplierBatchNo || (pendingJob ? pendingJob.batchNo || `LOT-${Date.now().toString().slice(-4)}` : ''),
+              supplierBatchNo:
+                it.supplierBatchNo ||
+                (it.batchNo && String(it.batchNo).trim().toUpperCase() !== 'N/A' ? String(it.batchNo).trim() : '') ||
+                (pendingJob ? pendingJob.batchNo || `LOT-${Date.now().toString().slice(-4)}` : ''),
               mfgDate: it.mfgDate || '',
               expiryDate: it.expiryDate || '',
               materialType: it.materialType || (pendingJob.materialCategory === 'Internal Company' ? 'paint' : 'substrate'),
@@ -487,7 +490,7 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
                           className="h-7 px-2 rounded-[8px] border border-[#dcdfe4] bg-white text-[11px] font-semibold text-[#17191c] shrink-0"
                           title="Select exact chemical / substrate classification"
                         >
-                          {MATERIAL_TYPE_OPTIONS.map(opt => (
+                          {(item.category === 'COMPANY_CONSUMABLE' ? CHEMICAL_TYPE_OPTIONS : MATERIAL_TYPE_OPTIONS).map(opt => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                           ))}
                         </select>

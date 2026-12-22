@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { canAccessModuleSubTab } from '../utils/portalAuth';
+import { canAccessModuleSubTab, isTerminalOnlyKioskUser } from '../utils/portalAuth';
 import { HREmployeeDirectory } from '../modules/hr/HREmployeeDirectory';
 import { HREnrollFaceModal } from '../modules/hr/HREnrollFaceModal';
 import { HRAttendanceTerminal } from '../modules/hr/HRAttendanceTerminal';
@@ -81,7 +81,8 @@ const plantMatches = (empPlant: string | undefined, activePlant: string): boolea
 };
 
 export const HRSuiteView: React.FC = () => {
-  const { activeSubTab, setActiveSubTab, currentUser, activePlant, requestSuperAdminDelete } = usePortalStore();
+  const { activeSubTab, setActiveSubTab, currentUser, activePlant, requestSuperAdminDelete, logoutUser } = usePortalStore();
+  const isKioskOnlySession = isTerminalOnlyKioskUser(currentUser);
   const canManageHrAdmin = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
   const canManagePayrollMoney = ['SUPER_ADMIN', 'HR'].includes(currentUser.role);
 
@@ -587,6 +588,21 @@ export const HRSuiteView: React.FC = () => {
 
   const visibleTabs = tabItems.filter(t => isHrTabAllowed(t.key));
 
+  if (isKioskOnlySession) {
+    return (
+      <HRAttendanceTerminal
+        employees={scopedEmployees}
+        attendanceRecords={scopedAttendance}
+        onRecordPunch={handleRecordPunch}
+        activePlant={activePlant}
+        createdBy={currentUser.name || 'Face Kiosk'}
+        kioskOnlyLocked
+        canManageKiosk={false}
+        onKioskSwitchAccount={logoutUser}
+      />
+    );
+  }
+
   return (
     <div className="space-y-3 pb-12">
       {/* Compact HR Context Strip (Matches PK-OS ERP scale) */}
@@ -686,11 +702,16 @@ export const HRSuiteView: React.FC = () => {
           onRecordPunch={handleRecordPunch}
           activePlant={activePlant}
           createdBy={currentUser.name || 'HR Admin'}
-          temporaryLinks={temporaryLinks}
-          onSaveTemporaryLinks={(nextLinks) => {
-            setTemporaryLinks(nextLinks);
-            void saveTemporaryAttendanceLinksToSupabase(nextLinks, activePlant, currentUser.name || 'HR Admin');
-          }}
+          canManageKiosk={canManageHrAdmin}
+          temporaryLinks={canManageHrAdmin ? temporaryLinks : []}
+          onSaveTemporaryLinks={
+            canManageHrAdmin
+              ? (nextLinks) => {
+                  setTemporaryLinks(nextLinks);
+                  void saveTemporaryAttendanceLinksToSupabase(nextLinks, activePlant, currentUser.name || 'HR Admin');
+                }
+              : undefined
+          }
         />
       )}
 

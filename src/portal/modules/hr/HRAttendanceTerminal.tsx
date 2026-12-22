@@ -58,7 +58,7 @@ import {
 import { MIN_PUNCH_WAIT_MINUTES, resolveShiftPunch } from '../../services/shiftPunchService';
 import { PunchEvidenceMetadata } from '../../types/hrAttendanceTypes';
 import { voiceEngine } from '../../services/voiceService';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Volume2, VolumeX, Lock } from 'lucide-react';
 
 interface HRAttendanceTerminalProps {
   employees: Employee[];
@@ -74,6 +74,9 @@ interface HRAttendanceTerminalProps {
   createdBy?: string;
   temporaryLinks?: TemporaryAttendanceLink[];
   onSaveTemporaryLinks?: (nextLinks: TemporaryAttendanceLink[]) => void;
+  kioskOnlyLocked?: boolean;
+  canManageKiosk?: boolean;
+  onKioskSwitchAccount?: () => void;
 }
 
 export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
@@ -85,6 +88,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   createdBy = 'HR Admin',
   temporaryLinks = [],
   onSaveTemporaryLinks,
+  kioskOnlyLocked = false,
+  canManageKiosk = true,
+  onKioskSwitchAccount,
 }) => {
   const [isMobileDevice] = useState<boolean>(() => isMobileBrowserDevice());
 
@@ -229,6 +235,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const kioskContainerRef = useRef<HTMLDivElement>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
+    if (kioskOnlyLocked) return true;
     try {
       const params = new URLSearchParams(window.location.search);
       return params.get('kiosk') === '1' || params.get('autostart') === '1';
@@ -236,6 +243,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       return false;
     }
   });
+  const [showAdminSignInPrompt, setShowAdminSignInPrompt] = useState(false);
+  const [cameraRetryTick, setCameraRetryTick] = useState(0);
   const [nowClock, setNowClock] = useState<Date>(() => new Date());
 
   const isWithinScheduleWindow = (now: Date, startHHMM?: string, endHHMM?: string): boolean => {
@@ -272,8 +281,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     }
   }, [config.autoScheduleEnabled, isScheduledOff, cameraActive]);
 
-  // Fullscreen Kiosk Handler
+  // Fullscreen Kiosk Handler (locked kiosk users stay pinned full-viewport even on Esc)
   const toggleFullscreen = () => {
+    if (kioskOnlyLocked) return;
     if (!kioskContainerRef.current) return;
     if (!isFullscreen && !document.fullscreenElement) {
       kioskContainerRef.current.requestFullscreen?.().catch(() => {});
@@ -286,10 +296,34 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
   useEffect(() => {
     const handleFsChange = () => {
+      if (kioskOnlyLocked) {
+        setIsFullscreen(true);
+        return;
+      }
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, [kioskOnlyLocked]);
+
+  // Self-heal USB camera warm-up or network reconnect on dedicated Kiosk boot
+  useEffect(() => {
+    if (!cameraError || !cameraActive) return;
+    const timer = window.setInterval(() => {
+      setCameraRetryTick(t => t + 1);
+    }, 3500);
+    return () => window.clearInterval(timer);
+  }, [cameraError, cameraActive]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      if (!areModelsLoaded()) {
+        loadFaceModels().then(() => setIsModelReady(true));
+      }
+      setCameraRetryTick(t => t + 1);
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
   }, []);
 
   const todayStr = getLocalIsoDate();
@@ -434,7 +468,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [cameraActive, selectedCameraId]);
+  }, [cameraActive, selectedCameraId, cameraRetryTick]);
 
   // 4. Live Multi-Face & Anti-Spoofing Recognition Loop
   useEffect(() => {
@@ -789,8 +823,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   );
 
   return (
-    <div className="space-y-6">
-      {/* Top Geofence Status Banner */}
+    <div className={kioskOnlyLocked ? 'w-screen h-screen overflow-hidden bg-[#17191c]' : 'space-y-6'}>
+      {/* Top Geofence Status Banner (Hidden completely in Zero-Admin Kiosk Mode) */}
+      {!kioskOnlyLocked && (
       <div className={`p-4 rounded-[20px] border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 ${
         isLockedOut
           ? 'bg-[#fff1f2] border-[#fecdd3] text-[#9f1239]'
@@ -838,7 +873,7 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {onSaveTemporaryLinks && (
+          {canManageKiosk && onSaveTemporaryLinks && (
             <button
               type="button"
               onClick={() => setShowTempLinksModal(true)}
@@ -875,18 +910,21 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
             </button>
           )}
 
-          <button
-            onClick={() => setShowSettings(!showSettings)}
-            className="px-3 py-1.5 bg-white text-xs font-semibold rounded-full border border-current/30 hover:bg-white/80 transition cursor-pointer flex items-center gap-1 shadow-2xs"
-          >
-            <Settings2 size={13} />
-            <span>AI Config & Security</span>
-          </button>
+          {canManageKiosk && (
+            <button
+              onClick={() => setShowSettings(!showSettings)}
+              className="px-3 py-1.5 bg-white text-xs font-semibold rounded-full border border-current/30 hover:bg-white/80 transition cursor-pointer flex items-center gap-1 shadow-2xs"
+            >
+              <Settings2 size={13} />
+              <span>AI Config &amp; Security</span>
+            </button>
+          )}
         </div>
       </div>
+      )}
 
-      {/* Terminal Settings Drawer (Collapsible) */}
-      {showSettings && (
+      {/* Terminal Settings Drawer (Collapsible — HR/Admin only) */}
+      {!kioskOnlyLocked && canManageKiosk && showSettings && (
         <div className="p-5 bg-white rounded-[24px] border border-[#ececec] shadow-2xs space-y-4">
           <div className="flex items-center justify-between border-b border-[#f2f2f3] pb-3">
             <div>
@@ -1265,15 +1303,29 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                       <span>{nowClock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={toggleFullscreen}
-                      className="flex items-center gap-1.5 bg-[#17191c]/70 hover:bg-[#17191c]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 text-xs text-white transition pointer-events-auto cursor-pointer shadow-sm active:scale-95"
-                      title={isFullscreen ? 'Exit Full Screen' : 'Full Screen View'}
-                    >
-                      {isFullscreen ? <Minimize2 size={12} className="text-[#c09748]" /> : <Maximize2 size={12} className="text-[#c09748]" />}
-                      <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full Screen'}</span>
-                    </button>
+                    {kioskOnlyLocked ? (
+                      onKioskSwitchAccount ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminSignInPrompt(true)}
+                          className="flex items-center gap-1.5 bg-[#17191c]/70 hover:bg-[#17191c]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 text-xs text-white/85 transition pointer-events-auto cursor-pointer shadow-sm active:scale-95"
+                          title="Admin Login (Email & Password required)"
+                        >
+                          <Lock size={12} className="text-[#c09748]" />
+                          <span className="hidden sm:inline">Admin Login</span>
+                        </button>
+                      ) : null
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={toggleFullscreen}
+                        className="flex items-center gap-1.5 bg-[#17191c]/70 hover:bg-[#17191c]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 text-xs text-white transition pointer-events-auto cursor-pointer shadow-sm active:scale-95"
+                        title={isFullscreen ? 'Exit Full Screen' : 'Full Screen View'}
+                      >
+                        {isFullscreen ? <Minimize2 size={12} className="text-[#c09748]" /> : <Maximize2 size={12} className="text-[#c09748]" />}
+                        <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full Screen'}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1520,9 +1572,47 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                 </div>
               </div>
             )}
+            {/* Admin Sign-In Switch Prompt (Zero-Admin Kiosk Only) */}
+            {kioskOnlyLocked && showAdminSignInPrompt && onKioskSwitchAccount && (
+              <div className="fixed inset-0 z-50 bg-[#17191c]/80 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="bg-white rounded-[24px] border border-[#ececec] max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
+                  <div className="w-11 h-11 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] flex items-center justify-center mx-auto">
+                    <Lock size={20} />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-lg font-serif font-normal text-[#17191c]">
+                      Open Admin Login?
+                    </h3>
+                    <p className="text-xs text-[#777b86] leading-relaxed">
+                      Kiosk session will sign out and open the login screen. Full Admin ERP access unlocks only with your Admin Email &amp; Password.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminSignInPrompt(false)}
+                      className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                    >
+                      Stay in Kiosk
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAdminSignInPrompt(false);
+                        onKioskSwitchAccount();
+                      }}
+                      className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer"
+                    >
+                      Go to Admin Login
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Today's Live Attendance Audit Trail */}
+          {/* Today's Live Attendance Audit Trail (Hidden in locked Face Kiosk mode) */}
+          {!kioskOnlyLocked && (
           <div className="p-6 bg-white rounded-[24px] border border-[#ececec] shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#f2f2f3] pb-4 gap-2">
               <div>
@@ -1603,8 +1693,9 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               <span className="text-[#17191c] font-medium">Auto-Cooldown {Math.max(MIN_PUNCH_WAIT_MINUTES, config.cooldownMinutes)}m</span>
             </div>
           </div>
+          )}
 
-          {onSaveTemporaryLinks && (
+          {!kioskOnlyLocked && canManageKiosk && onSaveTemporaryLinks && (
             <TemporaryAttendanceLinksModal
               isOpen={showTempLinksModal}
               onClose={() => setShowTempLinksModal(false)}

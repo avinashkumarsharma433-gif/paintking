@@ -8,7 +8,9 @@ import {
   MaterialInwardRecord,
   MaterialOutwardRecord,
   InwardMaterialLineItem,
+  CHEMICAL_TYPE_OPTIONS,
   MATERIAL_TYPE_OPTIONS,
+  getMaterialTypeLabel,
   StockMaterialType,
   FinalisedVendor,
   FinalisedVendorMaterial,
@@ -861,7 +863,11 @@ export const GatePassView: React.FC = () => {
     return opts;
   }, [materialInwardLogs, materialOutwardLogs]);
 
-  const handleStep1Next = () => {
+  const handleStep1Next = (e?: React.SyntheticEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     if (!inwardHeader.partyName.trim()) {
       setFormError(
         inwardHeader.materialCategory === 'Internal Company'
@@ -944,7 +950,13 @@ export const GatePassView: React.FC = () => {
     setPartyFormGst(entry.gstNo || '');
     setPartyFormMaterials(
       entry.materials.length > 0
-        ? entry.materials.map(m => ({ ...m }))
+        ? entry.materials.map(m => ({
+            ...m,
+            materialType:
+              kind === 'VENDOR' && !CHEMICAL_TYPE_OPTIONS.some(o => o.value === m.materialType)
+                ? 'paint'
+                : m.materialType
+          }))
         : [
             kind === 'CUSTOMER'
               ? { id: `cm_${Date.now()}`, materialName: '', itemCode: '', materialType: 'substrate', defaultUnit: 'Pcs' }
@@ -1021,6 +1033,10 @@ export const GatePassView: React.FC = () => {
 
   const handleInwardSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (inwardStep !== 2) {
+      handleStep1Next();
+      return;
+    }
     if (!activePlant || String(activePlant) === 'ALL') {
       setFormError('Kripya Material Inward entry karne se pehle ek specific Plant (Mumbai / Haridwar / Vasai / Vapi) select karein!');
       return;
@@ -1079,14 +1095,20 @@ export const GatePassView: React.FC = () => {
     const currentYear = new Date().getFullYear();
     const newSrNo = `INW-${currentYear}-${Math.floor(100 + Math.random() * 900)}`;
 
+    const isVendorInward = inwardHeader.materialCategory === 'Internal Company';
     const totalQty = inwardItems.reduce((acc, i) => acc + (Number(i.quantity) || 0), 0);
     const formatCodePrefix = (code?: string) => {
       const trimmed = (code || '').trim();
       return trimmed && trimmed.toUpperCase() !== 'N/A' ? `[${trimmed}] ` : '';
     };
     const summaryDescription = inwardItems.length === 1
-      ? `${formatCodePrefix(inwardItems[0].itemCode)}${inwardItems[0].materialName.trim()}`
-      : inwardItems.map(i => `${formatCodePrefix(i.itemCode)}${i.materialName.trim()} (${i.quantity} ${i.unit})`).join(', ');
+      ? `${formatCodePrefix(isVendorInward ? inwardItems[0].batchNo : inwardItems[0].itemCode)}${inwardItems[0].materialName.trim()}`
+      : inwardItems
+          .map(
+            i =>
+              `${formatCodePrefix(isVendorInward ? i.batchNo : i.itemCode)}${i.materialName.trim()} (${i.quantity} ${i.unit})`
+          )
+          .join(', ');
 
     // Check if single unit or mixed units
     const distinctUnits = Array.from(new Set(inwardItems.map(i => (i.unit || 'Pcs').trim())));
@@ -1108,18 +1130,21 @@ export const GatePassView: React.FC = () => {
       descriptionOfMaterial: summaryDescription,
       quantity: totalQty,
       unit: primaryUnit,
-      items: inwardItems.map(i => ({
-        id: i.id,
-        itemCode: naIfEmpty(i.itemCode),
-        materialName: i.materialName.trim(),
-        materialType: i.materialType || (inwardHeader.materialCategory === 'Internal Company' ? 'paint' : 'substrate'),
-        quantity: Number(i.quantity) || 1,
-        unit: i.unit,
-        batchNo: naIfEmpty(i.batchNo),
-        expiryDate: naIfEmpty(i.expiryDate),
-        category: inwardHeader.materialCategory === 'Internal Company' ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
-        rawSubstrate: i.rawSubstrate?.trim() || undefined
-      })),
+      items: inwardItems.map(i => {
+        const vendorBatch = naIfEmpty(i.batchNo);
+        return {
+          id: i.id,
+          itemCode: isVendorInward ? vendorBatch : naIfEmpty(i.itemCode),
+          materialName: i.materialName.trim(),
+          materialType: i.materialType || (isVendorInward ? 'paint' : 'substrate'),
+          quantity: Number(i.quantity) || 1,
+          unit: i.unit,
+          batchNo: isVendorInward ? vendorBatch : 'N/A',
+          expiryDate: naIfEmpty(i.expiryDate),
+          category: isVendorInward ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
+          rawSubstrate: i.rawSubstrate?.trim() || undefined
+        };
+      }),
       totalQuantity: totalQty,
       materialCategory: inwardHeader.materialCategory,
       transporter: naIfEmpty(inwardHeader.transporter),
@@ -2710,16 +2735,16 @@ export const GatePassView: React.FC = () => {
 
       {/* PLANNED VIEW DETAILS MODAL FOR MASTER CUSTOMER / VENDOR CATALOG */}
       {selectedDirectoryEntry && (() => {
-        const typeLabelMap = new Map(MATERIAL_TYPE_OPTIONS.map(o => [o.value, o.label]));
+        const isCustCatalog = selectedDirectoryEntry.kind === 'CUSTOMER';
         const dirColumns: RecordDetailTableColumn[] = [
           { key: 'idx', label: '#', align: 'center', widthClass: 'w-12', mono: true },
-          { key: 'materialName', label: 'Material / Part Name' },
-          { key: 'itemCode', label: 'Item / Part Code', mono: true },
-          { key: 'materialType', label: 'Classification', emphasis: 'muted' },
+          { key: 'materialName', label: isCustCatalog ? 'Material / Part Name' : 'Chemical / Material Name' },
+          ...(isCustCatalog ? [{ key: 'itemCode', label: 'Item Code', mono: true }] : []),
+          { key: 'materialType', label: isCustCatalog ? 'Classification' : 'Chemical Type', emphasis: 'muted' },
           { key: 'defaultUnit', label: 'Default Unit', align: 'right', mono: true, emphasis: 'gold' }
         ];
         const dirRows: RecordDetailTableRow[] = selectedDirectoryEntry.materials.map((mat, idx) => {
-          const typeLabel = typeLabelMap.get(mat.materialType) || mat.materialType;
+          const typeLabel = getMaterialTypeLabel(mat.materialType);
           return {
             id: mat.id || `${mat.materialName}-${idx}`,
             cells: {
@@ -2730,7 +2755,7 @@ export const GatePassView: React.FC = () => {
               defaultUnit: mat.defaultUnit
             },
             mobileTitle: mat.materialName,
-            mobileSubcode: `${mat.itemCode ? `Code: ${mat.itemCode} • ` : ''}${typeLabel}`,
+            mobileSubcode: `${isCustCatalog && mat.itemCode ? `Code: ${mat.itemCode} • ` : ''}${typeLabel}`,
             mobileQty: mat.defaultUnit
           };
         });
@@ -2845,7 +2870,7 @@ export const GatePassView: React.FC = () => {
             : [{ quantity: selectedInward.quantity || 1, unit: selectedInward.unit || 'Pcs' }]
         );
         const hasGrn = Boolean(selectedInward.grnNo && !selectedInward.grnNo.includes('Pending'));
-        const hasItemCode = Boolean(selectedInward.items?.some(it => it.itemCode && it.itemCode.trim().length > 0));
+        const isVendorView = selectedInward.materialCategory === 'Internal Company';
         const rawItems: InwardMaterialLineItem[] =
           selectedInward.items && selectedInward.items.length > 0
             ? selectedInward.items
@@ -2858,6 +2883,12 @@ export const GatePassView: React.FC = () => {
                   unit: (selectedInward.unit && selectedInward.unit !== 'Mixed' ? selectedInward.unit : 'Pcs') as InwardMaterialLineItem['unit']
                 }
               ];
+        const cleanVal = (v?: string) => {
+          const t = (v || '').trim();
+          return t && t.toUpperCase() !== 'N/A' ? t : '';
+        };
+        const hasValidCustomerCode = !isVendorView && rawItems.some(it => Boolean(cleanVal(it.itemCode)));
+        const hasValidVendorBatch = isVendorView && rawItems.some(it => Boolean(cleanVal(it.batchNo) || cleanVal(it.itemCode)));
         const iqcCompleted = Boolean(selectedInward.iqcStatus && selectedInward.iqcStatus !== 'Pending');
         const inwardAccess = getInwardCorrectionAccess(currentUser.role, {
           stage: 'GATE_INWARD',
@@ -2870,25 +2901,33 @@ export const GatePassView: React.FC = () => {
 
         const columns: RecordDetailTableColumn[] = [
           { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-14', mono: true, emphasis: 'muted' },
-          ...(hasItemCode ? [{ key: 'code', label: 'ITEM / PART CODE', align: 'left' as const, widthClass: 'w-32', mono: true }] : []),
+          ...(hasValidCustomerCode ? [{ key: 'code', label: 'ITEM CODE', align: 'left' as const, widthClass: 'w-32', mono: true }] : []),
+          ...(hasValidVendorBatch ? [{ key: 'batch', label: 'BATCH NO.', align: 'left' as const, widthClass: 'w-32', mono: true }] : []),
           { key: 'desc', label: 'MATERIAL DESCRIPTION', align: 'left' },
           { key: 'qty', label: 'QUANTITY', align: 'center', widthClass: 'w-28', mono: true, emphasis: 'gold' },
           { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' },
         ];
 
-        const rows: RecordDetailTableRow[] = rawItems.map((it, idx) => ({
-          id: it.id || String(idx + 1),
-          cells: {
-            sr: idx + 1,
-            code: it.itemCode || '-',
-            desc: it.materialName,
-            qty: Number(it.quantity || 0).toLocaleString('en-IN'),
-            unit: it.unit,
-          },
-          mobileTitle: it.materialName,
-          mobileSubcode: it.itemCode || undefined,
-          mobileQty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit}`,
-        }));
+        const rows: RecordDetailTableRow[] = rawItems.map((it, idx) => {
+          const itemCodeText = cleanVal(it.itemCode) || '-';
+          const batchText = cleanVal(it.batchNo) || cleanVal(it.itemCode) || '-';
+          return {
+            id: it.id || String(idx + 1),
+            cells: {
+              sr: idx + 1,
+              code: itemCodeText,
+              batch: batchText,
+              desc: it.materialName,
+              qty: Number(it.quantity || 0).toLocaleString('en-IN'),
+              unit: it.unit,
+            },
+            mobileTitle: it.materialName,
+            mobileSubcode: isVendorView
+              ? (batchText !== '-' ? `Batch: ${batchText}` : undefined)
+              : (itemCodeText !== '-' ? `Item Code: ${itemCodeText}` : undefined),
+            mobileQty: `${Number(it.quantity || 0).toLocaleString('en-IN')} ${it.unit}`,
+          };
+        });
 
         const footerSummaryRows: RecordDetailFooterRow[] = breakdown.isSingleUnit
           ? [{ label: 'Total Quantity Received', qty: breakdown.totalQty.toLocaleString('en-IN'), unit: breakdown.primaryUnit, highlighted: true }]
@@ -3328,6 +3367,7 @@ export const GatePassView: React.FC = () => {
 
                       <div className="space-y-2 p-1">
                         {(() => {
+                          const isVendorEdit = editInwardDraft.materialCategory === 'Internal Company';
                           const editCatalogParty = findInwardPartyInCatalog(
                             editInwardDraft.materialCategory,
                             editInwardDraft.partyName
@@ -3365,7 +3405,11 @@ export const GatePassView: React.FC = () => {
                                                 ? {
                                                     ...it,
                                                     materialName: mat?.materialName || opt.label,
-                                                    itemCode: mat ? mat.itemCode || '' : it.itemCode || '',
+                                                    itemCode: isVendorEdit
+                                                      ? it.batchNo || ''
+                                                      : mat
+                                                        ? mat.itemCode || ''
+                                                        : it.itemCode || '',
                                                     materialType: mat?.materialType || it.materialType,
                                                     unit: mat?.defaultUnit || it.unit
                                                   }
@@ -3376,29 +3420,52 @@ export const GatePassView: React.FC = () => {
                                     );
                                   }}
                                   options={toCatalogSuggestOptions(editCatalogMaterials)}
-                                  placeholder="Search or type Material *"
+                                  placeholder={isVendorEdit ? 'Search or type Chemical *' : 'Search or type Material *'}
                                   className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
                                 />
                               </div>
-                              <div className="sm:col-span-2">
-                                <input
-                                  type="text"
-                                  value={item.itemCode || ''}
-                                  onChange={e =>
-                                    setEditInwardDraft(prev =>
-                                      prev
-                                        ? {
-                                            ...prev,
-                                            items: prev.items.map((it, i) =>
-                                              i === idx ? { ...it, itemCode: e.target.value } : it
-                                            )
-                                          }
-                                        : null
-                                    )
-                                  }
-                                  placeholder="Part Code"
-                                  className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                                />
+                              <div className="sm:col-span-3">
+                                {isVendorEdit ? (
+                                  <input
+                                    type="text"
+                                    required
+                                    value={item.batchNo || ''}
+                                    onChange={e => {
+                                      const val = e.target.value;
+                                      setEditInwardDraft(prev =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              items: prev.items.map((it, i) =>
+                                                i === idx ? { ...it, batchNo: val, itemCode: val } : it
+                                              )
+                                            }
+                                          : null
+                                      );
+                                    }}
+                                    placeholder="Batch No *"
+                                    className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                  />
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={item.itemCode || ''}
+                                    onChange={e =>
+                                      setEditInwardDraft(prev =>
+                                        prev
+                                          ? {
+                                              ...prev,
+                                              items: prev.items.map((it, i) =>
+                                                i === idx ? { ...it, itemCode: e.target.value } : it
+                                              )
+                                            }
+                                          : null
+                                      )
+                                    }
+                                    placeholder="Item Code"
+                                    className="w-full h-8.5 px-2.5 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-xs font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                  />
+                                )}
                               </div>
                             <div className="sm:col-span-2">
                               <input
@@ -3438,26 +3505,6 @@ export const GatePassView: React.FC = () => {
                                   )
                                 }
                                 options={PORTAL_UNIT_OPTIONS.map(u => ({ value: u, label: u }))}
-                              />
-                            </div>
-                            <div className="sm:col-span-1">
-                              <input
-                                type="text"
-                                value={item.batchNo || ''}
-                                onChange={e =>
-                                  setEditInwardDraft(prev =>
-                                    prev
-                                      ? {
-                                          ...prev,
-                                          items: prev.items.map((it, i) =>
-                                            i === idx ? { ...it, batchNo: e.target.value } : it
-                                          )
-                                        }
-                                      : null
-                                  )
-                                }
-                                placeholder="Lot"
-                                className="w-full h-8.5 px-2 bg-[#fafafb] border border-[#e5e7eb] rounded-[10px] text-[11px] font-mono text-[#17191c] focus:outline-none focus:border-[#c09748]"
                               />
                             </div>
                             <div className="sm:col-span-1 flex justify-end">
@@ -3545,11 +3592,15 @@ export const GatePassView: React.FC = () => {
                               transporter: naIfEmpty(editInwardDraft.transporter),
                               totalBoxes: naIfEmpty(editInwardDraft.totalBoxes),
                               remarks: naIfEmpty(editInwardDraft.remarks),
-                              items: editInwardDraft.items.map(it => ({
-                                ...it,
-                                itemCode: naIfEmpty(it.itemCode),
-                                batchNo: naIfEmpty(it.batchNo)
-                              })),
+                              items: editInwardDraft.items.map(it => {
+                                const isVendorEditSave = editInwardDraft.materialCategory === 'Internal Company';
+                                const vendorBatchVal = naIfEmpty(it.batchNo);
+                                return {
+                                  ...it,
+                                  itemCode: isVendorEditSave ? vendorBatchVal : naIfEmpty(it.itemCode),
+                                  batchNo: isVendorEditSave ? vendorBatchVal : 'N/A'
+                                };
+                              }),
                               reason: editInwardDraft.reason
                             });
                             if (!res.success || !res.updatedInward) {
@@ -3862,7 +3913,7 @@ export const GatePassView: React.FC = () => {
                                   setInwardItems([
                                     {
                                       id: `item_${Date.now()}`,
-                                      itemCode: firstMat.itemCode || '',
+                                      itemCode: '',
                                       materialName: firstMat.materialName,
                                       materialType: firstMat.materialType,
                                       quantity: 100,
@@ -4071,7 +4122,7 @@ export const GatePassView: React.FC = () => {
                       <div className="space-y-2.5 p-1">
                         <div className="hidden sm:grid sm:grid-cols-12 sm:gap-2.5 px-2.5 text-[10.5px] font-semibold text-[#777b86] uppercase tracking-wider">
                           <div className="col-span-5">Material Description *</div>
-                          <div className="col-span-3">Part Code (Opt)</div>
+                          <div className="col-span-3">Item Code (Opt)</div>
                           <div className="col-span-2 text-center">Qty *</div>
                           <div className="col-span-1">Unit</div>
                           <div className="col-span-1 text-right"></div>
@@ -4134,13 +4185,13 @@ export const GatePassView: React.FC = () => {
                               />
                             </div>
 
-                            {/* Col 6-8: Part Code */}
+                            {/* Col 6-8: Item Code */}
                             <div className="sm:col-span-3">
                               <input
                                 type="text"
                                 value={item.itemCode || ''}
                                 onChange={e => handleItemChange(item.id, 'itemCode', e.target.value)}
-                                placeholder="Part Code (Optional)"
+                                placeholder="Item Code (Optional)"
                                 className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs text-[#17191c] placeholder:text-gray-400 focus:outline-none focus:border-[#c09748]"
                               />
                             </div>
@@ -4211,59 +4262,63 @@ export const GatePassView: React.FC = () => {
                               )}
                             </div>
 
-                            {matchedInwardCatalogParty && matchedInwardCatalogParty.materials.length > 0 ? (
-                              <SmartSuggestInput
-                                required
-                                value={item.materialName}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <CenteredSelectModal
+                                title="Select Chemical Type"
+                                value={
+                                  CHEMICAL_TYPE_OPTIONS.some(o => o.value === item.materialType)
+                                    ? item.materialType || 'paint'
+                                    : 'paint'
+                                }
                                 onChange={val => {
-                                  handleItemChange(item.id, 'materialName', val);
-                                  if (formError) setFormError(null);
+                                  const newType = val as StockMaterialType;
+                                  handleItemChange(item.id, 'materialType', newType);
+                                  if (item.unit === 'Pcs') {
+                                    handleItemChange(item.id, 'unit', 'Litres');
+                                  }
                                 }}
-                                onSelectOption={opt => {
-                                  const vm = resolveCatalogMaterialSelection(
-                                    matchedInwardCatalogParty.materials,
-                                    opt
-                                  );
-                                  if (!vm) return;
-                                  setInwardItems(prev =>
-                                    prev.map(row =>
-                                      row.id === item.id
-                                        ? {
-                                            ...row,
-                                            materialName: vm.materialName,
-                                            itemCode: vm.itemCode || '',
-                                            materialType: vm.materialType,
-                                            unit: vm.defaultUnit
-                                          }
-                                        : row
-                                    )
-                                  );
-                                  if (formError) setFormError(null);
-                                }}
-                                options={toCatalogSuggestOptions(matchedInwardCatalogParty.materials, 'Approved catalog item')}
-                                placeholder="Search & choose Vendor Material *"
-                                emptyHint="Is vendor ke approved catalog me matching material nahi mila."
-                                className="w-full h-10 px-3 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                options={CHEMICAL_TYPE_OPTIONS.map(opt => ({
+                                  value: opt.value,
+                                  label: opt.label
+                                }))}
+                                placeholder="Chemical Type *"
+                                className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
                               />
-                            ) : (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <CenteredSelectModal
-                                  title="Select Chemical Classification"
-                                  value={item.materialType || 'paint'}
+                              {matchedInwardCatalogParty && matchedInwardCatalogParty.materials.length > 0 ? (
+                                <SmartSuggestInput
+                                  required
+                                  value={item.materialName}
                                   onChange={val => {
-                                    const newType = val as StockMaterialType;
-                                    handleItemChange(item.id, 'materialType', newType);
-                                    if (['paint', 'thinner', 'hardener', 'primer', 'clear_coat', 'activator'].includes(newType) && item.unit === 'Pcs') {
-                                      handleItemChange(item.id, 'unit', 'Litres');
-                                    }
+                                    handleItemChange(item.id, 'materialName', val);
+                                    if (formError) setFormError(null);
                                   }}
-                                  options={MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate').map(opt => ({
-                                    value: opt.value,
-                                    label: opt.label
-                                  }))}
-                                  placeholder="Classification *"
-                                  className="h-10 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c]"
+                                  onSelectOption={opt => {
+                                    const vm = resolveCatalogMaterialSelection(
+                                      matchedInwardCatalogParty.materials,
+                                      opt
+                                    );
+                                    if (!vm) return;
+                                    setInwardItems(prev =>
+                                      prev.map(row =>
+                                        row.id === item.id
+                                          ? {
+                                              ...row,
+                                              materialName: vm.materialName,
+                                              itemCode: '',
+                                              materialType: vm.materialType,
+                                              unit: vm.defaultUnit
+                                            }
+                                          : row
+                                      )
+                                    );
+                                    if (formError) setFormError(null);
+                                  }}
+                                  options={toCatalogSuggestOptions(matchedInwardCatalogParty.materials, 'Approved catalog item')}
+                                  placeholder="Search & choose Vendor Chemical *"
+                                  emptyHint="Is vendor ke approved catalog me matching chemical nahi mila."
+                                  className="w-full h-10 px-3 rounded-[12px] bg-white border border-[#dcdfe4] text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
                                 />
+                              ) : (
                                 <input
                                   type="text"
                                   required
@@ -4275,8 +4330,8 @@ export const GatePassView: React.FC = () => {
                                   placeholder="Chemical / Shade Name *"
                                   className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
                                 />
-                              </div>
-                            )}
+                              )}
+                            </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                               <input
@@ -4284,7 +4339,7 @@ export const GatePassView: React.FC = () => {
                                 required
                                 value={item.batchNo || ''}
                                 onChange={e => handleItemChange(item.id, 'batchNo', e.target.value)}
-                                placeholder="Supplier Batch No *"
+                                placeholder="Batch No *"
                                 className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white font-mono text-xs font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
                               />
                               <div className="grid grid-cols-2 gap-2.5 sm:col-span-2">
@@ -4365,6 +4420,7 @@ export const GatePassView: React.FC = () => {
                 {inwardStep === 1 ? (
                   <>
                     <button
+                      key="inward-step1-cancel"
                       type="button"
                       onClick={() => setShowInwardModal(false)}
                       className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition active:scale-95"
@@ -4372,6 +4428,7 @@ export const GatePassView: React.FC = () => {
                       Cancel
                     </button>
                     <button
+                      key="inward-step1-next"
                       type="button"
                       onClick={handleStep1Next}
                       className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
@@ -4383,6 +4440,7 @@ export const GatePassView: React.FC = () => {
                 ) : (
                   <>
                     <button
+                      key="inward-step2-back"
                       type="button"
                       onClick={() => setInwardStep(1)}
                       className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white text-xs font-semibold text-[#777b86] hover:text-[#17191c] cursor-pointer transition flex items-center gap-1.5 active:scale-95"
@@ -4391,6 +4449,7 @@ export const GatePassView: React.FC = () => {
                       <span>Back</span>
                     </button>
                     <button
+                      key="inward-step2-submit"
                       type="submit"
                       className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center gap-1.5 active:scale-95"
                     >
@@ -4875,7 +4934,7 @@ export const GatePassView: React.FC = () => {
                         >
                           {(partyCatalogKind === 'CUSTOMER'
                             ? MATERIAL_TYPE_OPTIONS
-                            : MATERIAL_TYPE_OPTIONS.filter(o => o.value !== 'substrate')
+                            : CHEMICAL_TYPE_OPTIONS
                           ).map(opt => (
                             <option key={opt.value} value={opt.value}>
                               {opt.label}
@@ -4883,7 +4942,7 @@ export const GatePassView: React.FC = () => {
                           ))}
                         </select>
                       </div>
-                      <div className="sm:col-span-4">
+                      <div className={partyCatalogKind === 'CUSTOMER' ? 'sm:col-span-4' : 'sm:col-span-6'}>
                         <input
                           type="text"
                           required
@@ -4893,23 +4952,25 @@ export const GatePassView: React.FC = () => {
                               prev.map((r, i) => (i === idx ? { ...r, materialName: e.target.value } : r))
                             )
                           }
-                          placeholder="Exact Material Name *"
+                          placeholder={partyCatalogKind === 'CUSTOMER' ? 'Exact Material Name *' : 'Exact Chemical Name *'}
                           className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] text-xs font-semibold text-[#17191c]"
                         />
                       </div>
-                      <div className="sm:col-span-2">
-                        <input
-                          type="text"
-                          value={mat.itemCode || ''}
-                          onChange={e =>
-                            setPartyFormMaterials(prev =>
-                              prev.map((r, i) => (i === idx ? { ...r, itemCode: e.target.value } : r))
-                            )
-                          }
-                          placeholder="Code"
-                          className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-[11px] text-[#17191c]"
-                        />
-                      </div>
+                      {partyCatalogKind === 'CUSTOMER' && (
+                        <div className="sm:col-span-2">
+                          <input
+                            type="text"
+                            value={mat.itemCode || ''}
+                            onChange={e =>
+                              setPartyFormMaterials(prev =>
+                                prev.map((r, i) => (i === idx ? { ...r, itemCode: e.target.value } : r))
+                              )
+                            }
+                            placeholder="Item Code"
+                            className="w-full h-9 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] font-mono text-[11px] text-[#17191c]"
+                          />
+                        </div>
+                      )}
                       <div className="sm:col-span-3 flex items-center gap-2">
                         <select
                           value={mat.defaultUnit}

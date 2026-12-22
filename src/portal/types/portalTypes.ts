@@ -42,17 +42,35 @@ export type StockMaterialType =
   | 'consumable'
   | string;
 
-export const MATERIAL_TYPE_OPTIONS: Array<{ value: StockMaterialType; label: string }> = [
-  { value: 'paint', label: 'Paint / Basecoat' },
-  { value: 'thinner', label: 'Thinner / Reducer' },
-  { value: 'hardener', label: 'Hardener / Catalyst' },
-  { value: 'primer', label: 'Primer / Undercoat' },
-  { value: 'clear_coat', label: 'Clear Coat / PU Lacquer' },
-  { value: 'activator', label: 'Activator / Immersion Chemical' },
-  { value: 'uv_ink', label: 'UV Ink / Plotter Chemical' },
-  { value: 'substrate', label: 'Customer Substrate / Plastic Part' },
-  { value: 'consumable', label: 'Other Shop Consumable' }
+export const CHEMICAL_TYPE_OPTIONS: Array<{ value: StockMaterialType; label: string }> = [
+  { value: 'paint', label: 'Paint' },
+  { value: 'thinner', label: 'Thinner' },
+  { value: 'hardener', label: 'Hardener' },
+  { value: 'primer', label: 'Primer' },
+  { value: 'clear_coat', label: 'Lacquer' }
 ];
+
+export const MATERIAL_TYPE_OPTIONS: Array<{ value: StockMaterialType; label: string }> = [
+  ...CHEMICAL_TYPE_OPTIONS,
+  { value: 'substrate', label: 'Customer Substrate / Plastic Part' }
+];
+
+const LEGACY_MATERIAL_TYPE_LABELS: Record<string, string> = {
+  paint: 'Paint',
+  thinner: 'Thinner',
+  hardener: 'Hardener',
+  primer: 'Primer',
+  clear_coat: 'Lacquer',
+  substrate: 'Customer Substrate / Plastic Part',
+  activator: 'Activator / Immersion Chemical',
+  uv_ink: 'UV Ink / Plotter Chemical',
+  consumable: 'Other Shop Consumable'
+};
+
+export const getMaterialTypeLabel = (type?: StockMaterialType | string): string => {
+  if (!type) return 'Chemical';
+  return LEGACY_MATERIAL_TYPE_LABELS[type] || String(type);
+};
 
 export type StockBatchStatus = 
   | 'Available' 

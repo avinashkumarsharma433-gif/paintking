@@ -2747,8 +2747,52 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     </div>
                   </div>
 
-                  {/* Substrate Part Breakdown (Combined Spec + Per-Part Balance) */}
-                  {resolvedInwardParts.length > 1 ? (
+                  {/* Substrate Part Breakdown (Unified Table & Mobile Cards for 1+ Parts) */}
+                  {(() => {
+                    const breakdownParts: JobCardOrderLineItem[] =
+                      resolvedInwardParts.length > 0
+                        ? resolvedInwardParts
+                        : [
+                            {
+                              partCode: partCode || 'N/A',
+                              partDescription: partDescription || 'Customer Substrate Component',
+                              targetQty: Number(targetQty || 0),
+                              uom: 'Pcs'
+                            }
+                          ];
+
+                    const getPartRowStats = (part: JobCardOrderLineItem) => {
+                      const pMatches =
+                        breakdownParts.length === 1
+                          ? currentJcAssignments
+                          : currentJcAssignments.filter(a => {
+                              const aCode = (a.partCode || '').trim().toLowerCase();
+                              const aDesc = (a.partDescription || '').trim().toLowerCase();
+                              return (
+                                aCode === (part.partCode || '').trim().toLowerCase() ||
+                                aDesc === (part.partDescription || '').trim().toLowerCase()
+                              );
+                            });
+                      const pStats = pMatches.reduce(
+                        (acc, a) => {
+                          const m = getAssignmentLiveMetrics(a);
+                          acc.good += m.completedGood;
+                          acc.scrap += m.scrap;
+                          return acc;
+                        },
+                        { good: 0, scrap: 0 }
+                      );
+                      const pOrderQty = Number(part.targetQty || 0) || Number(targetQty || 0);
+                      const pRemaining = Math.max(0, pOrderQty - pStats.good - pStats.scrap);
+                      const validCode = Boolean(
+                        part.partCode &&
+                        part.partCode.trim() !== '' &&
+                        part.partCode.trim().toUpperCase() !== 'N/A'
+                      );
+                      return { pStats, pOrderQty, pRemaining, validCode };
+                    };
+
+                    return (
                     <div className="space-y-2.5">
                       {/* Desktop Table */}
                       <div className="hidden sm:block border border-[#ececec] rounded-[18px] overflow-hidden">
@@ -2763,24 +2807,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#ececec] bg-white">
-                            {resolvedInwardParts.map((part, idx) => {
-                              const pMatches = currentJcAssignments.filter(a => {
-                                const aCode = (a.partCode || '').trim().toLowerCase();
-                                const aDesc = (a.partDescription || '').trim().toLowerCase();
-                                return aCode === part.partCode.trim().toLowerCase() || aDesc === part.partDescription.trim().toLowerCase();
-                              });
-                              const pStats = pMatches.reduce(
-                                (acc, a) => {
-                                  const m = getAssignmentLiveMetrics(a);
-                                  acc.good += m.completedGood;
-                                  acc.scrap += m.scrap;
-                                  return acc;
-                                },
-                                { good: 0, scrap: 0 }
-                              );
-                              const pRemaining = Math.max(0, part.targetQty - pStats.good - pStats.scrap);
-                              const validCode = part.partCode && part.partCode.trim() !== '' && part.partCode.trim().toUpperCase() !== 'N/A';
-
+                            {breakdownParts.map((part, idx) => {
+                              const { pStats, pOrderQty, pRemaining, validCode } = getPartRowStats(part);
                               return (
                                 <tr key={`${part.partCode}-${idx}`} className={idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'}>
                                   <td className="py-2.5 px-3 text-center font-mono text-[#777b86] font-semibold">{idx + 1}</td>
@@ -2791,7 +2819,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     )}
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono font-bold text-[#17191c]">
-                                    {part.targetQty.toLocaleString('en-IN')} Pcs
+                                    {pOrderQty.toLocaleString('en-IN')} Pcs
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono">
                                     <span className="font-bold text-emerald-700">{pStats.good.toLocaleString('en-IN')} OK</span>
@@ -2811,29 +2839,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
                       {/* Mobile Cards (<640px) */}
                       <div className="sm:hidden space-y-2">
-                        {resolvedInwardParts.map((part, idx) => {
-                          const pMatches = currentJcAssignments.filter(a => {
-                            const aCode = (a.partCode || '').trim().toLowerCase();
-                            const aDesc = (a.partDescription || '').trim().toLowerCase();
-                            return aCode === part.partCode.trim().toLowerCase() || aDesc === part.partDescription.trim().toLowerCase();
-                          });
-                          const pStats = pMatches.reduce(
-                            (acc, a) => {
-                              const m = getAssignmentLiveMetrics(a);
-                              acc.good += m.completedGood;
-                              acc.scrap += m.scrap;
-                              return acc;
-                            },
-                            { good: 0, scrap: 0 }
-                          );
-                          const pRemaining = Math.max(0, part.targetQty - pStats.good - pStats.scrap);
-                          const validCode = part.partCode && part.partCode.trim() !== '' && part.partCode.trim().toUpperCase() !== 'N/A';
-
+                        {breakdownParts.map((part, idx) => {
+                          const { pStats, pOrderQty, pRemaining, validCode } = getPartRowStats(part);
                           return (
                             <div key={`${part.partCode}-${idx}`} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs">
                               <div className="flex items-start justify-between gap-2">
                                 <span className="font-bold text-[#17191c]">{part.partDescription}</span>
-                                <span className="font-mono font-bold text-[#17191c] shrink-0">{part.targetQty.toLocaleString('en-IN')} Pcs</span>
+                                <span className="font-mono font-bold text-[#17191c] shrink-0">{pOrderQty.toLocaleString('en-IN')} Pcs</span>
                               </div>
                               {validCode && <div className="text-[11px] font-mono text-[#777b86]">Code: {part.partCode}</div>}
                               <div className="flex items-center justify-between pt-1 border-t border-[#ececec] font-mono text-[11px]">
@@ -2845,30 +2857,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         })}
                       </div>
                     </div>
-                  ) : (
-                    (() => {
-                      const singleCode = resolvedInwardParts[0]?.partCode || partCode;
-                      const singleDesc = resolvedInwardParts[0]?.partDescription || partDescription || 'Customer Substrate Component';
-                      const validSingleCode = singleCode && singleCode.trim() !== '' && singleCode.trim().toUpperCase() !== 'N/A';
-
-                      return (
-                        <div className="p-4 rounded-[18px] bg-[#fafafb] border border-[#ececec] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <span className="text-xs font-medium text-[#777b86]">Substrate Part:</span>
-                            <span className="text-sm font-bold text-[#17191c]">{singleDesc}</span>
-                            {validSingleCode && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-white text-[#777b86] border border-[#ececec]">
-                                Code: {singleCode}
-                              </span>
-                            )}
-                          </div>
-                          <span className="font-mono text-xs font-bold text-[#8a6521] bg-[#faf3e0] px-3 py-1 rounded-full border border-[#f4e5be] self-start sm:self-auto">
-                            Order: {targetQty.toLocaleString('en-IN')} Pcs
-                          </span>
-                        </div>
-                      );
-                    })()
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {/* SECTION 3: PAINTER SHIFTS (ACTIVE & EXPIRED TABS + STANDARD SEARCH & FILTERS) */}
@@ -3364,27 +3354,51 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   appliedCoats.topcoat ? 'Topcoat' : null
                 ].filter(Boolean) as string[];
 
+                const storeMrnNo =
+                  activeTab2Assignment.storeMinNo ||
+                  floorCustodyGate.blockingMrn?.issuedSlipNo ||
+                  activeTab2Assignment.storeDemandMrnNo ||
+                  floorCustodyGate.blockingMrn?.mrnNo ||
+                  '';
+
                 const storeReqDisplay = floorCustodyGate.allowed
                   ? {
-                      text: `${activeTab2Assignment.storeMinNo || floorCustodyGate.blockingMrn?.issuedSlipNo || 'On Floor'} (Accepted)`,
-                      cls: 'text-emerald-700'
+                      ref: storeMrnNo || 'Floor Stock',
+                      status: 'Accepted on Floor',
+                      cls: 'text-emerald-700',
+                      pillCls: 'bg-emerald-50 text-emerald-800 border-emerald-200'
                     }
                   : floorCustodyGate.stageLabel === 'Pending Production Acceptance'
                     ? {
-                        text: `${activeTab2Assignment.storeMinNo || floorCustodyGate.blockingMrn?.issuedSlipNo || floorCustodyGate.blockingMrn?.mrnNo} (Accept Pending)`,
-                        cls: 'text-[#8a6521]'
+                        ref: storeMrnNo || 'MIN',
+                        status: 'Dispatched • Accept Pending',
+                        cls: 'text-[#8a6521]',
+                        pillCls: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                       }
                     : floorCustodyGate.stageLabel === 'Discrepancy Flagged'
                       ? {
-                          text: `${floorCustodyGate.blockingMrn?.mrnNo || 'MRN'} (Discrepancy)`,
-                          cls: 'text-rose-700'
+                          ref: floorCustodyGate.blockingMrn?.mrnNo || 'MRN',
+                          status: 'Discrepancy Flagged',
+                          cls: 'text-rose-700',
+                          pillCls: 'bg-rose-50 text-rose-800 border-rose-200'
                         }
-                      : activeTab2Assignment.storeDemandMrnNo || floorCustodyGate.blockingMrn
+                      : storeMrnNo
                         ? {
-                            text: `${activeTab2Assignment.storeDemandMrnNo || floorCustodyGate.blockingMrn?.mrnNo} (Pending Store)`,
-                            cls: 'text-[#8a6521]'
+                            ref: storeMrnNo,
+                            status: 'Pending Store Dispatch',
+                            cls: 'text-[#8a6521]',
+                            pillCls: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                           }
-                        : { text: 'Not Issued', cls: 'text-[#a3a6af]' };
+                        : {
+                            ref: 'Not Issued',
+                            status: 'No MRN Raised',
+                            cls: 'text-[#a3a6af]',
+                            pillCls: 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]'
+                          };
+
+                const pctComplete = activeTab2Assignment.dailyTargetQty > 0
+                  ? Math.min(100, Math.round((metrics.completedGood / activeTab2Assignment.dailyTargetQty) * 100))
+                  : 0;
 
                 return (
               <div
@@ -3395,209 +3409,244 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
                   onClick={e => e.stopPropagation()}
                 >
-                  {/* 1. Compact Editorial Popup Header */}
-                  <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 mb-0.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
-                        <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
-                          {activeTab2Assignment.assignmentId || activeTab2Assignment.id}
-                        </span>
+                  {/* 1. Modern Editorial Popup Header */}
+                  <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-4 bg-white flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-full bg-[#faf3e0] border border-[#f4e5be] flex items-center justify-center text-[#8a6521] shrink-0">
+                        <User className="w-5 h-5 text-[#8a6521]" />
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
-                          {activeTab2Assignment.painterName}
-                        </h3>
-                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                          activeTab2Assignment.status.startsWith('Closed')
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : activeTab2Assignment.status === 'Expired'
-                            ? 'bg-rose-50 text-rose-800 border-rose-200'
-                            : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        }`}>
-                          {activeTab2Assignment.status}
-                        </span>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
+                            {activeTab2Assignment.painterName}
+                          </h3>
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                            activeTab2Assignment.status.startsWith('Closed')
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : activeTab2Assignment.status === 'Expired'
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                          }`}>
+                            {activeTab2Assignment.status}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono text-[#777b86] truncate mt-0.5">
+                          {activeTab2Assignment.assignmentId || activeTab2Assignment.id} • {jobCardNo}
+                        </p>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={closePainterDetailsModal}
-                      className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
-                      aria-label="Close"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* 2. Compact 5-Metric Output Strip (Matches RecordDetailsModal Hero) */}
-                  <div className="shrink-0 bg-[#faf7ed]/75 border-b border-[#f4e5be]/70 px-4 sm:px-6 py-2.5">
-                    <div className="grid grid-cols-5 gap-2 text-center sm:text-left">
-                      <div>
-                        <div className="text-[10px] font-mono uppercase text-[#777b86]">Target</div>
-                        <div className="font-mono text-sm sm:text-base font-bold text-[#17191c]">
-                          {activeTab2Assignment.dailyTargetQty.toLocaleString()} <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-mono uppercase text-[#8a6521]">Completed</div>
-                        <div className="font-mono text-sm sm:text-base font-bold text-[#8a6521]">
-                          {metrics.completedGood.toLocaleString()} <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-mono uppercase text-amber-800">Rework</div>
-                        <div className="font-mono text-sm sm:text-base font-bold text-amber-900">
-                          {metrics.rework.toLocaleString()} <span className="text-[10px] font-normal text-amber-700">Pcs</span>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-mono uppercase text-rose-800">Scrap</div>
-                        <div className="font-mono text-sm sm:text-base font-bold text-rose-900">
-                          {metrics.scrap.toLocaleString()} <span className="text-[10px] font-normal text-rose-700">Pcs</span>
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] font-mono uppercase text-[#777b86]">Pending</div>
-                        <div className="font-mono text-sm sm:text-base font-bold text-[#17191c]">
-                          {metrics.pending.toLocaleString()} <span className="text-[10px] font-normal text-[#777b86]">Pcs</span>
-                        </div>
-                      </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPdf(activeTab2Assignment.painterName)}
+                        className="hidden sm:inline-flex px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer items-center gap-1.5 active:scale-95"
+                        title={`Download Painter Job Card PDF for ${activeTab2Assignment.painterName}`}
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#8a6521]" />
+                        <span>Painter PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closePainterDetailsModal}
+                        className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
+                        aria-label="Close"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* 3. Flat Scrollable Popup Body */}
-                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-5 bg-white">
-                    {/* Open 4-Column Spec Grid (Max 2 details per cell, no truncation of MRN) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                      <div>
-                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Date &amp; Booth</div>
-                        <div className="font-mono text-xs font-semibold text-[#17191c] mt-0.5">
-                          {activeTab2Assignment.assignmentDate} • {(activeTab2Assignment.boothNumber || (activeTab2Assignment as any).boothNo || 'Booth #1').split('(')[0].trim()}
+                  {/* 2. Scrollable Popup Body: Section A Details TOP -> Section B Quantity BELOW */}
+                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-6 bg-white">
+                    {/* SECTION 1 (TOP): SHIFT DETAILS */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#c09748]">
+                          Shift Details
+                        </span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${storeReqDisplay.pillCls}`}>
+                          {storeReqDisplay.status}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="px-3.5 py-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
+                          <div className="text-[11px] font-medium text-[#777b86]">Date &amp; Booth</div>
+                          <div className="font-mono text-xs font-bold text-[#17191c]">
+                            {activeTab2Assignment.assignmentDate}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#777b86]">
+                            {(activeTab2Assignment.boothNumber || (activeTab2Assignment as any).boothNo || 'Booth #1').split('(')[0].trim()}
+                          </div>
+                        </div>
+
+                        <div className="px-3.5 py-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
+                          <div className="text-[11px] font-medium text-[#777b86]">Part / Substrate</div>
+                          <div className="text-xs font-bold text-[#17191c] wrap-break-word">
+                            {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'All Substrates'}
+                          </div>
+                        </div>
+
+                        <div className="px-3.5 py-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
+                          <div className="text-[11px] font-medium text-[#777b86]">Colour Shade</div>
+                          <div className="text-xs font-bold text-[#8a6521] wrap-break-word">
+                            {activeTab2Assignment.colorShade || 'Standard'}
+                          </div>
+                        </div>
+
+                        <div className="px-3.5 py-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
+                          <div className="text-[11px] font-medium text-[#777b86]">Store Requisition</div>
+                          <div className={`font-mono text-xs font-bold wrap-break-word ${storeReqDisplay.cls}`}>
+                            {storeReqDisplay.ref}
+                          </div>
                         </div>
                       </div>
 
-                      <div>
-                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Part / Substrate</div>
-                        <div className="text-xs font-semibold text-[#17191c] mt-0.5 wrap-break-word">
-                          {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'All Substrates'}
+                      {activeTab2Assignment.supervisorNotes && (
+                        <div className="px-3.5 py-2.5 rounded-[14px] bg-[#fafafb] border border-[#ececec] text-xs text-[#777b86]">
+                          <span className="font-semibold text-[#17191c]">Supervisor Note: </span>
+                          {activeTab2Assignment.supervisorNotes}
                         </div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Colour Shade</div>
-                        <div className="text-xs font-semibold text-[#8a6521] mt-0.5 wrap-break-word">
-                          {activeTab2Assignment.colorShade || 'Standard'}
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Store Requisition</div>
-                        <div className={`font-mono text-xs font-semibold mt-0.5 wrap-break-word ${storeReqDisplay.cls}`}>
-                          {storeReqDisplay.text}
-                        </div>
-                      </div>
+                      )}
                     </div>
 
-                    {/* Action Pills Strip + Inline EOD / Add Target Controls */}
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#f2f2f3] flex-wrap">
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#777b86]">
-                        Quantity &amp; Shift Actions
-                      </span>
+                    {/* SECTION 2 (BELOW DETAILS): PRODUCTION QUANTITY & EOD UPDATE */}
+                    <div className="pt-5 border-t border-[#f2f2f3] space-y-3.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#c09748]">
+                            Quantity &amp; EOD Update
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                            {pctComplete}% Done
+                          </span>
+                        </div>
 
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                          type="button"
-                          disabled={isEodLocked}
-                          title={isEodLocked ? floorCustodyGate.reason : 'Log End-of-Day Production Output'}
-                          onClick={() => {
-                            if (isEodLocked) return;
-                            if (!showOutputLogger) {
-                              handleSelectStage('stage_3_topcoat');
-                              setShowOutputLogger(true);
-                            } else {
-                              setShowOutputLogger(false);
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            disabled={isEodLocked}
+                            title={isEodLocked ? floorCustodyGate.reason : 'Update EOD Production Quantity'}
+                            onClick={() => {
+                              if (isEodLocked) return;
+                              if (!showOutputLogger) {
+                                handleSelectStage('stage_3_topcoat');
+                                setShowOutputLogger(true);
+                              } else {
+                                setShowOutputLogger(false);
+                              }
+                            }}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 border ${
+                              isEodLocked
+                                ? 'bg-[#f2f2f3] text-[#a3a6af] border-[#dcdfe4] cursor-not-allowed'
+                                : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer shadow-2xs active:scale-95'
+                            }`}
+                          >
+                            {isEodLocked ? (
+                              <Lock className="w-3.5 h-3.5" />
+                            ) : showOutputLogger ? (
+                              <X className="w-3.5 h-3.5" />
+                            ) : (
+                              <Plus className="w-3.5 h-3.5" />
+                            )}
+                            <span>{showOutputLogger && !isEodLocked ? 'Close Update Form' : 'Update Quantity'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={!canAddPartyTarget}
+                            title={
+                              !isDailyFinished
+                                ? `Complete ${metrics.pending} remaining Pcs before adding target`
+                                : remainingPartOrderBal <= 0
+                                  ? 'No remaining customer material balance'
+                                  : 'Assign extra customer material target for this shift'
                             }
-                          }}
-                          className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition inline-flex items-center gap-1.5 border ${
-                            isEodLocked
-                              ? 'bg-[#f2f2f3] text-[#a3a6af] border-[#dcdfe4] cursor-not-allowed'
-                              : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be] cursor-pointer shadow-2xs active:scale-95'
-                          }`}
-                        >
-                          {isEodLocked ? (
-                            <Lock className="w-3.5 h-3.5" />
-                          ) : showOutputLogger ? (
-                            <X className="w-3.5 h-3.5" />
-                          ) : (
-                            <Plus className="w-3.5 h-3.5" />
-                          )}
-                          <span>{showOutputLogger && !isEodLocked ? 'Close EOD Form' : 'Log EOD Output'}</span>
-                        </button>
+                            onClick={() => {
+                              setAddTargetError(null);
+                              setAddTargetExtraQty(Math.min(remainingPartOrderBal, 500));
+                              setAddTargetExtraChems([]);
+                              setShowAddTargetDrawer(prev => !prev);
+                            }}
+                            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition inline-flex items-center gap-1.5 border ${
+                              canAddPartyTarget
+                                ? 'bg-white hover:bg-[#faf7ed] text-[#8a6521] border-[#f4e5be] cursor-pointer shadow-2xs active:scale-95'
+                                : 'bg-[#f2f2f3] text-[#a3a6af] border-[#dcdfe4] cursor-not-allowed'
+                            }`}
+                          >
+                            {canAddPartyTarget ? <Plus className="w-3.5 h-3.5 text-[#c09748]" /> : <Lock className="w-3.5 h-3.5" />}
+                            <span>{showAddTargetDrawer ? 'Close Add Target' : 'Add Target'}</span>
+                          </button>
 
-                        <button
-                          type="button"
-                          disabled={!canAddPartyTarget}
-                          title={
-                            !isDailyFinished
-                              ? `Complete ${metrics.pending} remaining Pcs before adding target`
-                              : remainingPartOrderBal <= 0
-                                ? 'No remaining customer material balance'
-                                : 'Assign extra customer material target for this shift'
-                          }
-                          onClick={() => {
-                            setAddTargetError(null);
-                            setAddTargetExtraQty(Math.min(remainingPartOrderBal, 500));
-                            setAddTargetExtraChems([]);
-                            setShowAddTargetDrawer(prev => !prev);
-                          }}
-                          className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition inline-flex items-center gap-1.5 border ${
-                            canAddPartyTarget
-                              ? 'bg-white hover:bg-[#faf7ed] text-[#8a6521] border-[#f4e5be] cursor-pointer shadow-2xs active:scale-95'
-                              : 'bg-[#f2f2f3] text-[#a3a6af] border-[#dcdfe4] cursor-not-allowed'
-                          }`}
-                        >
-                          {canAddPartyTarget ? <Plus className="w-3.5 h-3.5 text-[#c09748]" /> : <Lock className="w-3.5 h-3.5" />}
-                          <span>{showAddTargetDrawer ? 'Close Add Target' : 'Add Target'}</span>
-                        </button>
-
-                        {activeTab2Assignment.status === 'Active' &&
-                          Math.max(0, Number(activeTab2Assignment.dailyTargetQty || 0) - Number(activeTab2Assignment.actualCompletedQty || 0) - Number(activeTab2Assignment.scrapQty || 0)) > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setReassigningAssignment(activeTab2Assignment)}
-                              className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
-                            >
-                              <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
-                              <span>Reassign</span>
-                            </button>
-                          )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadPdf(activeTab2Assignment.painterName)}
-                          className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                          title={`Download Painter Job Card PDF for ${activeTab2Assignment.painterName}`}
-                        >
-                          <Download className="w-3.5 h-3.5 text-[#8a6521]" />
-                          <span>Painter PDF</span>
-                        </button>
+                          {activeTab2Assignment.status === 'Active' &&
+                            Math.max(0, Number(activeTab2Assignment.dailyTargetQty || 0) - Number(activeTab2Assignment.actualCompletedQty || 0) - Number(activeTab2Assignment.scrapQty || 0)) > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setReassigningAssignment(activeTab2Assignment)}
+                                className="px-3.5 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                                <span>Reassign</span>
+                              </button>
+                            )}
+                        </div>
                       </div>
+
+                      {/* Modern Unified Quantity Summary Card + Progress Bar */}
+                      <div className="p-4 rounded-[18px] bg-[#fafafb] border border-[#ececec] space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                          <div className="bg-white px-3.5 py-2.5 rounded-[14px] border border-[#ececec]">
+                            <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Target</div>
+                            <div className="font-mono text-xl sm:text-2xl font-bold text-[#17191c] mt-0.5 leading-tight">
+                              {activeTab2Assignment.dailyTargetQty.toLocaleString()} <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
+                            </div>
+                          </div>
+
+                          <div className="bg-[#faf7ed] px-3.5 py-2.5 rounded-[14px] border border-[#f4e5be]">
+                            <div className="text-[10.5px] font-mono uppercase text-[#8a6521]">Completed</div>
+                            <div className="font-mono text-xl sm:text-2xl font-bold text-[#8a6521] mt-0.5 leading-tight">
+                              {metrics.completedGood.toLocaleString()} <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
+                            </div>
+                          </div>
+
+                          <div className="bg-white px-3.5 py-2.5 rounded-[14px] border border-amber-200">
+                            <div className="text-[10.5px] font-mono uppercase text-amber-800">Rework</div>
+                            <div className="font-mono text-xl sm:text-2xl font-bold text-amber-900 mt-0.5 leading-tight">
+                              {metrics.rework.toLocaleString()} <span className="text-[11px] font-normal text-amber-700">Pcs</span>
+                            </div>
+                          </div>
+
+                          <div className="bg-white px-3.5 py-2.5 rounded-[14px] border border-rose-200">
+                            <div className="text-[10.5px] font-mono uppercase text-rose-800">Scrap</div>
+                            <div className="font-mono text-xl sm:text-2xl font-bold text-rose-900 mt-0.5 leading-tight">
+                              {metrics.scrap.toLocaleString()} <span className="text-[11px] font-normal text-rose-700">Pcs</span>
+                            </div>
+                          </div>
+
+                          <div className="bg-white px-3.5 py-2.5 rounded-[14px] border border-[#ececec] col-span-2 sm:col-span-1">
+                            <div className="text-[10.5px] font-mono uppercase text-[#777b86]">Pending</div>
+                            <div className="font-mono text-xl sm:text-2xl font-bold text-[#17191c] mt-0.5 leading-tight">
+                              {metrics.pending.toLocaleString()} <span className="text-[11px] font-normal text-[#777b86]">Pcs</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="h-1.5 w-full bg-[#ececec] rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-[#c09748] rounded-full transition-all duration-300"
+                            style={{ width: `${pctComplete}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {isEodLocked && floorCustodyGate.reason && (
+                        <div className="px-3.5 py-2.5 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#8a6521] flex items-center gap-2">
+                          <Lock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                          <span>{floorCustodyGate.reason}</span>
+                        </div>
+                      )}
                     </div>
-
-                    {isEodLocked && floorCustodyGate.reason && (
-                      <div className="px-3.5 py-2.5 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#8a6521] flex items-center gap-2">
-                        <Lock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                        <span>{floorCustodyGate.reason}</span>
-                      </div>
-                    )}
-
-                    {activeTab2Assignment.supervisorNotes && (
-                      <div className="px-3.5 py-2 rounded-[14px] bg-[#fafafb] border border-[#ececec] text-xs text-[#777b86]">
-                        <span className="font-semibold text-[#17191c]">Note: </span>
-                        {activeTab2Assignment.supervisorNotes}
-                      </div>
-                    )}
 
                     {anomaly.isFlagged && (
                       <div className="p-3.5 rounded-[18px] bg-amber-50/90 border border-amber-300 flex items-start gap-2.5 text-xs text-amber-950">
@@ -4116,10 +4165,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 type UnifiedChemRow = {
                   id: string;
                   materialName: string;
-                  subtitle: string;
-                  slipRef: string;
+                  materialType: string;
+                  batchNumber: string;
+                  mrnNo: string;
+                  minNo: string;
                   qty: number;
                   uom: string;
+                  dateLabel: string;
+                  storeIncharge: string;
+                  receivedBy: string;
+                  netConsumedQty: number;
+                  goodReturnedQty: number;
                   custodyStatus: 'accepted' | 'dispatched' | 'pending';
                 };
 
@@ -4127,24 +4183,32 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 const transferredMrnKeys = new Set<string>();
 
                 painterChemLogs.forEach(log => {
-                  if (log.mrnNo) {
-                    transferredMrnKeys.add(
-                      `${log.mrnNo.trim().toLowerCase()}__${log.materialName.trim().toLowerCase()}`
-                    );
-                  }
                   const linkedMrn = materialRequisitions.find(
                     r =>
                       (log.mrnNo && r.mrnNo === log.mrnNo) ||
                       (log.minNo && (r.issuedSlipNo === log.minNo || r.minNo === log.minNo))
                   );
+                  const resolvedMrnNo = (log.mrnNo || linkedMrn?.mrnNo || '').trim();
+                  if (resolvedMrnNo) {
+                    transferredMrnKeys.add(
+                      `${resolvedMrnNo.toLowerCase()}__${log.materialName.trim().toLowerCase()}`
+                    );
+                  }
                   const isAcceptedOnFloor = !linkedMrn || isMrnAcceptedByProduction(linkedMrn);
                   unifiedChemRows.push({
                     id: log.id,
                     materialName: log.materialName,
-                    subtitle: `${log.materialType || 'Chemical'} • Batch: ${log.batchNumber || 'N/A'}`,
-                    slipRef: log.minNo || log.mrnNo || 'Store Transfer',
+                    materialType: log.materialType || 'Chemical',
+                    batchNumber: (log.batchNumber || '').trim(),
+                    mrnNo: resolvedMrnNo,
+                    minNo: (log.minNo || linkedMrn?.issuedSlipNo || linkedMrn?.minNo || '').trim(),
                     qty: Number(log.issuedQty || 0),
                     uom: log.uom || 'Litres',
+                    dateLabel: (log.logDate || log.date || linkedMrn?.date || '').trim(),
+                    storeIncharge: (linkedMrn?.storeInchargeName || '').trim(),
+                    receivedBy: (linkedMrn?.receivedBy || '').trim(),
+                    netConsumedQty: Number(log.netConsumedQty || 0),
+                    goodReturnedQty: Number(log.goodReturnedQty || 0),
                     custodyStatus: isAcceptedOnFloor ? 'accepted' : 'dispatched'
                   });
                 });
@@ -4163,10 +4227,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     unifiedChemRows.push({
                       id: `mrn_${pmrn.mrnNo}_${cmIdx}_${cm.materialName}`,
                       materialName: cm.materialName,
-                      subtitle: cm.materialType || 'Floor Demand',
-                      slipRef: pmrn.mrnNo,
+                      materialType: cm.materialType || 'Floor Demand',
+                      batchNumber: (cm.batchNumber || '').trim(),
+                      mrnNo: pmrn.mrnNo,
+                      minNo: (pmrn.issuedSlipNo || pmrn.minNo || '').trim(),
                       qty: Number(cm.qty || 0),
                       uom: cm.uom || 'Litres',
+                      dateLabel: (pmrn.date || '').trim(),
+                      storeIncharge: (pmrn.storeInchargeName || '').trim(),
+                      receivedBy: (pmrn.receivedBy || '').trim(),
+                      netConsumedQty: 0,
+                      goodReturnedQty: 0,
                       custodyStatus: 'pending'
                     });
                   });
@@ -4354,69 +4425,110 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         No materials or chemicals assigned yet.
                       </div>
                     ) : (
-                      <>
-                        <div className="hidden md:block border border-[#ececec] rounded-[18px] overflow-hidden bg-white shadow-2xs">
-                          <table className="w-full text-left text-xs border-collapse">
-                            <thead className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold uppercase border-b border-[#ececec]">
-                              <tr>
-                                <th className="py-2.5 px-4">Material &amp; Batch</th>
-                                <th className="py-2.5 px-4 whitespace-nowrap">MIN / MRN Slip</th>
-                                <th className="py-2.5 px-4 text-right whitespace-nowrap">Qty</th>
-                                <th className="py-2.5 px-4 text-right whitespace-nowrap">Status</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#ececec]">
-                              {unifiedChemRows.map((row, idx) => {
-                                const badge = getChemBadgeProps(row.custodyStatus);
-                                return (
-                                <tr key={row.id} className={`${idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'} hover:bg-[#faf7ed]/50 transition`}>
-                                  <td className="py-3 px-4">
-                                    <div className="font-semibold text-[#17191c]">{row.materialName}</div>
-                                    <div className="text-[11px] font-mono text-[#777b86]">{row.subtitle}</div>
-                                  </td>
-                                  <td className="py-3 px-4 font-mono text-xs text-[#17191c] whitespace-nowrap">
-                                    {row.slipRef}
-                                  </td>
-                                  <td className="py-3 px-4 text-right font-mono font-bold text-[#8a6521] whitespace-nowrap">
-                                    {row.qty} {row.uom}
-                                  </td>
-                                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${badge.cls}`}>
-                                      {badge.accepted && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
-                                      <span>{badge.label}</span>
-                                    </span>
-                                  </td>
-                                </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        <div className="md:hidden space-y-2.5">
-                          {unifiedChemRows.map(row => {
-                            const badge = getChemBadgeProps(row.custodyStatus);
-                            return (
-                            <div key={row.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 text-xs">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-[#17191c]">{row.materialName}</span>
-                                <span className="font-mono font-bold text-[#8a6521] shrink-0">{row.qty} {row.uom}</span>
-                              </div>
-                              <div className="text-[11px] font-mono text-[#777b86] flex items-center justify-between gap-2">
-                                <span>{row.subtitle}</span>
-                                <span>{row.slipRef}</span>
-                              </div>
-                              <div className="pt-1 flex justify-end">
-                                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${badge.cls}`}>
+                      <div className="space-y-2.5">
+                        {unifiedChemRows.map(row => {
+                          const badge = getChemBadgeProps(row.custodyStatus);
+                          const hasFooterMeta =
+                            Boolean(row.dateLabel) ||
+                            Boolean(row.receivedBy) ||
+                            Boolean(row.storeIncharge) ||
+                            row.netConsumedQty > 0 ||
+                            row.goodReturnedQty > 0;
+                          return (
+                            <div
+                              key={row.id}
+                              className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 sm:p-4 space-y-3 hover:border-[#dcd7cb] transition"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                  <span className="text-sm font-semibold text-[#17191c] truncate">
+                                    {row.materialName}
+                                  </span>
+                                  <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#e5e7eb] text-[11px] font-medium text-[#525660] whitespace-nowrap">
+                                    {row.materialType}
+                                  </span>
+                                </div>
+                                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap ${badge.cls}`}>
                                   {badge.accepted && <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
                                   <span>{badge.label}</span>
                                 </span>
                               </div>
+
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                <div className="bg-white rounded-[12px] border border-[#f0f1f4] px-3 py-2">
+                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#777b86]">
+                                    Issued Qty
+                                  </div>
+                                  <div className="text-xs font-mono font-bold text-[#8a6521] mt-0.5">
+                                    {row.qty} {row.uom}
+                                  </div>
+                                </div>
+
+                                <div className="bg-white rounded-[12px] border border-[#f0f1f4] px-3 py-2">
+                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#777b86]">
+                                    Batch / Lot
+                                  </div>
+                                  <div className={`text-xs font-mono mt-0.5 ${row.batchNumber ? 'font-semibold text-[#17191c]' : 'text-[#979799]'}`}>
+                                    {row.batchNumber || 'Awaiting Batch'}
+                                  </div>
+                                </div>
+
+                                <div className="bg-white rounded-[12px] border border-[#f0f1f4] px-3 py-2">
+                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#777b86]">
+                                    Store MRN
+                                  </div>
+                                  <div className={`text-xs font-mono mt-0.5 ${row.mrnNo ? 'font-semibold text-[#17191c]' : 'text-[#979799]'}`}>
+                                    {row.mrnNo || '—'}
+                                  </div>
+                                </div>
+
+                                <div className="bg-white rounded-[12px] border border-[#f0f1f4] px-3 py-2">
+                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[#777b86]">
+                                    Issue Slip (MIN)
+                                  </div>
+                                  <div className={`text-xs font-mono mt-0.5 ${row.minNo ? 'font-semibold text-[#17191c]' : 'text-[#979799]'}`}>
+                                    {row.minNo || 'Pending Issue'}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {hasFooterMeta && (
+                                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-[#777b86] pt-0.5">
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                    {row.dateLabel && (
+                                      <span>
+                                        Date: <span className="font-mono text-[#17191c]">{row.dateLabel}</span>
+                                      </span>
+                                    )}
+                                    {row.netConsumedQty > 0 && (
+                                      <span>
+                                        Net Used: <span className="font-mono font-semibold text-[#17191c]">{row.netConsumedQty} {row.uom}</span>
+                                      </span>
+                                    )}
+                                    {row.goodReturnedQty > 0 && (
+                                      <span>
+                                        Returned: <span className="font-mono font-semibold text-[#17191c]">{row.goodReturnedQty} {row.uom}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                    {row.storeIncharge && (
+                                      <span>
+                                        Issued by: <span className="font-medium text-[#17191c]">{row.storeIncharge}</span>
+                                      </span>
+                                    )}
+                                    {row.receivedBy && (
+                                      <span>
+                                        Floor Custody: <span className="font-medium text-[#17191c]">{row.receivedBy}</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
                             </div>
-                            );
-                          })}
-                        </div>
-                      </>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 );
@@ -4504,17 +4616,24 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   </div>
 
                   {/* Sticky Modal Footer */}
-                  <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-between gap-3">
-                    <span className="text-[11px] font-mono text-[#777b86] truncate">
-                      {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'Shift Details'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={closePainterDetailsModal}
-                      className="px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer active:scale-95 shrink-0"
-                    >
-                      Close
-                    </button>
+                  <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-end gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPdf(activeTab2Assignment.painterName)}
+                        className="sm:hidden px-3.5 py-1.5 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#8a6521]" />
+                        <span>PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={closePainterDetailsModal}
+                        className="px-4 py-1.5 rounded-full bg-white hover:bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer active:scale-95"
+                      >
+                        Close
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

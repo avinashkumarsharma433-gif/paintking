@@ -17,7 +17,7 @@ import { PortalLoginView } from './views/PortalLoginView';
 import { UserManagementView } from './views/UserManagementView';
 import { UserProfile } from './types/portalTypes';
 import { supabase, fetchMyPortalProfile, recoverIfServerSessionDead } from './lib/supabaseClient';
-import { canAccessPortalTab, getDefaultTabForUser } from './utils/portalAuth';
+import { canAccessPortalTab, getDefaultTabForUser, isTerminalOnlyKioskUser } from './utils/portalAuth';
 import { unregisterCurrentDevicePushSubscription } from './utils/pushNotifications';
 import {
   getIstDateKey,
@@ -143,6 +143,8 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     return getDefaultTabForUser(currentUser) as PortalTab;
   });
 
+  const isKioskOnlySession = isTerminalOnlyKioskUser(currentUser);
+
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [myPresenceWarning, setMyPresenceWarning] = useState<{ status: 'ABSENT' | 'ON_LEAVE'; empId: string } | null>(null);
   const [dismissedPresenceBanner, setDismissedPresenceBanner] = useState<boolean>(false);
@@ -227,6 +229,9 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   }, []);
 
   const activeTabContent = useMemo(() => {
+    if (isKioskOnlySession) {
+      return <HRSuiteView />;
+    }
     const resolvedTab = canAccessPortalTab(currentUser, activeTab)
       ? activeTab
       : (getDefaultTabForUser(currentUser) as PortalTab);
@@ -256,7 +261,20 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
       default:
         return <DashboardView onNavigateTab={handleNavigateTab} />;
     }
-  }, [activeTab, currentUser, handleNavigateTab]);
+  }, [activeTab, currentUser, handleNavigateTab, isKioskOnlySession]);
+
+  if (isKioskOnlySession) {
+    return (
+      <div className="min-h-dvh w-full bg-[#17191c] text-[#17191c] font-sans antialiased">
+        <PortalErrorBoundary
+          activeKey="kiosk-terminal"
+          onReset={() => window.location.reload()}
+        >
+          {activeTabContent}
+        </PortalErrorBoundary>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh lg:h-dvh lg:overflow-hidden flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">

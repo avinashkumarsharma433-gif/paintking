@@ -27,7 +27,9 @@ import {
   StockBatch,
   FifoOverrideLog,
   BalanceReturnSlip,
-  FinalisedVendor
+  FinalisedVendor,
+  FinalisedVendorMaterial,
+  StockMaterialType
 } from '../types/portalTypes';
 import { INITIAL_MNC_AUDIT_QUESTIONS } from './mncAuditQuestionsData';
 export { INITIAL_MNC_AUDIT_QUESTIONS };
@@ -265,22 +267,98 @@ export const INITIAL_STOCK_BATCHES: StockBatch[] = [];
 export const INITIAL_FIFO_OVERRIDE_LOGS: FifoOverrideLog[] = [];
 export const INITIAL_BALANCE_RETURN_SLIPS: BalanceReturnSlip[] = [];
 
-const VENDOR_SEED_TIMESTAMP = '2026-12-07T00:00:00.000Z';
+const VENDOR_SEED_TIMESTAMP = '2026-12-17T00:00:00.000Z';
 
-// Seeded strictly with vendor names + plant mapping (Purchase Kandivali -> Mumbai, Purchase Vasai -> Vasai)
+const vm = (
+  id: string,
+  materialName: string,
+  materialType: StockMaterialType,
+  defaultUnit: FinalisedVendorMaterial['defaultUnit'] = 'Litres'
+): FinalisedVendorMaterial => ({
+  id,
+  materialName,
+  materialType,
+  defaultUnit
+});
+
+// Seeded strictly with vendor names + plant mapping + PAINTKING VENDOR.xlsx Mumbai chemical catalog
 export const INITIAL_FINALISED_VENDORS: FinalisedVendor[] = [
-  // Mumbai Unit (Purchase Kandivali) — 11 Vendors
+  // Mumbai Unit (Purchase Kandivali + PAINTKING VENDOR.xlsx) — 12 Vendors
   { id: 'VND-MUM-01', vendorName: 'ADITYA ENTERPRISES', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
-  { id: 'VND-MUM-02', vendorName: 'BAAHU CHEM', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  {
+    id: 'VND-MUM-02',
+    vendorName: 'BAAHU CHEM',
+    plant: 'Mumbai',
+    materials: [
+      vm('vm-mum-baahu-1', 'AC THINNER', 'thinner'),
+      vm('vm-mum-baahu-2', 'PU THINNER', 'thinner'),
+      vm('vm-mum-baahu-3', 'SSP THINNER', 'thinner'),
+      vm('vm-mum-baahu-4', 'POLISTIN THINNER', 'thinner'),
+      vm('vm-mum-baahu-5', 'CLEANSOL', 'thinner'),
+      vm('vm-mum-baahu-6', 'MRF THINNER', 'thinner')
+    ],
+    updatedAt: VENDOR_SEED_TIMESTAMP
+  },
   { id: 'VND-MUM-03', vendorName: 'H2O Graphix Private Limited', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
-  { id: 'VND-MUM-04', vendorName: 'Harlequin Paints Pvt.Ltd.', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
-  { id: 'VND-MUM-05', vendorName: 'J.P.PAINTS & HARDWARE STORES', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  {
+    id: 'VND-MUM-04',
+    vendorName: 'Harlequin Paints Pvt.Ltd.',
+    plant: 'Mumbai',
+    materials: [
+      vm('vm-mum-harl-1', 'WHITE PRIMER', 'primer'),
+      vm('vm-mum-harl-2', 'ZETT BLACK', 'paint'),
+      vm('vm-mum-harl-3', 'SP BLACK', 'paint')
+    ],
+    updatedAt: VENDOR_SEED_TIMESTAMP
+  },
+  {
+    id: 'VND-MUM-05',
+    vendorName: 'J.P.PAINTS & HARDWARE STORES',
+    plant: 'Mumbai',
+    materials: [
+      vm('vm-mum-jp-1', 'MRF GLASSCOAT CLEAR', 'clear_coat')
+    ],
+    updatedAt: VENDOR_SEED_TIMESTAMP
+  },
   { id: 'VND-MUM-06', vendorName: 'Metro Hardware Mart', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
-  { id: 'VND-MUM-07', vendorName: 'PRIME SURFACE COATINGS', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  {
+    id: 'VND-MUM-07',
+    vendorName: 'PRIME SURFACE COATINGS',
+    plant: 'Mumbai',
+    materials: [
+      vm('vm-mum-prime-1', 'PU RED', 'paint'),
+      vm('vm-mum-prime-2', 'PU YELLOW', 'paint'),
+      vm('vm-mum-prime-3', 'PU WHITE', 'paint'),
+      vm('vm-mum-prime-4', 'PU BLACK', 'paint'),
+      vm('vm-mum-prime-5', 'PU GLOSSY LAQ', 'clear_coat'),
+      vm('vm-mum-prime-6', 'PU MATT LAQ', 'clear_coat'),
+      vm('vm-mum-prime-7', 'PLASTO RED', 'paint'),
+      vm('vm-mum-prime-8', 'PLASTO YELLOW', 'paint'),
+      vm('vm-mum-prime-9', 'PLASTO WHITE', 'paint'),
+      vm('vm-mum-prime-10', 'PLASTO BLACK', 'paint'),
+      vm('vm-mum-prime-11', 'PLASTO GLOSSY LAQ', 'clear_coat'),
+      vm('vm-mum-prime-12', 'PLASTO MATT LAQ', 'clear_coat'),
+      vm('vm-mum-prime-13', 'PP PRIMER', 'primer'),
+      vm('vm-mum-prime-14', 'FT SILVER', 'paint'),
+      vm('vm-mum-prime-15', 'SF SILVER', 'paint')
+    ],
+    updatedAt: VENDOR_SEED_TIMESTAMP
+  },
   { id: 'VND-MUM-08', vendorName: 'Protec Finish Innovators', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
-  { id: 'VND-MUM-09', vendorName: 'SBL SPECIALTY COATINGS PRIVATE LIMITED (UNIT - 3)', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  {
+    id: 'VND-MUM-09',
+    vendorName: 'SBL SPECIALTY COATINGS PRIVATE LIMITED (UNIT - 3)',
+    plant: 'Mumbai',
+    materials: [
+      vm('vm-mum-sbl-1', 'Antheracite Grey', 'paint'),
+      vm('vm-mum-sbl-2', 'Warm Grey', 'paint'),
+      vm('vm-mum-sbl-3', 'SBL Thinner', 'thinner')
+    ],
+    updatedAt: VENDOR_SEED_TIMESTAMP
+  },
   { id: 'VND-MUM-10', vendorName: 'SHAH PACKAGING', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
   { id: 'VND-MUM-11', vendorName: 'VXpress 27AAACV1559Q2ZP', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
+  { id: 'VND-MUM-12', vendorName: 'MARK COATINGS', plant: 'Mumbai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
   // Vasai Unit (Purchase Vasai) — 7 Vendors
   { id: 'VND-VAS-01', vendorName: 'ADITYA ENTERPRISES', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },
   { id: 'VND-VAS-02', vendorName: 'BAAHU CHEM', plant: 'Vasai', materials: [], updatedAt: VENDOR_SEED_TIMESTAMP },

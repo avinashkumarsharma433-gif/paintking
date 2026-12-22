@@ -866,8 +866,8 @@ function repairOrphanGenericPlant<T extends { plant?: string }>(
   });
 }
 
-const VENDOR_SEED_KEY = 'pk_vendor_seed_purchase_nov_26';
-const VENDOR_SEED_LOCAL_KEY = 'pk_vendor_seed_purchase_nov_26_local';
+const VENDOR_SEED_KEY = 'pk_vendor_seed_mumbai_excel_v1';
+const VENDOR_SEED_LOCAL_KEY = 'pk_vendor_seed_mumbai_excel_v1_local';
 const CUSTOMER_MIGRATE_KEY = 'pk_customer_catalog_seed_v1';
 const CUSTOMER_MIGRATE_LOCAL_KEY = 'pk_customer_catalog_seed_v1_local';
 
@@ -928,20 +928,61 @@ function mergeSeededCustomersByPlant(
   return additions.length > 0 ? [...existing, ...additions] : existing;
 }
 
+const VENDOR_ALIAS_GROUPS: string[][] = [
+  ['baahu chem', 'baahu chemical & solvents'],
+  ['harlequin paints pvt.ltd.', 'harleguin pvt. ltd.'],
+  ['j.p.paints & hardware stores', 'jp paint & hardware stores'],
+  ['prime surface coatings', 'prime surface coating'],
+  ['sbl specialty coatings private limited (unit - 3)', 'sbl speciality coatings'],
+  ['h2o graphix private limited', 'h2o graphix'],
+  ['metro hardware mart', 'metro hardware'],
+  ['protec finish innovators', 'protect']
+];
+
+const getVendorCanonicalKey = (name: string): string => {
+  const clean = (name || '').trim().toLowerCase();
+  const group = VENDOR_ALIAS_GROUPS.find(g => g.includes(clean));
+  return group ? group[0] : clean;
+};
+
 function mergeSeededVendorsByPlant(
   existing: FinalisedVendor[],
   seed: FinalisedVendor[]
 ): FinalisedVendor[] {
-  const seen = new Set(
-    existing.map(v => `${(v.vendorName || '').trim().toLowerCase()}::${v.plant || 'ALL'}`)
-  );
-  const additions = seed.filter(s => {
-    const key = `${s.vendorName.trim().toLowerCase()}::${s.plant || 'ALL'}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+  const next = existing.map(v => ({ ...v, materials: [...(v.materials || [])] }));
+  const keyToIdx = new Map<string, number>();
+  next.forEach((v, idx) => {
+    keyToIdx.set(`${getVendorCanonicalKey(v.vendorName)}::${v.plant || 'ALL'}`, idx);
   });
-  return additions.length > 0 ? [...existing, ...additions] : existing;
+
+  let changed = false;
+  seed.forEach(s => {
+    const key = `${getVendorCanonicalKey(s.vendorName)}::${s.plant || 'ALL'}`;
+    const matchIdx = keyToIdx.get(key);
+    if (matchIdx === undefined) {
+      keyToIdx.set(key, next.length);
+      next.push(s);
+      changed = true;
+      return;
+    }
+
+    if (s.materials && s.materials.length > 0) {
+      const target = next[matchIdx];
+      const existingMatNames = new Set(
+        (target.materials || []).map(m => (m.materialName || '').trim().toLowerCase())
+      );
+      const missingMats = s.materials.filter(
+        sm => !existingMatNames.has((sm.materialName || '').trim().toLowerCase())
+      );
+      if (missingMats.length > 0) {
+        target.materials = [...(target.materials || []), ...missingMats];
+        target.updatedAt = s.updatedAt || new Date().toISOString();
+        changed = true;
+      }
+    }
+  });
+
+  return changed ? next : existing;
 }
 
 const PortalContext = createContext<PortalContextType | undefined>(undefined);

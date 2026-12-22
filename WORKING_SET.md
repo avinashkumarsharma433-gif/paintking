@@ -1,9 +1,30 @@
 # WORKING SET
 
-- 2026-12-17: Unify Job Card into Single View + Painter Details Popup Modal (`JobCardModal.tsx`)
+- 2026-12-22: Zero-Admin Face Kiosk Mode + Windows 11 Pro 08:30/22:00 Kiosk Setup Kit (`portalAuth.ts`, `PortalApp.tsx`, `HRSuiteView.tsx`, `HRAttendanceTerminal.tsx`, `scripts/kiosk-setup/*`)
   - Files touched:
-    - `src/portal/components/JobCardModal.tsx` (`openPainterDetailsModal`, `closePainterDetailsModal`, `activeTab2Assignment`, `storeReqDisplay`, search `2. Compact 5-Metric Output Strip`): Unified the opened Job Card into a single Order Overview view (`+ Assign Painter` on Section 3 toolbar, `View Details` pill on every row/card, removed `General Day Shift` / `Shift Timing`). Redesigned the `View Details` modal (`sm:max-w-3xl rounded-[24px]` desktop, full-screen mobile) to match `RecordDetailsModal` flat popup proportions: compact editorial header, 5-slot champagne KPI bar, non-truncated 4-col spec grid, inline `Log EOD Output` / `Add Target` / `Reassign` / `Painter PDF` strip, flat `Materials & Chemicals` 4-col table + mobile cards, and flat `Activity Logs`.
-  - Status: Running `npm run lint`, `git diff --check`, and `npm run build`.
+    - `src/portal/utils/portalAuth.ts` (`isTerminalOnlyKioskUser`, search `isTerminalOnlyKioskUser`): Added helper detecting restricted terminal-only users (`allowedModules === ['hr_leave:terminal']`).
+    - `src/portal/PortalApp.tsx` (`isKioskOnlySession`, search `kiosk-terminal`): Hides sidebar, header, presence warning, and all non-kiosk routes when signed into a terminal-only account so Admin ERP is unreachable from Kiosk.
+    - `src/portal/views/HRSuiteView.tsx` & `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`kioskOnlyLocked`, `canManageKiosk`, `cameraRetryTick`, `showAdminSignInPrompt`, search `kioskOnlyLocked`): Added locked full-viewport Face Kiosk UI with USB webcam auto-retry, online reconnect recovery, hidden Admin/Settings/Temp Link controls, and a confirmation-guarded `Admin Login` button signing out to `PortalLoginView`.
+    - `scripts/kiosk-setup/` (`Setup-Attendance-Kiosk.ps1`, `Remove-Attendance-Kiosk.ps1`, `Setup-Kiosk.bat`): Added self-elevating Windows 11 Pro setup creating locked Standard User `AttendanceKiosk` (`Edge --kiosk`, pre-granted webcam policy, disabled Fast Startup for Gigabyte `H610M K DDR4` BIOS wake, and `22:00` daily shutdown Scheduled Task).
+  - Status: Verifying `npm run lint`, PowerShell syntax check, and `npm run build`.
+
+- 2026-12-21: Fix Customer Inward Auto-Submitting on Step 1 "Next" Click + Sync 61 Spectrum Substrates (`GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/views/GatePassView.tsx` (`handleStep1Next`, `handleInwardSubmit`, `inwardStep`, search `inward-step1-next`): Fixed React 19 DOM node reuse where clicking Step 1 `<button type="button">` (`Next: Materials`) updated `inwardStep` to `2` in-place and mutated that same button into `<button type="submit">` mid-click (causing Customer inwards with pre-filled `firstMat` to immediately submit and close before showing Step 2, while Vendor stopped on `missingBatch`). Added distinct React `key`s (`inward-step1-*` vs `inward-step2-*`), guarded `handleInwardSubmit` to return to `handleStep1Next()` whenever `inwardStep !== 2`, and preserved Customer `firstMat.itemCode`.
+  - Live Data: Updated Supabase `pk_finalised_customers` (`CUS-1797406148664-516` • `Spectrum Electrical Industries Ltd`, `Mumbai`) with 61 substrates (`56` with `Item code`) from `Spectrum stock statement ( SONY ) (1).xlsx`.
+  - Status: Verifying `npm run lint`, `git diff --check`, and `npm run build`.
+
+- 2026-12-17: Mumbai Excel Vendors/Chemicals Seed + 5 Chemical Types + Customer Item Code vs Vendor Batch No. (`portalTypes.ts`, `mockInitialData.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`, `CreateGRNModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`CHEMICAL_TYPE_OPTIONS`, `MATERIAL_TYPE_OPTIONS`, `getMaterialTypeLabel`, search `CHEMICAL_TYPE_OPTIONS`): Restricted chemical classifications strictly to 5 types (`Paint`, `Thinner`, `Hardener`, `Primer`, `Lacquer`).
+    - `src/portal/data/mockInitialData.ts` & `src/portal/context/PortalStoreContext.tsx` (`INITIAL_FINALISED_VENDORS`, `mergeSeededVendorsByPlant`, `VENDOR_SEED_KEY`, search `pk_vendor_seed_mumbai_excel_v1`): Seeded all Mumbai vendors & their approved chemicals from `PAINTKING VENDOR.xlsx` (SBL Specialty Coatings, Prime Surface Coatings, JP Paints, Baahu Chem, Harlequin Paints, plus `MARK COATINGS` for Mumbai) with non-destructive alias-aware material merge.
+    - `src/portal/views/GatePassView.tsx` & `src/portal/components/CreateGRNModal.tsx` (search `isVendorInward`, `CHEMICAL_TYPE_OPTIONS`): Enforced Customer Material -> `Item Code` vs Vendor Chemical -> `Batch No.` across Vendor/Customer catalog modals, New Inward Step 2, Edit Inward, View Details, and GRN auto-population.
+  - Status: Running `npm run lint` and `npm run build`.
+
+- 2026-12-17: Unify Job Card Single View, 1-Item Part Breakdown Table & Detailed Materials List (`JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx` (`breakdownParts`, `UnifiedChemRow`, `unifiedChemRows`, `openPainterDetailsModal`, search `UnifiedChemRow`): Unified opened Job Card (`+ Assign Painter`, `View Details` modal on desktop/mobile), unified Section 2 `Part Breakdown` to always render the full 5-column desktop table & mobile cards even for 1-part job cards, increased KPI number typography, removed duplicate modal footer part label, and redesigned `Materials & Chemicals` inside the Painter Details Modal as clean structured detailed cards showing separate `Material Name` + category badge, custody status pill, 4-tile spec strip (`Issued Qty`, `Batch / Lot`, `Store MRN`, `Issue Slip (MIN)`), and subtle `Date` / `Net Used` / `Returned` / `Custody` metadata row.
+  - Status: Verified with `npm run lint`, `git diff --check`, and `npm run build` (ready for user review before push).
 
 - 2026-12-16: Calibrate Duplicate Face Guard Thresholds (`faceRecognitionService.ts`, `HREnrollFaceModal.tsx`, `self-enroll/index.ts`)
   - Files touched:
