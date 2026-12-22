@@ -440,10 +440,21 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
         if (isMounted && stream) {
           streamRef.current = stream;
+          const vTrack = stream.getVideoTracks()[0];
+          if (vTrack) {
+            vTrack.onended = () => {
+              if (isMounted) setCameraRetryTick(t => t + 1);
+            };
+          }
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
             videoRef.current.setAttribute('playsinline', 'true');
             videoRef.current.setAttribute('webkit-playsinline', 'true');
+            videoRef.current.onloadedmetadata = () => {
+              void videoRef.current?.play().catch((e) => {
+                console.warn('Video play deferred after metadata:', e);
+              });
+            };
             videoRef.current.play().catch((e) => {
               console.warn('Video play deferred:', e);
             });

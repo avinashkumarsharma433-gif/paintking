@@ -159,6 +159,7 @@ while ($true) {
     "--disable-features=msVisualSearchHoverButton,msEdgeVideoSuperResolution,PictureInPictureV2,GlobalMediaControls",
     "--overscroll-history-navigation=0",
     "--autoplay-policy=no-user-gesture-required",
+    "--use-fake-ui-for-media-stream",
     "--user-data-dir=$profileDir"
   ) -PassThru
   if ($proc) {
@@ -183,7 +184,7 @@ if (Test-Path "C:\Users\$KioskUser") {
   Set-Content -Path "$kioskStartupDir\PaintKingFaceKiosk.vbs" -Value $launchVbs -Encoding ASCII
 }
 
-# Log off stale disconnected AttendanceKiosk session so next switch starts cleanly with Kiosk shell
+# Log off running AttendanceKiosk session cleanly before patching EdgeProfile Preferences
 $quserStale = & quser $KioskUser 2>$null
 if ($LASTEXITCODE -eq 0 -and $quserStale) {
   foreach ($line in ($quserStale | Select-Object -Skip 1)) {
@@ -191,18 +192,24 @@ if ($LASTEXITCODE -eq 0 -and $quserStale) {
       & logoff $Matches[1] 2>$null
     }
   }
+  Start-Sleep -Seconds 2
 }
 
-# 4. Pre-approve Camera/Mic in isolated Edge Kiosk Profile + non-fatal Policy fallback
+# 4. Pre-approve Camera/Mic in isolated Edge Kiosk Profile (including :443 Chromium origin key)
 Write-Host "[4/6] Pre-granting Webcam Permissions for $originUrl in Edge Profile..." -ForegroundColor Yellow
 $edgeDefaultDir = "$kioskDir\EdgeProfile\Default"
 New-Item -ItemType Directory -Path $edgeDefaultDir -Force | Out-Null
 $prefPath = "$edgeDefaultDir\Preferences"
-$originPattern = "$originUrl,*"
+$originPatterns = @("$originUrl,*")
+if ($uriObj.Scheme -eq "https" -and $originUrl -notmatch ':\d+$') {
+  $originPatterns += "${originUrl}:443,*"
+}
 $cameraExceptions = @{}
-$cameraExceptions[$originPattern] = @{ last_modified = "13380000000000000"; setting = 1 }
 $micExceptions = @{}
-$micExceptions[$originPattern] = @{ last_modified = "13380000000000000"; setting = 1 }
+foreach ($pat in $originPatterns) {
+  $cameraExceptions[$pat] = @{ last_modified = "13380000000000000"; setting = 1 }
+  $micExceptions[$pat] = @{ last_modified = "13380000000000000"; setting = 1 }
+}
 
 $prefHashtable = @{
   profile = @{
@@ -224,11 +231,13 @@ if (-not (Test-Path $prefPath)) {
     if (-not $rawPref.profile.content_settings.exceptions) { $rawPref.profile.content_settings | Add-Member -NotePropertyName "exceptions" -NotePropertyValue ([pscustomobject]@{}) -Force }
     $camObj = $rawPref.profile.content_settings.exceptions.media_stream_camera
     if (-not $camObj) { $camObj = [pscustomobject]@{} }
-    $camObj | Add-Member -NotePropertyName $originPattern -NotePropertyValue ([pscustomobject]@{ last_modified = "13380000000000000"; setting = 1 }) -Force
-    $rawPref.profile.content_settings.exceptions | Add-Member -NotePropertyName "media_stream_camera" -NotePropertyValue $camObj -Force
     $micObj = $rawPref.profile.content_settings.exceptions.media_stream_mic
     if (-not $micObj) { $micObj = [pscustomobject]@{} }
-    $micObj | Add-Member -NotePropertyName $originPattern -NotePropertyValue ([pscustomobject]@{ last_modified = "13380000000000000"; setting = 1 }) -Force
+    foreach ($pat in $originPatterns) {
+      $camObj | Add-Member -NotePropertyName $pat -NotePropertyValue ([pscustomobject]@{ last_modified = "13380000000000000"; setting = 1 }) -Force
+      $micObj | Add-Member -NotePropertyName $pat -NotePropertyValue ([pscustomobject]@{ last_modified = "13380000000000000"; setting = 1 }) -Force
+    }
+    $rawPref.profile.content_settings.exceptions | Add-Member -NotePropertyName "media_stream_camera" -NotePropertyValue $camObj -Force
     $rawPref.profile.content_settings.exceptions | Add-Member -NotePropertyName "media_stream_mic" -NotePropertyValue $micObj -Force
     $rawPref | ConvertTo-Json -Depth 10 -Compress | Set-Content -Path $prefPath -Encoding ASCII
   } catch {
