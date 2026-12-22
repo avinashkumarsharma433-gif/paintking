@@ -18,6 +18,7 @@ Write-Host "Removing PaintKing Kiosk Scheduled Tasks, Autologon & Policies..." -
 
 Unregister-ScheduledTask -TaskName "PaintKing_FaceKiosk_Watchdog" -Confirm:$false
 Unregister-ScheduledTask -TaskName "PaintKing_Kiosk_Night_Shutdown" -Confirm:$false
+Stop-Process -Name "KioskKeyGuard" -Force -ErrorAction SilentlyContinue
 
 $winlogon = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon"
 Set-ItemProperty -Path $winlogon -Name "AutoAdminLogon" -Type String -Value "0"

@@ -91,18 +91,133 @@ if ([string]::IsNullOrEmpty($KioskPass)) {
 # Strictly verify Kiosk user is NOT in Administrators
 Remove-LocalGroupMember -Group "Administrators" -Member $KioskUser -ErrorAction SilentlyContinue
 
-# 3. Create Kiosk ProgramData Watchdog & Lockdown Script
-Write-Host "[3/6] Installing Kiosk Launcher & Watchdog in C:\ProgramData\PaintKingKiosk..." -ForegroundColor Yellow
+# Log off running AttendanceKiosk session cleanly before updating binaries & EdgeProfile Preferences
+$quserPre = & quser $KioskUser 2>$null
+if ($LASTEXITCODE -eq 0 -and $quserPre) {
+  foreach ($line in ($quserPre | Select-Object -Skip 1)) {
+    if ($line -match '\s+(\d+)\s+(Active|Disc)') {
+      & logoff $Matches[1] 2>$null
+    }
+  }
+  Start-Sleep -Seconds 2
+}
+Stop-Process -Name "KioskKeyGuard" -Force -ErrorAction SilentlyContinue
+
+# 3. Create Kiosk ProgramData Watchdog, Keyboard Guard & Lockdown Script
+Write-Host "[3/6] Installing Kiosk Launcher, KeyGuard (Alt+Tab/Win Lock) & Watchdog..." -ForegroundColor Yellow
 $kioskDir = "C:\ProgramData\PaintKingKiosk"
 New-Item -ItemType Directory -Path $kioskDir -Force | Out-Null
 New-Item -ItemType Directory -Path "$kioskDir\EdgeProfile" -Force | Out-Null
 icacls $kioskDir /grant "${KioskUser}:(OI)(CI)M" /T /Q | Out-Null
+
+$keyGuardExe = "$kioskDir\KioskKeyGuard.exe"
+$keyGuardCode = @'
+using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+public static class KioskKeyGuard {
+    private const int WH_KEYBOARD_LL = 13;
+    private const int WM_KEYDOWN = 0x0100;
+    private const int WM_SYSKEYDOWN = 0x0104;
+    private const int LLKHF_ALTDOWN = 0x20;
+    private const int SW_HIDE = 0;
+
+    private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+    private static LowLevelKeyboardProc _proc = HookCallback;
+    private static IntPtr _hookID = IntPtr.Zero;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KBDLLHOOKSTRUCT {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public IntPtr dwExtraInfo;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern IntPtr GetModuleHandle(string lpModuleName);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    private static bool IsKeyDown(int vk) {
+        return (GetAsyncKeyState(vk) & 0x8000) != 0;
+    }
+
+    private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN)) {
+            KBDLLHOOKSTRUCT k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+            uint vk = k.vkCode;
+            bool alt = ((k.flags & LLKHF_ALTDOWN) != 0) || IsKeyDown(0x12) || IsKeyDown(0xA4) || IsKeyDown(0xA5);
+            bool ctrl = IsKeyDown(0x11) || IsKeyDown(0xA2) || IsKeyDown(0xA3);
+            bool shift = IsKeyDown(0x10);
+
+            // Block Left Win (0x5B), Right Win (0x5C), Apps/Context Menu (0x5D)
+            if (vk == 0x5B || vk == 0x5C || vk == 0x5D) return (IntPtr)1;
+            // Block Alt+Tab, Alt+Esc, Alt+F4, Alt+Left, Alt+Right
+            if (alt && (vk == 0x09 || vk == 0x1B || vk == 0x73 || vk == 0x25 || vk == 0x27)) return (IntPtr)1;
+            // Block Ctrl+Esc (Start Menu) & Ctrl+Shift+Esc (Task Manager)
+            if (ctrl && vk == 0x1B) return (IntPtr)1;
+            // Block Browser new window/tab/address/history/devtools shortcuts + F11/F12
+            if (ctrl && (vk == 0x4E || vk == 0x54 || vk == 0x57 || vk == 0x4C || vk == 0x48 || vk == 0x4A || vk == 0x55)) return (IntPtr)1;
+            if (ctrl && shift && (vk == 0x49 || vk == 0x4A || vk == 0x4E)) return (IntPtr)1;
+            if (vk == 0x7A || vk == 0x7B) return (IntPtr)1;
+        }
+        return CallNextHookEx(_hookID, nCode, wParam, lParam);
+    }
+
+    [STAThread]
+    public static void Main() {
+        bool createdNew;
+        using (var mutex = new Mutex(true, "Local\\PaintKingKioskKeyGuard", out createdNew)) {
+            if (!createdNew) return;
+            using (Process curProcess = Process.GetCurrentProcess())
+            using (ProcessModule curModule = curProcess.MainModule) {
+                _hookID = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(curModule.ModuleName), 0);
+            }
+            var timer = new System.Windows.Forms.Timer();
+            timer.Interval = 1500;
+            timer.Tick += (s, e) => {
+                IntPtr tray = FindWindow("Shell_TrayWnd", null);
+                if (tray != IntPtr.Zero) ShowWindow(tray, SW_HIDE);
+                IntPtr tray2 = FindWindow("Shell_SecondaryTrayWnd", null);
+                if (tray2 != IntPtr.Zero) ShowWindow(tray2, SW_HIDE);
+            };
+            timer.Start();
+            Application.Run();
+            if (_hookID != IntPtr.Zero) UnhookWindowsHookEx(_hookID);
+        }
+    }
+}
+'@
+Add-Type -TypeDefinition $keyGuardCode -ReferencedAssemblies "System.Windows.Forms" -OutputType WindowsApplication -OutputAssembly $keyGuardExe -ErrorAction Stop
 
 $launchPs1Template = @'
 $ErrorActionPreference = 'SilentlyContinue'
 $kioskUrl = '__KIOSK_URL__'
 $kioskUser = '__KIOSK_USER__'
 $profileDir = 'C:\ProgramData\PaintKingKiosk\EdgeProfile'
+$keyGuardExe = 'C:\ProgramData\PaintKingKiosk\KioskKeyGuard.exe'
 $logFile = 'C:\ProgramData\PaintKingKiosk\watchdog.log'
 
 "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Watchdog started for user=$env:USERNAME" | Out-File -FilePath $logFile -Append -Encoding UTF8
@@ -115,7 +230,7 @@ if (-not $createdNew) {
   exit 0
 }
 
-# Apply per-user lockdown policies strictly to AttendanceKiosk user ONLY (avina Admin stays untouched)
+# Apply per-user lockdown policies & Alt+Tab/Win keyboard guard strictly to AttendanceKiosk user ONLY (avina Admin stays untouched)
 if ($env:USERNAME -ieq $kioskUser) {
   try {
     New-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' -Force | Out-Null
@@ -125,6 +240,9 @@ if ($env:USERNAME -ieq $kioskUser) {
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoWinKeys' -Type DWord -Value 1
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoDesktop' -Type DWord -Value 1
   } catch {}
+  if (Test-Path $keyGuardExe) {
+    Start-Process -FilePath $keyGuardExe -WindowStyle Hidden
+  }
 }
 
 # Wait briefly after 8:30 AM boot for Wi-Fi / Ethernet DNS resolution
@@ -182,17 +300,6 @@ $kioskStartupDir = "C:\Users\$KioskUser\AppData\Roaming\Microsoft\Windows\Start 
 if (Test-Path "C:\Users\$KioskUser") {
   New-Item -ItemType Directory -Path $kioskStartupDir -Force | Out-Null
   Set-Content -Path "$kioskStartupDir\PaintKingFaceKiosk.vbs" -Value $launchVbs -Encoding ASCII
-}
-
-# Log off running AttendanceKiosk session cleanly before patching EdgeProfile Preferences
-$quserStale = & quser $KioskUser 2>$null
-if ($LASTEXITCODE -eq 0 -and $quserStale) {
-  foreach ($line in ($quserStale | Select-Object -Skip 1)) {
-    if ($line -match '\s+(\d+)\s+(Active|Disc)') {
-      & logoff $Matches[1] 2>$null
-    }
-  }
-  Start-Sleep -Seconds 2
 }
 
 # 4. Pre-approve Camera/Mic in isolated Edge Kiosk Profile (including :443 Chromium origin key)
