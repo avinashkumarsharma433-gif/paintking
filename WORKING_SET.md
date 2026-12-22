@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-22: Rename Gate Pass Security Tab to Inward and Outward (`PortalSidebar.tsx`, `portalAuth.ts`)
+  - Files touched:
+    - `src/portal/components/PortalSidebar.tsx` (`TAB_LABELS.gatepass`, `navItems`, search `Inward and Outward`): Renamed `Gate Pass Security` / `Gate Security & Inward` to `Inward and Outward`.
+    - `src/portal/utils/portalAuth.ts` (`ERP_MODULE_CATALOG`, search `PK-ADM-GTP-001`): Renamed `gatepass` module label to `Inward and Outward`.
+  - Status: Committed locally; Node.js/npm not yet installed on this PC so `npm run lint` pending.
+
 - 2026-12-22: Zero-Admin Face Kiosk Mode (Pure Video Screen, Zero Buttons/PiP) + Windows Setup Kit (`portalAuth.ts`, `PortalApp.tsx`, `HRSuiteView.tsx`, `HRAttendanceTerminal.tsx`, `scripts/kiosk-setup/*`)
   - Files touched:
     - `src/portal/utils/portalAuth.ts` (`isTerminalOnlyKioskUser`, search `isTerminalOnlyKioskUser`): Treats `hr_leave:terminal`-only permissions (with or without parent `hr_leave`) as strict Zero-Admin Kiosk sessions.

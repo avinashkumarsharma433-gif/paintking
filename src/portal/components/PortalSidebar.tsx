@@ -51,7 +51,7 @@ export const TAB_LABELS: Record<PortalTab, string> = {
   stores: 'Stores & Inward GRN',
   qa: 'Incoming Quality Control (IQC)',
   packing: 'Packing & Box QR',
-  gatepass: 'Gate Security & Inward',
+  gatepass: 'Inward and Outward',
   hr_leave: 'HR Suite & Attendance',
   calibration: 'Equipment Calibration',
   user_management: 'Users & Access Control'
@@ -756,7 +756,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     },
     {
       id: 'gatepass',
-      label: 'Gate Pass Security',
+      label: 'Inward and Outward',
       icon: ShieldCheck,
       badge: null,
       roles: ['DIRECTOR', 'PLANT_HEAD', 'SECURITY', 'STORES'],

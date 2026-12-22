@@ -299,7 +299,7 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
   },
   {
     id: 'gatepass',
-    label: 'Gate Pass Security',
+    label: 'Inward and Outward',
     description: 'Inward, Outward & Vehicle Gate Passes',
     docCode: 'PK-ADM-GTP-001',
   },
