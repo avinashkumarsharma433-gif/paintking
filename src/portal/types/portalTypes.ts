@@ -1087,6 +1087,7 @@ export interface IQCVerifiedItem {
   shortageQty: number;
   notes?: string;
   sampleSize?: number;
+  samplingPercentage?: number;
   passQty?: number;
   rejectQty?: number;
   rejectionPercent?: number;
@@ -1172,6 +1173,157 @@ export interface IQCInspectionRecord {
   totalBoxes?: string;
   correctionHistory?: InwardCorrectionEntry[];
 }
+
+export interface IQCSamplingItemSummary {
+  id: string;
+  itemCode?: string;
+  materialName: string;
+  unit: string;
+  challanQty: number;
+  inwardQty: number;
+  shortageQty: number;
+  sampleSize: number;
+  samplingPercentage: number;
+  passQty: number;
+  rejectQty: number;
+  rejectionPercent: number;
+  defectDetail: string;
+}
+
+export interface IQCSamplingSummary {
+  items: IQCSamplingItemSummary[];
+  primaryUom: string;
+  totalChallanQty: number;
+  totalInwardQty: number;
+  totalShortageQty: number;
+  totalSampledQty: number;
+  totalPassQty: number;
+  totalRejectQty: number;
+  overallSamplingPct: number;
+  overallRejectionPct: number;
+}
+
+export const formatIqcPercent = (pct: number): string => {
+  if (!Number.isFinite(pct) || pct <= 0) return '0%';
+  const rounded = Number(pct.toFixed(2));
+  return `${rounded}%`;
+};
+
+/**
+ * Computes consistent per-model and consolidated IQC sampling metrics
+ * (including Sampled % against Inward Qty) across Step 2, View Details, and PDF.
+ */
+export const computeIqcSamplingSummary = (
+  items?: Array<Partial<IQCVerifiedItem>>,
+  fallback?: {
+    partDescription?: string;
+    partComponent?: string;
+    partCode?: string;
+    invQuantity?: number;
+    totalQty?: number;
+    actualReceived?: number;
+    shortageQty?: number;
+    uom?: string;
+    unit?: string;
+    sampleSize?: number;
+    sampledQty?: number;
+    passQty?: number;
+    rejectQty?: number;
+    rejectionDetail?: string;
+  }
+): IQCSamplingSummary => {
+  const fallbackUom = fallback?.uom || fallback?.unit || 'Pcs';
+  const hasExplicitItems = Array.isArray(items) && items.length > 0;
+  const sourceItems: Array<Partial<IQCVerifiedItem>> = hasExplicitItems
+    ? items!
+    : [
+        {
+          id: '1',
+          itemCode: fallback?.partCode,
+          materialName: fallback?.partDescription || fallback?.partComponent || 'Inward Material',
+          challanQty: Number(fallback?.invQuantity ?? fallback?.totalQty ?? 0) || 0,
+          actualQty: Number(fallback?.actualReceived ?? fallback?.totalQty ?? fallback?.invQuantity ?? 0) || 0,
+          unit: fallbackUom,
+          shortageQty: Number(fallback?.shortageQty || 0) || 0,
+          sampleSize: fallback?.sampleSize ?? fallback?.sampledQty,
+          passQty: fallback?.passQty,
+          rejectQty: fallback?.rejectQty,
+          defectDetail: fallback?.rejectionDetail,
+        },
+      ];
+
+  const primaryUom = fallbackUom || sourceItems[0]?.unit || 'Pcs';
+  const fallbackSample = fallback?.sampleSize ?? fallback?.sampledQty;
+
+  const normalizedItems: IQCSamplingItemSummary[] = sourceItems.map((it, idx) => {
+    const challanQty = Math.max(0, Number(it.challanQty ?? it.actualQty ?? 0) || 0);
+    const inwardQty = Math.max(0, Number(it.actualQty ?? it.challanQty ?? 0) || 0);
+    const shortageQty = Math.max(0, Number(it.shortageQty ?? Math.max(0, challanQty - inwardQty)) || 0);
+
+    let rawSample = 0;
+    if (it.sampleSize !== undefined && it.sampleSize !== null) {
+      rawSample = Number(it.sampleSize) || 0;
+    } else if (sourceItems.length === 1 && fallbackSample !== undefined && fallbackSample !== null) {
+      rawSample = Number(fallbackSample) || 0;
+    }
+    const sampleSize = Math.max(0, Math.floor(rawSample));
+
+    const rejectQty = sampleSize > 0
+      ? Math.max(0, Math.min(sampleSize, Math.floor(Number(it.rejectQty) || 0)))
+      : 0;
+    const passQty =
+      it.passQty !== undefined && it.passQty !== null
+        ? Math.max(0, Math.min(sampleSize, Math.floor(Number(it.passQty) || 0)))
+        : Math.max(0, sampleSize - rejectQty);
+
+    const samplingPercentage = inwardQty > 0 ? Number(((sampleSize / inwardQty) * 100).toFixed(2)) : 0;
+    const rejectionPercent = sampleSize > 0 ? Number(((rejectQty / sampleSize) * 100).toFixed(2)) : 0;
+    const defectDetail =
+      (it.defectDetail || '').trim() ||
+      (rejectQty > 0 ? `${rejectQty} defects noted` : 'Nil - All parts pass visual & physical checks');
+
+    return {
+      id: String(it.id || idx + 1),
+      itemCode: it.itemCode,
+      materialName: it.materialName || `Model ${idx + 1}`,
+      unit: it.unit || primaryUom,
+      challanQty,
+      inwardQty,
+      shortageQty,
+      sampleSize,
+      samplingPercentage,
+      passQty,
+      rejectQty,
+      rejectionPercent,
+      defectDetail,
+    };
+  });
+
+  const totalChallanQty = normalizedItems.reduce((acc, it) => acc + it.challanQty, 0);
+  const totalInwardQty = normalizedItems.reduce((acc, it) => acc + it.inwardQty, 0);
+  const totalShortageQty = normalizedItems.reduce((acc, it) => acc + it.shortageQty, 0);
+  const totalSampledQty = normalizedItems.reduce((acc, it) => acc + it.sampleSize, 0);
+  const totalPassQty = normalizedItems.reduce((acc, it) => acc + it.passQty, 0);
+  const totalRejectQty = normalizedItems.reduce((acc, it) => acc + it.rejectQty, 0);
+
+  const overallSamplingPct =
+    totalInwardQty > 0 ? Number(((totalSampledQty / totalInwardQty) * 100).toFixed(2)) : 0;
+  const overallRejectionPct =
+    totalSampledQty > 0 ? Number(((totalRejectQty / totalSampledQty) * 100).toFixed(2)) : 0;
+
+  return {
+    items: normalizedItems,
+    primaryUom,
+    totalChallanQty,
+    totalInwardQty,
+    totalShortageQty,
+    totalSampledQty,
+    totalPassQty,
+    totalRejectQty,
+    overallSamplingPct,
+    overallRejectionPct,
+  };
+};
 
 // 6. Multi-Slot In-Process Inspection Report (PK-QA-IPQ-001 / Exact Format)
 export type IPQCTimeSlotKey = 

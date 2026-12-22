@@ -38,7 +38,9 @@ import {
   FinalQualityRelease, 
   MaterialInwardRecord, 
   JobCard,
-  resolveJobCardInwardParts
+  resolveJobCardInwardParts,
+  computeIqcSamplingSummary,
+  formatIqcPercent
 } from '../types/portalTypes';
 import { CustomSelect } from '../components/CustomSelect';
 import { PKDropdown } from '../components/PKDropdown';
@@ -1598,14 +1600,17 @@ export const QAView: React.FC = () => {
     setMasterIqcForm(prev => {
       const updatedItems = prev.verifiedItems.map(it => {
         if (it.id === itemId) {
-          const maxAllowed = it.actualQty > 0 ? it.actualQty : 999999;
+          const inward = Number(it.actualQty ?? it.challanQty ?? 0);
+          const maxAllowed = inward > 0 ? inward : 999999;
           const s = Math.max(0, Math.min(maxAllowed, Number.isFinite(sample) ? Math.floor(sample) : 0));
           const r = s > 0 ? Math.max(0, Math.min(s, Number.isFinite(reject) ? Math.floor(reject) : 0)) : 0;
           const p = Math.max(0, s - r);
           const pct = s > 0 ? Number(((r / s) * 100).toFixed(2)) : 0;
+          const chkPct = inward > 0 ? Number(((s / inward) * 100).toFixed(2)) : 0;
           return {
             ...it,
             sampleSize: s,
+            samplingPercentage: chkPct,
             passQty: p,
             rejectQty: r,
             rejectionPercent: pct,
@@ -1661,10 +1666,24 @@ export const QAView: React.FC = () => {
     const generatedTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
     const generatedTimestamp = `${now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, ${generatedTime}`;
 
-    const normalizedItems = masterIqcForm.verifiedItems.map(it => ({
-      ...it,
-      defectDetail: it.defectDetail?.trim() || ((it.rejectQty || 0) > 0 ? `${it.rejectQty} pcs rejected during sampling` : 'Nil - All parts pass visual & physical checks')
-    }));
+    const normalizedItems = masterIqcForm.verifiedItems.map(it => {
+      const inward = Math.max(0, Number(it.actualQty ?? it.challanQty ?? 0) || 0);
+      const s = Math.max(0, Number(it.sampleSize) || 0);
+      const chkPct = inward > 0 ? Number(((s / inward) * 100).toFixed(2)) : 0;
+      return {
+        ...it,
+        samplingPercentage: chkPct,
+        defectDetail: it.defectDetail?.trim() || ((it.rejectQty || 0) > 0 ? `${it.rejectQty} pcs rejected during sampling` : 'Nil - All parts pass visual & physical checks')
+      };
+    });
+    const samplingSummary = computeIqcSamplingSummary(normalizedItems, {
+      invQuantity: masterIqcForm.invQuantity,
+      actualReceived: masterIqcForm.actualReceived,
+      uom: masterIqcForm.uom,
+      sampleSize: masterIqcForm.sampleSize,
+      passQty: masterIqcForm.passQty,
+      rejectQty: masterIqcForm.rejectQty
+    });
     const defaultRemarks =
       masterIqcForm.status === 'Rejected'
         ? `Batch rejected (${masterIqcForm.rejectionPercent}% defects ≥ 1.0% limit). Return to Vendor.`
@@ -1707,6 +1726,7 @@ export const QAView: React.FC = () => {
       items: normalizedItems,
       aspects: masterIqcForm.aspects,
       sampleSize: masterIqcForm.sampleSize,
+      samplePercentage: samplingSummary.overallSamplingPct,
       sampledQty: masterIqcForm.sampleSize,
       passQty: masterIqcForm.passQty,
       rejectQty: masterIqcForm.rejectQty,
@@ -2277,6 +2297,357 @@ export const QAView: React.FC = () => {
               </tfoot>
             </table>
           </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderIqcSamplingBreakdownTable = (
+    report: IQCInspectionRecord,
+    linkedInward?: MaterialInwardRecord
+  ) => {
+    const mergedItems =
+      report.items && report.items.length > 0
+        ? report.items.map((it, idx) => ({
+            ...it,
+            itemCode: it.itemCode || linkedInward?.items?.[idx]?.itemCode || ''
+          }))
+        : undefined;
+
+    const summary = computeIqcSamplingSummary(mergedItems, {
+      partDescription: report.partDescription,
+      partComponent: report.partComponent,
+      partCode: report.partCode || linkedInward?.items?.[0]?.itemCode || '',
+      invQuantity: report.invQuantity,
+      totalQty: report.totalQty,
+      actualReceived: report.actualReceived,
+      shortageQty: report.shortageQty,
+      uom: report.uom,
+      unit: report.unit,
+      sampleSize: report.sampleSize,
+      sampledQty: report.sampledQty,
+      passQty: report.passQty,
+      rejectQty: report.rejectQty,
+      rejectionDetail: report.rejectionDetail
+    });
+
+    if (summary.items.length === 0) return null;
+
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+            Sampling Breakdown &amp; Inward Coverage ({summary.items.length}{' '}
+            {summary.items.length === 1 ? 'Model' : 'Models'})
+          </span>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10.5px] font-mono font-bold">
+            Checked {summary.totalSampledQty.toLocaleString('en-IN')} /{' '}
+            {summary.totalInwardQty.toLocaleString('en-IN')} {summary.primaryUom} (
+            {formatIqcPercent(summary.overallSamplingPct)})
+          </span>
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse min-w-[660px]">
+              <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
+                <tr className="divide-x divide-[#ececec]">
+                  <th className="py-2.5 px-3 text-center w-12 whitespace-nowrap">#</th>
+                  <th className="py-2.5 px-3 text-left whitespace-nowrap">MODEL / MATERIAL</th>
+                  <th className="py-2.5 px-3 text-center w-28 whitespace-nowrap">INWARD QTY</th>
+                  <th className="py-2.5 px-3 text-center w-36 whitespace-nowrap">SAMPLED (CHK %)</th>
+                  <th className="py-2.5 px-3 text-center w-32 whitespace-nowrap">PASS / REJECT</th>
+                  <th className="py-2.5 px-3 text-left whitespace-nowrap">OBSERVATION</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                {summary.items.map((it, idx) => (
+                  <tr key={it.id || idx} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition">
+                    <td className="py-2.5 px-3 text-center font-mono text-[#777b86] whitespace-nowrap">
+                      {idx + 1}
+                    </td>
+                    <td className="py-2.5 px-3 text-left">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {(it.itemCode || '').trim() && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#f2f2f3] text-[#17191c] font-mono text-[10px] font-bold border border-[#dcdfe4] shrink-0">
+                            {it.itemCode}
+                          </span>
+                        )}
+                        <span className="font-medium text-[#17191c]">{it.materialName}</span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-mono text-[#17191c] whitespace-nowrap">
+                      {it.inwardQty.toLocaleString('en-IN')} {it.unit}
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-mono whitespace-nowrap">
+                      <span className="font-bold text-[#8a6521]">
+                        {it.sampleSize.toLocaleString('en-IN')} {it.unit}
+                      </span>{' '}
+                      <span className="text-[10.5px] text-[#777b86]">
+                        ({formatIqcPercent(it.samplingPercentage)})
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-center whitespace-nowrap font-mono text-[11px]">
+                      <span className="text-emerald-700 font-bold">{it.passQty}</span>
+                      <span className="text-[#979799] mx-1">/</span>
+                      <span className={it.rejectQty > 0 ? 'text-rose-700 font-bold' : 'text-[#777b86]'}>
+                        {it.rejectQty} Rej
+                      </span>
+                      {it.rejectQty > 0 && (
+                        <span className="ml-1 text-[10px] text-rose-700">
+                          ({formatIqcPercent(it.rejectionPercent)})
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-left text-[11px] text-[#777b86]">
+                      {it.defectDetail}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-[#dcdfe4] bg-[#f2f2f3] font-bold">
+                <tr className="divide-x divide-[#ececec] text-[#17191c]">
+                  <td colSpan={2} className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider whitespace-nowrap">
+                    Total Checked ({summary.items.length} {summary.items.length === 1 ? 'Model' : 'Models'})
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-mono text-xs whitespace-nowrap">
+                    {summary.totalInwardQty.toLocaleString('en-IN')} {summary.primaryUom}
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-mono text-xs text-[#8a6521] whitespace-nowrap">
+                    {summary.totalSampledQty.toLocaleString('en-IN')} {summary.primaryUom} (
+                    {formatIqcPercent(summary.overallSamplingPct)})
+                  </td>
+                  <td className="py-2.5 px-3 text-center font-mono text-[11px] whitespace-nowrap">
+                    <span className="text-emerald-700">{summary.totalPassQty} Pass</span>
+                    <span className="text-[#979799] mx-1">•</span>
+                    <span className={summary.totalRejectQty > 0 ? 'text-rose-700' : 'text-[#777b86]'}>
+                      {summary.totalRejectQty} Rej ({formatIqcPercent(summary.overallRejectionPct)})
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-3 text-left text-[11px] font-normal text-[#777b86]">
+                    {summary.totalRejectQty === 0
+                      ? '100% sampled lots compliant'
+                      : `${summary.totalRejectQty} rejected in sample`}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        {/* Mobile Cards (<640px) */}
+        <div className="sm:hidden space-y-2">
+          {summary.items.map((it, idx) => (
+            <div key={it.id || idx} className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-1.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#17191c] truncate">
+                    {idx + 1}. {it.materialName}
+                  </div>
+                  {(it.itemCode || '').trim() && (
+                    <div className="text-[10.5px] font-mono text-[#777b86] mt-0.5">{it.itemCode}</div>
+                  )}
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold shrink-0">
+                  {formatIqcPercent(it.samplingPercentage)} Chk
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono pt-1 border-t border-[#ececec]">
+                <span className="text-[#777b86]">
+                  Sample:{' '}
+                  <strong className="text-[#17191c]">
+                    {it.sampleSize.toLocaleString('en-IN')} / {it.inwardQty.toLocaleString('en-IN')} {it.unit}
+                  </strong>
+                </span>
+                <span>
+                  <strong className="text-emerald-700">{it.passQty} OK</strong>
+                  <span className="text-[#979799] mx-1">•</span>
+                  <strong className={it.rejectQty > 0 ? 'text-rose-700' : 'text-[#777b86]'}>
+                    {it.rejectQty} Rej
+                  </strong>
+                </span>
+              </div>
+              {it.defectDetail && (
+                <div className="text-[11px] text-[#777b86]">{it.defectDetail}</div>
+              )}
+            </div>
+          ))}
+          <div className="rounded-[14px] bg-[#f2f2f3] border border-[#dcdfe4] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono">
+            <span className="font-bold text-[#17191c]">
+              TOTAL ({summary.items.length} Models)
+            </span>
+            <span className="font-bold text-[#8a6521]">
+              {summary.totalSampledQty.toLocaleString('en-IN')} / {summary.totalInwardQty.toLocaleString('en-IN')}{' '}
+              {summary.primaryUom} ({formatIqcPercent(summary.overallSamplingPct)})
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderIqcAspectsBreakdown = (aspects?: IQCAspectItem[]) => {
+    const list = aspects || [];
+    if (list.length === 0) return null;
+
+    const passCount = list.filter(a => String(a.result).toLowerCase().includes('pass')).length;
+    const naCount = list.filter(a => {
+      const r = String(a.result).toLowerCase();
+      return r === 'n/a' || r === 'na';
+    }).length;
+    const failCount = Math.max(0, list.length - passCount - naCount);
+
+    const getResultBadgeClass = (rawResult: string) => {
+      const lower = rawResult.toLowerCase();
+      if (lower.includes('pass')) {
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      }
+      if (lower === 'n/a' || lower === 'na') {
+        return 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]';
+      }
+      return 'bg-rose-50 text-rose-700 border-rose-200';
+    };
+
+    const getImpactBadgeClass = (impact: string) =>
+      impact === 'Critical'
+        ? 'bg-amber-50 text-amber-800 border-amber-200'
+        : 'bg-[#f2f2f3] text-[#777b86] border-[#dcdfe4]';
+
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+            {list.length} Core Quality Parameters &amp; Inspection Aspects
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono font-bold">
+            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              {passCount} Pass
+            </span>
+            {failCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                {failCount} Fail
+              </span>
+            )}
+            {naCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full bg-[#f2f2f3] text-[#777b86] border border-[#dcdfe4]">
+                {naCount} N/A
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Editorial Table (Fixed proportional widths, clean text wrapping, no horizontal overflow) */}
+        <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+          <table className="w-full table-fixed text-left text-xs border-collapse">
+            <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
+              <tr className="divide-x divide-[#ececec]">
+                <th className="py-2.5 px-2.5 text-center w-10">#</th>
+                <th className="py-2.5 px-3 text-left w-[35%]">PARAMETER &amp; METHOD</th>
+                <th className="py-2.5 px-2.5 text-center w-24">IMPACT</th>
+                <th className="py-2.5 px-2.5 text-center w-24">RESULT</th>
+                <th className="py-2.5 px-3 text-left">OBSERVATION</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+              {list.map((asp, idx) => {
+                const resStr = String(asp.result || '-');
+                const lower = resStr.toLowerCase();
+                const isFail = !lower.includes('pass') && lower !== 'n/a' && lower !== 'na';
+                return (
+                  <tr
+                    key={`${asp.srNo}-${idx}`}
+                    className={`divide-x divide-[#ececec] align-top transition ${
+                      isFail ? 'bg-rose-50/35 hover:bg-rose-50/55' : 'hover:bg-[#fafafb]'
+                    }`}
+                  >
+                    <td className="py-3 px-2.5 text-center font-mono text-[#777b86]">
+                      {asp.srNo}
+                    </td>
+                    <td className="py-3 px-3 min-w-0">
+                      <div className="font-semibold text-[#17191c] leading-snug break-words">
+                        {asp.aspect}
+                      </div>
+                      {asp.methodOfMeasurement && (
+                        <div className="text-[11px] text-[#777b86] leading-snug mt-0.5 break-words">
+                          {asp.methodOfMeasurement}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-2.5 text-center">
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-semibold border whitespace-nowrap ${getImpactBadgeClass(
+                          asp.impact
+                        )}`}
+                      >
+                        {asp.impact}
+                      </span>
+                    </td>
+                    <td className="py-3 px-2.5 text-center">
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border whitespace-nowrap ${getResultBadgeClass(
+                          resStr
+                        )}`}
+                      >
+                        {resStr}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-[11.5px] text-[#17191c] leading-relaxed break-words whitespace-normal">
+                      {asp.observation || '-'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Mobile Cards (<640px) */}
+        <div className="sm:hidden space-y-2">
+          {list.map((asp, idx) => {
+            const resStr = String(asp.result || '-');
+            const lower = resStr.toLowerCase();
+            const isFail = !lower.includes('pass') && lower !== 'n/a' && lower !== 'na';
+            return (
+              <div
+                key={`${asp.srNo}-${idx}`}
+                className={`rounded-[16px] border p-3 space-y-1.5 ${
+                  isFail ? 'bg-rose-50/40 border-rose-200' : 'bg-[#fafafb] border-[#ececec]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#17191c] leading-snug min-w-0">
+                    <span className="font-mono text-[#777b86] mr-1">{asp.srNo}.</span>
+                    {asp.aspect}
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border shrink-0 ${getResultBadgeClass(
+                      resStr
+                    )}`}
+                  >
+                    {resStr}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#777b86]">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${getImpactBadgeClass(
+                      asp.impact
+                    )}`}
+                  >
+                    {asp.impact}
+                  </span>
+                  {asp.methodOfMeasurement && (
+                    <span className="leading-snug">{asp.methodOfMeasurement}</span>
+                  )}
+                </div>
+                {asp.observation && (
+                  <div className="text-[11.5px] text-[#17191c] pt-1 border-t border-[#ececec] leading-relaxed break-words">
+                    {asp.observation}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     );
@@ -6602,12 +6973,59 @@ export const QAView: React.FC = () => {
                         ? 'Hold reason / pending verification note likhein...'
                         : 'Optional inspector note (default: Approved for Stores GRN)...';
 
+                  const step2Summary = computeIqcSamplingSummary(masterIqcForm.verifiedItems, {
+                    invQuantity: masterIqcForm.invQuantity,
+                    actualReceived: masterIqcForm.actualReceived,
+                    uom: masterIqcForm.uom,
+                    sampleSize: masterIqcForm.sampleSize,
+                    passQty: masterIqcForm.passQty,
+                    rejectQty: masterIqcForm.rejectQty
+                  });
+
                   return (
                   <div className="space-y-3.5 animate-in fade-in duration-100">
+                    {/* Overall Sampling Coverage Bar Across All Models */}
+                    <div className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block">
+                          Models / Items
+                        </span>
+                        <strong className="font-mono text-[#17191c]">
+                          {step2Summary.items.length} {step2Summary.items.length === 1 ? 'Model' : 'Models'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block">
+                          Total Inward
+                        </span>
+                        <strong className="font-mono text-[#17191c]">
+                          {step2Summary.totalInwardQty.toLocaleString('en-IN')} {step2Summary.primaryUom}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block">
+                          Total Sampled
+                        </span>
+                        <strong className="font-mono text-[#8a6521]">
+                          {step2Summary.totalSampledQty.toLocaleString('en-IN')} {step2Summary.primaryUom}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#777b86] block">
+                          Inward Checked %
+                        </span>
+                        <strong className="font-mono text-[#8a6521]">
+                          {formatIqcPercent(step2Summary.overallSamplingPct)}
+                        </strong>
+                      </div>
+                    </div>
+
                     {/* Per-Material Editorial Sampling Cards */}
                     <div className="space-y-2.5">
                       {masterIqcForm.verifiedItems.map((item, idx) => {
                         const sampleSize = Number(item.sampleSize) || 0;
+                        const inwardQty = Number(item.actualQty ?? item.challanQty ?? 0) || 0;
+                        const checkPercent = inwardQty > 0 ? Number(((sampleSize / inwardQty) * 100).toFixed(2)) : 0;
                         const rejectQty = sampleSize > 0 ? Math.min(sampleSize, Number(item.rejectQty) || 0) : 0;
                         const passQty = Math.max(0, sampleSize - rejectQty);
                         const rejectPercent = sampleSize > 0 ? Number(((rejectQty / sampleSize) * 100).toFixed(2)) : 0;
@@ -6679,7 +7097,7 @@ export const QAView: React.FC = () => {
                               }`}>
                                 {sampleSize <= 0
                                   ? 'Enter Sample'
-                                  : `${passQty}/${sampleSize} OK • ${rejectPercent}%`}
+                                  : `${passQty}/${sampleSize} OK • ${formatIqcPercent(checkPercent)} Chk • ${rejectPercent}%`}
                               </span>
                             </div>
 
@@ -7146,32 +7564,35 @@ export const QAView: React.FC = () => {
             : rep.status === 'Hold' || rep.status === 'Part Accepted'
               ? ('amber' as const)
               : ('rose' as const);
-        const aspectCols: RecordDetailTableColumn[] = [
-          { key: 'sr', label: '#', align: 'center', widthClass: 'w-10', mono: true, emphasis: 'muted' },
-          { key: 'aspect', label: 'INSPECTION ASPECT', align: 'left' },
-          { key: 'impact', label: 'IMPACT', align: 'center', widthClass: 'w-24' },
-          { key: 'result', label: 'RESULT', align: 'center', widthClass: 'w-28' },
-          { key: 'obs', label: 'OBSERVATION', align: 'left', widthClass: 'w-44' }
-        ];
-        const aspectRows: RecordDetailTableRow[] = (rep.aspects || []).map((asp, idx) => ({
-          id: `${asp.srNo}-${idx}`,
-          cells: {
-            sr: asp.srNo,
-            aspect: `${asp.aspect} (${asp.methodOfMeasurement})`,
-            impact: asp.impact,
-            result: asp.result,
-            obs: asp.observation || '-'
-          },
-          mobileTitle: asp.aspect,
-          mobileSubcode: `${asp.impact} • ${asp.methodOfMeasurement}`,
-          mobileQty: asp.result,
-          mobileSubQty: asp.observation || undefined
-        }));
 
         const actualQty = Number(rep.actualReceived || rep.totalQty || 0);
         const invQty = Number(rep.invQuantity || rep.totalQty || 0);
         const unit = rep.uom || rep.unit || 'Pcs';
         const rejPct = rep.rejectionPercent || 0;
+        const linkedInward = materialInwardLogs.find(
+          inw =>
+            (rep.inwardSrNo && inw.srNo === rep.inwardSrNo) ||
+            (inw.partyName === rep.vendorCustomer && inw.challanNo === (rep.invoiceChallanNo || rep.challanNo))
+        );
+        const samplingSummary = computeIqcSamplingSummary(
+          rep.items && rep.items.length > 0 ? rep.items : undefined,
+          {
+            partDescription: rep.partDescription,
+            partComponent: rep.partComponent,
+            partCode: rep.partCode || linkedInward?.items?.[0]?.itemCode || '',
+            invQuantity: invQty,
+            totalQty: rep.totalQty,
+            actualReceived: actualQty,
+            shortageQty: rep.shortageQty,
+            uom: unit,
+            unit,
+            sampleSize: rep.sampleSize,
+            sampledQty: rep.sampledQty,
+            passQty: rep.passQty,
+            rejectQty: rep.rejectQty,
+            rejectionDetail: rep.rejectionDetail
+          }
+        );
 
         return (
           <RecordDetailsModal
@@ -7206,7 +7627,7 @@ export const QAView: React.FC = () => {
               },
               {
                 label: 'Sample Inspected',
-                value: `${rep.passQty ?? 0} / ${rep.sampleSize ?? 0} Pass`,
+                value: `${samplingSummary.totalSampledQty.toLocaleString('en-IN')} / ${samplingSummary.totalInwardQty.toLocaleString('en-IN')} ${unit} (${formatIqcPercent(samplingSummary.overallSamplingPct)})`,
                 mono: true,
                 tone: 'gold'
               },
@@ -7224,13 +7645,10 @@ export const QAView: React.FC = () => {
               { label: 'Receiving Date', value: rep.receivingDate ? formatDateDDMMYYYY(rep.receivingDate) : formatDateDDMMYYYY(rep.date), mono: true },
               { label: rep.materialCategory === 'Internal Company' ? 'Vendor Batch / Lot' : 'Customer Batch / Lot', value: rep.batchNo || 'N/A', mono: true, gold: Boolean(rep.batchNo) },
               { label: 'Box Condition', value: rep.boxCondition || 'Intact & Clean', tone: rep.boxCondition === 'Intact & Clean' ? 'gold' : 'amber' },
+              { label: 'Sampling Coverage', value: `${samplingSummary.totalSampledQty.toLocaleString('en-IN')} / ${samplingSummary.totalInwardQty.toLocaleString('en-IN')} ${unit} (${formatIqcPercent(samplingSummary.overallSamplingPct)}) • ${samplingSummary.totalPassQty} Pass`, mono: true, tone: 'gold' },
               { label: 'Adhesion & Colorimetry', value: `ΔE ${rep.deltaEValue || 0.42} • ASTM 5B Pass`, mono: true, tone: 'gold' },
               { label: 'Shortage / Rejects', value: (rep.shortageQty || 0) > 0 ? `-${rep.shortageQty} Short • ${rep.rejectQty || 0} Rej` : `0 Short • ${rep.rejectQty || 0} Rej`, mono: true, tone: (rep.shortageQty || 0) > 0 || (rep.rejectQty || 0) > 0 ? 'rose' : 'gold' }
             ]}
-            tableTitle="7 Core Quality Parameters & Inspection Aspects"
-            tableTotalLabel={`${aspectRows.length} Checkpoints`}
-            columns={aspectCols}
-            rows={aspectRows}
             remarks={rep.remarks || (rep.status === 'Accepted' ? 'Consignment approved for Pre-treatment and Basecoat production line.' : 'Consignment placed on Quality Hold.')}
             remarksLabel="Final Quality Disposition"
             signoffs={[
@@ -7295,11 +7713,6 @@ export const QAView: React.FC = () => {
           >
             <div className="space-y-3">
               {(() => {
-                const linkedInward = materialInwardLogs.find(
-                  inw =>
-                    (rep.inwardSrNo && inw.srNo === rep.inwardSrNo) ||
-                    (inw.partyName === rep.vendorCustomer && inw.challanNo === (rep.invoiceChallanNo || rep.challanNo))
-                );
                 const reportItems =
                   rep.items && rep.items.length > 0
                     ? rep.items.map((it, idx) => ({
@@ -7327,7 +7740,9 @@ export const QAView: React.FC = () => {
                       ];
                 return (
                   <>
+                    {renderIqcAspectsBreakdown(rep.aspects)}
                     {renderIqcMaterialLineItemsTable(reportItems, { showVerification: true })}
+                    {renderIqcSamplingBreakdownTable(rep, linkedInward)}
                     <InwardCorrectionHistoryPanel
                       originalSnapshot={linkedInward?.originalSnapshot}
                       correctionHistory={rep.correctionHistory || linkedInward?.correctionHistory}

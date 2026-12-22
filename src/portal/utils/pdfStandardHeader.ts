@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation, HRLeaveRecord } from '../types/portalTypes';
+import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation, HRLeaveRecord, computeIqcSamplingSummary, formatIqcPercent } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
@@ -1466,27 +1466,29 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
     return clean;
   };
 
-  // 1. Prepare Verified Items Data
-  const rawItems = (record.items && record.items.length > 0)
-    ? record.items
-    : [{
-        id: '1',
-        materialName: record.partDescription || record.partComponent || 'Raw Substrates',
-        challanQty: record.invQuantity || record.totalQty || 1000,
-        actualQty: record.actualReceived ?? record.totalQty ?? 1000,
-        unit: record.uom || record.unit || 'Pcs',
-        shortageQty: record.shortageQty || 0,
-        sampleSize: record.sampleSize || Math.min(record.actualReceived || 1000, Math.max(5, Math.round((record.actualReceived || 1000) * 0.20))),
-        passQty: record.passQty !== undefined ? record.passQty : (record.sampleSize || 200),
-        rejectQty: record.rejectQty || 0,
-        rejectionPercent: record.rejectionPercent || 0,
-        defectDetail: record.rejectionDetail || 'Nil - All parts pass visual and physical checks'
-      }];
+  // 1. Prepare Verified Items & Consolidated Sampling Coverage via shared helper
+  const samplingSummary = computeIqcSamplingSummary(record.items, {
+    partDescription: record.partDescription,
+    partComponent: record.partComponent,
+    partCode: record.partCode,
+    invQuantity: record.invQuantity,
+    totalQty: record.totalQty,
+    actualReceived: record.actualReceived,
+    shortageQty: record.shortageQty,
+    uom: record.uom,
+    unit: record.unit,
+    sampleSize: record.sampleSize,
+    sampledQty: record.sampledQty,
+    passQty: record.passQty,
+    rejectQty: record.rejectQty,
+    rejectionDetail: record.rejectionDetail
+  });
+  const rawItems = samplingSummary.items;
 
-  const totalChallanQty = rawItems.reduce((acc, it) => acc + (it.challanQty || it.actualQty || 0), 0) || (record.invQuantity || record.totalQty || 0);
-  const totalActualQty = rawItems.reduce((acc, it) => acc + (it.actualQty || 0), 0) || (record.actualReceived ?? record.totalQty ?? 0);
-  const totalShortage = rawItems.reduce((acc, it) => acc + (it.shortageQty || 0), 0) || (record.shortageQty || 0);
-  const primaryUom = record.uom || record.unit || rawItems[0]?.unit || 'Pcs';
+  const totalChallanQty = samplingSummary.totalChallanQty;
+  const totalActualQty = samplingSummary.totalInwardQty;
+  const totalShortage = samplingSummary.totalShortageQty;
+  const primaryUom = samplingSummary.primaryUom;
 
   // 2. Standard Header
   const startY = drawStandardPdfHeader(doc);
@@ -1603,29 +1605,41 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
   doc.text(`1. INWARD RECEIVED MATERIALS & VERIFICATION (${rawItems.length} LINE ITEMS)`, 14, currentY);
 
   currentY += 4.5;
-  const inwTableStartY = currentY;
+  const drawInwHeader = () => {
+    doc.setFillColor(242, 242, 243);
+    doc.rect(14, currentY, 182, 6.2, 'F');
+    doc.setDrawColor(...TABLE_BORDER_COLOR);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.line(14, currentY, 196, currentY);
+    doc.line(14, currentY + 6.2, 196, currentY + 6.2);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(23, 25, 28);
+    doc.text('SR.', 20, currentY + 4.3, { align: 'center' });
+    doc.text('DESCRIPTION OF MATERIAL / ITEM', 28, currentY + 4.3);
+    doc.text('CHALLAN QTY', 121, currentY + 4.3, { align: 'center' });
+    doc.text('PHYSICAL RCVD', 151, currentY + 4.3, { align: 'center' });
+    doc.text('STATUS / SHORTAGE', 181, currentY + 4.3, { align: 'center' });
+    currentY += 6.2;
+  };
+
+  let inwTableStartY = currentY;
   const inwColX = [14, 26, 106, 136, 166, 196]; // Column vertical lines
-
-  // Table Header
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 6.2, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY, 196, currentY);
-  doc.line(14, currentY + 6.2, 196, currentY + 6.2);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.setTextColor(23, 25, 28);
-  doc.text('SR.', 20, currentY + 4.3, { align: 'center' });
-  doc.text('DESCRIPTION OF MATERIAL / ITEM', 28, currentY + 4.3);
-  doc.text('CHALLAN QTY', 121, currentY + 4.3, { align: 'center' });
-  doc.text('PHYSICAL RCVD', 151, currentY + 4.3, { align: 'center' });
-  doc.text('STATUS / SHORTAGE', 181, currentY + 4.3, { align: 'center' });
-
-  currentY += 6.2;
+  drawInwHeader();
 
   rawItems.forEach((item, idx) => {
+    if (currentY + 6.2 > FOOTER_RESERVED_Y) {
+      doc.setDrawColor(...TABLE_BORDER_COLOR);
+      doc.setLineWidth(TABLE_LINE_WIDTH);
+      inwColX.forEach(x => doc.line(x, inwTableStartY, x, currentY));
+      doc.addPage();
+      const nextStartY = drawStandardPdfHeader(doc);
+      currentY = nextStartY + 8;
+      inwTableStartY = currentY;
+      drawInwHeader();
+    }
+
     const isEven = idx % 2 === 0;
     doc.setFillColor(isEven ? 255 : 250, isEven ? 255 : 250, isEven ? 255 : 251);
     doc.rect(14, currentY, 182, 6.2, 'F');
@@ -1644,10 +1658,10 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
     doc.text(mName, 28, currentY + 4.3);
 
     const uStr = item.unit || primaryUom;
-    doc.text(`${(item.challanQty || item.actualQty || 0).toLocaleString()} ${uStr}`, 121, currentY + 4.3, { align: 'center' });
+    doc.text(`${(item.challanQty || item.inwardQty || 0).toLocaleString()} ${uStr}`, 121, currentY + 4.3, { align: 'center' });
 
     doc.setFont('helvetica', 'bold');
-    doc.text(`${(item.actualQty || 0).toLocaleString()} ${uStr}`, 151, currentY + 4.3, { align: 'center' });
+    doc.text(`${(item.inwardQty || 0).toLocaleString()} ${uStr}`, 151, currentY + 4.3, { align: 'center' });
 
     const itShort = item.shortageQty || 0;
     if (itShort > 0) {
@@ -1803,43 +1817,65 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
   currentY += 16; // 3x Generous Spacing between Table 2 and Table 3
 
   // =========================================================================
-  // TABLE 3: SAMPLING QUANTITY & REJECTION BREAKDOWN (SMART BALANCED COLUMNS)
+  // TABLE 3: SAMPLING QUANTITY & INWARD COVERAGE BREAKDOWN
   // =========================================================================
   checkPageOverflow(40);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(23, 25, 28);
-  doc.text('3. SAMPLING QUANTITY & REJECTION BREAKDOWN', 14, currentY);
+  doc.text('3. SAMPLING QUANTITY & INWARD COVERAGE BREAKDOWN', 14, currentY);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.2);
+  doc.setTextColor(138, 101, 33);
+  doc.text(
+    `Checked: ${samplingSummary.totalSampledQty.toLocaleString()} / ${samplingSummary.totalInwardQty.toLocaleString()} ${primaryUom} (${formatIqcPercent(samplingSummary.overallSamplingPct)})`,
+    196,
+    currentY,
+    { align: 'right' }
+  );
 
   currentY += 4.5;
-  const sampleStartY = currentY;
-  // Smartly sized center 4 columns: Material (54mm), Sample (24mm), Pass (21mm), Reject (21mm), Rej% (19mm), Defect Obs (43mm)
-  const sampleColX = [14, 68, 92, 113, 134, 153, 196];
+  // Balanced 7 columns (182mm total: 14..196):
+  // Material (50mm), Inward (22mm), Sample & Chk % (29mm), Pass (16mm), Rej (16mm), Rej % (15mm), Defect Obs (34mm)
+  const sampleColX = [14, 64, 86, 115, 131, 147, 162, 196];
 
-  doc.setFillColor(242, 242, 243);
-  doc.rect(14, currentY, 182, 6.2, 'F');
-  doc.setDrawColor(...TABLE_BORDER_COLOR);
-  doc.setLineWidth(TABLE_LINE_WIDTH);
-  doc.line(14, currentY, 196, currentY);
-  doc.line(14, currentY + 6.2, 196, currentY + 6.2);
+  const drawSamplingHeader = () => {
+    doc.setFillColor(242, 242, 243);
+    doc.rect(14, currentY, 182, 6.2, 'F');
+    doc.setDrawColor(...TABLE_BORDER_COLOR);
+    doc.setLineWidth(TABLE_LINE_WIDTH);
+    doc.line(14, currentY, 196, currentY);
+    doc.line(14, currentY + 6.2, 196, currentY + 6.2);
 
-  doc.setFontSize(6.8);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(23, 25, 28);
-  doc.text('MATERIAL / ITEM', 16, currentY + 4.3);
-  doc.text('SAMPLE SIZE', 80, currentY + 4.3, { align: 'center' });
-  doc.text('PASS QTY', 102.5, currentY + 4.3, { align: 'center' });
-  doc.text('REJECT QTY', 123.5, currentY + 4.3, { align: 'center' });
-  doc.text('REJECT %', 143.5, currentY + 4.3, { align: 'center' });
-  doc.text('DEFECT OBSERVATION', 155, currentY + 4.3);
+    doc.setFontSize(6.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(23, 25, 28);
+    doc.text('MATERIAL / ITEM', 16, currentY + 4.3);
+    doc.text('INWARD', 75, currentY + 4.3, { align: 'center' });
+    doc.text('SAMPLE (CHK %)', 100.5, currentY + 4.3, { align: 'center' });
+    doc.text('PASS', 123, currentY + 4.3, { align: 'center' });
+    doc.text('REJECT', 139, currentY + 4.3, { align: 'center' });
+    doc.text('REJ %', 154.5, currentY + 4.3, { align: 'center' });
+    doc.text('DEFECT OBS.', 164, currentY + 4.3);
+    currentY += 6.2;
+  };
 
-  currentY += 6.2;
-
-  let totSample = 0;
-  let totPass = 0;
-  let totReject = 0;
+  let sampleStartY = currentY;
+  drawSamplingHeader();
 
   rawItems.forEach((item, idx) => {
+    if (currentY + 6.2 > FOOTER_RESERVED_Y) {
+      doc.setDrawColor(...TABLE_BORDER_COLOR);
+      doc.setLineWidth(TABLE_LINE_WIDTH);
+      sampleColX.forEach(x => doc.line(x, sampleStartY, x, currentY));
+      doc.addPage();
+      const nextStartY = drawStandardPdfHeader(doc);
+      currentY = nextStartY + 8;
+      sampleStartY = currentY;
+      drawSamplingHeader();
+    }
+
     const isEven = idx % 2 === 0;
     doc.setFillColor(isEven ? 255 : 250, isEven ? 255 : 250, isEven ? 255 : 251);
     doc.rect(14, currentY, 182, 6.2, 'F');
@@ -1847,80 +1883,91 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
     doc.setLineWidth(TABLE_LINE_WIDTH);
     doc.line(14, currentY + 6.2, 196, currentY + 6.2);
 
-    const sSize = item.sampleSize || Math.min(item.actualQty || 1000, Math.max(5, Math.round((item.actualQty || 1000) * 0.20)));
-    const rQty = item.rejectQty || 0;
-    const pQty = item.passQty !== undefined ? item.passQty : Math.max(0, sSize - rQty);
-    const rPct = item.rejectionPercent !== undefined ? item.rejectionPercent : Number(((rQty / sSize) * 100).toFixed(1));
-
-    totSample += sSize;
-    totPass += pQty;
-    totReject += rQty;
-
-    // Normal text for material name, not bold/capital
+    const uStr = item.unit || primaryUom;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(23, 25, 28);
     const cleanName = cleanMaterialName(item.materialName);
-    const mName = cleanName.length > 32 ? cleanName.slice(0, 30) + '...' : cleanName;
+    const mName = cleanName.length > 30 ? cleanName.slice(0, 28) + '...' : cleanName;
     doc.text(mName, 16, currentY + 4.3);
 
-    doc.text(`${sSize} ${item.unit || primaryUom}`, 80, currentY + 4.3, { align: 'center' });
+    doc.text(`${item.inwardQty.toLocaleString()} ${uStr}`, 75, currentY + 4.3, { align: 'center' });
 
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(138, 101, 33);
+    doc.text(
+      `${item.sampleSize.toLocaleString()} (${formatIqcPercent(item.samplingPercentage)})`,
+      100.5,
+      currentY + 4.3,
+      { align: 'center' }
+    );
+
+    doc.setFont('helvetica', 'normal');
     doc.setTextColor(16, 116, 55);
-    doc.text(`${pQty}`, 102.5, currentY + 4.3, { align: 'center' });
+    doc.text(`${item.passQty}`, 123, currentY + 4.3, { align: 'center' });
 
-    if (rQty > 0) {
-      doc.setTextColor(220, 38, 38);
-    } else {
-      doc.setTextColor(23, 25, 28);
-    }
-    doc.text(`${rQty}`, 123.5, currentY + 4.3, { align: 'center' });
+    doc.setTextColor(item.rejectQty > 0 ? 220 : 23, item.rejectQty > 0 ? 38 : 25, item.rejectQty > 0 ? 38 : 28);
+    doc.text(`${item.rejectQty}`, 139, currentY + 4.3, { align: 'center' });
 
     doc.setTextColor(23, 25, 28);
-    doc.text(`${rPct}%`, 143.5, currentY + 4.3, { align: 'center' });
+    doc.text(`${formatIqcPercent(item.rejectionPercent)}`, 154.5, currentY + 4.3, { align: 'center' });
 
-    doc.setFontSize(6.5);
-    const dDetail = sanitizePdfText(item.defectDetail || (rQty === 0 ? 'Nil - All parts pass visual & physical checks' : 'Defect noted'));
-    doc.text(dDetail.length > 36 ? dDetail.slice(0, 34) + '...' : dDetail, 155, currentY + 4.3);
+    doc.setFontSize(6.2);
+    const dDetail = sanitizePdfText(item.defectDetail);
+    doc.text(dDetail.length > 26 ? dDetail.slice(0, 24) + '...' : dDetail, 164, currentY + 4.3);
 
     currentY += 6.2;
   });
 
-  // Table 3 Summary Total Row (if > 1 item)
-  if (rawItems.length > 1) {
-    doc.setFillColor(215, 220, 228);
-    doc.rect(14, currentY, 182, 6.5, 'F');
+  // Table 3 Consolidated Total / Overall Coverage Row (always rendered)
+  if (currentY + 6.5 > FOOTER_RESERVED_Y) {
     doc.setDrawColor(...TABLE_BORDER_COLOR);
     doc.setLineWidth(TABLE_LINE_WIDTH);
-    doc.line(14, currentY + 6.5, 196, currentY + 6.5);
-
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.0);
-    doc.setTextColor(15, 18, 22);
-    doc.text('TOTAL / OVERALL SAMPLING:', 16, currentY + 4.4);
-    doc.text(String(totSample), 80, currentY + 4.4, { align: 'center' });
-
-    doc.setTextColor(16, 116, 55);
-    doc.text(String(totPass), 102.5, currentY + 4.4, { align: 'center' });
-
-    if (totReject > 0) {
-      doc.setTextColor(220, 38, 38);
-      doc.text(String(totReject), 123.5, currentY + 4.4, { align: 'center' });
-    } else {
-      doc.setTextColor(23, 25, 28);
-      doc.text(String(totReject), 123.5, currentY + 4.4, { align: 'center' });
-    }
-
-    const overallPct = totSample > 0 ? Number(((totReject / totSample) * 100).toFixed(1)) : 0;
-    doc.setTextColor(23, 25, 28);
-    doc.text(`${overallPct}%`, 143.5, currentY + 4.4, { align: 'center' });
-
-    doc.setFontSize(6.5);
-    const sumNote = totReject === 0 ? 'Compliant' : `${totReject} rejects`;
-    doc.text(sumNote, 155, currentY + 4.4);
-
-    currentY += 6.5;
+    sampleColX.forEach(x => doc.line(x, sampleStartY, x, currentY));
+    doc.addPage();
+    const nextStartY = drawStandardPdfHeader(doc);
+    currentY = nextStartY + 8;
+    sampleStartY = currentY;
+    drawSamplingHeader();
   }
+
+  doc.setFillColor(215, 220, 228);
+  doc.rect(14, currentY, 182, 6.5, 'F');
+  doc.setDrawColor(...TABLE_BORDER_COLOR);
+  doc.setLineWidth(TABLE_LINE_WIDTH);
+  doc.line(14, currentY + 6.5, 196, currentY + 6.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.6);
+  doc.setTextColor(15, 18, 22);
+  doc.text(`TOTAL (${rawItems.length} ${rawItems.length === 1 ? 'MODEL' : 'MODELS'}):`, 16, currentY + 4.4);
+  doc.text(`${samplingSummary.totalInwardQty.toLocaleString()} ${primaryUom}`, 75, currentY + 4.4, { align: 'center' });
+  doc.setTextColor(138, 101, 33);
+  doc.text(
+    `${samplingSummary.totalSampledQty.toLocaleString()} (${formatIqcPercent(samplingSummary.overallSamplingPct)})`,
+    100.5,
+    currentY + 4.4,
+    { align: 'center' }
+  );
+
+  doc.setTextColor(16, 116, 55);
+  doc.text(String(samplingSummary.totalPassQty), 123, currentY + 4.4, { align: 'center' });
+
+  if (samplingSummary.totalRejectQty > 0) {
+    doc.setTextColor(220, 38, 38);
+  } else {
+    doc.setTextColor(23, 25, 28);
+  }
+  doc.text(String(samplingSummary.totalRejectQty), 139, currentY + 4.4, { align: 'center' });
+
+  doc.setTextColor(23, 25, 28);
+  doc.text(`${formatIqcPercent(samplingSummary.overallRejectionPct)}`, 154.5, currentY + 4.4, { align: 'center' });
+
+  doc.setFontSize(6.2);
+  const sumNote = samplingSummary.totalRejectQty === 0 ? 'Compliant' : `${samplingSummary.totalRejectQty} rejects`;
+  doc.text(sumNote, 164, currentY + 4.4);
+
+  currentY += 6.5;
 
   // Draw Vertical lines for Table 3
   doc.setDrawColor(...TABLE_BORDER_COLOR);

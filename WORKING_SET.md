@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-22: IQC Per-Model Sampling Breakdown & Total Inward Coverage % (`portalTypes.ts`, `QAView.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`IQCVerifiedItem.samplingPercentage`, `computeIqcSamplingSummary`, `formatIqcPercent`, search `computeIqcSamplingSummary`): Added shared sampling math computing per-model & consolidated Sampled vs Total Inward % cleanly across Step 2, View Details, and PDF.
+    - `src/portal/views/QAView.tsx` (`renderIqcAspectsBreakdown`, `renderIqcSamplingBreakdownTable`, `handleItemSamplingChange`, `handleMasterIqcSubmit`, `selectedIqcReportForView`, search `renderIqcAspectsBreakdown`): Added Step 2 live overall Inward Checked % bar + per-model `% Chk` pill, persisted `samplePercentage` & `samplingPercentage`, redesigned the `7 Core Quality Parameters & Inspection Aspects` section inside View Details (proportional `table-fixed` 2-line Parameter+Method, Impact/Result status pills, non-overflowing wrapped Observations, + mobile cards), and added `Sampling Breakdown & Inward Coverage` table + mobile cards inside View Details modal.
+    - `src/portal/utils/pdfStandardHeader.ts` (`downloadStandardIQCPdf`, search `SAMPLING QUANTITY & INWARD COVERAGE BREAKDOWN`): Upgraded IQC PDF Table 3 to include `INWARD`, `SAMPLE (CHK %)`, and always render consolidated `TOTAL (N MODELS)` coverage % + per-row page-break pagination for 10+ models.
+  - Status: Verified `npm run lint` (`0` errors), `npm run build` (`8.29s`), `git diff --check`, and Vite SSR sampling math assertions (`10-model` & `1-model`).
+
 - 2026-12-22: Modern Staff Profile Popup + Persistent Presence Dismissal & Geofenced Mobile Push Alerts (`StaffWorkflowBar.tsx`, `PortalApp.tsx`, `geofenceService.ts`, `pushNotifications.ts`, `push-notify/index.ts`)
   - Files touched:
     - `src/portal/components/StaffWorkflowBar.tsx` (`renderProfileDetailsContent`, search `Flat Modern Identity Header`): Replaced nested cream boxes and duplicate welcome heading with a flush white editorial header + edge-to-edge fog `Notifications` section (`bg-[#fafafb]`) across desktop popover and mobile full-screen sheet.
