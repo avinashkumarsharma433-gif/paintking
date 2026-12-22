@@ -239,6 +239,15 @@ if ($env:USERNAME -ieq $kioskUser) {
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoRun' -Type DWord -Value 1
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoWinKeys' -Type DWord -Value 1
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' -Name 'NoDesktop' -Type DWord -Value 1
+    # Always Allow Webcam for Desktop Apps & Edge Origin inside AttendanceKiosk user session
+    New-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam' -Force | Out-Null
+    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam' -Name 'Value' -Type String -Value 'Allow'
+    New-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged' -Force | Out-Null
+    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged' -Name 'Value' -Type String -Value 'Allow'
+    $originUri = ([Uri]$kioskUrl).GetLeftPart([System.UriPartial]::Authority)
+    New-Item -Path 'HKCU:\Software\Policies\Microsoft\Edge\VideoCaptureAllowedUrls' -Force | Out-Null
+    Set-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge\VideoCaptureAllowedUrls' -Name '1' -Type String -Value $originUri
+    Set-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge\VideoCaptureAllowedUrls' -Name '2' -Type String -Value "$originUri/*"
   } catch {}
   if (Test-Path $keyGuardExe) {
     Start-Process -FilePath $keyGuardExe -WindowStyle Hidden

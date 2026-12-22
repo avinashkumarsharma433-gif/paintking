@@ -303,14 +303,30 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
   }, [kioskOnlyLocked]);
 
-  // Self-heal USB camera warm-up or network reconnect on dedicated Kiosk boot
+  // Self-heal USB camera warm-up, user-switch visibility return & network reconnect
   useEffect(() => {
     if (!cameraError || !cameraActive) return;
     const timer = window.setInterval(() => {
       setCameraRetryTick(t => t + 1);
-    }, 3500);
+    }, 2000);
     return () => window.clearInterval(timer);
   }, [cameraError, cameraActive]);
+
+  useEffect(() => {
+    const handleResume = () => {
+      if (!cameraActive || document.visibilityState !== 'visible') return;
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (!track || track.readyState !== 'live') {
+        setCameraRetryTick(t => t + 1);
+      }
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    return () => {
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+    };
+  }, [cameraActive]);
 
   useEffect(() => {
     const handleOnline = () => {
@@ -403,8 +419,10 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
         }
 
         let stream: MediaStream | null = null;
+        let lastCamErr: unknown = null;
 
-        // Try primary constraints: Full 5MP Ultra-HD (2560x1920 / 2560x1440) -> 1080p Full HD -> 720p HD
+        // Try primary constraints: Full 5MP Ultra-HD -> basic facingMode -> video: true,
+        // retrying silently up to 5 times so post-boot / user-switch USB webcam handover never shows a prompt/error
         const primaryConstraints: MediaStreamConstraints = {
           video: selectedCameraId
             ? {
@@ -420,22 +438,33 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           audio: false,
         };
 
-        try {
-          stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
-        } catch {
-          // Fallback 1: basic facingMode without resolution constraint (for mobile portrait)
+        for (let attempt = 0; attempt < 5 && isMounted && !stream; attempt += 1) {
           try {
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: { facingMode: 'user' },
-              audio: false,
-            });
+            stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
           } catch {
-            // Fallback 2: any video input
-            stream = await navigator.mediaDevices.getUserMedia({
-              video: true,
-              audio: false,
-            });
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'user' },
+                audio: false,
+              });
+            } catch (errFallback) {
+              try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                  video: true,
+                  audio: false,
+                });
+              } catch (errFinal) {
+                lastCamErr = errFinal ?? errFallback;
+              }
+            }
           }
+          if (!stream && isMounted && attempt < 4) {
+            await new Promise(resolve => setTimeout(resolve, 800));
+          }
+        }
+
+        if (!stream) {
+          throw lastCamErr || new Error('Camera failed to start');
         }
 
         if (isMounted && stream) {
