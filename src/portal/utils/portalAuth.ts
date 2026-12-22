@@ -528,7 +528,9 @@ export function isTerminalOnlyKioskUser(
   if (!user || user.role === 'SUPER_ADMIN') return false;
   if (!Array.isArray(user.allowedModules) || user.allowedModules.length === 0) return false;
   const cleaned = user.allowedModules.map(m => m.trim()).filter(Boolean);
-  return cleaned.length > 0 && cleaned.every(m => m === 'hr_leave:terminal');
+  const hasTerminalSub = cleaned.includes('hr_leave:terminal');
+  if (!hasTerminalSub) return false;
+  return cleaned.every(m => m === 'hr_leave:terminal' || m === 'hr_leave');
 }
 
 export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
