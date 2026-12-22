@@ -275,11 +275,11 @@ if (-not (Test-Path $edgeExe)) {
 }
 
 while ($true) {
-  "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Launching Edge Kiosk..." | Out-File -FilePath $logFile -Append -Encoding UTF8
+  "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Launching Persistent Edge App Kiosk..." | Out-File -FilePath $logFile -Append -Encoding UTF8
+  # NOTE: Use --app=... --start-fullscreen instead of --edge-kiosk-type=fullscreen so Edge persists localStorage/Supabase login across reboots (never InPrivate)
   $proc = Start-Process -FilePath $edgeExe -ArgumentList @(
-    "--kiosk",
-    $kioskUrl,
-    "--edge-kiosk-type=fullscreen",
+    "--app=$kioskUrl",
+    "--start-fullscreen",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-pinch",

@@ -265,7 +265,10 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
   if (isKioskOnlySession) {
     return (
-      <div className="min-h-dvh w-full bg-[#17191c] text-[#17191c] font-sans antialiased">
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        className="min-h-dvh w-full bg-[#17191c] text-[#17191c] font-sans antialiased select-none"
+      >
         <PortalErrorBoundary
           activeKey="kiosk-terminal"
           onReset={() => window.location.reload()}
