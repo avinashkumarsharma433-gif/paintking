@@ -286,7 +286,6 @@ while ($true) {
     "--disable-features=msVisualSearchHoverButton,msEdgeVideoSuperResolution,PictureInPictureV2,GlobalMediaControls",
     "--overscroll-history-navigation=0",
     "--autoplay-policy=no-user-gesture-required",
-    "--use-fake-ui-for-media-stream",
     "--user-data-dir=$profileDir"
   ) -PassThru
   if ($proc) {
@@ -385,10 +384,10 @@ $kioskPrincipal = New-ScheduledTaskPrincipal -UserId $KioskUser -LogonType Inter
 $kioskSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 0)
 Register-ScheduledTask -TaskName "PaintKing_FaceKiosk_Watchdog" -Action $kioskAction -Trigger $kioskTrigger -Principal $kioskPrincipal -Settings $kioskSettings -Force | Out-Null
 
-$shutAction = New-ScheduledTaskAction -Execute "shutdown.exe" -Argument "/s /f /t 60 /c `"PaintKing Attendance Kiosk daily 10:00 PM shutdown. Run 'shutdown /a' within 60s to abort.`""
+$shutAction = New-ScheduledTaskAction -Execute "shutdown.exe" -Argument "/s /f /t 10 /c `"PaintKing Attendance Kiosk daily 10:00 PM shutdown. Run 'shutdown /a' within 10s to abort.`""
 $shutTrigger = New-ScheduledTaskTrigger -Daily -At $ShutdownTime
 $shutPrincipal = New-ScheduledTaskPrincipal -UserId "NT AUTHORITY\SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-$shutSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+$shutSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName "PaintKing_Kiosk_Night_Shutdown" -Action $shutAction -Trigger $shutTrigger -Principal $shutPrincipal -Settings $shutSettings -Force | Out-Null
 
 # 6. Enable Windows Boot Autologon strictly into Standard User 'AttendanceKiosk'
