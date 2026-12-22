@@ -1,10 +1,18 @@
 # WORKING SET
 
+- 2026-12-22: Modern Staff Profile Popup + Persistent Presence Dismissal & Geofenced Mobile Push Alerts (`StaffWorkflowBar.tsx`, `PortalApp.tsx`, `geofenceService.ts`, `pushNotifications.ts`, `push-notify/index.ts`)
+  - Files touched:
+    - `src/portal/components/StaffWorkflowBar.tsx` (`renderProfileDetailsContent`, search `Flat Modern Identity Header`): Replaced nested cream boxes and duplicate welcome heading with a flush white editorial header + edge-to-edge fog `Notifications` section (`bg-[#fafafb]`) across desktop popover and mobile full-screen sheet.
+    - `src/portal/services/geofenceService.ts` (`checkDeviceAtPaintKingOffice`, search `checkDeviceAtPaintKingOffice`): Added cached GPS permission + PaintKing unit perimeter verification helper (`effectiveRadius = max(radiusMeters, 150)`) so employees at home or without location permission never trigger Punch-IN alerts.
+    - `src/portal/PortalApp.tsx` (`handleDismissPresenceWarning`, `visiblePresenceWarning`, `readLocalDismissedPresenceSig`, search `pk_presence_dismiss_`): Fixed dismissal bug where `setDismissedPresenceBanner(false)` reset on every `activeTab` change/reload; persists dismissal per IST date + user + status in `localStorage` and Supabase `pk_portal_state`, checks `checkDeviceAtPaintKingOffice` on open/tab-switch/`visibilitychange`, and only alerts when in-office with missing attendance.
+    - `src/portal/utils/pushNotifications.ts`, `supabase/functions/push-notify/index.ts` (`dispatchPresenceSelfPushNotification`, `notify_presence_self`, `buildPresencePushPayload`, search `inOfficeVerified`): Sends once-per-day WhatsApp-style Web Push alerts (`Face Punch IN Pending` / `Marked On Leave Today`) to the employee's subscribed mobile/desktop devices ONLY when `inOfficeVerified === true` (removed blind cron broadcast for home/off-site users).
+  - Status: Verified `npm run lint` (`0` errors) and `npm run build` (`8.67s`); deployed `push-notify` and pushed to `main`.
+
 - 2026-12-22: Staff Top Workflow Bar + Minimal Slide-Collapsible Welcome Sidebar (`portalAuth.ts`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`, `PortalApp.tsx`, module views)
   - Files touched:
     - `src/portal/utils/portalAuth.ts` (`STAFF_WORKFLOW_CATALOG`, `isStaffWorkflowMode`, `getOrderedWorkflowTasksForUser`, `findActiveWorkflowTask`, search `STAFF_WORKFLOW_CATALOG`): Added canonical factory-sequence task ordering and strict role guard (`SUPER_ADMIN`, `DIRECTOR`, `PLANT_HEAD` keep full sidebar; `isTerminalOnlyKioskUser` stays locked kiosk; all other staff roles enter Staff Top Workflow Bar mode).
     - `src/portal/components/StaffWorkflowBar.tsx`, `src/portal/components/PortalSidebar.tsx`, `src/portal/PortalApp.tsx`: Removed left sidebar & `Main Website` link entirely for staff mode; replaced with slim 1-row top header (`h-8 sm:h-9` PaintKing Logo on left, Profile avatar button with top-right notification badge on right), horizontal sequence task pills on main canvas (`StaffWorkflowTabs`), and responsive profile + notifications details (`fixed inset-0` full-screen mobile portal `<640px`, compact anchored popover `>=640px`), while keeping `SUPER_ADMIN`, `DIRECTOR`, and `PLANT_HEAD` on the full executive sidebar layout and restricting `calibration` to `SUPER_ADMIN`.
-  - Status: Verifying `npm run lint` and `npm run build`.
+  - Status: Pushed to `main` (`c561312`).
 
 - 2026-12-22: Remove Vehicles (`GATE_PASS`) Tab from Inward and Outward (`GatePassView.tsx`, `PortalSidebar.tsx`, `portalAuth.ts`)
   - Files touched:

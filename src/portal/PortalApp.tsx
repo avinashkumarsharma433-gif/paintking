@@ -17,7 +17,7 @@ import { PainterWorkspaceView } from './views/PainterWorkspaceView';
 import { PortalLoginView } from './views/PortalLoginView';
 import { UserManagementView } from './views/UserManagementView';
 import { UserProfile } from './types/portalTypes';
-import { supabase, fetchMyPortalProfile, recoverIfServerSessionDead } from './lib/supabaseClient';
+import { supabase, fetchMyPortalProfile, fetchRemoteStateKeys, persistRemoteState, recoverIfServerSessionDead } from './lib/supabaseClient';
 import {
   canAccessPortalTab,
   findActiveWorkflowTask,
@@ -27,13 +27,17 @@ import {
   isTerminalOnlyKioskUser,
   StaffWorkflowTask
 } from './utils/portalAuth';
-import { unregisterCurrentDevicePushSubscription } from './utils/pushNotifications';
+import {
+  dispatchPresenceSelfPushNotification,
+  unregisterCurrentDevicePushSubscription,
+} from './utils/pushNotifications';
 import {
   getIstDateKey,
   loadHrAttendanceFromSupabase,
   loadHrEmployeesFromSupabase,
   resolveEmployeePresenceToday,
 } from './services/hrSupabaseService';
+import { checkDeviceAtPaintKingOffice } from './services/geofenceService';
 import { Clock, X } from 'lucide-react';
 
 interface PortalAppProps {
@@ -128,6 +132,25 @@ class PortalErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
+const buildPresenceWarningSig = (dateKey: string, userId: string, empId: string, status: 'ABSENT' | 'ON_LEAVE'): string =>
+  `${dateKey}:${userId}:${empId}:${status}`;
+
+const readLocalDismissedPresenceSig = (dateKey: string, userId: string): string | null => {
+  try {
+    return localStorage.getItem(`pk_presence_dismiss_${dateKey}_${userId}`);
+  } catch {
+    return null;
+  }
+};
+
+const writeLocalDismissedPresenceSig = (dateKey: string, userId: string, sig: string): void => {
+  try {
+    localStorage.setItem(`pk_presence_dismiss_${dateKey}_${userId}`, sig);
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
 const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   const { currentUser, activeSubTab, setActiveSubTab } = usePortalStore();
 
@@ -161,17 +184,45 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [myPresenceWarning, setMyPresenceWarning] = useState<{ status: 'ABSENT' | 'ON_LEAVE'; empId: string } | null>(null);
-  const [dismissedPresenceBanner, setDismissedPresenceBanner] = useState<boolean>(false);
+  const [dismissedPresenceSig, setDismissedPresenceSig] = useState<string | null>(() =>
+    readLocalDismissedPresenceSig(getIstDateKey(), currentUser.id)
+  );
   const prevUserIdRef = useRef<string>(currentUser.id);
   const appliedDeepLinkRef = useRef<boolean>(false);
 
+  const todayIstDate = getIstDateKey();
+  const activePresenceSig = myPresenceWarning
+    ? buildPresenceWarningSig(todayIstDate, currentUser.id, myPresenceWarning.empId, myPresenceWarning.status)
+    : null;
+  const visiblePresenceWarning =
+    myPresenceWarning && activePresenceSig && dismissedPresenceSig !== activePresenceSig
+      ? myPresenceWarning
+      : null;
+
+  const handleDismissPresenceWarning = useCallback(() => {
+    if (!myPresenceWarning) return;
+    const dateKey = getIstDateKey();
+    const sig = buildPresenceWarningSig(dateKey, currentUser.id, myPresenceWarning.empId, myPresenceWarning.status);
+    setDismissedPresenceSig(sig);
+    writeLocalDismissedPresenceSig(dateKey, currentUser.id, sig);
+    void persistRemoteState(
+      `pk_presence_dismiss_${currentUser.id}`,
+      { date: dateKey, empId: myPresenceWarning.empId, status: myPresenceWarning.status },
+      currentUser.name || currentUser.id
+    );
+  }, [currentUser.id, currentUser.name, myPresenceWarning]);
+
   useEffect(() => {
     let cancelled = false;
-    setDismissedPresenceBanner(false);
+    const dateKey = getIstDateKey();
+    setDismissedPresenceSig(readLocalDismissedPresenceSig(dateKey, currentUser.id));
+
     const checkMyPunch = async () => {
-      const [empRes, attRes] = await Promise.all([
+      const remoteKey = `pk_presence_dismiss_${currentUser.id}`;
+      const [empRes, attRes, remoteDismissRes] = await Promise.all([
         loadHrEmployeesFromSupabase(),
         loadHrAttendanceFromSupabase(),
+        fetchRemoteStateKeys([remoteKey]),
       ]);
       if (cancelled) return;
       const linked = empRes.employees.find(e => e.portalUserId === currentUser.id && e.status !== 'INACTIVE');
@@ -179,21 +230,69 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
         setMyPresenceWarning(null);
         return;
       }
-      const presence = resolveEmployeePresenceToday(linked, attRes.records, getIstDateKey());
+      const presence = resolveEmployeePresenceToday(linked, attRes.records, dateKey);
       if (presence.isPresentToday) {
         setMyPresenceWarning(null);
-      } else {
-        setMyPresenceWarning({
-          status: presence.status === 'ON_LEAVE' ? 'ON_LEAVE' : 'ABSENT',
-          empId: linked.id,
-        });
+        return;
       }
+
+      const nextWarning: { status: 'ABSENT' | 'ON_LEAVE'; empId: string } = {
+        status: presence.status === 'ON_LEAVE' ? 'ON_LEAVE' : 'ABSENT',
+        empId: linked.id,
+      };
+      const expectedSig = buildPresenceWarningSig(dateKey, currentUser.id, nextWarning.empId, nextWarning.status);
+
+      const remoteDismiss = remoteDismissRes?.data?.[remoteKey] as
+        | { date?: string; empId?: string; status?: string }
+        | undefined;
+      const isDismissedRemotely =
+        remoteDismiss?.date === dateKey &&
+        remoteDismiss?.empId === nextWarning.empId &&
+        remoteDismiss?.status === nextWarning.status;
+      const isDismissedLocally = readLocalDismissedPresenceSig(dateKey, currentUser.id) === expectedSig;
+
+      if (isDismissedRemotely && !isDismissedLocally) {
+        writeLocalDismissedPresenceSig(dateKey, currentUser.id, expectedSig);
+      }
+      if (isDismissedRemotely || isDismissedLocally) {
+        setDismissedPresenceSig(expectedSig);
+        setMyPresenceWarning(null);
+        return;
+      }
+
+      // Only ask for / send Face Punch IN alert when live location confirms employee is inside a PaintKing office/plant
+      const officeCheck = await checkDeviceAtPaintKingOffice(linked.plant || currentUser.plant);
+      if (cancelled) return;
+      if (!officeCheck.inOffice) {
+        setMyPresenceWarning(null);
+        return;
+      }
+
+      dispatchPresenceSelfPushNotification({
+        userId: currentUser.id,
+        empId: nextWarning.empId,
+        status: nextWarning.status,
+        canOpenHrKiosk: canAccessPortalTab(currentUser, 'hr_leave'),
+        dateKey,
+        inOfficeVerified: true,
+        locationName: officeCheck.locationName,
+      });
+
+      setMyPresenceWarning(nextWarning);
     };
     void checkMyPunch();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkMyPunch();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [currentUser.id, activeTab]);
+  }, [currentUser, activeTab]);
 
   useEffect(() => {
     if (appliedDeepLinkRef.current) return;
@@ -356,10 +455,8 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
         <div className="flex-1 flex flex-col min-w-0 lg:overflow-hidden">
           {staffWorkflowMode && (
             <StaffWorkflowBar
-              presenceNotification={
-                myPresenceWarning && !dismissedPresenceBanner ? myPresenceWarning : null
-              }
-              onDismissPresence={() => setDismissedPresenceBanner(true)}
+              presenceNotification={visiblePresenceWarning}
+              onDismissPresence={handleDismissPresenceWarning}
               canOpenHrKiosk={canAccessPortalTab(currentUser, 'hr_leave')}
               onOpenHrKiosk={() => handleNavigateTab('hr_leave')}
             />
@@ -373,15 +470,15 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
               onSelectTask={handleSelectWorkflowTask}
             />
           )}
-          {!staffWorkflowMode && myPresenceWarning && !dismissedPresenceBanner && (
+          {!staffWorkflowMode && visiblePresenceWarning && (
             <div className="mb-3.5 px-3.5 py-2 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#17191c] flex flex-wrap items-center justify-between gap-2 shadow-2xs">
               <div className="flex items-center gap-2 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
                 <span className="truncate sm:whitespace-normal">
                   <strong className="font-semibold text-[#8a6521]">
-                    {myPresenceWarning.status === 'ON_LEAVE' ? 'Marked On Leave Today' : 'Face Punch IN Pending Today'}:
+                    {visiblePresenceWarning.status === 'ON_LEAVE' ? 'Marked On Leave Today' : 'Face Punch IN Pending Today'}:
                   </strong>{' '}
-                  HR ID {myPresenceWarning.empId} par aaj punch record nahi hai — aap kaam continue kar sakte hain, par HR Kiosk me Punch IN zaroor karein.
+                  HR ID {visiblePresenceWarning.empId} par aaj punch record nahi hai — aap kaam continue kar sakte hain, par HR Kiosk me Punch IN zaroor karein.
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -396,7 +493,7 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
                 )}
                 <button
                   type="button"
-                  onClick={() => setDismissedPresenceBanner(true)}
+                  onClick={handleDismissPresenceWarning}
                   aria-label="Dismiss attendance notice"
                   className="p-1 rounded-full hover:bg-[#f4e5be]/60 text-[#777b86] cursor-pointer"
                 >

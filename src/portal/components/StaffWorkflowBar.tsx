@@ -227,194 +227,227 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
     }, 2000);
   };
 
+  const hasFooterControls = canSwitchPlant || (pushSupported && !pushGranted) || canInstall;
+
   const renderProfileDetailsContent = (isMobileFullScreen: boolean) => (
-    <div className="space-y-3">
+    <div className="flex flex-col">
+      {/* 1. Flat Modern Identity Header (Horizontal Avatar + Greeting + Clean Metadata) */}
       <div
         onClick={handleSecretProfileTap}
-        className={`rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] text-center select-none ${
-          isMobileFullScreen ? 'p-6 space-y-3' : 'p-4 space-y-2.5'
-        }`}
+        className={`select-none bg-white ${isMobileFullScreen ? 'px-5 py-5' : 'px-4 py-4'}`}
       >
-        <div className="relative inline-block">
-          <img
-            src={currentUser.avatar}
-            alt={currentUser.name}
-            className={`${
-              isMobileFullScreen ? 'w-20 h-20' : 'w-14 h-14'
-            } rounded-full object-cover ring-2 ring-[#c09748] ring-offset-2 ring-offset-[#faf7ed]`}
-          />
-          <span className="absolute bottom-0.5 right-0.5 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full" />
-        </div>
-
-        <div className="space-y-0.5">
-          <div className="text-[10.5px] font-mono font-bold uppercase tracking-[0.18em] text-[#c09748]">
-            Welcome
+        <div className="flex items-center gap-3.5">
+          <div className="relative shrink-0">
+            <img
+              src={currentUser.avatar}
+              alt={currentUser.name}
+              className={`${
+                isMobileFullScreen ? 'w-14 h-14' : 'w-12 h-12'
+              } rounded-full object-cover ring-1 ring-[#dcdfe4]`}
+            />
+            <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white rounded-full" />
           </div>
-          <h3 className={`font-serif font-normal text-[#17191c] tracking-tight truncate ${isMobileFullScreen ? 'text-2xl' : 'text-lg'}`}>
-            Welcome, {firstName}
-          </h3>
-          <p className="text-xs font-semibold text-[#17191c] truncate">{currentUser.name}</p>
-          {currentUser.email && (
-            <p className="text-[11px] font-mono text-[#777b86] truncate">{currentUser.email}</p>
-          )}
+
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-medium text-[#c09748] truncate">
+              Welcome, {firstName}
+            </div>
+            <h3
+              className={`font-serif font-normal text-[#17191c] tracking-tight truncate leading-tight ${
+                isMobileFullScreen ? 'text-xl' : 'text-[17px]'
+              }`}
+            >
+              {currentUser.name}
+            </h3>
+            {currentUser.email && (
+              <p className="text-[11px] text-[#777b86] truncate mt-0.5">{currentUser.email}</p>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
-          <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[10.5px] font-medium text-[#8a6521] max-w-full truncate">
+        <div className="flex flex-wrap items-center gap-1.5 mt-3">
+          <span className="px-2.5 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be] text-[10.5px] font-semibold text-[#8a6521] max-w-full truncate">
             {currentUser.roleTitle}
           </span>
-          <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#ececec] text-[10px] font-mono font-bold text-[#777b86]">
+          <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[10.5px] font-mono font-medium text-[#777b86]">
             {activePlantLabel}
           </span>
         </div>
       </div>
 
-      {(presenceNotification || isPlantDayClosed || openOverrunCount > 0) && (
-        <div className="rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] p-3 space-y-2 text-left">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase tracking-wider text-[#8a6521]">
-              <BellRing className="w-3.5 h-3.5 text-[#c09748]" />
-              <span>Notifications ({notificationCount})</span>
+      {/* 2. Flat Edge-to-Edge Notifications Section */}
+      <div
+        className={`border-t border-[#ececec] bg-[#fafafb] space-y-2.5 ${
+          isMobileFullScreen ? 'px-5 py-4 flex-1' : 'px-4 py-3.5'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#777b86]">
+            Notifications
+          </span>
+          {notificationCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[10px] font-mono font-bold text-[#8a6521]">
+              {notificationCount}
             </span>
-          </div>
+          )}
+        </div>
 
-          {presenceNotification && (
-            <div className="rounded-[12px] bg-white border border-[#f4e5be] p-2.5 space-y-2 text-xs text-[#17191c]">
-              <div className="flex items-start gap-2">
-                <Clock className="w-3.5 h-3.5 text-[#c09748] shrink-0 mt-0.5" />
-                <div className="min-w-0 flex-1 leading-relaxed text-[11.5px]">
-                  <strong className="font-semibold text-[#8a6521]">
-                    {presenceNotification.status === 'ON_LEAVE'
-                      ? 'Marked On Leave Today'
-                      : 'Face Punch IN Pending Today'}
-                    :
-                  </strong>{' '}
-                  HR ID {presenceNotification.empId} par aaj punch record nahi hai — aap kaam continue kar sakte hain, par HR Kiosk me Punch IN zaroor karein.
+        {notificationCount === 0 ? (
+          <div className="py-2 text-xs text-[#777b86]">All caught up — no pending alerts.</div>
+        ) : (
+          <div className="space-y-2">
+            {presenceNotification && (
+              <div className="rounded-[14px] bg-white border border-[#ececec] p-3 space-y-2 shadow-2xs">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-7 h-7 rounded-full bg-[#faf3e0] text-[#8a6521] flex items-center justify-center shrink-0 mt-0.5">
+                    <Clock className="w-3.5 h-3.5 text-[#c09748]" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-xs font-semibold text-[#17191c]">
+                      {presenceNotification.status === 'ON_LEAVE'
+                        ? 'Marked On Leave Today'
+                        : 'Face Punch IN Pending'}
+                    </div>
+                    <p className="text-[11px] text-[#777b86] leading-relaxed">
+                      HR ID <span className="font-mono text-[#17191c]">{presenceNotification.empId}</span> par aaj punch record nahi hai — aap kaam continue kar sakte hain, par HR Kiosk me Punch IN zaroor karein.
+                    </p>
+                  </div>
+                  {onDismissPresence && (
+                    <button
+                      type="button"
+                      onClick={onDismissPresence}
+                      aria-label="Dismiss attendance notice"
+                      className="p-1 rounded-full hover:bg-[#f2f2f3] text-[#979799] hover:text-[#17191c] cursor-pointer shrink-0 transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                {onDismissPresence && (
-                  <button
-                    type="button"
-                    onClick={onDismissPresence}
-                    aria-label="Dismiss attendance notice"
-                    className="p-1 rounded-full hover:bg-[#faf3e0] text-[#777b86] hover:text-[#17191c] cursor-pointer shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+
+                {canOpenHrKiosk && onOpenHrKiosk && (
+                  <div className="pl-9">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false);
+                        onOpenHrKiosk();
+                      }}
+                      className="h-7 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                    >
+                      <span>Open HR Kiosk</span>
+                    </button>
+                  </div>
                 )}
               </div>
+            )}
 
-              {canOpenHrKiosk && onOpenHrKiosk && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileOpen(false);
-                    onOpenHrKiosk();
-                  }}
-                  className="w-full py-1.5 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold transition cursor-pointer"
-                >
-                  Open HR Kiosk
-                </button>
-              )}
-            </div>
-          )}
+            {(isPlantDayClosed || openOverrunCount > 0) && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isPlantDayClosed && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-semibold">
+                    <Lock className="w-3 h-3 text-rose-600" />
+                    <span>EOD Locked</span>
+                  </span>
+                )}
+                {openOverrunCount > 0 && (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] text-[11px] font-mono font-bold">
+                    {openOverrunCount} Color Over-run
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
 
-          {(isPlantDayClosed || openOverrunCount > 0) && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              {isPlantDayClosed && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[10.5px] font-semibold">
-                  <Lock className="w-3 h-3 text-rose-600" />
-                  <span>EOD Locked</span>
+      {/* 3. Optional Plant Switcher / Push Alerts / App Install Controls */}
+      {hasFooterControls && (
+        <div
+          className={`border-t border-[#ececec] bg-white space-y-2 ${
+            isMobileFullScreen ? 'px-5 py-4' : 'px-4 py-3'
+          }`}
+        >
+          {canSwitchPlant && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPlantMenuOpen(prev => !prev)}
+                aria-expanded={plantMenuOpen}
+                className={`w-full h-9 px-3 rounded-[12px] border text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
+                  plantMenuOpen
+                    ? 'bg-white border-[#c09748] ring-2 ring-[#c09748]/15 text-[#17191c]'
+                    : 'bg-[#fafafb] hover:bg-[#f2f2f3] border-[#ececec] text-[#17191c]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Building2 className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                  <span className="truncate">{activePlantLabel}</span>
                 </span>
+                <ChevronsUpDown className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
+              </button>
+
+              {plantMenuOpen && (
+                <div className="mt-1.5 bg-white rounded-[14px] border border-[#dcdfe4] shadow-lg p-1 space-y-0.5">
+                  {PLANT_SWITCH_OPTIONS.map(opt => {
+                    const isSelected = activePlant === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setActivePlant(opt.value);
+                          setPlantMenuOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-[10px] text-xs text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#faf3e0] text-[#8a6521] font-bold'
+                            : 'text-[#17191c] hover:bg-[#f2f2f3]'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {isSelected && <Check className="w-3.5 h-3.5 text-[#8a6521] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
-              {openOverrunCount > 0 && (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] text-[10.5px] font-mono font-bold">
-                  {openOverrunCount} Color Over-run
-                </span>
+            </div>
+          )}
+
+          {pushSupported && !pushGranted && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                disabled={pushSubscribing}
+                onClick={() => void enableNotifications()}
+                className="w-full px-3 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-60"
+              >
+                <BellRing className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                <span>{pushSubscribing ? 'Enabling...' : 'Enable Alerts'}</span>
+              </button>
+              {pushMessage && (
+                <div className="text-[10.5px] font-mono text-center text-[#8a6521] px-1">
+                  {pushMessage}
+                </div>
               )}
             </div>
           )}
-        </div>
-      )}
 
-      {canSwitchPlant && (
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setPlantMenuOpen(prev => !prev)}
-            aria-expanded={plantMenuOpen}
-            className={`w-full h-9 px-3 rounded-[12px] border text-xs font-semibold flex items-center justify-between gap-2 transition cursor-pointer ${
-              plantMenuOpen
-                ? 'bg-white border-[#c09748] ring-2 ring-[#c09748]/15 text-[#17191c]'
-                : 'bg-[#fafafb] hover:bg-[#f2f2f3] border-[#ececec] text-[#17191c]'
-            }`}
-          >
-            <span className="flex items-center gap-2 min-w-0">
-              <Building2 className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-              <span className="truncate">{activePlantLabel}</span>
-            </span>
-            <ChevronsUpDown className="w-3.5 h-3.5 text-[#777b86] shrink-0" />
-          </button>
-
-          {plantMenuOpen && (
-            <div className="mt-1.5 bg-white rounded-[14px] border border-[#dcdfe4] shadow-lg p-1 space-y-0.5">
-              {PLANT_SWITCH_OPTIONS.map(opt => {
-                const isSelected = activePlant === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      setActivePlant(opt.value);
-                      setPlantMenuOpen(false);
-                    }}
-                    className={`w-full px-2.5 py-2 rounded-[10px] text-xs text-left flex items-center justify-between gap-2 transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#faf3e0] text-[#8a6521] font-bold'
-                        : 'text-[#17191c] hover:bg-[#f2f2f3]'
-                    }`}
-                  >
-                    <span className="truncate">{opt.label}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#8a6521] shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {pushSupported && !pushGranted && (
-        <div className="space-y-1">
-          <button
-            type="button"
-            disabled={pushSubscribing}
-            onClick={() => void enableNotifications()}
-            className="w-full px-3 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 disabled:opacity-60"
-          >
-            <BellRing className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-            <span>{pushSubscribing ? 'Enabling...' : 'Enable Alerts'}</span>
-          </button>
-          {pushMessage && (
-            <div className="text-[10.5px] font-mono text-center text-[#8a6521] px-1">
-              {pushMessage}
-            </div>
-          )}
-        </div>
-      )}
-
-      {canInstall && (
-        <div className="space-y-1.5">
-          <button
-            type="button"
-            onClick={() => void triggerInstall()}
-            className="w-full px-3 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-          >
-            <Smartphone className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-            <span>Install ERP App</span>
-          </button>
-          {showIosHint && (
-            <div className="px-2.5 py-1.5 rounded-[12px] bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10.5px] leading-snug text-center">
-              Tap Safari <strong>Share</strong> → <strong>Add to Home Screen</strong>
+          {canInstall && (
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => void triggerInstall()}
+                className="w-full px-3 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
+                <span>Install ERP App</span>
+              </button>
+              {showIosHint && (
+                <div className="px-2.5 py-1.5 rounded-[12px] bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10.5px] leading-snug text-center">
+                  Tap Safari <strong>Share</strong> → <strong>Add to Home Screen</strong>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -459,9 +492,9 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
             <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full" />
           </button>
 
-          {/* Tablet & Desktop Popover (next to Profile Icon) */}
+          {/* Tablet & Desktop Popover (clean flush modern layout, zero double borders) */}
           {profileOpen && (
-            <div className="hidden sm:block absolute right-0 top-[calc(100%+8px)] w-80 bg-white rounded-[22px] border border-[#dcdfe4] shadow-[0_14px_36px_rgba(0,0,0,0.14)] p-4 z-50">
+            <div className="hidden sm:block absolute right-0 top-[calc(100%+10px)] w-[340px] max-h-[calc(100dvh-84px)] overflow-y-auto no-scrollbar bg-white rounded-[22px] border border-[#e5e7eb] shadow-[0_20px_50px_rgba(23,25,28,0.12)] z-50">
               {renderProfileDetailsContent(false)}
             </div>
           )}
@@ -471,14 +504,11 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
       {/* Mobile Full-Screen Profile Details Sheet (< 640px) via Portal outside backdrop-blur header */}
       {profileOpen &&
         createPortal(
-          <div
-            style={{
-              paddingTop: 'max(1rem, env(safe-area-inset-top))',
-              paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))'
-            }}
-            className="sm:hidden fixed inset-0 z-[80] bg-white flex flex-col px-5"
-          >
-            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
+          <div className="sm:hidden fixed inset-0 z-[80] bg-white flex flex-col">
+            <div
+              style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+              className="px-4 pb-3 border-b border-[#ececec] flex items-center justify-between gap-3 shrink-0"
+            >
               <img src="/logo.svg" alt="PaintKing" className="h-8 w-auto object-contain" />
               <button
                 type="button"
@@ -490,7 +520,10 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto py-6 flex flex-col justify-center max-w-sm mx-auto w-full">
+            <div
+              style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+              className="flex-1 overflow-y-auto bg-[#fafafb] flex flex-col"
+            >
               {renderProfileDetailsContent(true)}
             </div>
           </div>,

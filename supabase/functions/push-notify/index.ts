@@ -29,6 +29,7 @@ interface PushSubRow {
 interface NotifyPayload {
   action?:
     | 'notify_workflow'
+    | 'notify_presence_self'
     | 'test_self'
     | 'test_user'
     | 'list_subscriptions'
@@ -36,6 +37,11 @@ interface NotifyPayload {
     | 'register_subscription'
     | 'unregister_subscription';
   targetUserId?: string;
+  empId?: string;
+  presenceStatus?: 'ABSENT' | 'ON_LEAVE';
+  dateKey?: string;
+  inOfficeVerified?: boolean;
+  locationName?: string;
   endpoint?: string;
   p256dh?: string;
   auth?: string;
@@ -163,12 +169,67 @@ function toIstDateKey(ms: number): string {
   return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-async function loadAbsentLinkedUserNamesToday(
+interface AbsentLinkedUserInfo {
+  empId: string;
+  name: string;
+  status: 'ABSENT' | 'ON_LEAVE';
+}
+
+function buildPresencePushPayload(params: {
+  userId: string;
+  empId: string;
+  status: 'ABSENT' | 'ON_LEAVE';
+  dateKey: string;
+  plant?: string;
+  targetTab?: string;
+}): string {
+  const title = params.status === 'ON_LEAVE' ? 'Marked On Leave Today' : 'Face Punch IN Pending';
+  const body = `HR ID ${params.empId} par aaj punch record nahi hai — aap kaam continue kar sakte hain, par HR Kiosk me Punch IN zaroor karein.`;
+  const targetUrl = params.targetTab === 'hr_leave' ? '/?page=portal&tab=hr_leave' : '/?page=portal';
+  return JSON.stringify({
+    title,
+    body,
+    icon: '/icons/notif-spacer-192x192.png',
+    badge: '/icons/badge-96x96.png',
+    tag: `presence-self-${params.dateKey}-${params.userId}`,
+    url: targetUrl,
+    plant: params.plant || 'ALL',
+  });
+}
+
+async function loadDismissedPresenceUserIdsToday(
+  // deno-lint-ignore no-explicit-any
+  adminClient: any,
+  todayIstDate: string,
+  userIds: string[]
+): Promise<Set<string>> {
+  const dismissed = new Set<string>();
+  if (userIds.length === 0) return dismissed;
+  try {
+    const keys = userIds.map((uid) => `pk_presence_dismiss_${uid}`);
+    const { data } = await adminClient
+      .from('pk_portal_state')
+      .select('key, data')
+      .in('key', keys);
+    if (Array.isArray(data)) {
+      for (const row of data as Array<{ key?: string; data?: { date?: string } }>) {
+        if (row?.key && row.data?.date === todayIstDate) {
+          dismissed.add(row.key.replace(/^pk_presence_dismiss_/, ''));
+        }
+      }
+    }
+  } catch {
+    // Non-blocking lookup
+  }
+  return dismissed;
+}
+
+async function loadAbsentLinkedUsersToday(
   // deno-lint-ignore no-explicit-any
   adminClient: any,
   todayIstDate: string
-): Promise<Map<string, string>> {
-  const absentMap = new Map<string, string>();
+): Promise<Map<string, AbsentLinkedUserInfo>> {
+  const absentMap = new Map<string, AbsentLinkedUserInfo>();
   try {
     const [{ data: stateRows }, { data: relEmps, error: relEmpErr }] = await Promise.all([
       adminClient
@@ -187,15 +248,17 @@ async function loadAbsentLinkedUserNamesToday(
       }
     }
 
-    const employees: Array<{ id: string; name: string; portalUserId: string; isActive: boolean }> = [];
+    const employees: Array<{ id: string; name: string; portalUserId: string; isActive: boolean; isOnLeaveProfile: boolean }> = [];
     if (!relEmpErr && Array.isArray(relEmps) && relEmps.length > 0) {
       for (const e of relEmps as Array<Record<string, unknown>>) {
         if (typeof e.portal_user_id === 'string' && e.portal_user_id) {
+          const empStatus = String(e.status || 'ACTIVE').toUpperCase();
           employees.push({
             id: String(e.id || ''),
             name: String(e.name || 'Staff'),
             portalUserId: e.portal_user_id,
-            isActive: e.is_active !== false,
+            isActive: e.is_active !== false && empStatus !== 'INACTIVE',
+            isOnLeaveProfile: empStatus === 'ON_LEAVE',
           });
         }
       }
@@ -204,11 +267,13 @@ async function loadAbsentLinkedUserNamesToday(
       if (Array.isArray(stateEmps)) {
         for (const e of stateEmps as Array<Record<string, unknown>>) {
           if (typeof e.portalUserId === 'string' && e.portalUserId) {
+            const empStatus = String(e.status || 'ACTIVE').toUpperCase();
             employees.push({
               id: String(e.id || ''),
               name: String(e.name || 'Staff'),
               portalUserId: e.portalUserId,
-              isActive: e.status !== 'INACTIVE' && e.isActive !== false,
+              isActive: empStatus !== 'INACTIVE' && e.isActive !== false,
+              isOnLeaveProfile: empStatus === 'ON_LEAVE',
             });
           }
         }
@@ -218,6 +283,7 @@ async function loadAbsentLinkedUserNamesToday(
     if (employees.length === 0) return absentMap;
 
     const presentEmpIds = new Set<string>();
+    const leaveEmpIds = new Set<string>();
     const { data: relAtt, error: relAttErr } = await adminClient
       .from('pk_attendance_logs')
       .select('employee_id, in_time, status, punch_date')
@@ -226,7 +292,9 @@ async function loadAbsentLinkedUserNamesToday(
     if (!relAttErr && Array.isArray(relAtt) && relAtt.length > 0) {
       for (const a of relAtt as Array<Record<string, unknown>>) {
         const st = String(a.status || 'PRESENT').toUpperCase();
-        if (a.employee_id && a.in_time && st !== 'ABSENT' && st !== 'LEAVE' && st !== 'ON_LEAVE') {
+        if (a.employee_id && (st === 'LEAVE' || st === 'ON_LEAVE')) {
+          leaveEmpIds.add(String(a.employee_id));
+        } else if (a.employee_id && a.in_time && st !== 'ABSENT') {
           presentEmpIds.add(String(a.employee_id));
         }
       }
@@ -236,7 +304,9 @@ async function loadAbsentLinkedUserNamesToday(
         for (const a of stateAtt as Array<Record<string, unknown>>) {
           const d = String(a.date || '');
           const st = String(a.status || 'PRESENT').toUpperCase();
-          if (d === todayIstDate && a.employeeId && a.inTime && st !== 'ABSENT' && st !== 'LEAVE' && st !== 'ON_LEAVE') {
+          if (d === todayIstDate && a.employeeId && (st === 'LEAVE' || st === 'ON_LEAVE')) {
+            leaveEmpIds.add(String(a.employeeId));
+          } else if (d === todayIstDate && a.employeeId && a.inTime && st !== 'ABSENT') {
             presentEmpIds.add(String(a.employeeId));
           }
         }
@@ -245,7 +315,12 @@ async function loadAbsentLinkedUserNamesToday(
 
     for (const emp of employees) {
       if (emp.isActive && !presentEmpIds.has(emp.id)) {
-        absentMap.set(emp.portalUserId, emp.name);
+        const isLeave = emp.isOnLeaveProfile || leaveEmpIds.has(emp.id);
+        absentMap.set(emp.portalUserId, {
+          empId: emp.id,
+          name: emp.name,
+          status: isLeave ? 'ON_LEAVE' : 'ABSENT',
+        });
       }
     }
   } catch {
@@ -343,6 +418,11 @@ interface PendingReminderItem {
 interface QueueReminderState {
   fiveHourIds?: string[];
   lastMorningDate?: string;
+}
+
+interface PresenceSelfReminderState {
+  date?: string;
+  sentKeys?: string[];
 }
 
 interface PendingQueueSpec {
@@ -456,16 +536,16 @@ async function runPendingReminders(params: {
   const packingSlips = arr('pk_packing_data');
 
   const rawState = byKey.get('pk_push_reminder_state');
-  const reminderState: Record<string, QueueReminderState> =
+  const reminderState: Record<string, QueueReminderState | PresenceSelfReminderState> =
     rawState && typeof rawState === 'object' && !Array.isArray(rawState)
-      ? { ...(rawState as Record<string, QueueReminderState>) }
+      ? { ...(rawState as Record<string, QueueReminderState | PresenceSelfReminderState>) }
       : {};
 
   const todayIstDate = toIstDateKey(params.nowMs);
   const currentIstHour = getIstHour(params.nowMs);
   const isDaytimeShift = currentIstHour >= 8 && currentIstHour < 22;
   const isMorningDigestWindow = currentIstHour >= 10 && currentIstHour < 12;
-  const absentTodayByUserId = await loadAbsentLinkedUserNamesToday(params.adminClient, todayIstDate);
+  const absentTodayByUserId = await loadAbsentLinkedUsersToday(params.adminClient, todayIstDate);
 
   const toItem = (
     idRaw: unknown,
@@ -612,7 +692,7 @@ async function runPendingReminders(params: {
       seenPlantKeys.add(stateKey);
 
       const activeIds = new Set(list.map((it) => it.id));
-      const prevState = reminderState[stateKey] || {};
+      const prevState = (reminderState[stateKey] as QueueReminderState | undefined) || {};
       const prunedFiveHourIds = (prevState.fiveHourIds || []).filter((id) => activeIds.has(id));
       if (prunedFiveHourIds.length !== (prevState.fiveHourIds || []).length) {
         reminderState[stateKey] = { ...prevState, fiveHourIds: prunedFiveHourIds };
@@ -668,7 +748,7 @@ async function runPendingReminders(params: {
         visibleLines.push(`+${sorted.length - 4} more pending`);
       }
       if (allStageWorkersAbsent) {
-        const absentName = absentTodayByUserId.get(stageWorkerIds[0]) || 'Role Staff';
+        const absentName = absentTodayByUserId.get(stageWorkerIds[0])?.name || 'Role Staff';
         visibleLines.push(`Backup Needed: ${absentName} Absent`);
       }
 
@@ -709,7 +789,7 @@ async function runPendingReminders(params: {
   }
 
   for (const existingKey of Object.keys(reminderState)) {
-    if (!seenPlantKeys.has(existingKey)) {
+    if (!existingKey.startsWith('__') && !seenPlantKeys.has(existingKey)) {
       delete reminderState[existingKey];
       stateChanged = true;
     }
@@ -924,6 +1004,84 @@ Deno.serve(async (req: Request) => {
 
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
 
+    if (action === 'notify_presence_self') {
+      const empId = String(bodyJson.empId || '').trim();
+      const status: 'ABSENT' | 'ON_LEAVE' = bodyJson.presenceStatus === 'ON_LEAVE' ? 'ON_LEAVE' : 'ABSENT';
+      const dateKey = String(bodyJson.dateKey || toIstDateKey(Date.now())).trim();
+      if (!empId || bodyJson.inOfficeVerified !== true) {
+        return new Response(JSON.stringify({ sent: 0, skipped: true, reason: 'In-office GPS verification required' }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const dismissedToday = await loadDismissedPresenceUserIdsToday(adminClient, dateKey, [actor.id]);
+      if (dismissedToday.has(actor.id)) {
+        return new Response(JSON.stringify({ sent: 0, dismissed: true }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const { data: stateRow } = await adminClient
+        .from('pk_portal_state')
+        .select('data')
+        .eq('key', 'pk_push_reminder_state')
+        .maybeSingle();
+
+      const reminderState: Record<string, unknown> =
+        stateRow?.data && typeof stateRow.data === 'object' && !Array.isArray(stateRow.data)
+          ? { ...(stateRow.data as Record<string, unknown>) }
+          : {};
+      const prevPresence = reminderState.__presenceSelf as PresenceSelfReminderState | undefined;
+      const sentKeys =
+        prevPresence?.date === dateKey && Array.isArray(prevPresence.sentKeys)
+          ? [...prevPresence.sentKeys]
+          : [];
+      const sig = `${actor.id}:${status}`;
+
+      if (!bodyJson.force && sentKeys.includes(sig)) {
+        return new Response(JSON.stringify({ sent: 0, alreadySentToday: true }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const pushMessage = buildPresencePushPayload({
+        userId: actor.id,
+        empId,
+        status,
+        dateKey,
+        plant: actor.plant,
+        targetTab: bodyJson.targetTab,
+      });
+
+      const res = await dispatchPushToRecipients({
+        adminClient,
+        recipientUserIds: new Set([actor.id]),
+        pushMessage,
+      });
+
+      if (res.sent > 0) {
+        if (!sentKeys.includes(sig)) sentKeys.push(sig);
+        reminderState.__presenceSelf = { date: dateKey, sentKeys };
+        await adminClient.from('pk_portal_state').upsert(
+          {
+            key: 'pk_push_reminder_state',
+            data: reminderState,
+            updated_at: new Date().toISOString(),
+            updated_by: 'push-notify-presence',
+          },
+          { onConflict: 'key' }
+        );
+      }
+
+      return new Response(JSON.stringify({ sent: res.sent, devices: res.devices }), {
+        status: 200,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+
     let recipientUserIds = new Set<string>();
     let targetDisplayName: string | undefined;
     let targetPlant: string | undefined;
@@ -988,7 +1146,7 @@ Deno.serve(async (req: Request) => {
         );
 
         if (!actorOwnsNext && !actorOwnsFullInwardToGrn) {
-          const absentTodayByUserId = await loadAbsentLinkedUserNamesToday(
+          const absentTodayByUserId = await loadAbsentLinkedUsersToday(
             adminClient,
             toIstDateKey(Date.now())
           );
@@ -1001,9 +1159,9 @@ Deno.serve(async (req: Request) => {
             if (hasSubAccess(u, nextModuleId, nextSubTabId)) {
               matchedStageWorkersCount += 1;
               recipientUserIds.add(u.id);
-              const absentName = absentTodayByUserId.get(u.id);
-              if (absentName) {
-                absentNamesForStage.push(absentName);
+              const absentInfo = absentTodayByUserId.get(u.id);
+              if (absentInfo) {
+                absentNamesForStage.push(absentInfo.name);
               } else {
                 presentStageWorkersCount += 1;
               }

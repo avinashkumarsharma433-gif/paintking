@@ -261,6 +261,55 @@ export function dispatchWorkflowPushNotification(payload: WorkflowPushNotificati
     .catch(() => undefined);
 }
 
+/**
+ * Triggers a once-per-day mobile/desktop Web Push alert to the logged-in user's own
+ * registered devices ONLY when location permission confirms they are inside a PaintKing office/plant
+ * and their Face Punch IN is still missing today.
+ */
+export function dispatchPresenceSelfPushNotification(params: {
+  userId: string;
+  empId: string;
+  status: 'ABSENT' | 'ON_LEAVE';
+  canOpenHrKiosk: boolean;
+  dateKey: string;
+  inOfficeVerified: boolean;
+  locationName?: string;
+}): void {
+  if (!params.inOfficeVerified) return;
+
+  const storageKey = `pk_presence_push_sent_${params.dateKey}_${params.userId}`;
+  const sig = `${params.empId}:${params.status}`;
+  try {
+    if (localStorage.getItem(storageKey) === sig) return;
+  } catch {
+    // ignore storage read error
+  }
+
+  void getFreshAuthHeaders()
+    .then(async (headers) => {
+      const { error } = await supabase.functions.invoke('push-notify', {
+        body: {
+          action: 'notify_presence_self',
+          empId: params.empId,
+          presenceStatus: params.status,
+          dateKey: params.dateKey,
+          inOfficeVerified: true,
+          locationName: params.locationName,
+          targetTab: params.canOpenHrKiosk ? 'hr_leave' : 'dashboard',
+        },
+        headers,
+      });
+      if (!error) {
+        try {
+          localStorage.setItem(storageKey, sig);
+        } catch {
+          // ignore
+        }
+      }
+    })
+    .catch(() => undefined);
+}
+
 export async function sendSelfTestPushNotification(): Promise<{
   ok: boolean;
   sent?: number;

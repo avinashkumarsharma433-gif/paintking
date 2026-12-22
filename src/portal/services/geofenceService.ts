@@ -186,3 +186,113 @@ export async function getVerifiedDeviceLocation(
     );
   });
 }
+
+export interface OfficePresenceGeofenceResult {
+  inOffice: boolean;
+  permissionGranted: boolean;
+  locationName?: string;
+  distanceMeters?: number;
+}
+
+const OFFICE_CHECK_CACHE_TTL_MS = 3 * 60 * 1000;
+let cachedOfficeCheck: {
+  atMs: number;
+  result: OfficePresenceGeofenceResult;
+} | null = null;
+let inFlightOfficeCheck: Promise<OfficePresenceGeofenceResult> | null = null;
+
+/**
+ * Checks live browser/device geolocation against all PaintKing plants & offices.
+ * Returns `inOffice: true` ONLY when location permission is granted and GPS coordinates
+ * fall inside a PaintKing premises perimeter (so off-site/home employees never get Punch-IN alerts).
+ */
+export async function checkDeviceAtPaintKingOffice(
+  preferredPlant?: string,
+  options?: { forceFresh?: boolean }
+): Promise<OfficePresenceGeofenceResult> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return { inOffice: false, permissionGranted: false };
+  }
+
+  const nowMs = Date.now();
+  if (
+    !options?.forceFresh &&
+    cachedOfficeCheck &&
+    nowMs - cachedOfficeCheck.atMs < OFFICE_CHECK_CACHE_TTL_MS
+  ) {
+    return cachedOfficeCheck.result;
+  }
+
+  if (!options?.forceFresh && inFlightOfficeCheck) {
+    return inFlightOfficeCheck;
+  }
+
+  const preferredLocId =
+    preferredPlant && preferredPlant !== 'ALL' ? resolveLocationIdForPlant(preferredPlant) : null;
+
+  const run = new Promise<OfficePresenceGeofenceResult>((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        let matchedLoc: GeofenceTarget | null = null;
+        let bestDist = Infinity;
+
+        // Prioritize assigned plant first, then check any other PaintKing plant/office
+        const orderedLocations = preferredLocId
+          ? [
+              ...PAINTKING_LOCATIONS.filter((l) => l.id === preferredLocId),
+              ...PAINTKING_LOCATIONS.filter((l) => l.id !== preferredLocId),
+            ]
+          : PAINTKING_LOCATIONS;
+
+        for (const loc of orderedLocations) {
+          const dist = calculateHaversineDistance(latitude, longitude, loc.lat, loc.lng);
+          const effectiveRadius = Math.max(loc.radiusMeters, 150);
+          if (dist < bestDist) {
+            bestDist = dist;
+          }
+          if (dist <= effectiveRadius) {
+            matchedLoc = loc;
+            bestDist = dist;
+            break;
+          }
+        }
+
+        const result: OfficePresenceGeofenceResult = matchedLoc
+          ? {
+              inOffice: true,
+              permissionGranted: true,
+              locationName: matchedLoc.name,
+              distanceMeters: bestDist,
+            }
+          : {
+              inOffice: false,
+              permissionGranted: true,
+              distanceMeters: Number.isFinite(bestDist) ? bestDist : undefined,
+            };
+
+        cachedOfficeCheck = { atMs: Date.now(), result };
+        resolve(result);
+      },
+      () => {
+        const result: OfficePresenceGeofenceResult = {
+          inOffice: false,
+          permissionGranted: false,
+        };
+        // Cache brief denied/error response to avoid hammering prompt on rapid tab switches
+        cachedOfficeCheck = { atMs: Date.now(), result };
+        resolve(result);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: options?.forceFresh ? 0 : 30000,
+      }
+    );
+  }).finally(() => {
+    inFlightOfficeCheck = null;
+  });
+
+  inFlightOfficeCheck = run;
+  return run;
+}
