@@ -13,9 +13,9 @@
 #>
 
 param(
-  [string]$KioskUrl = "https://paintking.in/?page=portal&tab=hr_leave&kiosk=1&autostart=1&locked=1",
+  [string]$KioskUrl = "https://paintking.vercel.app/?page=portal&tab=hr_leave&kiosk=1&autostart=1&locked=1",
   [string]$KioskUser = "AttendanceKiosk",
-  [string]$KioskPass = "PkKiosk@2026!",
+  [string]$KioskPass = "4545",
   [string]$ShutdownTime = "22:00"
 )
 
@@ -28,11 +28,12 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
   Start-Process powershell.exe -Verb RunAs -ArgumentList @(
     "-NoProfile",
     "-ExecutionPolicy", "Bypass",
-    "-File", "`"$PSCommandPath`"",
-    "-KioskUrl", "`"$KioskUrl`"",
-    "-KioskUser", "`"$KioskUser`"",
-    "-KioskPass", "`"$KioskPass`"",
-    "-ShutdownTime", "`"$ShutdownTime`""
+    "-NoExit",
+    "-File", ('"' + $PSCommandPath + '"'),
+    "-KioskUrl", ('"' + $KioskUrl + '"'),
+    "-KioskUser", ('"' + $KioskUser + '"'),
+    "-KioskPass", ('"' + $KioskPass + '"'),
+    "-ShutdownTime", ('"' + $ShutdownTime + '"')
   )
   exit 0
 }
@@ -59,15 +60,33 @@ if (Test-Path $powerReg) {
 powercfg /SETACVALUEINDEX SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0 | Out-Null
 powercfg /SETACTIVE SCHEME_CURRENT | Out-Null
 
-# 2. Create Standard Non-Admin Kiosk User
+# 2. Create Standard Non-Admin Kiosk User (delete & recreate cleanly when passwordless)
 Write-Host "[2/6] Configuring Standard User '$KioskUser'..." -ForegroundColor Yellow
-$secPass = ConvertTo-SecureString $KioskPass -AsPlainText -Force
 $existingUser = Get-LocalUser -Name $KioskUser -ErrorAction SilentlyContinue
-if ($null -eq $existingUser) {
-  New-LocalUser -Name $KioskUser -Password $secPass -FullName "PaintKing Face Kiosk" -Description "Locked terminal account for PaintKing Face Attendance" -PasswordNeverExpires | Out-Null
+if ([string]::IsNullOrEmpty($KioskPass)) {
+  if ($null -ne $existingUser) {
+    $quserOut = & quser $KioskUser 2>$null
+    if ($LASTEXITCODE -eq 0 -and $quserOut) {
+      foreach ($line in ($quserOut | Select-Object -Skip 1)) {
+        if ($line -match '\s+(\d+)\s+(Active|Disc)') {
+          & logoff $Matches[1] 2>$null
+        }
+      }
+      Start-Sleep -Seconds 2
+    }
+    Remove-LocalUser -Name $KioskUser -ErrorAction Stop
+    Start-Sleep -Seconds 1
+  }
+  New-LocalUser -Name $KioskUser -NoPassword -FullName "PaintKing Face Kiosk" -Description "PaintKing Face Attendance Kiosk" -UserMayNotChangePassword | Out-Null
   Add-LocalGroupMember -Group "Users" -Member $KioskUser -ErrorAction SilentlyContinue
 } else {
-  Set-LocalUser -Name $KioskUser -Password $secPass -PasswordNeverExpires $true -UserMayChangePassword $false
+  $secPass = ConvertTo-SecureString $KioskPass -AsPlainText -Force
+  if ($null -eq $existingUser) {
+    New-LocalUser -Name $KioskUser -Password $secPass -FullName "PaintKing Face Kiosk" -Description "PaintKing Face Attendance Kiosk" -PasswordNeverExpires | Out-Null
+    Add-LocalGroupMember -Group "Users" -Member $KioskUser -ErrorAction SilentlyContinue
+  } else {
+    Set-LocalUser -Name $KioskUser -Password $secPass -PasswordNeverExpires $true -UserMayChangePassword $false
+  }
 }
 # Strictly verify Kiosk user is NOT in Administrators
 Remove-LocalGroupMember -Group "Administrators" -Member $KioskUser -ErrorAction SilentlyContinue
@@ -79,18 +98,25 @@ New-Item -ItemType Directory -Path $kioskDir -Force | Out-Null
 New-Item -ItemType Directory -Path "$kioskDir\EdgeProfile" -Force | Out-Null
 icacls $kioskDir /grant "${KioskUser}:(OI)(CI)M" /T /Q | Out-Null
 
-$launchPs1 = @"
-`$ErrorActionPreference = 'SilentlyContinue'
-`$kioskUrl = '$KioskUrl'
-`$profileDir = 'C:\ProgramData\PaintKingKiosk\EdgeProfile'
+$launchPs1Template = @'
+$ErrorActionPreference = 'SilentlyContinue'
+$kioskUrl = '__KIOSK_URL__'
+$kioskUser = '__KIOSK_USER__'
+$profileDir = 'C:\ProgramData\PaintKingKiosk\EdgeProfile'
+$logFile = 'C:\ProgramData\PaintKingKiosk\watchdog.log'
+
+"[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Watchdog started for user=$env:USERNAME" | Out-File -FilePath $logFile -Append -Encoding UTF8
 
 # Single-instance mutex so Edge Kiosk never launches twice on logon
-`$createdNew = `$false
-`$mutex = New-Object System.Threading.Mutex(`$true, 'Local\PaintKingFaceKioskWatchdog', [ref]`$createdNew)
-if (-not `$createdNew) { exit 0 }
+$createdNew = $false
+$mutex = New-Object System.Threading.Mutex($true, 'Local\PaintKingFaceKioskWatchdog', [ref]$createdNew)
+if (-not $createdNew) {
+  "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Another Watchdog instance already active, exiting." | Out-File -FilePath $logFile -Append -Encoding UTF8
+  exit 0
+}
 
 # Apply per-user lockdown policies strictly to AttendanceKiosk user ONLY (avina Admin stays untouched)
-if (`$env:USERNAME -eq '$KioskUser') {
+if ($env:USERNAME -ieq $kioskUser) {
   try {
     New-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' -Force | Out-Null
     Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System' -Name 'DisableTaskMgr' -Type DWord -Value 1
@@ -102,35 +128,46 @@ if (`$env:USERNAME -eq '$KioskUser') {
 }
 
 # Wait briefly after 8:30 AM boot for Wi-Fi / Ethernet DNS resolution
-for (`$i = 0; `$i -lt 15; `$i++) {
+for ($i = 0; $i -lt 15; $i++) {
   try {
-    [void][System.Net.Dns]::GetHostEntry(([Uri]`$kioskUrl).Host)
+    [void][System.Net.Dns]::GetHostEntry(([Uri]$kioskUrl).Host)
     break
   } catch {
     Start-Sleep -Seconds 2
   }
 }
 
-`$edgeExe = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-if (-not (Test-Path `$edgeExe)) {
-  `$edgeExe = "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+$edgeExe = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+if (-not (Test-Path $edgeExe)) {
+  $edgeExe = "C:\Program Files\Microsoft\Edge\Application\msedge.exe"
 }
 
-while (`$true) {
-  `$proc = Start-Process -FilePath `$edgeExe -ArgumentList @(
-    "--kiosk", "`"`$kioskUrl`"",
+if (-not (Test-Path $edgeExe)) {
+  "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] ERROR: msedge.exe not found!" | Out-File -FilePath $logFile -Append -Encoding UTF8
+  exit 1
+}
+
+while ($true) {
+  "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Launching Edge Kiosk..." | Out-File -FilePath $logFile -Append -Encoding UTF8
+  $proc = Start-Process -FilePath $edgeExe -ArgumentList @(
+    "--kiosk",
+    $kioskUrl,
     "--edge-kiosk-type=fullscreen",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-pinch",
+    "--disable-features=msVisualSearchHoverButton,msEdgeVideoSuperResolution,PictureInPictureV2,GlobalMediaControls",
     "--overscroll-history-navigation=0",
     "--autoplay-policy=no-user-gesture-required",
-    "--user-data-dir=`"`$profileDir`""
+    "--user-data-dir=$profileDir"
   ) -PassThru
-  `$proc.WaitForExit()
+  if ($proc) {
+    $proc.WaitForExit()
+  }
   Start-Sleep -Seconds 2
 }
-"@
+'@
+$launchPs1 = $launchPs1Template.Replace('__KIOSK_URL__', $KioskUrl).Replace('__KIOSK_USER__', $KioskUser)
 Set-Content -Path "$kioskDir\launch_kiosk.ps1" -Value $launchPs1 -Encoding UTF8
 
 $launchVbs = @"
@@ -139,17 +176,81 @@ shell.Run "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden
 "@
 Set-Content -Path "$kioskDir\launch_kiosk.vbs" -Value $launchVbs -Encoding ASCII
 
-# 4. Pre-approve Camera/Mic & disable Edge DevTools/Sign-In prompts via HKLM Policy
-Write-Host "[4/6] Pre-granting Webcam Permissions for $originUrl in Edge Policy..." -ForegroundColor Yellow
-$edgePol = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
-New-Item -Path $edgePol -Force | Out-Null
-New-Item -Path "$edgePol\VideoCaptureAllowedUrls" -Force | Out-Null
-New-Item -Path "$edgePol\AudioCaptureAllowedUrls" -Force | Out-Null
-Set-ItemProperty -Path "$edgePol\VideoCaptureAllowedUrls" -Name "1" -Type String -Value $originUrl
-Set-ItemProperty -Path "$edgePol\VideoCaptureAllowedUrls" -Name "2" -Type String -Value "$originUrl/*"
-Set-ItemProperty -Path "$edgePol\AudioCaptureAllowedUrls" -Name "1" -Type String -Value $originUrl
-Set-ItemProperty -Path $edgePol -Name "DeveloperToolsAvailability" -Type DWord -Value 2
-Set-ItemProperty -Path $edgePol -Name "BrowserAddProfileEnabled" -Type DWord -Value 0
+# Install Startup folder launcher inside AttendanceKiosk user profile (reliable on Switch User & boot)
+$kioskStartupDir = "C:\Users\$KioskUser\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup"
+if (Test-Path "C:\Users\$KioskUser") {
+  New-Item -ItemType Directory -Path $kioskStartupDir -Force | Out-Null
+  Set-Content -Path "$kioskStartupDir\PaintKingFaceKiosk.vbs" -Value $launchVbs -Encoding ASCII
+}
+
+# Log off stale disconnected AttendanceKiosk session so next switch starts cleanly with Kiosk shell
+$quserStale = & quser $KioskUser 2>$null
+if ($LASTEXITCODE -eq 0 -and $quserStale) {
+  foreach ($line in ($quserStale | Select-Object -Skip 1)) {
+    if ($line -match '\s+(\d+)\s+(Active|Disc)') {
+      & logoff $Matches[1] 2>$null
+    }
+  }
+}
+
+# 4. Pre-approve Camera/Mic in isolated Edge Kiosk Profile + non-fatal Policy fallback
+Write-Host "[4/6] Pre-granting Webcam Permissions for $originUrl in Edge Profile..." -ForegroundColor Yellow
+$edgeDefaultDir = "$kioskDir\EdgeProfile\Default"
+New-Item -ItemType Directory -Path $edgeDefaultDir -Force | Out-Null
+$prefPath = "$edgeDefaultDir\Preferences"
+$originPattern = "$originUrl,*"
+$cameraExceptions = @{}
+$cameraExceptions[$originPattern] = @{ last_modified = "13380000000000000"; setting = 1 }
+$micExceptions = @{}
+$micExceptions[$originPattern] = @{ last_modified = "13380000000000000"; setting = 1 }
+
+$prefHashtable = @{
+  profile = @{
+    content_settings = @{
+      exceptions = @{
+        media_stream_camera = $cameraExceptions
+        media_stream_mic = $micExceptions
+      }
+    }
+  }
+}
+if (-not (Test-Path $prefPath)) {
+  $prefHashtable | ConvertTo-Json -Depth 10 -Compress | Set-Content -Path $prefPath -Encoding ASCII
+} else {
+  try {
+    $rawPref = Get-Content -Path $prefPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $rawPref.profile) { $rawPref | Add-Member -NotePropertyName "profile" -NotePropertyValue ([pscustomobject]@{}) -Force }
+    if (-not $rawPref.profile.content_settings) { $rawPref.profile | Add-Member -NotePropertyName "content_settings" -NotePropertyValue ([pscustomobject]@{}) -Force }
+    if (-not $rawPref.profile.content_settings.exceptions) { $rawPref.profile.content_settings | Add-Member -NotePropertyName "exceptions" -NotePropertyValue ([pscustomobject]@{}) -Force }
+    $camObj = $rawPref.profile.content_settings.exceptions.media_stream_camera
+    if (-not $camObj) { $camObj = [pscustomobject]@{} }
+    $camObj | Add-Member -NotePropertyName $originPattern -NotePropertyValue ([pscustomobject]@{ last_modified = "13380000000000000"; setting = 1 }) -Force
+    $rawPref.profile.content_settings.exceptions | Add-Member -NotePropertyName "media_stream_camera" -NotePropertyValue $camObj -Force
+    $micObj = $rawPref.profile.content_settings.exceptions.media_stream_mic
+    if (-not $micObj) { $micObj = [pscustomobject]@{} }
+    $micObj | Add-Member -NotePropertyName $originPattern -NotePropertyValue ([pscustomobject]@{ last_modified = "13380000000000000"; setting = 1 }) -Force
+    $rawPref.profile.content_settings.exceptions | Add-Member -NotePropertyName "media_stream_mic" -NotePropertyValue $micObj -Force
+    $rawPref | ConvertTo-Json -Depth 10 -Compress | Set-Content -Path $prefPath -Encoding ASCII
+  } catch {
+    $prefHashtable | ConvertTo-Json -Depth 10 -Compress | Set-Content -Path $prefPath -Encoding ASCII
+  }
+}
+icacls $kioskDir /grant "${KioskUser}:(OI)(CI)M" /T /Q | Out-Null
+
+# Best-effort Edge policy (skip cleanly if Windows 11 Defender restricts HKLM\Policies\Microsoft)
+try {
+  $edgePol = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+  if (-not (Test-Path $edgePol)) { New-Item -Path $edgePol -Force -ErrorAction Stop | Out-Null }
+  New-Item -Path "$edgePol\VideoCaptureAllowedUrls" -Force -ErrorAction Stop | Out-Null
+  New-Item -Path "$edgePol\AudioCaptureAllowedUrls" -Force -ErrorAction Stop | Out-Null
+  Set-ItemProperty -Path "$edgePol\VideoCaptureAllowedUrls" -Name "1" -Type String -Value $originUrl
+  Set-ItemProperty -Path "$edgePol\VideoCaptureAllowedUrls" -Name "2" -Type String -Value "$originUrl/*"
+  Set-ItemProperty -Path "$edgePol\AudioCaptureAllowedUrls" -Name "1" -Type String -Value $originUrl
+  Set-ItemProperty -Path $edgePol -Name "DeveloperToolsAvailability" -Type DWord -Value 2
+  Set-ItemProperty -Path $edgePol -Name "BrowserAddProfileEnabled" -Type DWord -Value 0
+} catch {
+  Write-Host "  (Note: HKLM Edge Policy skipped by Windows security; pre-seeded Edge Profile camera allow is active.)" -ForegroundColor DarkGray
+}
 
 # 5. Register Scheduled Tasks: (a) Logon Launcher for AttendanceKiosk, (b) Nightly 10:00 PM Shutdown
 Write-Host "[5/6] Registering Windows Scheduled Tasks (Kiosk Logon + $ShutdownTime Night Shutdown)..." -ForegroundColor Yellow
@@ -173,12 +274,15 @@ Set-ItemProperty -Path $winlogon -Name "DefaultUserName" -Type String -Value $Ki
 Set-ItemProperty -Path $winlogon -Name "DefaultPassword" -Type String -Value $KioskPass
 Set-ItemProperty -Path $winlogon -Name "DefaultDomainName" -Type String -Value $env:COMPUTERNAME
 
+$passHint = if ([string]::IsNullOrEmpty($KioskPass)) { "No Password (blank)" } else { "Password: $KioskPass" }
 Write-Host "`n==========================================================" -ForegroundColor Green
 Write-Host " SETUP COMPLETE! Next 3 quick steps:" -ForegroundColor Green
 Write-Host " 1. Make sure your own 'avina' account has a strong Windows Password/PIN"
 Write-Host "    (Settings -> Accounts -> Sign-in options)."
-Write-Host " 2. Switch user once to '$KioskUser' (Password: $KioskPass) and sign into"
+Write-Host " 2. Switch user once to '$KioskUser' ($passHint) and sign into"
 Write-Host "    your dedicated Kiosk-only portal login (kiosk-ho@paintking.in)."
 Write-Host " 3. Reboot and set Gigabyte BIOS -> Settings -> Platform Power:"
 Write-Host "    ErP = Disabled, Resume by Alarm = Enabled, Wake up day = 0, 08:30:00."
 Write-Host "==========================================================" -ForegroundColor Green
+Write-Host "`nPress Enter to close this window..." -ForegroundColor Cyan
+Read-Host | Out-Null

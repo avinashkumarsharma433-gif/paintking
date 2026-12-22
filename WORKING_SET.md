@@ -1,12 +1,12 @@
 # WORKING SET
 
-- 2026-12-22: Zero-Admin Face Kiosk Mode + Windows 11 Pro 08:30/22:00 Kiosk Setup Kit (`portalAuth.ts`, `PortalApp.tsx`, `HRSuiteView.tsx`, `HRAttendanceTerminal.tsx`, `scripts/kiosk-setup/*`)
+- 2026-12-22: Zero-Admin Face Kiosk Mode (Pure Video Screen, Zero Buttons/PiP) + Windows Setup Kit (`portalAuth.ts`, `PortalApp.tsx`, `HRSuiteView.tsx`, `HRAttendanceTerminal.tsx`, `scripts/kiosk-setup/*`)
   - Files touched:
-    - `src/portal/utils/portalAuth.ts` (`isTerminalOnlyKioskUser`, search `isTerminalOnlyKioskUser`): Added helper detecting restricted terminal-only users (`allowedModules === ['hr_leave:terminal']`).
+    - `src/portal/utils/portalAuth.ts` (`isTerminalOnlyKioskUser`, search `isTerminalOnlyKioskUser`): Treats `hr_leave:terminal`-only permissions (with or without parent `hr_leave`) as strict Zero-Admin Kiosk sessions.
     - `src/portal/PortalApp.tsx` (`isKioskOnlySession`, search `kiosk-terminal`): Hides sidebar, header, presence warning, and all non-kiosk routes when signed into a terminal-only account so Admin ERP is unreachable from Kiosk.
-    - `src/portal/views/HRSuiteView.tsx` & `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`kioskOnlyLocked`, `canManageKiosk`, `cameraRetryTick`, `showAdminSignInPrompt`, search `kioskOnlyLocked`): Added locked full-viewport Face Kiosk UI with USB webcam auto-retry, online reconnect recovery, hidden Admin/Settings/Temp Link controls, and a confirmation-guarded `Admin Login` button signing out to `PortalLoginView`.
-    - `scripts/kiosk-setup/` (`Setup-Attendance-Kiosk.ps1`, `Remove-Attendance-Kiosk.ps1`, `Setup-Kiosk.bat`): Added self-elevating Windows 11 Pro setup creating locked Standard User `AttendanceKiosk` (`Edge --kiosk`, pre-granted webcam policy, disabled Fast Startup for Gigabyte `H610M K DDR4` BIOS wake, and `22:00` daily shutdown Scheduled Task).
-  - Status: Verifying `npm run lint`, PowerShell syntax check, and `npm run build`.
+    - `src/portal/views/HRSuiteView.tsx` & `src/portal/modules/hr/HRAttendanceTerminal.tsx` (`kioskOnlyLocked`, `canManageKiosk`, `cameraRetryTick`, search `disablePictureInPicture`): Strips all top HUD buttons/badges (no `Admin Login`, no `Exit`, no clock/settings) when `kioskOnlyLocked` is true and adds `disablePictureInPicture`, `disableRemotePlayback`, and `pointer-events-none` on `<video>` to eliminate Edge hover PiP/Enhance overlays while preserving face detection + punch confirmation.
+    - `scripts/kiosk-setup/` (`Setup-Attendance-Kiosk.ps1`, `Remove-Attendance-Kiosk.ps1`, `Setup-Kiosk.bat`): Passwordless/PIN (`4545`) `AttendanceKiosk` Standard User + isolated Edge `--kiosk` fullscreen watchdog (`--disable-features=msVisualSearchHoverButton,msEdgeVideoSuperResolution,PictureInPictureV2,GlobalMediaControls`) + pre-seeded webcam permissions + `22:00` nightly shutdown.
+  - Status: Verifying `npm run lint`, `npm run build`, and pushing to `main`.
 
 - 2026-12-21: Fix Customer Inward Auto-Submitting on Step 1 "Next" Click + Sync 61 Spectrum Substrates (`GatePassView.tsx`)
   - Files touched:

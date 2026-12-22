@@ -81,7 +81,7 @@ const plantMatches = (empPlant: string | undefined, activePlant: string): boolea
 };
 
 export const HRSuiteView: React.FC = () => {
-  const { activeSubTab, setActiveSubTab, currentUser, activePlant, requestSuperAdminDelete, logoutUser } = usePortalStore();
+  const { activeSubTab, setActiveSubTab, currentUser, activePlant, requestSuperAdminDelete } = usePortalStore();
   const isKioskOnlySession = isTerminalOnlyKioskUser(currentUser);
   const canManageHrAdmin = ['SUPER_ADMIN', 'DIRECTOR', 'PLANT_HEAD', 'HR'].includes(currentUser.role);
   const canManagePayrollMoney = ['SUPER_ADMIN', 'HR'].includes(currentUser.role);
@@ -598,7 +598,6 @@ export const HRSuiteView: React.FC = () => {
         createdBy={currentUser.name || 'Face Kiosk'}
         kioskOnlyLocked
         canManageKiosk={false}
-        onKioskSwitchAccount={logoutUser}
       />
     );
   }

@@ -58,7 +58,7 @@ import {
 import { MIN_PUNCH_WAIT_MINUTES, resolveShiftPunch } from '../../services/shiftPunchService';
 import { PunchEvidenceMetadata } from '../../types/hrAttendanceTypes';
 import { voiceEngine } from '../../services/voiceService';
-import { Volume2, VolumeX, Lock } from 'lucide-react';
+import { Volume2, VolumeX } from 'lucide-react';
 
 interface HRAttendanceTerminalProps {
   employees: Employee[];
@@ -76,7 +76,6 @@ interface HRAttendanceTerminalProps {
   onSaveTemporaryLinks?: (nextLinks: TemporaryAttendanceLink[]) => void;
   kioskOnlyLocked?: boolean;
   canManageKiosk?: boolean;
-  onKioskSwitchAccount?: () => void;
 }
 
 export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
@@ -90,7 +89,6 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
   onSaveTemporaryLinks,
   kioskOnlyLocked = false,
   canManageKiosk = true,
-  onKioskSwitchAccount,
 }) => {
   const [isMobileDevice] = useState<boolean>(() => isMobileBrowserDevice());
 
@@ -243,7 +241,6 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
       return false;
     }
   });
-  const [showAdminSignInPrompt, setShowAdminSignInPrompt] = useState(false);
   const [cameraRetryTick, setCameraRetryTick] = useState(0);
   const [nowClock, setNowClock] = useState<Date>(() => new Date());
 
@@ -1217,7 +1214,13 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
           autoPlay
           playsInline
           muted
-          className={`w-full h-full object-cover scale-x-[-1] transition-opacity duration-300 ${
+          controls={false}
+          disablePictureInPicture
+          disableRemotePlayback
+          controlsList="nodownload noplaybackrate noremoteplayback"
+          tabIndex={-1}
+          onContextMenu={(e) => e.preventDefault()}
+          className={`w-full h-full object-cover scale-x-[-1] pointer-events-none select-none transition-opacity duration-300 ${
             isLockedOut ? 'opacity-20 blur-sm' : 'opacity-100'
           }`}
         />
@@ -1285,7 +1288,8 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
               return (
               <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-6">
                 
-                {/* HUD Top Bar (Pure Kiosk hides Neural Engine pill for clean full-screen video) */}
+                {/* HUD Top Bar (Hidden completely in locked Kiosk mode for pure live camera view) */}
+                {!kioskOnlyLocked && (
                 <div className={`flex items-center text-white/90 ${isPureKiosk ? 'justify-end' : 'justify-between'}`}>
                   {!isPureKiosk && (
                     <div className="flex items-center gap-2 bg-[#17191c]/60 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10 text-xs">
@@ -1303,31 +1307,18 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
                       <span>{nowClock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
 
-                    {kioskOnlyLocked ? (
-                      onKioskSwitchAccount ? (
-                        <button
-                          type="button"
-                          onClick={() => setShowAdminSignInPrompt(true)}
-                          className="flex items-center gap-1.5 bg-[#17191c]/70 hover:bg-[#17191c]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 text-xs text-white/85 transition pointer-events-auto cursor-pointer shadow-sm active:scale-95"
-                          title="Admin Login (Email & Password required)"
-                        >
-                          <Lock size={12} className="text-[#c09748]" />
-                          <span className="hidden sm:inline">Admin Login</span>
-                        </button>
-                      ) : null
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={toggleFullscreen}
-                        className="flex items-center gap-1.5 bg-[#17191c]/70 hover:bg-[#17191c]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 text-xs text-white transition pointer-events-auto cursor-pointer shadow-sm active:scale-95"
-                        title={isFullscreen ? 'Exit Full Screen' : 'Full Screen View'}
-                      >
-                        {isFullscreen ? <Minimize2 size={12} className="text-[#c09748]" /> : <Maximize2 size={12} className="text-[#c09748]" />}
-                        <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full Screen'}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      className="flex items-center gap-1.5 bg-[#17191c]/70 hover:bg-[#17191c]/90 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/20 text-xs text-white transition pointer-events-auto cursor-pointer shadow-sm active:scale-95"
+                      title={isFullscreen ? 'Exit Full Screen' : 'Full Screen View'}
+                    >
+                      {isFullscreen ? <Minimize2 size={12} className="text-[#c09748]" /> : <Maximize2 size={12} className="text-[#c09748]" />}
+                      <span className="hidden sm:inline">{isFullscreen ? 'Exit' : 'Full Screen'}</span>
+                    </button>
                   </div>
                 </div>
+                )}
 
                 {/* ACTIVE LIVENESS CHALLENGE HUD BANNER */}
                 {activeChallengeState && (
@@ -1568,43 +1559,6 @@ export const HRAttendanceTerminal: React.FC<HRAttendanceTerminalProps> = ({
 
                   <div className="h-10 w-10 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] flex items-center justify-center shrink-0">
                     <CheckCircle2 size={20} className="text-[#c09748]" />
-                  </div>
-                </div>
-              </div>
-            )}
-            {/* Admin Sign-In Switch Prompt (Zero-Admin Kiosk Only) */}
-            {kioskOnlyLocked && showAdminSignInPrompt && onKioskSwitchAccount && (
-              <div className="fixed inset-0 z-50 bg-[#17191c]/80 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="bg-white rounded-[24px] border border-[#ececec] max-w-sm w-full p-6 shadow-2xl space-y-4 text-center">
-                  <div className="w-11 h-11 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] flex items-center justify-center mx-auto">
-                    <Lock size={20} />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="text-lg font-serif font-normal text-[#17191c]">
-                      Open Admin Login?
-                    </h3>
-                    <p className="text-xs text-[#777b86] leading-relaxed">
-                      Kiosk session will sign out and open the login screen. Full Admin ERP access unlocks only with your Admin Email &amp; Password.
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowAdminSignInPrompt(false)}
-                      className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
-                    >
-                      Stay in Kiosk
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAdminSignInPrompt(false);
-                        onKioskSwitchAccount();
-                      }}
-                      className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer"
-                    >
-                      Go to Admin Login
-                    </button>
                   </div>
                 </div>
               </div>
