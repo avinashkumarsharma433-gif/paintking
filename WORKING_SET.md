@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-22: Remove Vehicles (`GATE_PASS`) Tab from Inward and Outward (`GatePassView.tsx`, `PortalSidebar.tsx`, `portalAuth.ts`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`MODULE_SUB_OPTIONS.gatepass`, search `gatepass:outward`): Removed `gatepass:vehicles` (`GATE_PASS`) sub-option and updated `gatepass` catalog description.
+    - `src/portal/components/PortalSidebar.tsx` (`navItems`, search `gatepass`): Removed `Vehicle Log` (`GATE_PASS`) sidebar sub-item under `Inward and Outward`.
+    - `src/portal/views/GatePassView.tsx` (`GateTabKey`, search `allowedGateTabs`): Removed `Vehicles` tab button, `GATE_PASS` tab state/filters, and `TAB 3: VEHICLE GATE PASSES` view while preserving `Inwards` and `Outwards`.
+  - Status: Verified with `npm run lint`.
+
 - 2026-12-22: Relocate Booth & Painter Fleet and Final Parties into Executive Cockpit + Unified Sub-Tab Toolbars (`DashboardView`, `portalAuth`, `PortalSidebar`, `JobCardsView`, `BoothPainterFleetPanel`, `FinalPartiesPanel`, `FinalPartyCatalogModal`)
   - Files touched:
     - `src/portal/utils/portalAuth.ts` (`MODULE_SUB_OPTIONS.dashboard`, search `dashboard:final_parties`): Added `dashboard:operations`, `dashboard:booth_fleet`, and `dashboard:final_parties` sub-options under Executive Cockpit (`dashboard`) and removed `jobcards:booth_fleet` and `gatepass:vendors` from `jobcards`/`gatepass`.

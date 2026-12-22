@@ -112,13 +112,6 @@ export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
       label: 'Outward (OGP)',
       description: 'FG & returnable outward passes',
     },
-    {
-      id: 'gatepass:vehicles',
-      subTabKey: 'GATE_PASS',
-      shortLabel: 'Vehicles',
-      label: 'Vehicle Log',
-      description: 'Vehicle entry & exit passes',
-    },
   ],
   stores: [
     {
@@ -311,7 +304,7 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
   {
     id: 'gatepass',
     label: 'Inward and Outward',
-    description: 'Inward, Outward & Vehicle Gate Passes',
+    description: 'Material Inward (RGP/NRGP) & Outward (OGP) passes',
     docCode: 'PK-ADM-GTP-001',
   },
   {

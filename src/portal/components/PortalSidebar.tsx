@@ -765,8 +765,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       roles: ['DIRECTOR', 'PLANT_HEAD', 'SECURITY', 'STORES'],
       subItems: [
         { label: 'Inward (RGP / NRGP)', subTab: 'INWARD' },
-        { label: 'Outward (OGP)', subTab: 'OUTWARD' },
-        { label: 'Vehicle Log', subTab: 'GATE_PASS' }
+        { label: 'Outward (OGP)', subTab: 'OUTWARD' }
       ]
     },
     {

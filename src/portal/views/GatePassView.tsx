@@ -363,9 +363,7 @@ const SmartSuggestInput: React.FC<SmartSuggestInputProps> = ({
 
 export const GatePassView: React.FC = () => {
   const { 
-    gatePasses, 
     createGatePass,
-    updateGatePassStatus, 
     materialInwardLogs, 
     materialOutwardLogs, 
     addMaterialInwardRecord, 
@@ -387,7 +385,7 @@ export const GatePassView: React.FC = () => {
     openSuperAdminDeleteConfirm
   } = usePortalStore();
 
-  type GateTabKey = 'INWARD' | 'OUTWARD' | 'GATE_PASS';
+  type GateTabKey = 'INWARD' | 'OUTWARD';
   const allowedGateTabs = useMemo(
     () => getAllowedSubKeys(currentUser, 'gatepass') as GateTabKey[],
     [currentUser]
@@ -397,24 +395,14 @@ export const GatePassView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<GateTabKey>(() => {
     const initialAllowed = getAllowedSubKeys(currentUser, 'gatepass') as GateTabKey[];
     const fallback = initialAllowed[0] || 'INWARD';
-    if (
-      (activeSubTab === 'INWARD' ||
-        activeSubTab === 'OUTWARD' ||
-        activeSubTab === 'GATE_PASS') &&
-      initialAllowed.includes(activeSubTab)
-    ) {
+    if ((activeSubTab === 'INWARD' || activeSubTab === 'OUTWARD') && initialAllowed.includes(activeSubTab)) {
       return activeSubTab;
     }
     return fallback;
   });
 
   useEffect(() => {
-    if (
-      (activeSubTab === 'INWARD' ||
-        activeSubTab === 'OUTWARD' ||
-        activeSubTab === 'GATE_PASS') &&
-      allowedGateTabs.includes(activeSubTab)
-    ) {
+    if ((activeSubTab === 'INWARD' || activeSubTab === 'OUTWARD') && allowedGateTabs.includes(activeSubTab)) {
       setActiveTab(activeSubTab);
     } else if (allowedGateTabs.length > 0 && !allowedGateTabs.includes(activeTab)) {
       setActiveTab(firstAllowedGateTab);
@@ -426,11 +414,10 @@ export const GatePassView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isFilterOpen, setIsFilterOpen] = useState<boolean>(false);
   const [filtersByTab, setFiltersByTab] = useState<
-    Record<'INWARD' | 'OUTWARD' | 'GATE_PASS', ListFilterState>
+    Record<'INWARD' | 'OUTWARD', ListFilterState>
   >({
     INWARD: { ...DEFAULT_LIST_FILTERS },
-    OUTWARD: { ...DEFAULT_LIST_FILTERS },
-    GATE_PASS: { ...DEFAULT_LIST_FILTERS }
+    OUTWARD: { ...DEFAULT_LIST_FILTERS }
   });
   const activeFilters = filtersByTab[activeTab];
   const activeFilterCount = countActiveFilters(activeFilters);
@@ -1114,10 +1101,6 @@ export const GatePassView: React.FC = () => {
     return materialOutwardLogs.filter(item => matchesPlant(item.plant, activePlant));
   }, [materialOutwardLogs, activePlant]);
 
-  const plantGatePasses = React.useMemo(() => {
-    return gatePasses.filter(item => matchesPlant(item.plant, activePlant));
-  }, [gatePasses, activePlant]);
-
   const collectUniqueParties = (names: (string | undefined)[]) =>
     Array.from(
       new Set(
@@ -1135,11 +1118,6 @@ export const GatePassView: React.FC = () => {
   const outwardParties = React.useMemo(
     () => collectUniqueParties(plantOutwards.map(o => o.partyName)),
     [plantOutwards]
-  );
-
-  const gatePassParties = React.useMemo(
-    () => collectUniqueParties(plantGatePasses.map(g => g.partyName)),
-    [plantGatePasses]
   );
 
   const matchesInwardFilters = (item: MaterialInwardRecord, f: ListFilterState, rawQ: string) => {
@@ -1180,25 +1158,6 @@ export const GatePassView: React.FC = () => {
     );
   };
 
-  const matchesGatePassFilters = (gp: GatePassRecord, f: ListFilterState, rawQ: string) => {
-    if (f.party !== 'ALL' && (gp.partyName || '').trim() !== f.party) return false;
-    if (!matchesDateRange(gp.date, f.fromDate, f.toDate)) return false;
-    if (f.category !== 'ALL' && gp.movementType !== f.category) return false;
-    if (f.status !== 'ALL' && gp.status !== f.status) return false;
-
-    const q = rawQ.toLowerCase().trim();
-    if (!q) return true;
-    return (
-      gp.gatePassNo?.toLowerCase().includes(q) ||
-      gp.partyName?.toLowerCase().includes(q) ||
-      gp.vehicleNo?.toLowerCase().includes(q) ||
-      gp.itemDescription?.toLowerCase().includes(q) ||
-      gp.referenceDoc?.toLowerCase().includes(q) ||
-      gp.securityOfficer?.toLowerCase().includes(q) ||
-      gp.movementType?.toLowerCase().includes(q)
-    );
-  };
-
   const filteredInward = React.useMemo(
     () => plantInwards.filter(item => matchesInwardFilters(item, filtersByTab.INWARD, searchQuery)),
     [plantInwards, filtersByTab.INWARD, searchQuery]
@@ -1209,19 +1168,11 @@ export const GatePassView: React.FC = () => {
     [plantOutwards, filtersByTab.OUTWARD, searchQuery]
   );
 
-  const filteredGatePasses = React.useMemo(
-    () => plantGatePasses.filter(gp => matchesGatePassFilters(gp, filtersByTab.GATE_PASS, searchQuery)),
-    [plantGatePasses, filtersByTab.GATE_PASS, searchQuery]
-  );
-
   const getDraftMatchCount = (draft: ListFilterState): number => {
     if (activeTab === 'INWARD') {
       return plantInwards.filter(item => matchesInwardFilters(item, draft, searchQuery)).length;
     }
-    if (activeTab === 'OUTWARD') {
-      return plantOutwards.filter(item => matchesOutwardFilters(item, draft, searchQuery)).length;
-    }
-    return plantGatePasses.filter(gp => matchesGatePassFilters(gp, draft, searchQuery)).length;
+    return plantOutwards.filter(item => matchesOutwardFilters(item, draft, searchQuery)).length;
   };
 
   const tabFilterConfig = React.useMemo(() => {
@@ -1243,38 +1194,17 @@ export const GatePassView: React.FC = () => {
         ]
       };
     }
-    if (activeTab === 'OUTWARD') {
-      return {
-        title: 'Filter Material Outwards',
-        partyOptions: outwardParties,
-        partyLabel: 'Customer',
-        dateLabel: 'Outward Date Range',
-        categoryLabel: 'Type',
-        categoryOptions: [],
-        statusLabel: 'Status',
-        statusOptions: []
-      };
-    }
     return {
-      title: 'Filter Vehicle Passes',
-      partyOptions: gatePassParties,
-      partyLabel: 'Customer / Visitor',
-      dateLabel: 'Gate Pass Date Range',
-      categoryLabel: 'Movement Type',
-      categoryOptions: [
-        { value: 'Customer Material', label: 'Customer Material' },
-        { value: 'Finished Goods', label: 'Finished Goods' },
-        { value: 'Returnable', label: 'Returnable' },
-        { value: 'Scrap', label: 'Scrap' },
-        { value: 'Tool/Sample', label: 'Tool / Sample' }
-      ],
-      statusLabel: 'Pass Status',
-      statusOptions: [
-        { value: 'Open', label: 'Open' },
-        { value: 'Closed', label: 'Closed' }
-      ]
+      title: 'Filter Material Outwards',
+      partyOptions: outwardParties,
+      partyLabel: 'Customer',
+      dateLabel: 'Outward Date Range',
+      categoryLabel: 'Type',
+      categoryOptions: [],
+      statusLabel: 'Status',
+      statusOptions: []
     };
-  }, [activeTab, inwardParties, outwardParties, gatePassParties]);
+  }, [activeTab, inwardParties, outwardParties]);
 
   return (
     <div className="space-y-4">
@@ -1339,28 +1269,6 @@ export const GatePassView: React.FC = () => {
           </span>
         </button>
         )}
-
-        {allowedGateTabs.includes('GATE_PASS') && (
-        <button
-          onClick={() => {
-            setActiveTab('GATE_PASS');
-            setActiveSubTab('GATE_PASS');
-          }}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-            activeTab === 'GATE_PASS'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <Truck className={`w-3.5 h-3.5 ${activeTab === 'GATE_PASS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Vehicles</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'GATE_PASS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {plantGatePasses.length}
-          </span>
-        </button>
-        )}
       </div>
 
       {/* Unified Register Card: Count + Search + Filters + Primary CTA Toolbar */}
@@ -1377,10 +1285,6 @@ export const GatePassView: React.FC = () => {
                 (filteredOutward.length === plantOutwards.length
                   ? `${plantOutwards.length} Outwards`
                   : `${filteredOutward.length} of ${plantOutwards.length} Outwards`)}
-              {activeTab === 'GATE_PASS' &&
-                (filteredGatePasses.length === plantGatePasses.length
-                  ? `${plantGatePasses.length} Vehicle Passes`
-                  : `${filteredGatePasses.length} of ${plantGatePasses.length} Vehicle Passes`)}
             </span>
           </div>
 
@@ -2095,151 +1999,6 @@ export const GatePassView: React.FC = () => {
               />
             </div>
           </div>
-        </div>
-      )}
-
-      {/* -------------------------------------------------------------------------- */}
-      {/* TAB 3: VEHICLE GATE PASSES                                                 */}
-      {/* -------------------------------------------------------------------------- */}
-      {activeTab === 'GATE_PASS' && (
-        <div className="p-3 sm:p-4 space-y-4">
-          <div className="grid grid-cols-3 gap-2 sm:gap-4">
-            <div className="bg-[#fafafb] p-3 sm:p-4 rounded-[16px] border border-[#ececec]">
-              <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Active Passes</div>
-              <div className="text-lg sm:text-2xl font-serif font-normal text-[#17191c] mt-1">
-                {plantGatePasses.filter(p => p.status === 'Open').length}
-              </div>
-            </div>
-            <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
-              <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Closed / Exited</div>
-              <div className="text-lg sm:text-2xl font-serif font-normal text-[#17191c] mt-1">
-                {plantGatePasses.filter(p => p.status === 'Closed').length}
-              </div>
-            </div>
-            <div className="bg-white p-3 sm:p-5 rounded-[18px] sm:rounded-[20px] border border-[#ececec] shadow-xs">
-              <div className="text-[10.5px] sm:text-xs text-[#777b86] leading-tight">Total Vehicles</div>
-              <div className="text-lg sm:text-2xl font-serif font-normal text-[#c09748] mt-1">
-                {plantGatePasses.length}
-              </div>
-            </div>
-          </div>
-
-          {filteredGatePasses.length === 0 ? (
-            <div className="p-8 text-center text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
-              <div className="text-xs">
-                {plantGatePasses.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
-                  ? 'Active search/filters se koi vehicle gate pass match nahi hua.'
-                  : 'Is plant me abhi koi vehicle gate pass nahi hai.'}
-              </div>
-              {plantGatePasses.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
-                <button
-                  type="button"
-                  onClick={clearCurrentSearchAndFilters}
-                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                >
-                  Clear Search &amp; Filters
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-              {filteredGatePasses.map((gp) => (
-              <div key={gp.gatePassNo} className="bg-white rounded-[20px] sm:rounded-[24px] border border-[#ececec] p-4 sm:p-5 shadow-xs space-y-3.5 sm:space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap pb-3 border-b border-[#ececec]">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <UnreadRecordDot show={gp.status === 'Open' && isGateRecordUnread(`PASS:${gp.gatePassNo}`)} title="Active open vehicle pass" />
-                    <span className="font-mono font-semibold text-xs text-[#17191c]">{gp.gatePassNo}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
-                      gp.status === 'Open' 
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200' 
-                        : 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]'
-                    }`}>
-                      {gp.status}
-                    </span>
-                  </div>
-                  <span className="text-xs text-[#777b86]">{gp.date}</span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="min-w-0">
-                    <span className="text-[#777b86] block text-[11px]">Vehicle No</span>
-                    <span className="font-mono font-semibold text-[#17191c] break-words">{gp.vehicleNo}</span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[#777b86] block text-[11px]">Party / Driver</span>
-                    <span className="font-normal text-[#17191c] break-words">{gp.driverName ? `${gp.driverName}${gp.driverPhone ? ` (${gp.driverPhone})` : ''}` : gp.partyName}</span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[#777b86] block text-[11px]">Purpose / Movement</span>
-                    <span className="font-normal text-[#17191c] break-words">{gp.purpose || gp.movementType}</span>
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[#777b86] block text-[11px]">Material Item</span>
-                    <span className="font-normal text-[#17191c] line-clamp-2 break-words">{gp.materialDescription || gp.itemDescription}</span>
-                  </div>
-                </div>
-
-                <div className="pt-3 border-t border-[#ececec] flex items-center justify-between">
-                  <div>
-                    <div className="font-serif font-normal text-xl text-[#17191c]">{gp.qty} pcs</div>
-                    <div className="text-[11px] text-[#777b86]">Officer: <strong className="text-[#17191c] font-medium">{gp.securityOfficer}</strong></div>
-                  </div>
-                </div>
-
-                {gp.status === 'Open' ? (
-                  <div className="pt-2 flex flex-wrap items-center justify-end gap-2">
-                    {currentUser.role === 'SUPER_ADMIN' && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openSuperAdminDeleteConfirm({
-                            entityType: 'GATE_PASS',
-                            key: gp.gatePassNo,
-                            entityLabel: 'Vehicle Gate Pass',
-                            title: `Delete Gate Pass ${gp.gatePassNo}`,
-                            cascadeItems: ['Vehicle Gate Pass', 'Linked Material Outwards']
-                          })
-                        }
-                        className="px-3.5 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        markGateRecordSeen(`PASS:${gp.gatePassNo}`);
-                        updateGatePassStatus(gp.gatePassNo, 'Closed');
-                      }}
-                      className="flex items-center justify-center px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-medium transition cursor-pointer shadow-xs w-full sm:w-auto"
-                    >
-                      Confirm Physical Exit & Close Pass
-                    </button>
-                  </div>
-                ) : currentUser.role === 'SUPER_ADMIN' ? (
-                  <div className="pt-2 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openSuperAdminDeleteConfirm({
-                          entityType: 'GATE_PASS',
-                          key: gp.gatePassNo,
-                          entityLabel: 'Vehicle Gate Pass',
-                          title: `Delete Gate Pass ${gp.gatePassNo}`,
-                          cascadeItems: ['Vehicle Gate Pass', 'Linked Material Outwards']
-                        })
-                      }
-                      className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete Pass</span>
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ))}
-            </div>
-          )}
         </div>
       )}
       </div>
