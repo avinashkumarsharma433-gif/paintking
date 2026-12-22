@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
+import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, isStaffWorkflowMode, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import { downloadStandardGateInwardPdf, downloadStandardGateOutwardPdf, formatUnitBreakdown, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
 import {
@@ -1224,7 +1224,8 @@ export const GatePassView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tabs Strip (Matched h-8 pill height across entire workspace — Filtered by Sub-Access) */}
+      {/* Canvas Tabs Strip (Matched h-8 pill height — hidden in Staff Top Workflow Bar mode) */}
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
         {allowedGateTabs.includes('INWARD') && (
         <button
@@ -1270,6 +1271,7 @@ export const GatePassView: React.FC = () => {
         </button>
         )}
       </div>
+      )}
 
       {/* Unified Register Card: Count + Search + Filters + Primary CTA Toolbar */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">

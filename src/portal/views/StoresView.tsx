@@ -40,7 +40,7 @@ import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardMINPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
 import { BatchLedger, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { IssueWizardModal } from '../components/IssueWizardModal';
-import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
 import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
 import {
@@ -1092,7 +1092,8 @@ export const StoresView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tabs Strip (4 Clean Unified Lifecycle Modules — Filtered by Sub-Access) */}
+      {/* Canvas Tabs Strip (4 Clean Unified Lifecycle Modules — Hidden in Staff Top Workflow Bar mode) */}
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
         {allowedStoreTabs.includes('PENDING') && (
         <button
@@ -1176,6 +1177,7 @@ export const StoresView: React.FC = () => {
         </button>
         )}
       </div>
+      )}
 
       {/* Unified Stores Card: Linked Sub-View Switcher / Title + Search + Filters */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">

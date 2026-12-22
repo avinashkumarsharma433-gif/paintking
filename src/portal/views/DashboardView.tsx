@@ -16,7 +16,7 @@ import {
 import { RecordDetailsModal, RecordDetailBadge } from '../components/RecordDetailsModal';
 import { BoothPainterFleetPanel } from '../components/BoothPainterFleetPanel';
 import { FinalPartiesPanel } from '../components/FinalPartiesPanel';
-import { canAccessPortalTab, getAllowedSubKeys, matchesPlant, ROLE_PRESETS } from '../utils/portalAuth';
+import { canAccessPortalTab, getAllowedSubKeys, isStaffWorkflowMode, matchesPlant, ROLE_PRESETS } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { isChemicalConsumable } from '../utils/stockEngine';
 import {
@@ -590,7 +590,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
         </div>
       )}
 
-      {/* Executive Cockpit Top Module Pill Bar */}
+      {/* Executive Cockpit Top Module Pill Bar (Hidden when Staff Top Workflow Bar handles navigation) */}
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
         {allowedCockpitSections.includes('OPERATIONS') && (
           <button
@@ -658,6 +659,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
           </button>
         )}
       </div>
+      )}
 
       {cockpitSection === 'BOOTH_FLEET' ? (
         <BoothPainterFleetPanel onNavigateTab={onNavigateTab} />

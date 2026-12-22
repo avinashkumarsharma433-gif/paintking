@@ -2,6 +2,7 @@ import React, { Component, useState, useEffect, useRef, useMemo, useCallback } f
 import { PortalProvider, usePortalStore, clearLocalPortalCache } from './context/PortalStoreContext';
 import { PortalHeader } from './components/PortalHeader';
 import { PortalSidebar, PortalTab, TAB_LABELS } from './components/PortalSidebar';
+import { StaffWorkflowBar, StaffWorkflowTabs } from './components/StaffWorkflowBar';
 import { SuperAdminDeleteModal } from './components/SuperAdminDeleteModal';
 import { DashboardView } from './views/DashboardView';
 import { JobCardsView } from './views/JobCardsView';
@@ -17,7 +18,15 @@ import { PortalLoginView } from './views/PortalLoginView';
 import { UserManagementView } from './views/UserManagementView';
 import { UserProfile } from './types/portalTypes';
 import { supabase, fetchMyPortalProfile, recoverIfServerSessionDead } from './lib/supabaseClient';
-import { canAccessPortalTab, getDefaultTabForUser, isTerminalOnlyKioskUser } from './utils/portalAuth';
+import {
+  canAccessPortalTab,
+  findActiveWorkflowTask,
+  getDefaultTabForUser,
+  getOrderedWorkflowTasksForUser,
+  isStaffWorkflowMode,
+  isTerminalOnlyKioskUser,
+  StaffWorkflowTask
+} from './utils/portalAuth';
 import { unregisterCurrentDevicePushSubscription } from './utils/pushNotifications';
 import {
   getIstDateKey,
@@ -120,7 +129,7 @@ class PortalErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySta
 }
 
 const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
-  const { currentUser, setActiveSubTab } = usePortalStore();
+  const { currentUser, activeSubTab, setActiveSubTab } = usePortalStore();
 
   const [activeTab, setActiveTab] = useState<PortalTab>(() => {
     try {
@@ -144,6 +153,11 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   });
 
   const isKioskOnlySession = isTerminalOnlyKioskUser(currentUser);
+  const staffWorkflowMode = !isKioskOnlySession && isStaffWorkflowMode(currentUser);
+  const workflowTasks = useMemo(
+    () => (staffWorkflowMode ? getOrderedWorkflowTasksForUser(currentUser) : []),
+    [staffWorkflowMode, currentUser]
+  );
 
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [myPresenceWarning, setMyPresenceWarning] = useState<{ status: 'ABSENT' | 'ON_LEAVE'; empId: string } | null>(null);
@@ -223,10 +237,45 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     }
   }, [currentUser, activeTab]);
 
-  const handleNavigateTab = useCallback((t: PortalTab) => {
-    setActiveTab(t);
-    setMobileNavOpen(false);
-  }, []);
+  useEffect(() => {
+    if (!staffWorkflowMode || workflowTasks.length === 0) return;
+    const matched = findActiveWorkflowTask(workflowTasks, activeTab, activeSubTab);
+    if (!matched) return;
+    if (matched.tab !== activeTab) {
+      setActiveTab(matched.tab as PortalTab);
+      setActiveSubTab(matched.subTab);
+      return;
+    }
+    if (!activeSubTab) {
+      setActiveSubTab(matched.subTab);
+    }
+  }, [staffWorkflowMode, workflowTasks, activeTab, activeSubTab, setActiveSubTab]);
+
+  const activeWorkflowTask = useMemo(
+    () => (staffWorkflowMode ? findActiveWorkflowTask(workflowTasks, activeTab, activeSubTab) : undefined),
+    [staffWorkflowMode, workflowTasks, activeTab, activeSubTab]
+  );
+
+  const handleSelectWorkflowTask = useCallback(
+    (task: StaffWorkflowTask) => {
+      setActiveTab(task.tab as PortalTab);
+      setActiveSubTab(task.subTab);
+      setMobileNavOpen(false);
+    },
+    [setActiveSubTab]
+  );
+
+  const handleNavigateTab = useCallback(
+    (t: PortalTab) => {
+      setActiveTab(t);
+      if (staffWorkflowMode) {
+        const firstMatchingTask = workflowTasks.find(item => item.tab === t);
+        if (firstMatchingTask) setActiveSubTab(firstMatchingTask.subTab);
+      }
+      setMobileNavOpen(false);
+    },
+    [staffWorkflowMode, workflowTasks, setActiveSubTab]
+  );
 
   const activeTabContent = useMemo(() => {
     if (isKioskOnlySession) {
@@ -281,27 +330,50 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
   return (
     <div className="min-h-dvh lg:h-dvh lg:overflow-hidden flex flex-col bg-[#fafafb] text-[#17191c] font-sans antialiased selection:bg-[#faf3e0] selection:text-[#8a6521]">
-      <PortalHeader
-        onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
-        activeTabLabel={TAB_LABELS[activeTab] || 'Operations OS'}
-      />
+      {!staffWorkflowMode && (
+        <PortalHeader
+          onToggleMobileNav={() => setMobileNavOpen(prev => !prev)}
+          activeTabLabel={TAB_LABELS[activeTab] || 'Operations OS'}
+        />
+      )}
 
       <div className="flex-1 flex flex-col lg:flex-row lg:overflow-hidden relative">
-        <PortalSidebar
-          activeTab={activeTab}
-          onSelectTab={(tab) => {
-            if (canAccessPortalTab(currentUser, tab)) {
-              setActiveTab(tab);
-              setMobileNavOpen(false);
-            }
-          }}
-          mobileOpen={mobileNavOpen}
-          onCloseMobile={() => setMobileNavOpen(false)}
-          onBackToWebsite={onBackToWebsite}
-        />
+        {!staffWorkflowMode && (
+          <PortalSidebar
+            activeTab={activeTab}
+            onSelectTab={(tab) => {
+              if (canAccessPortalTab(currentUser, tab)) {
+                setActiveTab(tab);
+                setMobileNavOpen(false);
+              }
+            }}
+            mobileOpen={mobileNavOpen}
+            onCloseMobile={() => setMobileNavOpen(false)}
+            onBackToWebsite={onBackToWebsite}
+          />
+        )}
 
-        <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
-          {myPresenceWarning && !dismissedPresenceBanner && (
+        <div className="flex-1 flex flex-col min-w-0 lg:overflow-hidden">
+          {staffWorkflowMode && (
+            <StaffWorkflowBar
+              presenceNotification={
+                myPresenceWarning && !dismissedPresenceBanner ? myPresenceWarning : null
+              }
+              onDismissPresence={() => setDismissedPresenceBanner(true)}
+              canOpenHrKiosk={canAccessPortalTab(currentUser, 'hr_leave')}
+              onOpenHrKiosk={() => handleNavigateTab('hr_leave')}
+            />
+          )}
+
+          <main className="flex-1 lg:overflow-y-auto p-3.5 sm:p-6 pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-6 max-w-7xl mx-auto w-full">
+          {staffWorkflowMode && workflowTasks.length > 0 && (
+            <StaffWorkflowTabs
+              tasks={workflowTasks}
+              activeTask={activeWorkflowTask}
+              onSelectTask={handleSelectWorkflowTask}
+            />
+          )}
+          {!staffWorkflowMode && myPresenceWarning && !dismissedPresenceBanner && (
             <div className="mb-3.5 px-3.5 py-2 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#17191c] flex flex-wrap items-center justify-between gap-2 shadow-2xs">
               <div className="flex items-center gap-2 min-w-0">
                 <Clock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
@@ -339,7 +411,8 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
           >
             {activeTabContent}
           </PortalErrorBoundary>
-        </main>
+          </main>
+        </div>
       </div>
       {/* Smooth Spotify-style bottom feather fade ending in solid #ffffff cleanly before OS gesture area */}
       <div

@@ -537,22 +537,87 @@ export function isTerminalOnlyKioskUser(
   return cleaned.every(m => m === 'hr_leave:terminal' || m === 'hr_leave');
 }
 
+export interface StaffWorkflowTask {
+  id: string;
+  tab: string;
+  subTab: string;
+  aliasSubTabs?: string[];
+  label: string;
+}
+
+/**
+ * Canonical factory floor workflow sequence (in exact physical operational order).
+ * Non-authority staff accounts see ONLY their assigned permissions ordered strictly
+ * along this single sequence in the global top workflow bar.
+ */
+export const STAFF_WORKFLOW_CATALOG: StaffWorkflowTask[] = [
+  { id: 'dashboard:operations', tab: 'dashboard', subTab: 'OPERATIONS', aliasSubTabs: ['OPERATIONS', 'PENDING_PRIORITY', 'WORKING', 'COMPLETED'], label: 'Operations' },
+  { id: 'gatepass:inward', tab: 'gatepass', subTab: 'INWARD', label: 'Inwards' },
+  { id: 'qa:iqc', tab: 'qa', subTab: 'IQC', aliasSubTabs: ['IQC', 'PENDING', 'COMPLETED', 'UNIVERSAL_IQC'], label: 'Inward (IQC)' },
+  { id: 'stores:inward_grn', tab: 'stores', subTab: 'PENDING', aliasSubTabs: ['PENDING', 'GRN_REGISTER'], label: 'Inward (GRN)' },
+  { id: 'stores:stock_ledger', tab: 'stores', subTab: 'TRACKER', aliasSubTabs: ['TRACKER', 'STOCK_EXHAUSTED'], label: 'Stock Ledger' },
+  { id: 'jobcards:priority_queue', tab: 'jobcards', subTab: 'PRIORITY_QUEUE', aliasSubTabs: ['PRIORITY_QUEUE', 'ALL', 'PAINTERS', 'REWORK'], label: 'Master Job Cards' },
+  { id: 'jobcards:requisitions', tab: 'jobcards', subTab: 'REQUISITIONS', label: 'Store Demands' },
+  { id: 'stores:stock_issues', tab: 'stores', subTab: 'ISSUES', aliasSubTabs: ['ISSUES', 'REQUISITIONS', 'ISSUED_SLIPS'], label: 'Stock & Issues' },
+  { id: 'qa:fpa', tab: 'qa', subTab: 'FPA', label: 'Golden (FPA)' },
+  { id: 'qa:ipqc', tab: 'qa', subTab: 'IPQC', label: 'In-Process (IPQC)' },
+  { id: 'painter_desk', tab: 'painter_desk', subTab: 'PENDING', aliasSubTabs: ['PENDING', 'COMPLETED'], label: 'Painter Desk' },
+  { id: 'qa:oqc', tab: 'qa', subTab: 'OQC', aliasSubTabs: ['OQC', 'UNIVERSAL_QA'], label: 'Outward (OQC)' },
+  { id: 'packing:oqc_queue', tab: 'packing', subTab: 'oqc_queue', label: 'Packing Queue' },
+  { id: 'packing:fg_labels', tab: 'packing', subTab: 'fg_labels', aliasSubTabs: ['fg_labels', 'PACKING_SLIPS', 'TRACEABILITY', 'PALLET'], label: 'FG Stock & QR' },
+  { id: 'qa:pdi', tab: 'qa', subTab: 'PDI', aliasSubTabs: ['PDI', 'UNIVERSAL_QA'], label: 'Dispatch (PDI)' },
+  { id: 'stores:fg_dispatch', tab: 'stores', subTab: 'FG_DISPATCH', label: 'FG Dispatch' },
+  { id: 'gatepass:outward', tab: 'gatepass', subTab: 'OUTWARD', label: 'Outwards' },
+  { id: 'dashboard:booth_fleet', tab: 'dashboard', subTab: 'BOOTH_FLEET', label: 'Booth & Painter Fleet' },
+  { id: 'dashboard:final_parties', tab: 'dashboard', subTab: 'FINAL_PARTIES', aliasSubTabs: ['FINAL_PARTIES', 'MASTER_DIRECTORY'], label: 'Final Parties' },
+  { id: 'billing', tab: 'billing', subTab: 'LIST', aliasSubTabs: ['LIST', 'TAX_INVOICE', 'DELIVERY_CHALLAN', 'PDI_CLEARED', 'PO_RECON'], label: 'Billing & PO' },
+  { id: 'hr_leave:register', tab: 'hr_leave', subTab: 'REGISTER', aliasSubTabs: ['REGISTER', 'ROSTER'], label: 'Attendance' },
+  { id: 'hr_leave:directory', tab: 'hr_leave', subTab: 'DIRECTORY', label: 'Employees' },
+  { id: 'hr_leave:leave', tab: 'hr_leave', subTab: 'LEAVE', aliasSubTabs: ['LEAVE', 'LEAVE_APP'], label: 'Leaves' },
+  { id: 'hr_leave:payroll', tab: 'hr_leave', subTab: 'PAYROLL', label: 'Payroll' },
+  { id: 'hr_leave:shifts', tab: 'hr_leave', subTab: 'SHIFTS', label: 'Holidays' },
+  { id: 'hr_leave:terminal', tab: 'hr_leave', subTab: 'TERMINAL', label: 'Face Kiosk' },
+  { id: 'hr_leave:lab', tab: 'hr_leave', subTab: 'LAB', label: 'Face Lab' },
+];
+
+export function isStaffWorkflowMode(
+  user?: { role: UserRole; allowedModules?: string[] } | null
+): boolean {
+  if (!user) return false;
+  if (isHigherAuthorityRole(user.role)) return false;
+  if (isTerminalOnlyKioskUser(user)) return false;
+  return true;
+}
+
+export function getOrderedWorkflowTasksForUser(user: UserProfile): StaffWorkflowTask[] {
+  return STAFF_WORKFLOW_CATALOG.filter(task => {
+    if (!canAccessPortalTab(user, task.tab)) return false;
+    if (task.tab in MODULE_SUB_OPTIONS) {
+      return canAccessModuleSubTab(user, task.tab, task.subTab);
+    }
+    return true;
+  });
+}
+
+export function findActiveWorkflowTask(
+  tasks: StaffWorkflowTask[],
+  activeTab: string,
+  activeSubTab: string | null
+): StaffWorkflowTask | undefined {
+  if (activeSubTab) {
+    const exact = tasks.find(
+      t =>
+        t.tab === activeTab &&
+        (t.subTab === activeSubTab || t.aliasSubTabs?.includes(activeSubTab))
+    );
+    if (exact) return exact;
+  }
+  return tasks.find(t => t.tab === activeTab) || tasks[0];
+}
+
 export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
   if (user.role === 'SUPER_ADMIN') return true;
-  if (tab === 'user_management') return false;
-
-  if (tab === 'calibration') {
-    if (user.role === 'DIRECTOR' || user.role === 'PLANT_HEAD') return true;
-    if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
-      return (
-        user.allowedModules.includes('calibration') ||
-        user.allowedModules.includes('qa') ||
-        user.allowedModules.some(m => ALL_QA_GATE_IDS.includes(m))
-      );
-    }
-    const preset = ROLE_PRESETS[user.role];
-    return preset ? preset.defaultModules.includes('calibration') || preset.defaultModules.includes('qa') : false;
-  }
+  if (tab === 'user_management' || tab === 'calibration') return false;
 
   const subPrefix = `${tab}:`;
   if (Array.isArray(user.allowedModules) && user.allowedModules.length > 0) {
@@ -569,6 +634,11 @@ export function canAccessPortalTab(user: UserProfile, tab: string): boolean {
 }
 
 export function getDefaultTabForUser(user: UserProfile): string {
+  if (isStaffWorkflowMode(user)) {
+    const firstWorkflow = getOrderedWorkflowTasksForUser(user)[0];
+    if (firstWorkflow) return firstWorkflow.tab;
+  }
+
   const roleDefault = ROLE_DEFAULT_TABS[user.role] || 'hr_leave';
   if (canAccessPortalTab(user, roleDefault)) return roleDefault;
 

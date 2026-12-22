@@ -11,7 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { canAccessModuleSubTab, isTerminalOnlyKioskUser } from '../utils/portalAuth';
+import { canAccessModuleSubTab, isStaffWorkflowMode, isTerminalOnlyKioskUser } from '../utils/portalAuth';
 import { HREmployeeDirectory } from '../modules/hr/HREmployeeDirectory';
 import { HREnrollFaceModal } from '../modules/hr/HREnrollFaceModal';
 import { HRAttendanceTerminal } from '../modules/hr/HRAttendanceTerminal';
@@ -669,6 +669,7 @@ export const HRSuiteView: React.FC = () => {
         </div>
       )}
 
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="overflow-x-auto pb-0.5">
         <div className="inline-flex sm:flex items-center gap-1.5 min-w-max border-b border-[#ececec] pb-2 w-full">
           {visibleTabs.map(tab => {
@@ -692,6 +693,7 @@ export const HRSuiteView: React.FC = () => {
           })}
         </div>
       </div>
+      )}
 
       {/* Active Tab View */}
       {activeTab === 'TERMINAL' && (

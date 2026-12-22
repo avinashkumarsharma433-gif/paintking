@@ -25,7 +25,7 @@ import {
   getCurrentBoxCounter,
   BoxLabelItem
 } from '../services/boxLabelPdfService';
-import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
 import { PDIModal } from '../components/PDIModal';
 import { downloadStandardOqcPdf, downloadStandardPdiPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { encodeQrMatrix, buildBoxQrPayload } from '../utils/qrCodeGenerator';
@@ -552,7 +552,8 @@ export const PackingView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Top Canvas Pill Tabs (Matching Stores, JobCards & QAHub — Filtered by Sub-Access) */}
+      {/* Top Canvas Pill Tabs (Hidden in Staff Top Workflow Bar mode) */}
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         {allowedPackingTabs.includes('oqc_queue') && (
         <button
@@ -604,6 +605,7 @@ export const PackingView: React.FC = () => {
         </button>
         )}
       </div>
+      )}
 
       {toastMsg && (
         <div className="px-4 py-3 rounded-[16px] bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-xs font-semibold flex items-center justify-between gap-3">

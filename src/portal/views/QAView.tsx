@@ -53,7 +53,7 @@ import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { DefectPhotoReasonRow, DefectEvidenceGallery, defectPhotoMapToItems } from '../components/DefectPhotoReasonRow';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, matchesPlant, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
+import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, isStaffWorkflowMode, matchesPlant, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -2284,7 +2284,8 @@ export const QAView: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Master Quality Gates Canvas Tabs — Filtered by Granular QC Gate Permissions */}
+      {/* Master Quality Gates Canvas Tabs — Hidden in Staff Top Workflow Bar mode */}
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
         {allowedQaGates.includes('IQC') && (
         <button
@@ -2401,6 +2402,7 @@ export const QAView: React.FC = () => {
         </button>
         )}
       </div>
+      )}
 
       {allowedQaGates.length === 0 ? (
         <div className="bg-white rounded-[20px] border border-[#ececec] p-8 text-center shadow-2xs">

@@ -49,7 +49,7 @@ import { ShiftCloseModal } from '../components/ShiftCloseModal';
 import { ReassignPainterModal } from '../components/ReassignPainterModal';
 import { downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { BalanceReturnModal } from '../components/BalanceReturnModal';
-import { getAllowedSubKeys, matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -1185,7 +1185,8 @@ export const JobCardsView: React.FC = () => {
         </div>
       )}
 
-      {/* Canvas Tab Switcher — PaintKing Business Theme (Filtered by Sub-Access) */}
+      {/* Canvas Tab Switcher — PaintKing Business Theme (Hidden in Staff Top Workflow Bar mode) */}
+      {!isStaffWorkflowMode(currentUser) && (
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
         {allowedJobTabs.includes('PRIORITY_QUEUE') && (
         <button
@@ -1227,6 +1228,7 @@ export const JobCardsView: React.FC = () => {
         </button>
         )}
       </div>
+      )}
 
       {/* Unified Job Cards Container: Sub-Tab Selector + Search + Filters */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">

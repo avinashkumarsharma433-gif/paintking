@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-22: Staff Top Workflow Bar + Minimal Slide-Collapsible Welcome Sidebar (`portalAuth.ts`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`, `PortalApp.tsx`, module views)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`STAFF_WORKFLOW_CATALOG`, `isStaffWorkflowMode`, `getOrderedWorkflowTasksForUser`, `findActiveWorkflowTask`, search `STAFF_WORKFLOW_CATALOG`): Added canonical factory-sequence task ordering and strict role guard (`SUPER_ADMIN`, `DIRECTOR`, `PLANT_HEAD` keep full sidebar; `isTerminalOnlyKioskUser` stays locked kiosk; all other staff roles enter Staff Top Workflow Bar mode).
+    - `src/portal/components/StaffWorkflowBar.tsx`, `src/portal/components/PortalSidebar.tsx`, `src/portal/PortalApp.tsx`: Removed left sidebar & `Main Website` link entirely for staff mode; replaced with slim 1-row top header (`h-8 sm:h-9` PaintKing Logo on left, Profile avatar button with top-right notification badge on right), horizontal sequence task pills on main canvas (`StaffWorkflowTabs`), and responsive profile + notifications details (`fixed inset-0` full-screen mobile portal `<640px`, compact anchored popover `>=640px`), while keeping `SUPER_ADMIN`, `DIRECTOR`, and `PLANT_HEAD` on the full executive sidebar layout and restricting `calibration` to `SUPER_ADMIN`.
+  - Status: Verifying `npm run lint` and `npm run build`.
+
 - 2026-12-22: Remove Vehicles (`GATE_PASS`) Tab from Inward and Outward (`GatePassView.tsx`, `PortalSidebar.tsx`, `portalAuth.ts`)
   - Files touched:
     - `src/portal/utils/portalAuth.ts` (`MODULE_SUB_OPTIONS.gatepass`, search `gatepass:outward`): Removed `gatepass:vehicles` (`GATE_PASS`) sub-option and updated `gatepass` catalog description.
