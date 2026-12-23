@@ -354,8 +354,7 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
                           (activeSubTab === sub.subTab ||
                             (!activeSubTab && sIdx === 0) ||
                             (item.id === 'stores' && sub.subTab === 'PENDING' && activeSubTab === 'GRN_REGISTER') ||
-                            (item.id === 'stores' && sub.subTab === 'TRACKER' && activeSubTab === 'STOCK_EXHAUSTED') ||
-                            (item.id === 'stores' && sub.subTab === 'REQUISITIONS' && activeSubTab === 'ISSUED_SLIPS') ||
+                            (item.id === 'stores' && sub.subTab === 'TRACKER' && (activeSubTab === 'STOCK_EXHAUSTED' || activeSubTab === 'JC_REQUESTS' || activeSubTab === 'ISSUE_SLIPS' || activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS')) ||
                             (item.id === 'packing' && sub.subTab === 'fg_labels' && (activeSubTab === 'PACKING_SLIPS' || activeSubTab === 'TRACEABILITY' || activeSubTab === 'PALLET')) ||
                             (item.id === 'qa' && !activeSubTab && sub.subTab === 'IQC'));
                         return (
@@ -728,7 +727,6 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
       subItems: [
         { label: 'Inward GRN', subTab: 'PENDING' },
         { label: 'Stock Ledger', subTab: 'TRACKER' },
-        { label: 'Stock & Issues', subTab: 'REQUISITIONS' },
         { label: 'FG Dispatch', subTab: 'FG_DISPATCH' }
       ]
     },

@@ -38,7 +38,7 @@ import {
 } from 'lucide-react';
 import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardMINPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
-import { BatchLedger, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
+import { BatchLedger, BatchGroupItem, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { IssueWizardModal } from '../components/IssueWizardModal';
 import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
@@ -65,6 +65,7 @@ export const StoresView: React.FC = () => {
     plantHeadPriorities,
     activePlant,
     materialRequisitions,
+    createMaterialRequisition,
     issueMaterialRequisition,
     stockBatches,
     fifoOverrideLogs,
@@ -82,12 +83,12 @@ export const StoresView: React.FC = () => {
   const [selectedGrnForView, setSelectedGrnForView] = useState<GoodsReceiptNote | null>(null);
   const [selectedPendingJobForView, setSelectedPendingJobForView] = useState<any | null>(null);
 
-  // Dedicated Tabs for Store Role (4 Lifecycle Modules):
+  // Dedicated Tabs for Store Role (3 Clean Lifecycle Modules — Stock & Issues unified inside Stock Ledger):
   // 1. PENDING (Inward GRN): Linked Pending GRN + GRN Register
-  // 2. TRACKER (Stock Ledger): Linked In Stock (>0 balance) + Exhausted (0 balance)
-  // 3. ISSUES (Stock & Issues): Linked Floor Demands (MRN) + Issue Slips (MIN)
-  // 4. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
-  type StoresTabKey = 'PENDING' | 'TRACKER' | 'ISSUES' | 'FG_DISPATCH';
+  // 2. TRACKER (Stock Ledger): In Stock (>0) + Exhausted (0) + Job Card Requests (MRN) + Issue Slips (MIN)
+  // 3. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
+  type StoresTabKey = 'PENDING' | 'TRACKER' | 'FG_DISPATCH';
+  type LedgerModeKey = 'IN_STOCK' | 'EXHAUSTED' | 'JC_REQUESTS' | 'ISSUE_SLIPS';
   const allowedStoreTabs = useMemo(
     () => getAllowedSubKeys(currentUser, 'stores') as StoresTabKey[],
     [currentUser]
@@ -97,11 +98,17 @@ export const StoresView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<StoresTabKey>(() => {
     const initialAllowed = getAllowedSubKeys(currentUser, 'stores') as StoresTabKey[];
     const fallback = initialAllowed[0] || 'PENDING';
-    if ((activeSubTab === 'TRACKER' || activeSubTab === 'STOCK_EXHAUSTED') && initialAllowed.includes('TRACKER')) {
+    if (
+      (activeSubTab === 'TRACKER' ||
+        activeSubTab === 'STOCK_EXHAUSTED' ||
+        activeSubTab === 'JC_REQUESTS' ||
+        activeSubTab === 'ISSUE_SLIPS' ||
+        activeSubTab === 'ISSUES' ||
+        activeSubTab === 'REQUISITIONS' ||
+        activeSubTab === 'ISSUED_SLIPS') &&
+      initialAllowed.includes('TRACKER')
+    ) {
       return 'TRACKER';
-    }
-    if ((activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS' || activeSubTab === 'ISSUED_SLIPS') && initialAllowed.includes('ISSUES')) {
-      return 'ISSUES';
     }
     if (activeSubTab === 'FG_DISPATCH' && initialAllowed.includes('FG_DISPATCH')) {
       return 'FG_DISPATCH';
@@ -114,12 +121,16 @@ export const StoresView: React.FC = () => {
   const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>(() =>
     activeSubTab === 'GRN_REGISTER' ? 'COMPLETED' : 'PENDING'
   );
-  const [ledgerViewMode, setLedgerViewMode] = useState<'IN_STOCK' | 'EXHAUSTED'>(() =>
-    activeSubTab === 'STOCK_EXHAUSTED' ? 'EXHAUSTED' : 'IN_STOCK'
-  );
-  const [issuesViewMode, setIssuesViewMode] = useState<'DEMANDS' | 'ISSUE_SLIPS'>(() =>
-    activeSubTab === 'ISSUED_SLIPS' ? 'ISSUE_SLIPS' : 'DEMANDS'
-  );
+  const [ledgerViewMode, setLedgerViewMode] = useState<LedgerModeKey>(() => {
+    if (activeSubTab === 'STOCK_EXHAUSTED') return 'EXHAUSTED';
+    if (activeSubTab === 'JC_REQUESTS' || activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS') {
+      return 'JC_REQUESTS';
+    }
+    if (activeSubTab === 'ISSUE_SLIPS' || activeSubTab === 'ISSUED_SLIPS') {
+      return 'ISSUE_SLIPS';
+    }
+    return 'IN_STOCK';
+  });
   const [fgViewMode, setFgViewMode] = useState<'PENDING_FG' | 'COMPLETED'>('PENDING_FG');
 
   // Role Permissions
@@ -144,6 +155,9 @@ export const StoresView: React.FC = () => {
   // New Modals State
   const [showIssueWizard, setShowIssueWizard] = useState<boolean>(false);
   const [selectedMrnForWizard, setSelectedMrnForWizard] = useState<MaterialRequisitionNote | null>(null);
+  const [preselectedGroupForWizard, setPreselectedGroupForWizard] = useState<BatchGroupItem | null>(null);
+  const [assignTargetStockGroup, setAssignTargetStockGroup] = useState<BatchGroupItem | null>(null);
+  const [assignJcSearch, setAssignJcSearch] = useState<string>('');
   const [selectedMrnForView, setSelectedMrnForView] = useState<MaterialRequisitionNote | null>(null);
 
   // Synchronize when sidebar sub-item is clicked & clamp to permitted sub-tabs
@@ -157,15 +171,15 @@ export const StoresView: React.FC = () => {
     } else if (activeSubTab === 'STOCK_EXHAUSTED' && allowedStoreTabs.includes('TRACKER')) {
       setActiveTab('TRACKER');
       setLedgerViewMode('EXHAUSTED');
+    } else if ((activeSubTab === 'JC_REQUESTS' || activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS') && allowedStoreTabs.includes('TRACKER')) {
+      setActiveTab('TRACKER');
+      setLedgerViewMode('JC_REQUESTS');
+    } else if ((activeSubTab === 'ISSUE_SLIPS' || activeSubTab === 'ISSUED_SLIPS') && allowedStoreTabs.includes('TRACKER')) {
+      setActiveTab('TRACKER');
+      setLedgerViewMode('ISSUE_SLIPS');
     } else if (activeSubTab === 'TRACKER' && allowedStoreTabs.includes('TRACKER')) {
       setActiveTab('TRACKER');
       setLedgerViewMode('IN_STOCK');
-    } else if ((activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS') && allowedStoreTabs.includes('ISSUES')) {
-      setActiveTab('ISSUES');
-      setIssuesViewMode('DEMANDS');
-    } else if (activeSubTab === 'ISSUED_SLIPS' && allowedStoreTabs.includes('ISSUES')) {
-      setActiveTab('ISSUES');
-      setIssuesViewMode('ISSUE_SLIPS');
     } else if (activeSubTab === 'FG_DISPATCH' && allowedStoreTabs.includes('FG_DISPATCH')) {
       setActiveTab('FG_DISPATCH');
     } else if (allowedStoreTabs.length > 0 && !allowedStoreTabs.includes(activeTab)) {
@@ -177,7 +191,6 @@ export const StoresView: React.FC = () => {
   const [filtersByTab, setFiltersByTab] = useState<Record<StoresTabKey, ListFilterState>>({
     PENDING: { ...DEFAULT_LIST_FILTERS },
     TRACKER: { ...DEFAULT_LIST_FILTERS },
-    ISSUES: { ...DEFAULT_LIST_FILTERS },
     FG_DISPATCH: { ...DEFAULT_LIST_FILTERS }
   });
   const handleSelectStoreTab = (tab: StoresTabKey) => {
@@ -186,9 +199,10 @@ export const StoresView: React.FC = () => {
     if (tab === 'PENDING') {
       setActiveSubTab(grnViewMode === 'COMPLETED' ? 'GRN_REGISTER' : 'PENDING');
     } else if (tab === 'TRACKER') {
-      setActiveSubTab(ledgerViewMode === 'EXHAUSTED' ? 'STOCK_EXHAUSTED' : 'TRACKER');
-    } else if (tab === 'ISSUES') {
-      setActiveSubTab(issuesViewMode === 'ISSUE_SLIPS' ? 'ISSUED_SLIPS' : 'REQUISITIONS');
+      if (ledgerViewMode === 'EXHAUSTED') setActiveSubTab('STOCK_EXHAUSTED');
+      else if (ledgerViewMode === 'JC_REQUESTS') setActiveSubTab('JC_REQUESTS');
+      else if (ledgerViewMode === 'ISSUE_SLIPS') setActiveSubTab('ISSUE_SLIPS');
+      else setActiveSubTab('TRACKER');
     } else {
       setActiveSubTab(tab);
     }
@@ -799,13 +813,13 @@ export const StoresView: React.FC = () => {
   );
 
   const filteredRequisitions = useMemo(
-    () => pendingFloorDemands.filter(r => matchesRequisitionFilters(r, filtersByTab.ISSUES, searchQuery)),
-    [pendingFloorDemands, filtersByTab.ISSUES, searchQuery]
+    () => pendingFloorDemands.filter(r => matchesRequisitionFilters(r, filtersByTab.TRACKER, searchQuery)),
+    [pendingFloorDemands, filtersByTab.TRACKER, searchQuery]
   );
 
   const filteredIssuedSlips = useMemo(
-    () => allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, filtersByTab.ISSUES, searchQuery)),
-    [allIssuedSlips, filtersByTab.ISSUES, searchQuery]
+    () => allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, filtersByTab.TRACKER, searchQuery)),
+    [allIssuedSlips, filtersByTab.TRACKER, searchQuery]
   );
 
   const plantStockBatches = useMemo(
@@ -904,13 +918,13 @@ export const StoresView: React.FC = () => {
 
   const getDraftMatchCount = (draft: ListFilterState): number => {
     if (activeTab === 'TRACKER') {
-      return currentStockPool.filter(g => matchesStockLedgerGroup(g, draft, searchQuery)).length;
-    }
-    if (activeTab === 'ISSUES') {
-      if (issuesViewMode === 'ISSUE_SLIPS') {
+      if (ledgerViewMode === 'JC_REQUESTS') {
+        return pendingFloorDemands.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
+      }
+      if (ledgerViewMode === 'ISSUE_SLIPS') {
         return allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, draft, searchQuery)).length;
       }
-      return pendingFloorDemands.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
+      return currentStockPool.filter(g => matchesStockLedgerGroup(g, draft, searchQuery)).length;
     }
     if (activeTab === 'PENDING') {
       return grnViewMode === 'PENDING'
@@ -923,6 +937,36 @@ export const StoresView: React.FC = () => {
 
   const tabFilterConfig = useMemo(() => {
     if (activeTab === 'TRACKER') {
+      if (ledgerViewMode === 'JC_REQUESTS') {
+        return {
+          title: 'Filter Job Card Requests (MRN)',
+          partyOptions: collectParties(pendingFloorDemands.map(r => r.customer)),
+          partyLabel: 'Customer',
+          dateLabel: 'Request Date Range',
+          categoryLabel: 'Type',
+          categoryOptions: [],
+          statusLabel: 'Issue Status',
+          statusOptions: [
+            { value: 'Pending Store Issue', label: 'Pending Store Issue' },
+            { value: 'Partially Issued', label: 'Partially Issued' }
+          ]
+        };
+      }
+      if (ledgerViewMode === 'ISSUE_SLIPS') {
+        return {
+          title: 'Filter Material Issue Slips (MIN)',
+          partyOptions: collectParties(allIssuedSlips.map(s => s.customer)),
+          partyLabel: 'Customer',
+          dateLabel: 'Issue Date Range',
+          categoryLabel: 'Type',
+          categoryOptions: [],
+          statusLabel: 'FIFO Compliance',
+          statusOptions: [
+            { value: 'FIFO_OK', label: 'FIFO OK' },
+            { value: 'FIFO_OVERRIDE', label: 'FIFO Override' }
+          ]
+        };
+      }
       return {
         title: ledgerViewMode === 'EXHAUSTED' ? 'Filter Exhausted Stock Lots' : 'Filter In-Stock Ledger',
         partyOptions: collectParties(
@@ -945,36 +989,6 @@ export const StoresView: React.FC = () => {
                 { value: 'EXPIRED', label: 'Expired Batches' },
                 { value: 'HOLD', label: 'QC Hold' }
               ]
-      };
-    }
-    if (activeTab === 'ISSUES') {
-      if (issuesViewMode === 'ISSUE_SLIPS') {
-        return {
-          title: 'Filter Material Issue Slips',
-          partyOptions: collectParties(allIssuedSlips.map(s => s.customer)),
-          partyLabel: 'Customer',
-          dateLabel: 'Issue Date Range',
-          categoryLabel: 'Type',
-          categoryOptions: [],
-          statusLabel: 'FIFO Compliance',
-          statusOptions: [
-            { value: 'FIFO_OK', label: 'FIFO OK' },
-            { value: 'FIFO_OVERRIDE', label: 'FIFO Override' }
-          ]
-        };
-      }
-      return {
-        title: 'Filter Floor Demands (MRN)',
-        partyOptions: collectParties(pendingFloorDemands.map(r => r.customer)),
-        partyLabel: 'Customer',
-        dateLabel: 'Requisition Date Range',
-        categoryLabel: 'Type',
-        categoryOptions: [],
-        statusLabel: 'Issue Status',
-        statusOptions: [
-          { value: 'Pending Store Issue', label: 'Pending Store Issue' },
-          { value: 'Partially Issued', label: 'Partially Issued' }
-        ]
       };
     }
     if (activeTab === 'PENDING') {
@@ -1023,7 +1037,76 @@ export const StoresView: React.FC = () => {
               { value: 'DISPATCHED', label: 'Partially Dispatched' }
             ]
     };
-  }, [activeTab, grnViewMode, ledgerViewMode, issuesViewMode, fgViewMode, currentStockPool, currentFgPool, pendingJobs, plantGrnList, pendingFloorDemands, allIssuedSlips]);
+  }, [activeTab, grnViewMode, ledgerViewMode, fgViewMode, currentStockPool, currentFgPool, pendingJobs, plantGrnList, pendingFloorDemands, allIssuedSlips]);
+
+  const handleOpenAssignStockGroup = (group: BatchGroupItem) => {
+    setAssignTargetStockGroup(group);
+    setAssignJcSearch('');
+  };
+
+  const handleAssignStockGroupToJobCard = (jcNo: string) => {
+    if (!assignTargetStockGroup) return;
+    const jc = jobCards.find(j => j.jobCardNo === jcNo);
+    if (!jc) return;
+
+    const existingPendingMrn = plantMaterialRequisitions.find(
+      r => r.jobCardNo === jc.jobCardNo && isPendingFloorDemand(r.status)
+    );
+
+    if (existingPendingMrn) {
+      setSelectedMrnForWizard(existingPendingMrn);
+      setPreselectedGroupForWizard(assignTargetStockGroup);
+      setAssignTargetStockGroup(null);
+      setShowIssueWizard(true);
+      return;
+    }
+
+    const activeBatches = assignTargetStockGroup.batches.filter(
+      b => b.status === 'Available' && Number(b.balanceQty || 0) > 0
+    );
+    const firstBatch = activeBatches[0];
+    const reqLines = activeBatches.slice(0, 5).map((b, idx) => ({
+      id: `rl_dir_${Date.now()}_${idx}`,
+      itemCode: b.partCode || b.itemCode || 'MAT',
+      itemName: b.itemName,
+      category: b.category,
+      materialType: b.materialType,
+      requestedQty:
+        b.category === 'PARTY_MATERIAL'
+          ? Math.min(Number(b.balanceQty || 0), Number(jc.targetQty || b.balanceQty || 0))
+          : Math.min(Number(b.balanceQty || 0), 5),
+      uom: b.uom || (b.category === 'COMPANY_CONSUMABLE' ? 'Litres' : 'Pcs'),
+      customer: b.customer || jc.customer,
+      partCode: b.partCode || b.itemCode || jc.partCode,
+      colour: b.colour || jc.color,
+      assignedByStore: true,
+      status: 'Pending' as const
+    }));
+
+    const createdMrn = createMaterialRequisition({
+      plant: jc.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+      jobCardNo: jc.jobCardNo,
+      woNo: jc.woNo || jc.wNo || 'WO-AUTO',
+      customer: jc.customer,
+      partCode: firstBatch?.partCode || jc.partCode || 'MAT',
+      partDescription: assignTargetStockGroup.title,
+      colorName: jc.color,
+      requestedQty: reqLines.reduce((s, l) => s + Number(l.requestedQty || 0), 0),
+      uom: assignTargetStockGroup.uom || 'Pcs',
+      sourceGrnNo: firstBatch?.grnNo || jc.sourceGrnNo,
+      requiredShift: 'General Day Shift (08:30 - 18:30)',
+      requestedBy: currentUser?.name || 'Stores Incharge',
+      urgency: 'Normal',
+      requestOrigin: 'STORE_DIRECT',
+      requisitionLines: reqLines,
+      productionRemarks: `Direct Stock Ledger assignment (${assignTargetStockGroup.category === 'COMPANY_CONSUMABLE' ? 'Vendor' : 'Customer'}) for ${jc.jobCardNo}`
+    });
+
+    setSelectedMrnForWizard(createdMrn);
+    setPreselectedGroupForWizard(assignTargetStockGroup);
+    setAssignTargetStockGroup(null);
+    setShowIssueWizard(true);
+  };
 
   // Handlers for Material Issue Slip (MIN) and Return to Store
   const handleOpenIssueModal = (item: any) => {
@@ -1134,26 +1217,11 @@ export const StoresView: React.FC = () => {
           }`}>
             {activeStockGroups.length}
           </span>
-        </button>
-        )}
-
-        {allowedStoreTabs.includes('ISSUES') && (
-        <button
-          type="button"
-          onClick={() => handleSelectStoreTab('ISSUES')}
-          className={`h-8 px-3.5 rounded-full text-xs font-semibold cursor-pointer transition flex items-center justify-center gap-1.5 shrink-0 active:scale-95 ${
-            activeTab === 'ISSUES'
-              ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-              : 'bg-white text-[#777b86] hover:text-[#17191c] hover:bg-[#fafafb] border border-[#ececec]'
-          }`}
-        >
-          <ArrowRightLeft className={`w-3.5 h-3.5 ${activeTab === 'ISSUES' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-          <span>Stock &amp; Issues</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-            activeTab === 'ISSUES' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-[#f2f2f3] text-[#777b86]'
-          }`}>
-            {pendingFloorDemands.length}
-          </span>
+          {pendingFloorDemands.length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+              {pendingFloorDemands.length} Req
+            </span>
+          )}
         </button>
         )}
 
@@ -1182,7 +1250,7 @@ export const StoresView: React.FC = () => {
       {/* Unified Stores Card: Linked Sub-View Switcher / Title + Search + Filters */}
       <div className="bg-white rounded-[20px] border border-[#ececec] shadow-2xs overflow-hidden">
         <div className="p-3 sm:px-4 sm:py-3 border-b border-[#ececec] flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
-          {/* Left: Inline Linked Mode Switcher (Inward GRN / Stock Ledger / Stock & Issues) OR Clean Serif Count (FG Dispatch) */}
+          {/* Left: Inline Linked Mode Switcher (Inward GRN / Unified Stock Ledger) OR Clean Serif Count (FG Dispatch) */}
           <div className="order-1 flex items-center gap-2 min-w-0 w-full lg:w-auto overflow-x-auto no-scrollbar">
             {activeTab === 'PENDING' ? (
               <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto">
@@ -1281,27 +1349,25 @@ export const StoresView: React.FC = () => {
                     {exhaustedStockGroups.length}
                   </span>
                 </button>
-              </div>
-            ) : activeTab === 'ISSUES' ? (
-              <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar">
+
                 <button
                   type="button"
                   onClick={() => {
-                    setIssuesViewMode('DEMANDS');
-                    setActiveSubTab('REQUISITIONS');
-                    setFiltersByTab(prev => ({ ...prev, ISSUES: { ...prev.ISSUES, status: 'ALL' } }));
+                    setLedgerViewMode('JC_REQUESTS');
+                    setActiveSubTab('JC_REQUESTS');
+                    setFiltersByTab(prev => ({ ...prev, TRACKER: { ...prev.TRACKER, status: 'ALL' } }));
                   }}
                   className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                    issuesViewMode === 'DEMANDS'
+                    ledgerViewMode === 'JC_REQUESTS'
                       ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
                       : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
                   }`}
                 >
-                  <ArrowRightLeft className={`w-3.5 h-3.5 ${issuesViewMode === 'DEMANDS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                  <span>Floor Demands</span>
+                  <ArrowRightLeft className={`w-3.5 h-3.5 ${ledgerViewMode === 'JC_REQUESTS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <span>Job Card Requests</span>
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                      issuesViewMode === 'DEMANDS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                      ledgerViewMode === 'JC_REQUESTS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
                     }`}
                   >
                     {pendingFloorDemands.length}
@@ -1311,21 +1377,21 @@ export const StoresView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    setIssuesViewMode('ISSUE_SLIPS');
-                    setActiveSubTab('ISSUED_SLIPS');
-                    setFiltersByTab(prev => ({ ...prev, ISSUES: { ...prev.ISSUES, status: 'ALL' } }));
+                    setLedgerViewMode('ISSUE_SLIPS');
+                    setActiveSubTab('ISSUE_SLIPS');
+                    setFiltersByTab(prev => ({ ...prev, TRACKER: { ...prev.TRACKER, status: 'ALL' } }));
                   }}
                   className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                    issuesViewMode === 'ISSUE_SLIPS'
+                    ledgerViewMode === 'ISSUE_SLIPS'
                       ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
                       : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
                   }`}
                 >
-                  <Layers className={`w-3.5 h-3.5 ${issuesViewMode === 'ISSUE_SLIPS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
+                  <Layers className={`w-3.5 h-3.5 ${ledgerViewMode === 'ISSUE_SLIPS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
                   <span>Issue Slips</span>
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                      issuesViewMode === 'ISSUE_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
+                      ledgerViewMode === 'ISSUE_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
                     }`}
                   >
                     {allIssuedSlips.length}
@@ -1399,10 +1465,10 @@ export const StoresView: React.FC = () => {
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder={
                   activeTab === 'TRACKER'
-                    ? 'Search lot, party, part, GRN...'
-                    : activeTab === 'ISSUES'
-                      ? 'Search MRN, MIN slip, party...'
-                      : 'Search party, ref, code, GRN...'
+                    ? ledgerViewMode === 'JC_REQUESTS' || ledgerViewMode === 'ISSUE_SLIPS'
+                      ? 'Search MRN, Job Card, MIN slip, party...'
+                      : 'Search lot, party, part, GRN...'
+                    : 'Search party, ref, code, GRN...'
                 }
                 style={{ paddingLeft: '32px' }}
                 className="w-full h-8 pr-8 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] placeholder:text-[#a3a6af] focus:outline-none focus-visible:outline-none focus:border-[#c09748] focus:bg-white transition"
@@ -1466,30 +1532,28 @@ export const StoresView: React.FC = () => {
         />
 
       {/* ====================================================================== */}
-      {/* TAB 1: DEDICATED STOCK LEDGER (IN STOCK <-> EXHAUSTED)                 */}
+      {/* TAB 1: UNIFIED STOCK LEDGER (IN STOCK / EXHAUSTED / JC REQUESTS / MIN) */}
       {/* ====================================================================== */}
       {activeTab === 'TRACKER' && (
-        <BatchLedger
-          groups={filteredStockGroups}
-          totalCount={currentStockPool.length}
-          hasActiveSearchOrFilter={Boolean(searchQuery.trim() || activeFilterCount > 0)}
-          onClearFilters={clearCurrentSearchAndFilters}
-          isUnreadKey={isStoreRecordUnread}
-          onMarkSeenKey={markStoreRecordSeen}
-          emptyMessage={
-            ledgerViewMode === 'EXHAUSTED'
-              ? 'Abhi koi completely exhausted lot ya consumable nahi hai.'
-              : 'Abhi koi active in-stock material available nahi hai.'
-          }
-        />
-      )}
-
-      {/* ====================================================================== */}
-      {/* TAB 2: STOCK & ISSUES (FLOOR DEMANDS MRN <-> ISSUE SLIPS MIN)          */}
-      {/* ====================================================================== */}
-      {activeTab === 'ISSUES' && (
         <>
-          {issuesViewMode === 'DEMANDS' && (
+          {(ledgerViewMode === 'IN_STOCK' || ledgerViewMode === 'EXHAUSTED') && (
+            <BatchLedger
+              groups={filteredStockGroups}
+              totalCount={currentStockPool.length}
+              hasActiveSearchOrFilter={Boolean(searchQuery.trim() || activeFilterCount > 0)}
+              onClearFilters={clearCurrentSearchAndFilters}
+              isUnreadKey={isStoreRecordUnread}
+              onMarkSeenKey={markStoreRecordSeen}
+              onAssignToJobCard={isStoreIncharge && ledgerViewMode === 'IN_STOCK' ? handleOpenAssignStockGroup : undefined}
+              emptyMessage={
+                ledgerViewMode === 'EXHAUSTED'
+                  ? 'Abhi koi completely exhausted lot ya consumable nahi hai.'
+                  : 'Abhi koi active in-stock material available nahi hai.'
+              }
+            />
+          )}
+
+          {ledgerViewMode === 'JC_REQUESTS' && (
         <div className="p-3 sm:p-4 space-y-3">
           {filteredRequisitions.length === 0 ? (
             <div className="bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] p-8 text-center text-xs text-[#777b86] space-y-2">
@@ -1515,9 +1579,9 @@ export const StoresView: React.FC = () => {
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[19%]">MRN NO</th>
+                      <th className="py-2.5 px-3 w-[22%]">JOB CARD / MRN</th>
                       <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[27%]">CUSTOMER</th>
+                      <th className="py-2.5 px-3 w-[24%]">CUSTOMER</th>
                       <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
                       <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
                     </tr>
@@ -1533,10 +1597,13 @@ export const StoresView: React.FC = () => {
 
                       return (
                         <tr key={req.mrnNo || idx} className="hover:bg-[#fafafb] transition-colors">
-                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={req.mrnNo}>
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={`${req.jobCardNo} • ${req.mrnNo}`}>
                             <div className="flex items-center gap-2 min-w-0">
                               <UnreadRecordDot show={isUnread} />
-                              <span className="truncate">{req.mrnNo}</span>
+                              <div className="min-w-0">
+                                <div className="truncate">{req.jobCardNo}</div>
+                                <div className="text-[10px] font-normal text-[#777b86] truncate">{req.mrnNo}</div>
+                              </div>
                             </div>
                           </td>
                           <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
@@ -1563,7 +1630,7 @@ export const StoresView: React.FC = () => {
                                   title={!isStoreIncharge ? 'Store Incharge persona required to issue stock' : req.status === 'Partially Issued' ? 'Transfer Balance to Floor' : 'Review & Transfer to Floor'}
                                 >
                                   <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
-                                  <span>{req.status === 'Partially Issued' ? 'Issue Bal' : 'Issue'}</span>
+                                  <span>{req.status === 'Partially Issued' ? 'Assign Bal' : 'Assign & Issue'}</span>
                                 </button>
                               )}
                               <button
@@ -1707,7 +1774,7 @@ export const StoresView: React.FC = () => {
         </div>
           )}
 
-          {issuesViewMode === 'ISSUE_SLIPS' && (
+          {ledgerViewMode === 'ISSUE_SLIPS' && (
         <div className="p-3 sm:p-4 space-y-3">
           {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
           <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
@@ -2971,17 +3038,140 @@ export const StoresView: React.FC = () => {
         </div>
       )}
 
+      {/* ASSIGN IN-STOCK CUSTOMER / VENDOR MATERIAL TO JOB CARD MODAL */}
+      {assignTargetStockGroup && (() => {
+        const isVendorStock = assignTargetStockGroup.category === 'COMPANY_CONSUMABLE';
+        const q = assignJcSearch.trim().toLowerCase();
+        const eligibleJobCards = jobCards
+          .filter(jc => matchesPlant(jc.plant, activePlant))
+          .filter(jc => jc.jobCardType === 'master' || (!jc.jobCardType && !jc.parentJobCardId))
+          .filter(jc => jc.status !== 'Closed' && jc.status !== 'Completed')
+          .filter(jc => {
+            if (!q) return true;
+            return (
+              jc.jobCardNo.toLowerCase().includes(q) ||
+              jc.customer.toLowerCase().includes(q) ||
+              (jc.partDescription || '').toLowerCase().includes(q) ||
+              (jc.partCode || '').toLowerCase().includes(q)
+            );
+          })
+          .sort((a, b) => {
+            if (!isVendorStock) {
+              const targetCust = assignTargetStockGroup.title.trim().toLowerCase();
+              const aMatch = targetCust.includes(a.customer.trim().toLowerCase()) || a.customer.trim().toLowerCase().includes(targetCust) ? 0 : 1;
+              const bMatch = targetCust.includes(b.customer.trim().toLowerCase()) || b.customer.trim().toLowerCase().includes(targetCust) ? 0 : 1;
+              if (aMatch !== bMatch) return aMatch - bMatch;
+            }
+            return (b.issueDate || '').localeCompare(a.issueDate || '');
+          });
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+            <div className="bg-white rounded-[24px] max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 max-h-[88vh] flex flex-col">
+              <div className="flex items-start justify-between gap-3 border-b border-[#ececec] pb-3 shrink-0">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                      {isVendorStock ? 'Vendor Stock' : 'Customer Stock'}
+                    </span>
+                    <h3 className="font-serif font-normal text-lg text-[#17191c]">
+                      Assign &amp; Issue to Job Card
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[#777b86] mt-0.5">
+                    <strong className="text-[#17191c]">{assignTargetStockGroup.title}</strong> • Available:{' '}
+                    <strong className="font-mono text-[#8a6521]">
+                      {assignTargetStockGroup.totalBalance.toLocaleString('en-IN')} {assignTargetStockGroup.uom}
+                    </strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAssignTargetStockGroup(null)}
+                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="relative shrink-0">
+                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                  <Search className="w-3.5 h-3.5 text-[#777b86]" />
+                </div>
+                <input
+                  type="text"
+                  value={assignJcSearch}
+                  onChange={e => setAssignJcSearch(e.target.value)}
+                  placeholder="Search Job Card No, Customer, Part..."
+                  style={{ paddingLeft: '32px' }}
+                  className="w-full h-9 pr-3 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
+                />
+              </div>
+
+              <div className="overflow-y-auto flex-1 space-y-2 pr-0.5">
+                {eligibleJobCards.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
+                    Koi active Master Job Card nahi mila. Pehle Production floor par Job Card create karein.
+                  </div>
+                ) : (
+                  eligibleJobCards.map(jc => {
+                    const pendingReq = plantMaterialRequisitions.find(
+                      r => r.jobCardNo === jc.jobCardNo && isPendingFloorDemand(r.status)
+                    );
+                    return (
+                      <div
+                        key={jc.jobCardNo}
+                        className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] hover:border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 transition"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-mono font-bold text-xs text-[#c09748]">{jc.jobCardNo}</span>
+                            <span className="text-[11px] font-mono text-[#777b86]">
+                              {formatDateDDMMYYYY(jc.issueDate)}
+                            </span>
+                            {pendingReq && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
+                                Open Req: {pendingReq.mrnNo}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-semibold text-[#17191c] truncate">
+                            {jc.customer} — {jc.partDescription || jc.partCode} ({Number(jc.targetQty || 0).toLocaleString('en-IN')} Pcs)
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleAssignStockGroupToJobCard(jc.jobCardNo)}
+                          className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0 transition active:scale-95"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          <span>{pendingReq ? 'Assign to Request' : 'Assign & Issue'}</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ISSUE WIZARD MODAL (FIFO/FEFO ENFORCED MULTI-BATCH ISSUE) */}
       <IssueWizardModal
         isOpen={showIssueWizard}
         mrn={selectedMrnForWizard}
+        preselectedGroup={preselectedGroupForWizard}
         onClose={() => {
           setShowIssueWizard(false);
           setSelectedMrnForWizard(null);
+          setPreselectedGroupForWizard(null);
         }}
         onSuccess={(minNo) => {
           setShowIssueWizard(false);
           setSelectedMrnForWizard(null);
+          setPreselectedGroupForWizard(null);
           setEmailSentToast(`✓ Material Issue Note ${minNo} generated & dispatched!`);
           setTimeout(() => setEmailSentToast(null), 5000);
         }}

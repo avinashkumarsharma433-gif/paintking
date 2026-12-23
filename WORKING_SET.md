@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-23: Unify `Stock & Issues` into `Stock Ledger` + Auto-Raise Job Card Requests + Dual Customer/Vendor Assignment (`portalAuth.ts`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`, `portalTypes.ts`, `PortalStoreContext.tsx`, `BatchLedger.tsx`, `IssueWizardModal.tsx`, `StoresView.tsx`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts`, `src/portal/components/PortalSidebar.tsx`, `src/portal/components/StaffWorkflowBar.tsx` (search `JC_REQUESTS`, `stores:stock_ledger`): Removed `stores:stock_issues` / `Stock & Issues` tab and normalized legacy user permissions onto `stores:stock_ledger`.
+    - `src/portal/types/portalTypes.ts`, `src/portal/context/PortalStoreContext.tsx` (`ensureJobCardLaunchRequest`, `upsertPendingFloorDemand`, `issueMaterialRequisitionWithBatches`, search `ensureJobCardLaunchRequest`): Auto-raises `Pending Store Issue` MRN on Master Job Card creation, reconciles painter/chemical updates without duplicate MRNs, persists Store-added Customer/Vendor lines, and routes MRN notifications to `stores` / `JC_REQUESTS`.
+    - `src/portal/views/StoresView.tsx`, `src/portal/components/BatchLedger.tsx`, `src/portal/components/IssueWizardModal.tsx` (`ledgerViewMode`, `handleOpenAssignStockGroup`, `handleAddStoreAssignedBatch`, search `Job Card Requests`): Consolidated `In Stock`, `Exhausted`, `Job Card Requests`, and `Issue Slips` inside `Stock Ledger`; added `Assign` on Customer & Vendor stock rows and inline Customer/Vendor stock picker inside `IssueWizardModal`.
+  - Status: Verified with `npm run lint` (`0` errors), `git diff --check`, and `npm run build` (`19.35s`).
+
 - 2026-12-22: IQC Per-Model Sampling Breakdown & Total Inward Coverage % (`portalTypes.ts`, `QAView.tsx`, `pdfStandardHeader.ts`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`IQCVerifiedItem.samplingPercentage`, `computeIqcSamplingSummary`, `formatIqcPercent`, search `computeIqcSamplingSummary`): Added shared sampling math computing per-model & consolidated Sampled vs Total Inward % cleanly across Step 2, View Details, and PDF.

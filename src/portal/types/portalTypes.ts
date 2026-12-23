@@ -222,6 +222,7 @@ export interface RequisitionLineItem {
   customer?: string;
   assignmentIds?: string[];
   painterNames?: string[];
+  assignedByStore?: boolean;
 }
 
 export type JobCardType = 'master' | 'painter_child' | 'rework_child';
@@ -486,6 +487,7 @@ export interface MaterialRequisitionNote {
   overrideRemark?: string;
   pendingQty?: number;
   batchLines?: BatchIssueLine[];
+  requestOrigin?: 'JOB_CARD_LAUNCH' | 'PAINTER_ALLOCATION' | 'MANUAL_MRN' | 'STORE_DIRECT';
 }
 
 // 3. Job Card Cubic Paint Frame (PK-PRD-JCR-001 / Doc No: 001)

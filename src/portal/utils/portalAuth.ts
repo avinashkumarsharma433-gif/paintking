@@ -125,18 +125,10 @@ export const MODULE_SUB_OPTIONS: Record<string, ModuleSubOption[]> = {
     {
       id: 'stores:stock_ledger',
       subTabKey: 'TRACKER',
-      aliasSubTabs: ['TRACKER', 'STOCK_EXHAUSTED'],
+      aliasSubTabs: ['TRACKER', 'STOCK_EXHAUSTED', 'JC_REQUESTS', 'ISSUE_SLIPS', 'ISSUES', 'REQUISITIONS', 'ISSUED_SLIPS'],
       shortLabel: 'Stock Ledger',
       label: 'Stock Ledger',
-      description: 'In-stock & exhausted FIFO lots',
-    },
-    {
-      id: 'stores:stock_issues',
-      subTabKey: 'ISSUES',
-      aliasSubTabs: ['ISSUES', 'REQUISITIONS', 'ISSUED_SLIPS'],
-      shortLabel: 'Stock & Issues',
-      label: 'Stock & Issues',
-      description: 'Floor demands (MRN) & issue slips (MIN)',
+      description: 'In-stock & exhausted FIFO/FEFO lots, Job Card requests & MIN slips',
     },
     {
       id: 'stores:fg_dispatch',
@@ -478,10 +470,13 @@ export function getAllowedSubKeys(
     return catalog.map(o => o.subTabKey);
   }
 
-  const modules =
+  const rawModules =
     Array.isArray(user.allowedModules) && user.allowedModules.length > 0
       ? user.allowedModules
       : ROLE_PRESETS[user.role]?.defaultModules || [];
+  const modules = Array.from(
+    new Set(rawModules.map(m => (m === 'stores:stock_issues' ? 'stores:stock_ledger' : m)))
+  );
 
   const moduleSubIdSet = new Set(catalog.map(o => o.id));
   const explicitIds = modules.filter(m => moduleSubIdSet.has(m));
@@ -555,10 +550,9 @@ export const STAFF_WORKFLOW_CATALOG: StaffWorkflowTask[] = [
   { id: 'gatepass:inward', tab: 'gatepass', subTab: 'INWARD', label: 'Inwards' },
   { id: 'qa:iqc', tab: 'qa', subTab: 'IQC', aliasSubTabs: ['IQC', 'PENDING', 'COMPLETED', 'UNIVERSAL_IQC'], label: 'Inward (IQC)' },
   { id: 'stores:inward_grn', tab: 'stores', subTab: 'PENDING', aliasSubTabs: ['PENDING', 'GRN_REGISTER'], label: 'Inward (GRN)' },
-  { id: 'stores:stock_ledger', tab: 'stores', subTab: 'TRACKER', aliasSubTabs: ['TRACKER', 'STOCK_EXHAUSTED'], label: 'Stock Ledger' },
+  { id: 'stores:stock_ledger', tab: 'stores', subTab: 'TRACKER', aliasSubTabs: ['TRACKER', 'STOCK_EXHAUSTED', 'JC_REQUESTS', 'ISSUE_SLIPS', 'ISSUES', 'REQUISITIONS', 'ISSUED_SLIPS'], label: 'Stock Ledger' },
   { id: 'jobcards:priority_queue', tab: 'jobcards', subTab: 'PRIORITY_QUEUE', aliasSubTabs: ['PRIORITY_QUEUE', 'ALL', 'PAINTERS', 'REWORK'], label: 'Master Job Cards' },
   { id: 'jobcards:requisitions', tab: 'jobcards', subTab: 'REQUISITIONS', label: 'Store Demands' },
-  { id: 'stores:stock_issues', tab: 'stores', subTab: 'ISSUES', aliasSubTabs: ['ISSUES', 'REQUISITIONS', 'ISSUED_SLIPS'], label: 'Stock & Issues' },
   { id: 'qa:fpa', tab: 'qa', subTab: 'FPA', label: 'Golden (FPA)' },
   { id: 'qa:ipqc', tab: 'qa', subTab: 'IPQC', label: 'In-Process (IPQC)' },
   { id: 'painter_desk', tab: 'painter_desk', subTab: 'PENDING', aliasSubTabs: ['PENDING', 'COMPLETED'], label: 'Painter Desk' },
@@ -664,7 +658,7 @@ export function mapDbRowToPortalAccount(row: Record<string, unknown>): PortalUse
   const role: UserRole = rawRole in ROLE_PRESETS ? rawRole : 'OPERATOR';
 
   const modules = Array.isArray(row.allowed_modules)
-    ? row.allowed_modules.map(m => String(m))
+    ? Array.from(new Set(row.allowed_modules.map(m => (String(m) === 'stores:stock_issues' ? 'stores:stock_ledger' : String(m)))))
     : ROLE_PRESETS[role].defaultModules;
 
   return {

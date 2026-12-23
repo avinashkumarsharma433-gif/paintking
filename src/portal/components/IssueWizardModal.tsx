@@ -17,25 +17,29 @@ import {
   isChemicalConsumable,
   calculateBatchShelfLife
 } from '../utils/stockEngine';
-import { 
-  X, 
-  Sparkles, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Layers, 
-  Clock, 
-  ShieldAlert, 
-  CheckSquare, 
+import {
+  X,
+  Sparkles,
+  AlertTriangle,
+  CheckCircle2,
+  Layers,
+  Clock,
+  ShieldAlert,
+  CheckSquare,
   ArrowRight,
   Warehouse,
   Flame,
   Boxes,
-  Lock
+  Lock,
+  Plus,
+  Trash2
 } from 'lucide-react';
+import type { BatchGroupItem } from './BatchLedger';
 
 interface IssueWizardModalProps {
   isOpen: boolean;
   mrn: MaterialRequisitionNote | null;
+  preselectedGroup?: BatchGroupItem | null;
   onClose: () => void;
   onSuccess: (minNo: string) => void;
 }
@@ -50,6 +54,7 @@ interface EditableLineState {
   customer?: string;
   requestedQty: number;
   uom: string;
+  assignedByStore?: boolean;
   isDirectUnbatched?: boolean;
   batchLines: Array<{
     batchId: string;
@@ -74,6 +79,7 @@ const FIFO_OVERRIDE_REASONS: FifoOverrideReasonCode[] = [
 export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
   isOpen,
   mrn,
+  preselectedGroup,
   onClose,
   onSuccess
 }) => {
@@ -96,6 +102,10 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
   const [overrideReasonCode, setOverrideReasonCode] = useState<FifoOverrideReasonCode>('Older batch quantity insufficient');
   const [overrideRemark, setOverrideRemark] = useState<string>('');
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [showStoreAssignBox, setShowStoreAssignBox] = useState<boolean>(false);
+  const [assignOwnershipFilter, setAssignOwnershipFilter] = useState<'ALL' | 'COMPANY_CONSUMABLE' | 'PARTY_MATERIAL'>('ALL');
+  const [selectedExtraBatchId, setSelectedExtraBatchId] = useState<string>('');
+  const [extraAssignQty, setExtraAssignQty] = useState<number>(1);
 
   // Role validation: only Store Incharge / Plant Head / Director can issue
   const isAuthorizedToIssue = useMemo(() => {
@@ -352,8 +362,110 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
       };
     });
 
+    // If opened from Stock Ledger -> In Stock ("Assign"), pre-attach active batches from preselectedGroup if not already present
+    if (preselectedGroup && preselectedGroup.batches.length > 0) {
+      const existingBatchIds = new Set(initialLines.flatMap(l => l.batchLines.map(bl => bl.batchId)));
+      const candidateBatches = preselectedGroup.batches.filter(
+        b => b.status === 'Available' && Number(b.balanceQty || 0) > 0 && !existingBatchIds.has(b.batchId)
+      );
+      candidateBatches.slice(0, 5).forEach((batch, cIdx) => {
+        const avail = Number(batch.balanceQty || 0);
+        initialLines.push({
+          requisitionLineId: `rl_pre_${batch.batchId}_${cIdx}`,
+          itemName: batch.itemName,
+          category: batch.category,
+          materialType: batch.materialType,
+          partCode: batch.partCode || batch.itemCode,
+          colour: batch.colour || mrn.colorName,
+          customer: batch.customer || mrn.customer,
+          requestedQty: avail,
+          uom: batch.uom || (batch.category === 'COMPANY_CONSUMABLE' ? 'Litres' : 'Pcs'),
+          assignedByStore: true,
+          isDirectUnbatched: false,
+          batchLines: [
+            {
+              batchId: batch.batchId,
+              supplierBatchNo: batch.supplierBatchNo || batch.batchId,
+              grnNo: batch.grnNo,
+              issuedQty: batch.category === 'PARTY_MATERIAL' ? Math.min(avail, Number(mrn.requestedQty || avail)) : Math.min(avail, 5),
+              expiryDate: batch.expiryDate,
+              availableBalance: avail
+            }
+          ],
+          isOverride: false
+        });
+      });
+    }
+
     setLines(initialLines);
-  }, [isOpen, mrn, plantBatches, activePlant, currentUser]);
+    setShowStoreAssignBox(false);
+    setAssignOwnershipFilter(preselectedGroup?.category === 'PARTY_MATERIAL' ? 'PARTY_MATERIAL' : 'ALL');
+    setSelectedExtraBatchId('');
+    setExtraAssignQty(1);
+  }, [isOpen, mrn, preselectedGroup, plantBatches, activePlant, currentUser]);
+
+  // Available Stock Batches (Customer + Vendor) for Store Incharge to assign directly inside this request
+  const assignableBatches = useMemo(() => {
+    const usedBatchIds = new Set(lines.flatMap(l => l.batchLines.map(bl => bl.batchId)));
+    return plantBatches
+      .filter(b => b.status === 'Available' && Number(b.balanceQty || 0) > 0 && !usedBatchIds.has(b.batchId))
+      .filter(b => (assignOwnershipFilter === 'ALL' ? true : b.category === assignOwnershipFilter))
+      .sort((a, b) => {
+        // Put Vendor chemicals first when ALL, and prioritize matching customer for PARTY_MATERIAL
+        const aCustMatch = mrn?.customer && a.customer?.toLowerCase().includes(mrn.customer.toLowerCase()) ? 0 : 1;
+        const bCustMatch = mrn?.customer && b.customer?.toLowerCase().includes(mrn.customer.toLowerCase()) ? 0 : 1;
+        if (a.category === 'PARTY_MATERIAL' && b.category === 'PARTY_MATERIAL' && aCustMatch !== bCustMatch) {
+          return aCustMatch - bCustMatch;
+        }
+        return (a.receivedDate || '').localeCompare(b.receivedDate || '');
+      });
+  }, [plantBatches, lines, assignOwnershipFilter, mrn]);
+
+  const handleAddStoreAssignedBatch = () => {
+    const batch = plantBatches.find(b => b.batchId === selectedExtraBatchId);
+    if (!batch) return;
+    const avail = Number(batch.balanceQty || 0);
+    const qtyToIssue = Math.max(0.01, Math.min(avail, Number(extraAssignQty || 0)));
+    if (qtyToIssue <= 0 || avail <= 0) return;
+
+    const newLine: EditableLineState = {
+      requisitionLineId: `rl_store_${Date.now()}_${batch.batchId}`,
+      itemName: batch.itemName,
+      category: batch.category,
+      materialType: batch.materialType,
+      partCode: batch.partCode || batch.itemCode,
+      colour: batch.colour || mrn?.colorName,
+      customer: batch.customer || mrn?.customer,
+      requestedQty: qtyToIssue,
+      uom: batch.uom || (batch.category === 'COMPANY_CONSUMABLE' ? 'Litres' : 'Pcs'),
+      assignedByStore: true,
+      isDirectUnbatched: false,
+      batchLines: [
+        {
+          batchId: batch.batchId,
+          supplierBatchNo: batch.supplierBatchNo || batch.batchId,
+          grnNo: batch.grnNo,
+          issuedQty: qtyToIssue,
+          expiryDate: batch.expiryDate,
+          availableBalance: avail
+        }
+      ],
+      isOverride: false
+    };
+
+    const evalRes = reEvaluateOverride(newLine);
+    newLine.isOverride = evalRes.isOverride;
+    newLine.warningMessage = evalRes.warning;
+
+    setLines(prev => [...prev, newLine]);
+    setSelectedExtraBatchId('');
+    setExtraAssignQty(1);
+    setShowStoreAssignBox(false);
+  };
+
+  const handleRemoveStoreAssignedLine = (lineIdx: number) => {
+    setLines(prev => prev.filter((_, idx) => idx !== lineIdx));
+  };
 
   // Check FIFO/FEFO deviation across all lines
   const hasAnyFifoOverride = useMemo(() => {
@@ -427,10 +539,18 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
       return;
     }
 
-    // Prepare line allocations
+    // Prepare line allocations (including Customer & Vendor ownership metadata for Store-assigned items)
     const lineAllocations = lines.map(l => ({
       requisitionLineId: l.requisitionLineId,
       itemName: l.itemName,
+      category: l.category,
+      materialType: l.materialType,
+      partCode: l.partCode,
+      colour: l.colour,
+      customer: l.customer,
+      uom: l.uom,
+      requestedQty: l.requestedQty,
+      assignedByStore: l.assignedByStore,
       isDirectUnbatched: l.isDirectUnbatched,
       batchLines: l.batchLines.map(bl => ({
         batchId: bl.batchId,
@@ -584,8 +704,13 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
                           ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                           : 'bg-white text-[#777b86] border-[#ececec]'
                       }`}>
-                        {isChem ? 'Chemical Consumable (FEFO)' : 'Party Substrate (FIFO)'}
+                        {isChem ? 'Vendor • Chemical (FEFO)' : 'Customer • Substrate (FIFO)'}
                       </span>
+                      {line.assignedByStore && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#f2f2f3] text-[#17191c] border border-[#dcdfe4]">
+                          Store Assigned
+                        </span>
+                      )}
                       <h4 className="text-xs sm:text-sm font-semibold text-[#17191c] truncate">
                         {line.itemName}
                       </h4>
@@ -598,6 +723,16 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
                       <span className={pendingQty === 0 ? 'text-emerald-700 font-bold' : 'text-amber-800 font-bold'}>
                         {totalAllocatedForLine} Allocated
                       </span>
+                      {line.assignedByStore && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveStoreAssignedLine(lineIdx)}
+                          className="p-1 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition"
+                          title="Remove Store-assigned item"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -730,6 +865,120 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
               );
             })}
           </div>
+
+          {/* ========================================================================= */}
+          {/* STORE INCHARGE: ASSIGN ADDITIONAL CUSTOMER / VENDOR MATERIAL FROM LEDGER  */}
+          {/* ========================================================================= */}
+          {isAuthorizedToIssue && (
+            <div className="p-3.5 rounded-[18px] bg-[#fafafb] border border-dashed border-[#dcdfe4] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-[#17191c] flex items-center gap-1.5">
+                  <Boxes className="w-4 h-4 text-[#c09748]" />
+                  <span>Assign Additional Material from Stock Ledger (Customer &amp; Vendor)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowStoreAssignBox(prev => !prev)}
+                  className="px-3 py-1 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1 transition active:scale-95"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{showStoreAssignBox ? 'Hide Picker' : 'Add Customer / Vendor Stock'}</span>
+                </button>
+              </div>
+
+              {showStoreAssignBox && (
+                <div className="pt-2 border-t border-[#ececec] space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: 'ALL', label: 'All Stock' },
+                        { key: 'COMPANY_CONSUMABLE', label: 'Vendor Chemicals (Paint / Thinner / Hardener)' },
+                        { key: 'PARTY_MATERIAL', label: 'Customer Substrates' }
+                      ] as const
+                    ).map(opt => (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => {
+                          setAssignOwnershipFilter(opt.key);
+                          setSelectedExtraBatchId('');
+                        }}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition ${
+                          assignOwnershipFilter === opt.key
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be] font-bold'
+                            : 'bg-white text-[#777b86] border-[#ececec] hover:text-[#17191c]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {assignableBatches.length === 0 ? (
+                    <div className="text-xs text-[#777b86] py-1">
+                      Is filter ke liye koi aur available stock batch bacha nahi hai.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                      <div className="sm:col-span-7 space-y-1">
+                        <label className="block text-[10.5px] font-semibold text-[#777b86] uppercase font-mono">
+                          Select Stock Batch (Customer / Vendor)
+                        </label>
+                        <select
+                          value={selectedExtraBatchId}
+                          onChange={e => {
+                            const id = e.target.value;
+                            setSelectedExtraBatchId(id);
+                            const picked = assignableBatches.find(b => b.batchId === id);
+                            if (picked) {
+                              setExtraAssignQty(
+                                picked.category === 'PARTY_MATERIAL'
+                                  ? Math.min(Number(picked.balanceQty || 1), Number(mrn.requestedQty || picked.balanceQty || 1))
+                                  : Math.min(Number(picked.balanceQty || 1), 5)
+                              );
+                            }
+                          }}
+                          className="w-full h-9 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        >
+                          <option value="">-- Choose Customer or Vendor Batch --</option>
+                          {assignableBatches.map(b => (
+                            <option key={b.batchId} value={b.batchId}>
+                              [{b.category === 'COMPANY_CONSUMABLE' ? 'Vendor' : 'Customer'}] {b.itemName} • {b.supplierBatchNo || b.grnNo} ({b.customer || 'Internal'}) — Bal: {b.balanceQty} {b.uom}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="block text-[10.5px] font-semibold text-[#777b86] uppercase font-mono">
+                          Assign Qty
+                        </label>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={extraAssignQty}
+                          onChange={e => setExtraAssignQty(Number(e.target.value))}
+                          className="w-full h-9 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <button
+                          type="button"
+                          disabled={!selectedExtraBatchId || extraAssignQty <= 0}
+                          onClick={handleAddStoreAssignedBatch}
+                          className="w-full h-9 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-50 text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition active:scale-95"
+                        >
+                          + Add
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* ========================================================================= */}
           {/* MANDATORY FIFO OVERRIDE REASON (IF ANY DEVIATION DETECTED)                */}

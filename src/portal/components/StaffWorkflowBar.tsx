@@ -72,7 +72,6 @@ const TASK_ICON_MAP: Record<string, LucideIcon> = {
   'stores:stock_ledger': Package,
   'jobcards:priority_queue': Flag,
   'jobcards:requisitions': ArrowRightLeft,
-  'stores:stock_issues': ArrowRightLeft,
   'qa:fpa': Sparkles,
   'qa:ipqc': Clock,
   'painter_desk': Paintbrush,

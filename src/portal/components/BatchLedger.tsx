@@ -27,7 +27,7 @@ import {
   RecordDetailTableColumn,
   RecordDetailTableRow
 } from './RecordDetailsModal';
-import { Boxes, Eye, Trash2, User } from 'lucide-react';
+import { ArrowRightLeft, Boxes, Eye, Trash2, User } from 'lucide-react';
 
 export interface JobCardDeduction {
   jobCardNo: string;
@@ -713,6 +713,7 @@ export interface BatchLedgerProps {
   onClearFilters: () => void;
   isUnreadKey?: (key: string) => boolean;
   onMarkSeenKey?: (key: string) => void;
+  onAssignToJobCard?: (group: BatchGroupItem) => void;
   emptyMessage?: string;
 }
 
@@ -727,6 +728,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
   onClearFilters,
   isUnreadKey,
   onMarkSeenKey,
+  onAssignToJobCard,
   emptyMessage
 }) => {
   const { currentUser, openSuperAdminDeleteConfirm } = usePortalStore();
@@ -812,6 +814,17 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
+                          {onAssignToJobCard && group.totalBalance > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onAssignToJobCard(group)}
+                              className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
+                              title="Assign & Issue this Customer / Vendor material to a Job Card"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>Assign</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openGroupDetails(group.itemKey)}
@@ -916,6 +929,16 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {onAssignToJobCard && group.totalBalance > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => onAssignToJobCard(group)}
+                          className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 shrink-0"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
+                          <span>Assign</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openGroupDetails(group.itemKey)}
@@ -1096,8 +1119,22 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 highlighted: true
               }
             ]}
-            actions={
-              currentUser.role === 'SUPER_ADMIN' && selectedGroup.batches.length > 0
+            actions={[
+              ...(onAssignToJobCard && selectedGroup.totalBalance > 0
+                ? [
+                    {
+                      label: 'Assign to Job Card',
+                      icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+                      variant: 'gold' as const,
+                      onClick: () => {
+                        const targetGroup = selectedGroup;
+                        setSelectedGroupKey(null);
+                        onAssignToJobCard(targetGroup);
+                      }
+                    }
+                  ]
+                : []),
+              ...(currentUser.role === 'SUPER_ADMIN' && selectedGroup.batches.length > 0
                 ? [
                     {
                       label:
@@ -1125,8 +1162,8 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                       }
                     }
                   ]
-                : undefined
-            }
+                : [])
+            ]}
           >
             {selectedGroup.deductions.length > 0 && (
               <div className="space-y-2">
