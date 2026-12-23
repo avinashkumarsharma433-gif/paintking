@@ -1,10 +1,10 @@
 # WORKING SET
 
-- 2026-12-23: Inline Floor Demand Column, Pre-Filled `ISSUE` Input, `Send to Floor` & Live `Floor Dispatch Logs` in `Stock Ledger` (`BatchLedger.tsx`, `RecordDetailsModal.tsx`, `StoresView.tsx`)
+- 2026-12-23: Read-Only `ISSUE` Numbers, Inline `FLOOR DEMAND` Column, `Send to Floor` & Live `Floor Dispatch Logs` in `Stock Ledger` (`BatchLedger.tsx`, `RecordDetailsModal.tsx`, `StoresView.tsx`)
   - Files touched:
-    - `src/portal/components/BatchLedger.tsx` & `src/portal/components/RecordDetailsModal.tsx` (`computeGroupFloorDemandMap`, `handleSendToFloor`, `Floor Dispatch Logs`, search `Send to Floor`): Added `FLOOR DEMAND` column on `In Stock` rows/mobile cards (both Customer & Vendor); inside `View Details`, pre-fills editable `ISSUE` column with demanded qty, adds one-click `Send to Floor` button (`issueMaterialRequisitionWithBatches`), stays open, and updates `Floor Dispatch Logs` live below.
+    - `src/portal/components/BatchLedger.tsx` & `src/portal/components/RecordDetailsModal.tsx` (`computeGroupFloorDemandMap`, `handleSendToFloor`, `Floor Dispatch Logs`, search `Send to Floor`): Added `FLOOR DEMAND` column on `In Stock` rows/mobile cards (both Customer & Vendor); inside `View Details`, displays read-only `ISSUE` quantities from the active demand (no editable inputs), one-click `Send to Floor` button (`issueMaterialRequisitionWithBatches`), stays open, and updates `Floor Dispatch Logs` live below.
     - `src/portal/views/StoresView.tsx` (`LedgerModeKey`, search `showFloorDemandColumn`): Removed `Job Card Requests` and `Issue Slips` sub-tabs from `Stock Ledger` (keeping `In Stock` + `Exhausted` only) with `Has Floor Demand (>0)` filter support.
-  - Status: Verified with `npm run lint` (`0` errors), `git diff --check`, and `npm run build` (`17.86s`).
+  - Status: Verified with `npm run lint` (`0` errors), `git diff --check`, and `npm run build` (`17.20s`).
 
 - 2026-12-23: Unify `Stock & Issues` into `Stock Ledger` + Auto-Raise Job Card Requests + Dual Customer/Vendor Assignment (`portalAuth.ts`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`, `portalTypes.ts`, `PortalStoreContext.tsx`, `BatchLedger.tsx`, `IssueWizardModal.tsx`, `StoresView.tsx`)
   - Files touched:

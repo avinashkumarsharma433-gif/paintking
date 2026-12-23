@@ -969,15 +969,11 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
     currentUser,
     activePlant,
     materialRequisitions,
-    jobCards,
-    createMaterialRequisition,
     issueMaterialRequisitionWithBatches,
     openSuperAdminDeleteConfirm
   } = usePortalStore();
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
-  const [issueQtyByRowId, setIssueQtyByRowId] = useState<Record<string, string>>({});
   const [selectedTargetMrnNo, setSelectedTargetMrnNo] = useState<string>('');
-  const [manualTargetJobCardNo, setManualTargetJobCardNo] = useState<string>('');
   const [dispatchSuccessMsg, setDispatchSuccessMsg] = useState<string | null>(null);
   const [dispatchErrorMsg, setDispatchErrorMsg] = useState<string | null>(null);
 
@@ -990,15 +986,6 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
   const floorDemandMap = useMemo(
     () => computeGroupFloorDemandMap(groups, materialRequisitions, activePlant),
     [groups, materialRequisitions, activePlant]
-  );
-
-  const activePlantJobCards = useMemo(
-    () =>
-      jobCards
-        .filter(jc => matchesPlant(jc.plant, activePlant))
-        .filter(jc => jc.jobCardType === 'master' || (!jc.jobCardType && !jc.parentJobCardId))
-        .filter(jc => jc.status !== 'Closed' && jc.status !== 'Completed'),
-    [jobCards, activePlant]
   );
 
   const openGroupDetails = (itemKey: string) => {
@@ -1018,50 +1005,16 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
     [selectedGroup, floorDemandMap]
   );
 
-  // Pre-fill Issue column quantities automatically whenever a stock group opens or its Floor Demand / balance updates
   useEffect(() => {
     if (!selectedGroup) {
-      setIssueQtyByRowId({});
       setSelectedTargetMrnNo('');
-      setManualTargetJobCardNo('');
       return;
     }
-
-    const nextMap: Record<string, string> = {};
-    if (selectedGroup.category === 'COMPANY_CONSUMABLE') {
-      selectedGroup.batches.forEach(b => {
-        const avail = Math.max(0, Number(b.balanceQty || 0));
-        const demanded = selectedGroupDemand?.perBatchDemand.get(b.batchId) || 0;
-        const prefill = avail > 0 && demanded > 0 ? Math.min(avail, demanded) : 0;
-        nextMap[b.batchId] = prefill > 0 ? String(prefill) : '0';
-      });
-    } else {
-      (selectedGroup.partyModels || []).forEach(m => {
-        const avail = Math.max(0, Number(m.totalBalance || 0));
-        const demanded = selectedGroupDemand?.perModelDemand.get(m.modelKey) || 0;
-        const prefill = avail > 0 && demanded > 0 ? Math.min(avail, demanded) : 0;
-        nextMap[m.modelKey] = prefill > 0 ? String(prefill) : '0';
-      });
-    }
-
-    setIssueQtyByRowId(nextMap);
     const matchingMrns = selectedGroupDemand?.matchingMrns || [];
     setSelectedTargetMrnNo(prev =>
       prev && matchingMrns.some(m => m.mrnNo === prev) ? prev : (matchingMrns[0]?.mrnNo || '')
     );
-
-    const matchingCustJob = activePlantJobCards.find(jc => {
-      if (selectedGroup.category === 'COMPANY_CONSUMABLE') return true;
-      const gCust = normalizeText(selectedGroup.title);
-      const jCust = normalizeText(jc.customer);
-      return Boolean(gCust && jCust && (gCust === jCust || gCust.includes(jCust) || jCust.includes(gCust)));
-    });
-    setManualTargetJobCardNo(prev =>
-      prev && activePlantJobCards.some(j => j.jobCardNo === prev)
-        ? prev
-        : (matchingCustJob?.jobCardNo || activePlantJobCards[0]?.jobCardNo || '')
-    );
-  }, [selectedGroupKey, selectedGroup?.totalBalance, selectedGroupDemand, activePlantJobCards]);
+  }, [selectedGroupKey, selectedGroupDemand]);
 
   const getBalanceToneClass = (g: BatchGroupItem): string => {
     if (g.expiredCount > 0) return 'text-rose-700';
@@ -1318,34 +1271,42 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
         const demandTotal = selectedGroupDemand?.totalDemandQty || 0;
         const matchingMrns = selectedGroupDemand?.matchingMrns || [];
 
-        const totalEnteredIssue = Object.entries(issueQtyByRowId).reduce((sum, [rowId, rawVal]) => {
-          const val = Number(rawVal || 0);
-          if (!isFinite(val) || val <= 0) return sum;
-          const existsInGroup = isChemical
-            ? selectedGroup.batches.some(b => b.batchId === rowId && Number(b.balanceQty || 0) > 0)
-            : (selectedGroup.partyModels || []).some(m => m.modelKey === rowId && m.totalBalance > 0);
-          return existsInGroup ? Number((sum + val).toFixed(3)) : sum;
-        }, 0);
+        const plannedIssueByRowId = new Map<string, number>();
+        if (isChemical) {
+          selectedGroup.batches.forEach(b => {
+            const avail = Math.max(0, Number(b.balanceQty || 0));
+            const demanded = selectedGroupDemand?.perBatchDemand.get(b.batchId) || 0;
+            const qty = avail > 0 && demanded > 0 ? Math.min(avail, demanded) : 0;
+            plannedIssueByRowId.set(b.batchId, Number(qty.toFixed(3)));
+          });
+        } else {
+          (selectedGroup.partyModels || []).forEach(m => {
+            const avail = Math.max(0, Number(m.totalBalance || 0));
+            const demanded = selectedGroupDemand?.perModelDemand.get(m.modelKey) || 0;
+            const qty = avail > 0 && demanded > 0 ? Math.min(avail, demanded) : 0;
+            plannedIssueByRowId.set(m.modelKey, Number(qty.toFixed(3)));
+          });
+        }
 
-        const handleIssueInputChange = (rowId: string, maxAvail: number, raw: string) => {
-          setDispatchErrorMsg(null);
-          if (raw === '') {
-            setIssueQtyByRowId(prev => ({ ...prev, [rowId]: '' }));
-            return;
-          }
-          const num = Number(raw);
-          if (!isFinite(num) || num < 0) return;
-          const clamped = Math.min(maxAvail, num);
-          setIssueQtyByRowId(prev => ({ ...prev, [rowId]: String(clamped) }));
-        };
+        const totalDemandToSend = Number(
+          Array.from(plannedIssueByRowId.values())
+            .reduce((sum, q) => sum + q, 0)
+            .toFixed(3)
+        );
 
         const handleSendToFloor = () => {
           setDispatchErrorMsg(null);
           setDispatchSuccessMsg(null);
 
           if (!canDispatchFromModal) return;
-          if (totalEnteredIssue <= 0) {
-            setDispatchErrorMsg('Kam se kam ek row ke Issue column mein quantity (> 0) enter karein.');
+          if (totalDemandToSend <= 0) {
+            setDispatchErrorMsg('Is stock ke liye abhi koi pending Floor Demand nahi hai.');
+            return;
+          }
+
+          const targetMrn = matchingMrns.find(m => m.mrnNo === selectedTargetMrnNo) || matchingMrns[0];
+          if (!targetMrn) {
+            setDispatchErrorMsg('Is stock ke liye koi pending Floor Request (MRN) nahi mili.');
             return;
           }
 
@@ -1365,13 +1326,8 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
 
           if (isChemical) {
             selectedGroup.batches.forEach(b => {
-              const qty = Number(issueQtyByRowId[b.batchId] || 0);
+              const qty = plannedIssueByRowId.get(b.batchId) || 0;
               if (qty <= 0) return;
-              const avail = Number(b.balanceQty || 0);
-              if (qty > avail + 0.0001) {
-                setDispatchErrorMsg(`${b.itemName} (${b.supplierBatchNo || b.batchId}) ki issue qty available balance (${avail} ${b.uom}) se zyada hai.`);
-                return;
-              }
               lineAllocations.push({
                 itemName: b.itemName,
                 category: 'COMPANY_CONSUMABLE',
@@ -1395,12 +1351,8 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             });
           } else {
             (selectedGroup.partyModels || []).forEach(m => {
-              const qty = Number(issueQtyByRowId[m.modelKey] || 0);
+              const qty = plannedIssueByRowId.get(m.modelKey) || 0;
               if (qty <= 0) return;
-              if (qty > m.totalBalance + 0.0001) {
-                setDispatchErrorMsg(`${m.itemName} ki issue qty available balance (${m.totalBalance} ${m.uom}) se zyada hai.`);
-                return;
-              }
               const sortedBatches = m.batches
                 .filter(b => b.status === 'Available' && Number(b.balanceQty || 0) > 0)
                 .slice()
@@ -1444,60 +1396,19 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             return;
           }
 
-          let targetMrn = matchingMrns.find(m => m.mrnNo === selectedTargetMrnNo) || matchingMrns[0];
-          if (!targetMrn) {
-            const targetJc = activePlantJobCards.find(j => j.jobCardNo === manualTargetJobCardNo) || activePlantJobCards[0];
-            if (!targetJc) {
-              setDispatchErrorMsg('Koi active Master Job Card nahi mila. Pehle Job Card create karein.');
-              return;
+          const existingLines = targetMrn.requisitionLines || [];
+          lineAllocations.forEach(la => {
+            const matched = existingLines.find(
+              el =>
+                (la.partCode && el.partCode && normalizeText(el.partCode) === normalizeText(la.partCode)) ||
+                normalizeText(el.itemName) === normalizeText(la.itemName)
+            );
+            if (matched) {
+              la.requisitionLineId = matched.id;
+            } else {
+              la.assignedByStore = true;
             }
-            targetMrn = createMaterialRequisition({
-              plant: targetJc.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
-              jobCardNo: targetJc.jobCardNo,
-              woNo: targetJc.woNo || targetJc.wNo || 'WO-AUTO',
-              customer: targetJc.customer,
-              partCode: lineAllocations[0]?.partCode || targetJc.partCode || 'MAT',
-              partDescription: selectedGroup.title,
-              colorName: targetJc.color,
-              requestedQty: totalEnteredIssue,
-              uom: selectedGroup.uom || 'Pcs',
-              sourceGrnNo: lineAllocations[0]?.batchLines[0]?.grnNo || targetJc.sourceGrnNo,
-              requiredShift: 'General Day Shift (08:30 - 18:30)',
-              requestedBy: currentUser?.name || 'Stores Incharge',
-              urgency: 'Normal',
-              requestOrigin: 'STORE_DIRECT',
-              requisitionLines: lineAllocations.map((la, lIdx) => ({
-                id: `rl_ledger_${Date.now()}_${lIdx}`,
-                itemCode: la.partCode || la.itemName.slice(0, 10).toUpperCase().replace(/[^A-Z0-9]/g, ''),
-                itemName: la.itemName,
-                category: la.category || (isChemical ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL'),
-                materialType: (la.materialType as StockMaterialType) || (isChemical ? 'paint' : 'substrate'),
-                requestedQty: Number(la.requestedQty || 0),
-                uom: la.uom || selectedGroup.uom,
-                customer: la.customer || targetJc.customer,
-                partCode: la.partCode,
-                colour: la.colour || targetJc.color,
-                assignedByStore: true,
-                status: 'Pending'
-              })),
-              productionRemarks: `Sent directly to floor from Stock Ledger (${selectedGroup.title})`
-            });
-          } else {
-            // Link requisitionLineId where item matches existing MRN lines
-            const existingLines = targetMrn.requisitionLines || [];
-            lineAllocations.forEach(la => {
-              const matched = existingLines.find(
-                el =>
-                  (la.partCode && el.partCode && normalizeText(el.partCode) === normalizeText(la.partCode)) ||
-                  normalizeText(el.itemName) === normalizeText(la.itemName)
-              );
-              if (matched) {
-                la.requisitionLineId = matched.id;
-              } else {
-                la.assignedByStore = true;
-              }
-            });
-          }
+          });
 
           const res = issueMaterialRequisitionWithBatches({
             mrnNo: targetMrn.mrnNo,
@@ -1581,7 +1492,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
               { key: 'expiry', label: 'EXPIRY / LIFE', align: 'center', widthClass: 'w-24', mono: true },
               { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
               ...(canDispatchFromModal
-                ? [{ key: 'issue', label: 'ISSUE', align: 'right' as const, widthClass: 'w-28', mono: true }]
+                ? [{ key: 'issue', label: 'ISSUE', align: 'right' as const, widthClass: 'w-24', mono: true, emphasis: 'gold' as const }]
                 : [])
             ]
           : [
@@ -1592,7 +1503,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
               { key: 'issued', label: 'ISSUED', align: 'right', widthClass: 'w-20', mono: true, emphasis: 'gold' },
               { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
               ...(canDispatchFromModal
-                ? [{ key: 'issue', label: 'ISSUE', align: 'right' as const, widthClass: 'w-28', mono: true }]
+                ? [{ key: 'issue', label: 'ISSUE', align: 'right' as const, widthClass: 'w-24', mono: true, emphasis: 'gold' as const }]
                 : [])
             ];
 
@@ -1608,7 +1519,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
               const availBal = Math.max(0, Number(b.balanceQty || 0));
               const balText = `${availBal.toLocaleString('en-IN')} ${b.uom}`;
               const bIssued = Math.max(0, Number(b.receivedQty || 0) - availBal);
-              const demandedForRow = selectedGroupDemand?.perBatchDemand.get(b.batchId) || 0;
+              const issueQty = plannedIssueByRowId.get(b.batchId) || 0;
 
               return {
                 id: b.batchId || String(idx + 1),
@@ -1621,20 +1532,10 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   balance: balText,
                   ...(canDispatchFromModal
                     ? {
-                        issue: availBal > 0 ? (
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <input
-                              type="number"
-                              min={0}
-                              max={availBal}
-                              step="any"
-                              value={issueQtyByRowId[b.batchId] ?? (demandedForRow > 0 ? String(Math.min(availBal, demandedForRow)) : '0')}
-                              onChange={e => handleIssueInputChange(b.batchId, availBal, e.target.value)}
-                              className="w-20 h-7 px-2 rounded-[8px] border border-[#c09748]/70 bg-white font-mono font-bold text-xs text-right text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                            />
-                          </div>
-                        ) : (
-                          <span className="text-[11px] font-mono text-[#979799]">0</span>
+                        issue: (
+                          <span className={issueQty > 0 ? 'font-mono font-bold text-[#8a6521]' : 'font-mono text-[#979799]'}>
+                            {issueQty > 0 ? `${issueQty.toLocaleString('en-IN')} ${b.uom}` : '0'}
+                          </span>
                         )
                       }
                     : {})
@@ -1647,7 +1548,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             })
           : (selectedGroup.partyModels || []).map((m, idx) => {
               const balText = `${m.totalBalance.toLocaleString('en-IN')} ${m.uom}`;
-              const demandedForRow = selectedGroupDemand?.perModelDemand.get(m.modelKey) || 0;
+              const issueQty = plannedIssueByRowId.get(m.modelKey) || 0;
 
               return {
                 id: m.modelKey,
@@ -1660,20 +1561,10 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   balance: balText,
                   ...(canDispatchFromModal
                     ? {
-                        issue: m.totalBalance > 0 ? (
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <input
-                              type="number"
-                              min={0}
-                              max={m.totalBalance}
-                              step="any"
-                              value={issueQtyByRowId[m.modelKey] ?? (demandedForRow > 0 ? String(Math.min(m.totalBalance, demandedForRow)) : '0')}
-                              onChange={e => handleIssueInputChange(m.modelKey, m.totalBalance, e.target.value)}
-                              className="w-20 h-7 px-2 rounded-[8px] border border-[#c09748]/70 bg-white font-mono font-bold text-xs text-right text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                            />
-                          </div>
-                        ) : (
-                          <span className="text-[11px] font-mono text-[#979799]">0</span>
+                        issue: (
+                          <span className={issueQty > 0 ? 'font-mono font-bold text-[#8a6521]' : 'font-mono text-[#979799]'}>
+                            {issueQty > 0 ? `${issueQty.toLocaleString('en-IN')} ${m.uom}` : '0'}
+                          </span>
                         )
                       }
                     : {})
@@ -1706,7 +1597,14 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             rows={rows}
             footerSummaryRows={
               canDispatchFromModal
-                ? []
+                ? [
+                    {
+                      label: 'Total Issue to Floor',
+                      qty: totalDemandToSend.toLocaleString('en-IN'),
+                      unit: selectedGroup.uom,
+                      highlighted: true
+                    }
+                  ]
                 : [
                     {
                       label: 'Available Store Balance',
@@ -1721,13 +1619,13 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 ? [
                     {
                       label:
-                        totalEnteredIssue > 0
-                          ? `Send to Floor (${totalEnteredIssue.toLocaleString('en-IN')} ${selectedGroup.uom})`
+                        totalDemandToSend > 0
+                          ? `Send to Floor (${totalDemandToSend.toLocaleString('en-IN')} ${selectedGroup.uom})`
                           : 'Send to Floor',
                       icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
                       variant: 'gold' as const,
-                      disabled: totalEnteredIssue <= 0,
-                      title: 'Confirm Issue quantities and dispatch to Production Floor',
+                      disabled: totalDemandToSend <= 0,
+                      title: 'Confirm demanded Issue quantities and dispatch to Production Floor',
                       onClick: handleSendToFloor
                     }
                   ]
@@ -1763,41 +1661,23 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 : [])
             ]}
           >
-            {/* Target Request / Job Card selector & Status feedback */}
-            {canDispatchFromModal && (matchingMrns.length > 1 || (matchingMrns.length === 0 && totalEnteredIssue > 0)) && (
+            {/* Multiple Floor Requests selector (if >1 Job Card demands this stock) */}
+            {canDispatchFromModal && matchingMrns.length > 1 && (
               <div className="p-3 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2.5 text-xs">
                 <span className="font-semibold text-[#8a6521]">
-                  {matchingMrns.length > 1 ? 'Select Floor Request (MRN):' : 'Target Active Job Card:'}
+                  Select Floor Request (MRN):
                 </span>
-                {matchingMrns.length > 1 ? (
-                  <select
-                    value={selectedTargetMrnNo}
-                    onChange={e => setSelectedTargetMrnNo(e.target.value)}
-                    className="h-8 px-3 rounded-[10px] border border-[#f4e5be] bg-white font-mono text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                  >
-                    {matchingMrns.map(m => (
-                      <option key={m.mrnNo} value={m.mrnNo}>
-                        {m.jobCardNo} • {m.mrnNo} ({m.requestedQty} {m.uom})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <select
-                    value={manualTargetJobCardNo}
-                    onChange={e => setManualTargetJobCardNo(e.target.value)}
-                    className="h-8 px-3 rounded-[10px] border border-[#f4e5be] bg-white font-mono text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                  >
-                    {activePlantJobCards.length === 0 ? (
-                      <option value="">No active Job Cards in {activePlant}</option>
-                    ) : (
-                      activePlantJobCards.map(jc => (
-                        <option key={jc.jobCardNo} value={jc.jobCardNo}>
-                          {jc.jobCardNo} — {jc.customer} ({jc.partDescription || jc.partCode})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                )}
+                <select
+                  value={selectedTargetMrnNo}
+                  onChange={e => setSelectedTargetMrnNo(e.target.value)}
+                  className="h-8 px-3 rounded-[10px] border border-[#f4e5be] bg-white font-mono text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                >
+                  {matchingMrns.map(m => (
+                    <option key={m.mrnNo} value={m.mrnNo}>
+                      {m.jobCardNo} • {m.mrnNo} ({m.requestedQty} {m.uom})
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
