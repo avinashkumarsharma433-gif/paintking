@@ -750,7 +750,8 @@ export const computeGroupFloorDemandMap = (
 
   const pendingMrns = materialRequisitions
     .filter(r => matchesPlant(r.plant, activePlant))
-    .filter(r => isPendingFloorMrn(r.status));
+    .filter(r => isPendingFloorMrn(r.status))
+    .filter(r => !(r.requestOrigin === 'JOB_CARD_LAUNCH' && (!r.painterDemands || r.painterDemands.length === 0)));
 
   const activePartyGroups = groups
     .filter(g => g.category === 'PARTY_MATERIAL' && g.totalBalance > 0)

@@ -575,9 +575,13 @@ export const StoresView: React.FC = () => {
     status === 'Partially Issued' ||
     status === 'DEMAND_RAISED_TO_STORE';
 
-  // Actionable Floor Demands awaiting Store Issue (completed/dispatched/cancelled MRNs move to Issue Slips)
+  // Actionable Floor Demands awaiting Store Issue (strictly painter-allocated or manual/store requests)
   const pendingFloorDemands = useMemo(() => {
-    return plantMaterialRequisitions.filter(r => isPendingFloorDemand(r.status));
+    return plantMaterialRequisitions.filter(
+      r =>
+        isPendingFloorDemand(r.status) &&
+        !(r.requestOrigin === 'JOB_CARD_LAUNCH' && (!r.painterDemands || r.painterDemands.length === 0))
+    );
   }, [plantMaterialRequisitions]);
 
   // Items qualifying for the Email Trigger (Days in Store >= Threshold Days AND balance > 0 OR Near Expiry/Expired)

@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-23: Restrict Floor Demand Creation Strictly to Painter Assignment (`PortalStoreContext.tsx`, `BatchLedger.tsx`, `StoresView.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx` (`addJobCard`, `upsertPendingFloorDemand`, search `PAINTER_ALLOCATION`): Removed `ensureJobCardLaunchRequest` so setting Priority / Deadline from Executive Cockpit no longer raises a Floor Demand for total inward material; Floor Demands (`MRN`) are raised strictly when Painter(s) are assigned (`createPainterAssignmentsBatch`), and any stale unallocated `JOB_CARD_LAUNCH` MRNs in `localStorage` / `pk_portal_state` are automatically filtered out.
+    - `src/portal/components/BatchLedger.tsx` & `src/portal/views/StoresView.tsx` (`computeGroupFloorDemandMap`, `pendingFloorDemands`, search `JOB_CARD_LAUNCH`): Added guard excluding any unallocated `JOB_CARD_LAUNCH` MRNs without `painterDemands`.
+  - Status: Verified with `npm run lint` (`0` errors), `git diff --check`, and `npm run build` (`18.24s`).
+
 - 2026-12-23: Read-Only `ISSUE` Numbers, Inline `FLOOR DEMAND` Column, `Send to Floor` & Live `Floor Dispatch Logs` in `Stock Ledger` (`BatchLedger.tsx`, `RecordDetailsModal.tsx`, `StoresView.tsx`)
   - Files touched:
     - `src/portal/components/BatchLedger.tsx` & `src/portal/components/RecordDetailsModal.tsx` (`computeGroupFloorDemandMap`, `handleSendToFloor`, `Floor Dispatch Logs`, search `Send to Floor`): Added `FLOOR DEMAND` column on `In Stock` rows/mobile cards (both Customer & Vendor); inside `View Details`, displays read-only `ISSUE` quantities from the active demand (no editable inputs), one-click `Send to Floor` button (`issueMaterialRequisitionWithBatches`), stays open, and updates `Floor Dispatch Logs` live below.

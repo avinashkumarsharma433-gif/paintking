@@ -1574,7 +1574,10 @@ export const PortalProvider: React.FC<{
   latestGrnListRef.current = grnList;
 
   const [materialRequisitions, setMaterialRequisitions] = useState<MaterialRequisitionNote[]>(() => {
-    return mergeByUniqueKey(localStorage.getItem('pk_material_requisitions'), INITIAL_REQUISITIONS, 'mrnNo');
+    const merged = mergeByUniqueKey(localStorage.getItem('pk_material_requisitions'), INITIAL_REQUISITIONS, 'mrnNo');
+    return merged.filter(
+      r => !(r.requestOrigin === 'JOB_CARD_LAUNCH' && (!r.painterDemands || r.painterDemands.length === 0) && r.status === 'Pending Store Issue')
+    );
   });
 
   const latestReqsRef = useRef<MaterialRequisitionNote[]>(materialRequisitions);
@@ -3174,7 +3177,10 @@ export const PortalProvider: React.FC<{
     }
 
     if (Array.isArray(remoteData.pk_material_requisitions)) {
-      commitRemoteKey('pk_material_requisitions', remoteData.pk_material_requisitions, setMaterialRequisitions);
+      const cleanedReqs = (remoteData.pk_material_requisitions as MaterialRequisitionNote[]).filter(
+        r => !(r.requestOrigin === 'JOB_CARD_LAUNCH' && (!r.painterDemands || r.painterDemands.length === 0) && r.status === 'Pending Store Issue')
+      );
+      commitRemoteKey('pk_material_requisitions', remoteData.pk_material_requisitions, setMaterialRequisitions, cleanedReqs);
     }
     if (Array.isArray(remoteData.pk_iqc_data)) {
       const cleanedIqc = repairOrphanGenericPlant(remoteData.pk_iqc_data as IQCInspectionRecord[], defaultConcretePlant);
@@ -4117,8 +4123,7 @@ export const PortalProvider: React.FC<{
       return p;
     }));
 
-    // Auto-raise Stock Ledger Floor Request immediately when a Master Job Card is created
-    ensureJobCardLaunchRequest(formattedJc);
+    // Floor Demands (MRN) are strictly raised when Painter(s) are assigned with daily Party + Company Material allocations.
     return formattedJc;
   };
 
@@ -6060,117 +6065,6 @@ export const PortalProvider: React.FC<{
     return `MRN-${year}-${String(nextSeq).padStart(3, '0')}`;
   };
 
-  const ensureJobCardLaunchRequest = (jc: JobCard): string | null => {
-    if (jc.jobCardType === 'rework_child' || jc.parentJobCardId) return null;
-    const alreadyExists = latestReqsRef.current.some(
-      r => r.jobCardNo === jc.jobCardNo && r.status !== 'Cancelled'
-    );
-    if (alreadyExists) return null;
-
-    const inwardParts = resolveJobCardInwardParts(jc, latestGrnListRef.current);
-    const reqLines: RequisitionLineItem[] = inwardParts
-      .filter(it => Number(it.targetQty || 0) > 0)
-      .map((it, idx) => {
-        const isChem = isChemicalConsumable(undefined, undefined, it.partDescription);
-        return {
-          id: `rl_jc_${idx}_${Date.now()}`,
-          itemCode: (it.partCode || 'SUBSTRATE').trim(),
-          itemName: (it.partDescription || it.partCode || 'Component Substrate').trim(),
-          category: isChem ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
-          materialType: isChem ? 'paint' : 'substrate',
-          requestedQty: Number(it.targetQty || 0),
-          uom: isChem ? 'Litres' : 'Pcs',
-          customer: jc.customer,
-          partCode: (it.partCode || jc.partCode || '').trim(),
-          colour: jc.color,
-          status: 'Pending'
-        };
-      });
-
-    (jc.issuedMaterials || []).forEach((mat, mIdx) => {
-      if (!mat.itemDescription?.trim() || Number(mat.qty || 0) <= 0) return;
-      const matName = mat.itemDescription.trim();
-      const dup = reqLines.some(l => l.itemName.trim().toLowerCase() === matName.toLowerCase());
-      if (dup) return;
-      const isChem =
-        mat.category === 'COMPANY_CONSUMABLE' ||
-        isChemicalConsumable(mat.materialType, mat.category, matName);
-      reqLines.push({
-        id: `rl_jc_mat_${mIdx}_${Date.now()}`,
-        itemCode: matName.slice(0, 10).toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MAT',
-        itemName: matName,
-        category: isChem ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
-        materialType: mat.materialType || (isChem ? 'paint' : 'substrate'),
-        requestedQty: Number(mat.qty || 0),
-        uom: mat.uom || (isChem ? 'Litres' : 'Pcs'),
-        customer: jc.customer,
-        colour: mat.colour || jc.color,
-        status: 'Pending'
-      });
-    });
-
-    if (reqLines.length === 0) return null;
-
-    const totalPartyQty = reqLines
-      .filter(l => l.category === 'PARTY_MATERIAL')
-      .reduce((s, l) => s + Number(l.requestedQty || 0), 0);
-    const totalAllQty = reqLines.reduce((s, l) => s + Number(l.requestedQty || 0), 0);
-    const primaryQty = totalPartyQty > 0 ? totalPartyQty : totalAllQty;
-    const primaryUom = totalPartyQty > 0 ? 'Pcs' : (reqLines[0]?.uom || 'Pcs');
-
-    const mrnNo = getNextUniqueMrnNo();
-    const todayIso = jc.issueDate || new Date().toISOString().split('T')[0];
-    const nowTime = jc.issueTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const newReq: MaterialRequisitionNote = {
-      mrnNo,
-      date: todayIso,
-      time: nowTime,
-      plant: jc.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
-      jobCardNo: jc.jobCardNo,
-      woNo: jc.woNo || jc.wNo || 'WO-AUTO',
-      customer: jc.customer,
-      partCode: inwardParts.map(p => p.partCode).filter(Boolean).join(', ') || jc.partCode || 'PART',
-      partDescription: inwardParts.map(p => p.partDescription).filter(Boolean).join(' + ') || jc.partDescription || 'Raw Components',
-      colorName: jc.color,
-      requestedQty: primaryQty,
-      uom: primaryUom,
-      sourceGrnNo: jc.sourceGrnNo,
-      requiredShift: activeShift,
-      requestedBy: jc.prodSupervisor || currentUser.name || 'Production Manager',
-      urgency: 'High (Line Stoppage Risk)',
-      status: 'Pending Store Issue',
-      requestOrigin: 'JOB_CARD_LAUNCH',
-      requisitionLines: reqLines,
-      productionRemarks: `Auto-raised on Job Card ${jc.jobCardNo} creation — assign Customer & Vendor materials in Stock Ledger.`
-    };
-
-    const nextReqs = [newReq, ...latestReqsRef.current];
-    latestReqsRef.current = nextReqs;
-    setMaterialRequisitions(nextReqs);
-
-    dispatchWorkflowPushNotification({
-      eventType: 'MRN_CREATED',
-      plant: newReq.plant || activePlant,
-      ...buildWorkflowPushTemplate({
-        stageTitle: 'JC Request',
-        refNo: mrnNo,
-        party: newReq.customer,
-        item: newReq.partDescription || newReq.partCode,
-        qty: newReq.requestedQty,
-        uom: newReq.uom || 'Pcs',
-        plant: newReq.plant || activePlant,
-        detail: `JC ${newReq.jobCardNo} • Assign in Stock Ledger`,
-      }),
-      targetTab: 'stores',
-      targetSubTab: 'JC_REQUESTS',
-      nextModuleId: 'stores',
-      nextSubTabId: 'JC_REQUESTS',
-      tag: `mrn-create-${mrnNo}`,
-    });
-
-    return mrnNo;
-  };
-
   // Upsert exact Floor Demand (MRN) for a Job Card's pending painter assignments
   const upsertPendingFloorDemand = (
     parentJob: JobCard,
@@ -6212,64 +6106,14 @@ export const PortalProvider: React.FC<{
       companyMaterials: a.plannedMaterials || []
     }));
 
-    const { reqLines: painterReqLines, totalPartyPcs, summaryText } = buildConsolidatedFloorDemand(parentJob, painterDemands);
-    const existingPendingMrn =
-      latestReqsRef.current.find(
-        r =>
-          r.jobCardNo === parentJob.jobCardNo &&
-          r.date === targetDate &&
-          r.status === 'Pending Store Issue' &&
-          !r.partDescription?.includes('Add-On')
-      ) ||
-      latestReqsRef.current.find(
-        r =>
-          r.jobCardNo === parentJob.jobCardNo &&
-          r.status === 'Pending Store Issue' &&
-          r.requestOrigin === 'JOB_CARD_LAUNCH' &&
-          (!r.painterDemands || r.painterDemands.length === 0)
-      );
-
-    // If upgrading an auto-created JOB_CARD_LAUNCH request, preserve full Job Card substrate quantities
-    // while attaching painter breakdown & Vendor chemical requirements
-    const mergedReqLines: RequisitionLineItem[] = (() => {
-      if (!existingPendingMrn || existingPendingMrn.requestOrigin !== 'JOB_CARD_LAUNCH') {
-        return painterReqLines;
-      }
-      const existingLines = existingPendingMrn.requisitionLines || [];
-      const mergedParty: RequisitionLineItem[] = existingLines
-        .filter(el => el.category === 'PARTY_MATERIAL')
-        .map(el => {
-          const matchingPainterLine = painterReqLines.find(
-            pl =>
-              pl.category === 'PARTY_MATERIAL' &&
-              ((pl.partCode && el.partCode && pl.partCode.trim().toLowerCase() === el.partCode.trim().toLowerCase()) ||
-                pl.itemName.trim().toLowerCase() === el.itemName.trim().toLowerCase())
-          );
-          if (!matchingPainterLine) return el;
-          return {
-            ...el,
-            requestedQty: Math.max(Number(el.requestedQty || 0), Number(matchingPainterLine.requestedQty || 0)),
-            assignmentIds: Array.from(new Set([...(el.assignmentIds || []), ...(matchingPainterLine.assignmentIds || [])])),
-            painterNames: Array.from(new Set([...(el.painterNames || []), ...(matchingPainterLine.painterNames || [])]))
-          };
-        });
-      painterReqLines
-        .filter(pl => pl.category === 'PARTY_MATERIAL')
-        .forEach(pl => {
-          const exists = mergedParty.some(
-            mp =>
-              (pl.partCode && mp.partCode && pl.partCode.trim().toLowerCase() === mp.partCode.trim().toLowerCase()) ||
-              pl.itemName.trim().toLowerCase() === mp.itemName.trim().toLowerCase()
-          );
-          if (!exists) mergedParty.push(pl);
-        });
-      const chemLines = painterReqLines.filter(pl => pl.category === 'COMPANY_CONSUMABLE');
-      return [...mergedParty, ...chemLines];
-    })();
-
-    const mergedPartyTotal = mergedReqLines
-      .filter(l => l.category === 'PARTY_MATERIAL')
-      .reduce((sum, l) => sum + Number(l.requestedQty || 0), 0) || totalPartyPcs;
+    const { reqLines, totalPartyPcs, summaryText } = buildConsolidatedFloorDemand(parentJob, painterDemands);
+    const existingPendingMrn = latestReqsRef.current.find(
+      r =>
+        r.jobCardNo === parentJob.jobCardNo &&
+        r.date === targetDate &&
+        r.status === 'Pending Store Issue' &&
+        !r.partDescription?.includes('Add-On')
+    );
 
     const mrnNo = existingPendingMrn
       ? existingPendingMrn.mrnNo
@@ -6282,14 +6126,14 @@ export const PortalProvider: React.FC<{
     const nextMrnObj: MaterialRequisitionNote = existingPendingMrn
       ? {
           ...existingPendingMrn,
-          partCode: existingPendingMrn.requestOrigin === 'JOB_CARD_LAUNCH' ? (existingPendingMrn.partCode || allPartCodes || parentJob.partCode) : (allPartCodes || parentJob.partCode),
-          partDescription: existingPendingMrn.requestOrigin === 'JOB_CARD_LAUNCH' ? (existingPendingMrn.partDescription || allParts || parentJob.partDescription) : (allParts || parentJob.partDescription),
+          partCode: allPartCodes || parentJob.partCode,
+          partDescription: allParts || parentJob.partDescription,
           colorName: allShades || parentJob.color,
-          requestedQty: mergedPartyTotal,
+          requestedQty: totalPartyPcs,
           uom: 'Pcs',
           sourceGrnNo: parentJob.sourceGrnNo || existingPendingMrn.sourceGrnNo,
           painterDemands,
-          requisitionLines: mergedReqLines,
+          requisitionLines: reqLines,
           productionRemarks: summaryText
         }
       : {
@@ -6303,7 +6147,7 @@ export const PortalProvider: React.FC<{
           partCode: allPartCodes || parentJob.partCode,
           partDescription: allParts || parentJob.partDescription,
           colorName: allShades || parentJob.color,
-          requestedQty: mergedPartyTotal,
+          requestedQty: totalPartyPcs,
           uom: 'Pcs',
           sourceGrnNo: parentJob.sourceGrnNo,
           requiredShift: activeShift,
@@ -6312,7 +6156,7 @@ export const PortalProvider: React.FC<{
           status: 'Pending Store Issue',
           requestOrigin: 'PAINTER_ALLOCATION',
           painterDemands,
-          requisitionLines: mergedReqLines,
+          requisitionLines: reqLines,
           productionRemarks: summaryText
         };
 
@@ -6322,6 +6166,25 @@ export const PortalProvider: React.FC<{
     } else {
       latestReqsRef.current = [nextMrnObj, ...latestReqsRef.current];
       setMaterialRequisitions(prev => [nextMrnObj, ...prev]);
+      dispatchWorkflowPushNotification({
+        eventType: 'MRN_CREATED',
+        plant: nextMrnObj.plant || activePlant,
+        ...buildWorkflowPushTemplate({
+          stageTitle: 'Floor Demand',
+          refNo: mrnNo,
+          party: nextMrnObj.customer,
+          item: nextMrnObj.partDescription || nextMrnObj.partCode,
+          qty: nextMrnObj.requestedQty,
+          uom: nextMrnObj.uom || 'Pcs',
+          plant: nextMrnObj.plant || activePlant,
+          detail: `JC ${nextMrnObj.jobCardNo} • Send in Stock Ledger`,
+        }),
+        targetTab: 'stores',
+        targetSubTab: 'TRACKER',
+        nextModuleId: 'stores',
+        nextSubTabId: 'TRACKER',
+        tag: `mrn-create-${mrnNo}`,
+      });
     }
 
     return mrnNo;
