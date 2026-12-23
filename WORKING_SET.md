@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-23: Fix Material Request Creation & Stock Ledger Floor Demand Matching (`DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`, `PortalStoreContext.tsx`, `BatchLedger.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` & `src/portal/components/JobCardModal.tsx` (search `safePainters`, `Assign Vendor Materials`): Added store painter/booth fallback for plants without local painters, synced modal selections on open, surfaced validation errors in sticky footer, and allowed Customer-only Floor Demand submission without blocking on empty Vendor chemicals.
+    - `src/portal/views/JobCardsView.tsx` & `src/portal/context/PortalStoreContext.tsx` (`handleRequisitionSubmit`, `createMaterialRequisition`, `upsertPendingFloorDemand`, `issueMaterialRequisitionWithBatches`, search `Request Material`, `concretePlant`): Added visible `Request Material` trigger in `Store Demands`, resolved concrete `plant` (never `'ALL'`) and `sourceGrnNo` on all MRNs, and preserved Customer `sourceGrnNo` across multi-stage partial issues.
+    - `src/portal/components/BatchLedger.tsx` (`computeGroupFloorDemandMap`, `handleSendToFloor`, `normalizeConsumableType`, search `normalizeConsumableType`): Fixed synthetic code & `-01`/`-02` suffix mismatches, added normalized Vendor consumable matching, and aggregated `batchLines` per `requisitionLineId` on dispatch.
+  - Status: Verified with `npm run lint` (`0` errors), `git diff --check`, and `npm run build` (`16.84s`).
+
 - 2026-12-23: Restrict Floor Demand Creation Strictly to Painter Assignment (`PortalStoreContext.tsx`, `BatchLedger.tsx`, `StoresView.tsx`)
   - Files touched:
     - `src/portal/context/PortalStoreContext.tsx` (`addJobCard`, `upsertPendingFloorDemand`, search `PAINTER_ALLOCATION`): Removed `ensureJobCardLaunchRequest` so setting Priority / Deadline from Executive Cockpit no longer raises a Floor Demand for total inward material; Floor Demands (`MRN`) are raised strictly when Painter(s) are assigned (`createPainterAssignmentsBatch`), and any stale unallocated `JOB_CARD_LAUNCH` MRNs in `localStorage` / `pk_portal_state` are automatically filtered out.

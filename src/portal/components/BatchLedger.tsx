@@ -92,19 +92,32 @@ export interface BatchGroupItem {
   deductions: JobCardDeduction[];
 }
 
-const resolveMaterialType = (batch: StockBatch): string => {
-  if (batch.category === 'PARTY_MATERIAL') return 'substrate';
-  if (batch.materialType && batch.materialType !== 'substrate') return batch.materialType;
-  const name = (batch.itemName || '').toLowerCase();
-  const code = (batch.itemCode || '').toLowerCase();
+const normalizeConsumableType = (rawType?: string, itemName?: string, itemCode?: string): string => {
+  const t = (rawType || '').trim().toLowerCase();
+  if (t === 'base paint' || t === 'basecoat' || t === 'paint') return 'paint';
+  if (t === 'topcoat' || t === 'clear_coat' || t === 'clear coat' || t === 'lacquer') return 'clear_coat';
+  if (t === 'hardener' || t === 'catalyst') return 'hardener';
+  if (t === 'thinner' || t === 'cleaning solvent' || t === 'solvent') return 'thinner';
+  if (t === 'primer' || t === 'undercoat') return 'primer';
+  if (t === 'activator') return 'activator';
+  if (t === 'uv_ink' || t === 'uv ink') return 'uv_ink';
+  if (t && t !== 'substrate' && t !== 'consumable') return t;
+
+  const name = (itemName || '').toLowerCase();
+  const code = (itemCode || '').toLowerCase();
   if (name.includes('thinner') || code.includes('thn') || name.includes('solvent')) return 'thinner';
   if (name.includes('hardener') || code.includes('hdn') || name.includes('isocyanate') || name.includes('catalyst')) return 'hardener';
   if (name.includes('primer') || code.includes('prm') || name.includes('undercoat')) return 'primer';
-  if (name.includes('clear') || code.includes('clr') || name.includes('lacquer')) return 'clear_coat';
+  if (name.includes('clear') || code.includes('clr') || name.includes('lacquer') || name.includes('topcoat')) return 'clear_coat';
   if (name.includes('ink') || code.includes('ink')) return 'uv_ink';
   if (name.includes('activator')) return 'activator';
-  if (name.includes('paint') || code.includes('pt-') || name.includes('basecoat') || name.includes('gloss') || name.includes('matte') || name.includes('red') || name.includes('black')) return 'paint';
-  return 'consumable';
+  if (name.includes('paint') || code.includes('pt-') || code.includes('pt_') || name.includes('basecoat') || name.includes('gloss') || name.includes('matte')) return 'paint';
+  return t || 'consumable';
+};
+
+const resolveMaterialType = (batch: StockBatch): string => {
+  if (batch.category === 'PARTY_MATERIAL') return 'substrate';
+  return normalizeConsumableType(batch.materialType, batch.itemName, batch.itemCode || batch.partCode);
 };
 
 const getClassificationTitle = (type: string): string => {
@@ -150,8 +163,8 @@ const matchesBatchDescriptor = (
   const rCodes = [partCode, itemCode]
     .map(c => (c || '').trim().toLowerCase())
     .filter(Boolean);
-  if (bCodes.length > 0 && rCodes.length > 0) {
-    return rCodes.some(rc => bCodes.includes(rc));
+  if (bCodes.length > 0 && rCodes.length > 0 && rCodes.some(rc => bCodes.includes(rc))) {
+    return true;
   }
   const bName = (batch.itemName || '').trim().toLowerCase();
   const rName = (itemName || '').trim().toLowerCase();
@@ -724,6 +737,15 @@ const isPendingFloorMrn = (status: MaterialRequisitionNote['status']): boolean =
 
 const normalizeText = (s?: string | null): string => (s || '').trim().toLowerCase();
 
+const stripDuplicateSuffix = (code: string): string => code.replace(/-\d{2}$/, '').trim();
+
+const cleanPartLabel = (label: string): string =>
+  label
+    .replace(/\(\+\d+\s+more\)/gi, '')
+    .replace(/\(add-on\s+target\)/gi, '')
+    .replace(/\(extra\s+chemical\s+add-on\)/gi, '')
+    .trim();
+
 /**
  * Maps pending Floor Demands (MRNs from Production / Job Cards) onto In-Stock Ledger groups
  * for both Customer (PARTY_MATERIAL) and Vendor (COMPANY_CONSUMABLE) stock items.
@@ -818,7 +840,8 @@ export const computeGroupFloorDemandMap = (
       if (!isChemLine) {
         const lineCust = normalizeText(rl.customer) || reqCust;
         const lineCode = normalizeText(rl.partCode || rl.itemCode);
-        const lineName = normalizeText(rl.itemName);
+        const lineCodeBase = stripDuplicateSuffix(lineCode);
+        const lineName = cleanPartLabel(normalizeText(rl.itemName));
 
         const matchesCustomer = (g: BatchGroupItem): boolean => {
           const gCust = normalizeText(g.title);
@@ -829,16 +852,20 @@ export const computeGroupFloorDemandMap = (
         const findMatchingModel = (g: BatchGroupItem): PartyModelGroup | undefined => {
           const models = g.partyModels || [];
           if (models.length === 0) return undefined;
+          const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(b.grnNo));
           return (
             models.find(m => {
               const mCode = normalizeText(m.partCode);
-              const mName = normalizeText(m.itemName);
-              if (lineCode && mCode && mCode === lineCode) return true;
+              const mCodeBase = stripDuplicateSuffix(mCode);
+              const mName = cleanPartLabel(normalizeText(m.itemName));
+              if (lineCode && mCode && (mCode === lineCode || (lineCodeBase && mCodeBase && mCodeBase === lineCodeBase))) {
+                return true;
+              }
               if (lineName && mName && (mName === lineName || mName.includes(lineName) || lineName.includes(mName))) {
                 return true;
               }
               return false;
-            }) || (mrnGrns.size > 0 && models.length === 1 ? models[0] : undefined)
+            }) || ((hasGrn || matchesCustomer(g)) && models.length === 1 ? models[0] : hasGrn ? models[0] : undefined)
           );
         };
 
@@ -850,7 +877,7 @@ export const computeGroupFloorDemandMap = (
         });
 
         if (candidates.length === 0 && mrnGrns.size > 0) {
-          // Fallback to customer+model match if sourceGrnNo lot is already exhausted
+          // Fallback to customer+model match if sourceGrnNo lot is exhausted or split across lots
           candidates = activePartyGroups.filter(
             g => matchesCustomer(g) && Boolean(findMatchingModel(g))
           );
@@ -887,20 +914,25 @@ export const computeGroupFloorDemandMap = (
         });
       } else {
         // Vendor Chemical Consumable matching across active Vendor Stock groups
-        const lineName = normalizeText(rl.itemName);
+        const lineName = cleanPartLabel(normalizeText(rl.itemName));
         const lineCode = normalizeText(rl.partCode || rl.itemCode);
+        const lineNormType = normalizeConsumableType(rl.materialType, rl.itemName, rl.itemCode || rl.partCode);
+        const isCoatFamily = (t: string) => t === 'paint' || t === 'clear_coat' || t === 'primer';
         const matchedVendorBatches: Array<{ group: BatchGroupItem; batch: StockBatch; score: number }> = [];
 
         activeVendorGroups.forEach(g => {
           g.batches.forEach(b => {
             if (Number(b.balanceQty || 0) <= 0) return;
             const bName = normalizeText(b.itemName);
+            const bNormType = resolveMaterialType(b);
             if (matchesBatchDescriptor(b, lineCode, lineCode, lineName)) {
               matchedVendorBatches.push({ group: g, batch: b, score: 0 });
             } else if (lineName && bName && (bName.includes(lineName) || lineName.includes(bName))) {
               matchedVendorBatches.push({ group: g, batch: b, score: 1 });
-            } else if (rl.materialType && b.materialType === rl.materialType) {
+            } else if (lineNormType && bNormType === lineNormType) {
               matchedVendorBatches.push({ group: g, batch: b, score: 2 });
+            } else if (isCoatFamily(lineNormType) && isCoatFamily(bNormType)) {
+              matchedVendorBatches.push({ group: g, batch: b, score: 3 });
             }
           });
         });
@@ -1398,12 +1430,43 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
           }
 
           const existingLines = targetMrn.requisitionLines || [];
+          const pendingLines = existingLines.filter(
+            el =>
+              el.status !== 'Fully Issued' &&
+              (el.pendingQty === undefined ? Number(el.requestedQty || 0) - Number(el.issuedQty || 0) : Number(el.pendingQty)) > 0.001
+          );
+          const candidatePool = pendingLines.length > 0 ? pendingLines : existingLines;
+          const isCoatFamily = (t: string) => t === 'paint' || t === 'clear_coat' || t === 'primer';
+
           lineAllocations.forEach(la => {
-            const matched = existingLines.find(
-              el =>
-                (la.partCode && el.partCode && normalizeText(el.partCode) === normalizeText(la.partCode)) ||
-                normalizeText(el.itemName) === normalizeText(la.itemName)
-            );
+            const laCode = normalizeText(la.partCode);
+            const laCodeBase = stripDuplicateSuffix(laCode);
+            const laName = cleanPartLabel(normalizeText(la.itemName));
+            const laType = la.category === 'COMPANY_CONSUMABLE'
+              ? normalizeConsumableType(String(la.materialType || ''), la.itemName, la.partCode)
+              : 'substrate';
+
+            const matched =
+              candidatePool.find(el => {
+                const elCode = normalizeText(el.partCode || el.itemCode);
+                const elCodeBase = stripDuplicateSuffix(elCode);
+                const elName = cleanPartLabel(normalizeText(el.itemName));
+                if (laCode && elCode && (elCode === laCode || (laCodeBase && elCodeBase && elCodeBase === laCodeBase))) {
+                  return true;
+                }
+                return Boolean(laName && elName && (elName === laName || elName.includes(laName) || laName.includes(elName)));
+              }) ||
+              candidatePool.find(el => {
+                if (la.category === 'COMPANY_CONSUMABLE') {
+                  const elType = normalizeConsumableType(el.materialType, el.itemName, el.partCode || el.itemCode);
+                  return (
+                    (el.category === 'COMPANY_CONSUMABLE' || isChemicalConsumable(el.materialType, el.category, el.itemName)) &&
+                    (elType === laType || (isCoatFamily(elType) && isCoatFamily(laType)))
+                  );
+                }
+                return el.category === 'PARTY_MATERIAL' && candidatePool.filter(x => x.category === 'PARTY_MATERIAL').length === 1;
+              });
+
             if (matched) {
               la.requisitionLineId = matched.id;
             } else {
@@ -1411,11 +1474,29 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             }
           });
 
+          const mergedAllocations: typeof lineAllocations = [];
+          const byReqLineId = new Map<string, (typeof lineAllocations)[number]>();
+          lineAllocations.forEach(la => {
+            if (!la.requisitionLineId) {
+              mergedAllocations.push(la);
+              return;
+            }
+            const prev = byReqLineId.get(la.requisitionLineId);
+            if (prev) {
+              prev.batchLines = [...prev.batchLines, ...la.batchLines];
+              prev.requestedQty = Number(((prev.requestedQty || 0) + (la.requestedQty || 0)).toFixed(3));
+            } else {
+              const clone = { ...la, batchLines: [...la.batchLines] };
+              byReqLineId.set(la.requisitionLineId, clone);
+              mergedAllocations.push(clone);
+            }
+          });
+
           const res = issueMaterialRequisitionWithBatches({
             mrnNo: targetMrn.mrnNo,
             storeInchargeName: currentUser?.name || 'Manoj Tiwari (Stores)',
             storeRemarks: `Dispatched directly from Stock Ledger (${refLabel})`,
-            lineAllocations
+            lineAllocations: mergedAllocations
           });
 
           if (!res.success) {

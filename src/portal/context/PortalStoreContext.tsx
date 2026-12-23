@@ -1684,10 +1684,13 @@ export const PortalProvider: React.FC<{
 
       const matchedAllocKeys = new Set<string>();
       const updatedExistingReqLines = (req.requisitionLines || []).map(rLine => {
-        const alloc = params.lineAllocations.find(la => la.requisitionLineId === rLine.id || la.itemName === rLine.itemName);
-        if (!alloc) return rLine;
-        matchedAllocKeys.add(alloc.requisitionLineId || alloc.itemName);
-        const addedIssuedQty = alloc.batchLines.reduce((acc, bl) => acc + Number(bl.issuedQty || 0), 0);
+        const matchingAllocs = params.lineAllocations.filter(
+          la => la.requisitionLineId === rLine.id || (!la.requisitionLineId && la.itemName === rLine.itemName)
+        );
+        if (matchingAllocs.length === 0) return rLine;
+        matchingAllocs.forEach(a => matchedAllocKeys.add(a.requisitionLineId || a.itemName));
+        const newBatchLines = matchingAllocs.flatMap(a => a.batchLines);
+        const addedIssuedQty = newBatchLines.reduce((acc, bl) => acc + Number(bl.issuedQty || 0), 0);
         const cumulativeIssuedQty = isCompletingPartial
           ? Number((Number(rLine.issuedQty || 0) + addedIssuedQty).toFixed(3))
           : addedIssuedQty;
@@ -1696,8 +1699,8 @@ export const PortalProvider: React.FC<{
           ...rLine,
           issuedQty: cumulativeIssuedQty,
           issuedLines: isCompletingPartial
-            ? [...(rLine.issuedLines || []), ...alloc.batchLines]
-            : alloc.batchLines,
+            ? [...(rLine.issuedLines || []), ...newBatchLines]
+            : newBatchLines,
           pendingQty: linePendingQty,
           status: (linePendingQty <= 0.001 ? 'Fully Issued' : 'Partially Issued') as 'Fully Issued' | 'Partially Issued'
         };
@@ -1752,7 +1755,16 @@ export const PortalProvider: React.FC<{
       const mergedBatchLines = isCompletingPartial
         ? [...(req.batchLines || []), ...allIssueLines]
         : allIssueLines;
-      const grnSummary = Array.from(new Set(mergedBatchLines.map(l => l.grnNo).filter(Boolean))).join(', ');
+      const existingGrns = (req.sourceGrnNo || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+      const grnSummary = Array.from(
+        new Set([
+          ...existingGrns,
+          ...mergedBatchLines.map(l => l.grnNo).filter(Boolean)
+        ])
+      ).join(', ');
 
       return {
         ...req,
@@ -2143,10 +2155,40 @@ export const PortalProvider: React.FC<{
           )
         : undefined;
 
+    const rawPlant = req.plant as string | undefined;
+    const concretePlant: PlantLocation =
+      rawPlant && rawPlant !== 'ALL'
+        ? (rawPlant as PlantLocation)
+        : linkedCard?.plant || matchedGrn?.plant || (activePlant === 'ALL' ? 'Mumbai' : activePlant);
+
+    const resolvedLines: RequisitionLineItem[] =
+      req.requisitionLines && req.requisitionLines.length > 0
+        ? req.requisitionLines
+        : (() => {
+            const isChem = isChemicalConsumable(undefined, undefined, req.partDescription || req.partCode);
+            return [
+              {
+                id: `rl_manual_${Date.now()}`,
+                itemCode: req.partCode || 'SUBSTRATE',
+                itemName: req.partDescription || req.partCode || 'Coating Material',
+                category: isChem ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL',
+                materialType: isChem ? 'paint' : 'substrate',
+                requestedQty: Number(req.requestedQty || 0),
+                uom: req.uom || (isChem ? 'Litres' : 'Pcs'),
+                customer: req.customer,
+                partCode: req.partCode,
+                colour: req.colorName,
+                status: 'Pending'
+              }
+            ];
+          })();
+
     const newReq: MaterialRequisitionNote = {
       ...req,
       mrnNo,
+      plant: concretePlant,
       sourceGrnNo: req.sourceGrnNo || linkedCard?.sourceGrnNo || matchedGrn?.grnNo,
+      requisitionLines: resolvedLines,
       date: new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       status: 'Pending Store Issue'
@@ -6123,9 +6165,18 @@ export const PortalProvider: React.FC<{
     const allParts = Array.from(new Set(painterDemands.map(d => d.partDescription).filter(Boolean))).join(' + ');
     const allPartCodes = Array.from(new Set(painterDemands.map(d => d.partCode).filter(Boolean))).join(', ');
 
+    const resolvedMrnPlant: PlantLocation =
+      parentJob.plant && (parentJob.plant as string) !== 'ALL'
+        ? parentJob.plant
+        : (activePlant === 'ALL' ? 'Mumbai' : activePlant);
+
     const nextMrnObj: MaterialRequisitionNote = existingPendingMrn
       ? {
           ...existingPendingMrn,
+          plant:
+            existingPendingMrn.plant && (existingPendingMrn.plant as string) !== 'ALL'
+              ? existingPendingMrn.plant
+              : resolvedMrnPlant,
           partCode: allPartCodes || parentJob.partCode,
           partDescription: allParts || parentJob.partDescription,
           colorName: allShades || parentJob.color,
@@ -6140,7 +6191,7 @@ export const PortalProvider: React.FC<{
           mrnNo,
           date: targetDate || new Date().toISOString().split('T')[0],
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          plant: parentJob.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+          plant: resolvedMrnPlant,
           jobCardNo: parentJob.jobCardNo,
           woNo: parentJob.woNo || 'WO-AUTO',
           customer: parentJob.customer,
@@ -6488,7 +6539,10 @@ export const PortalProvider: React.FC<{
       mrnNo,
       date: targetAsg.assignmentDate || new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      plant: parentJob.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+      plant:
+        parentJob.plant && (parentJob.plant as string) !== 'ALL'
+          ? parentJob.plant
+          : (activePlant === 'ALL' ? 'Mumbai' : activePlant),
       jobCardNo: parentJob.jobCardNo,
       woNo: parentJob.woNo || 'WO-AUTO',
       customer: parentJob.customer,
@@ -6624,7 +6678,10 @@ export const PortalProvider: React.FC<{
       mrnNo: addonMrnNo,
       date: targetAsg.assignmentDate || new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      plant: parentJob.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+      plant:
+        parentJob.plant && (parentJob.plant as string) !== 'ALL'
+          ? parentJob.plant
+          : (activePlant === 'ALL' ? 'Mumbai' : activePlant),
       jobCardNo: parentJob.jobCardNo,
       woNo: parentJob.woNo || 'WO-AUTO',
       customer: parentJob.customer,

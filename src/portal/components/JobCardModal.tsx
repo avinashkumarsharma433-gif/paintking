@@ -5212,8 +5212,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           masterJobCard={currentJcForModals}
           inwardParts={resolvedInwardParts}
           existingAssignments={currentJcAssignments}
-          painters={painters.filter(p => matchesPlant(p.plant, activePlant))}
-          booths={paintingBooths.filter(b => matchesPlant(b.plant, activePlant))}
+          painters={(() => {
+            const scoped = painters.filter(p => matchesPlant(p.plant, currentJcForModals.plant || activePlant));
+            return scoped.length > 0 ? scoped : painters;
+          })()}
+          booths={(() => {
+            const scoped = paintingBooths.filter(b => matchesPlant(b.plant, currentJcForModals.plant || activePlant));
+            return scoped.length > 0 ? scoped : paintingBooths;
+          })()}
           onAssignBatch={(batchData) => {
             const res = createPainterAssignmentsBatch(batchData, currentJcForModals);
             if (res?.success) {
@@ -5242,8 +5248,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         isOpen={Boolean(reassigningAssignment)}
         onClose={() => setReassigningAssignment(null)}
         assignment={reassigningAssignment}
-        painters={painters.filter(p => matchesPlant(p.plant, activePlant))}
-        booths={paintingBooths.filter(b => matchesPlant(b.plant, activePlant))}
+        painters={(() => {
+          const scoped = painters.filter(p => matchesPlant(p.plant, currentJcForModals.plant || activePlant));
+          return scoped.length > 0 ? scoped : painters;
+        })()}
+        booths={(() => {
+          const scoped = paintingBooths.filter(b => matchesPlant(b.plant, currentJcForModals.plant || activePlant));
+          return scoped.length > 0 ? scoped : paintingBooths;
+        })()}
         onConfirmTransfer={(params) => {
           const res = reassignPainterAssignment({
             ...params,

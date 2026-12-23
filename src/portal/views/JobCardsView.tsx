@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionLineItem, RequisitionStatus, PlantHeadPriorityAssignment, ProductionPriorityLevel, PainterAssignment, groupPainterDemandsByPainter, resolveJobCardInwardParts } from '../types/portalTypes';
+import { JobCard, DefectCategory, MaterialRequisitionNote, RequisitionLineItem, RequisitionStatus, PlantHeadPriorityAssignment, PlantLocation, ProductionPriorityLevel, PainterAssignment, groupPainterDemandsByPainter, resolveJobCardInwardParts } from '../types/portalTypes';
 import { 
   AlertTriangle, 
   Plus, 
@@ -274,6 +274,8 @@ export const JobCardsView: React.FC = () => {
   const [reqUom, setReqUom] = useState<string>('Pcs');
   const [reqUrgency, setReqUrgency] = useState<'Normal' | 'High (Line Stoppage Risk)' | 'Urgent Batch Run'>('Normal');
   const [reqRequestedBy, setReqRequestedBy] = useState<string>('Vikram Patel (Production Manager)');
+  const [reqSourceGrnNo, setReqSourceGrnNo] = useState<string | undefined>(undefined);
+  const [reqPlant, setReqPlant] = useState<PlantLocation | undefined>(undefined);
 
   // MRN View Details Modal State
   const [selectedReqForView, setSelectedReqForView] = useState<MaterialRequisitionNote | null>(null);
@@ -531,6 +533,8 @@ export const JobCardsView: React.FC = () => {
       const unissued = Math.max(50, (targetJc.targetQty || 500) - (targetJc.issuedRawQty || 0));
       setReqQty(unissued > 0 ? unissued : 200);
       setReqUom('Pcs');
+      setReqSourceGrnNo(targetJc.sourceGrnNo);
+      setReqPlant(targetJc.plant);
     } else {
       setReqAllocationMode('new_batch');
       setReqJobCardNo('Pending Job Card Creation');
@@ -541,6 +545,8 @@ export const JobCardsView: React.FC = () => {
       setReqWoNo(`WO-${Math.floor(1000 + Math.random() * 9000)}`);
       setReqQty(250);
       setReqUom('Pcs');
+      setReqSourceGrnNo(undefined);
+      setReqPlant(undefined);
     }
     setReqUrgency('Normal');
     setShowRequisitionModal(true);
@@ -550,6 +556,8 @@ export const JobCardsView: React.FC = () => {
     if (jcNo === 'NEW_BATCH') {
       setReqAllocationMode('new_batch');
       setReqJobCardNo('Pending Job Card Creation');
+      setReqSourceGrnNo(undefined);
+      setReqPlant(undefined);
       return;
     }
     const found = jobCards.find(j => j.jobCardNo === jcNo);
@@ -561,6 +569,8 @@ export const JobCardsView: React.FC = () => {
       setReqCustomer(found.customer);
       setReqColor(found.color || 'Standard');
       setReqWoNo(found.woNo || found.wNo || '');
+      setReqSourceGrnNo(found.sourceGrnNo);
+      setReqPlant(found.plant);
       const unissued = Math.max(50, (found.targetQty || 500) - (found.issuedRawQty || 0));
       setReqQty(unissued > 0 ? unissued : 200);
     }
@@ -570,8 +580,11 @@ export const JobCardsView: React.FC = () => {
     e.preventDefault();
     if (reqQty <= 0) return;
 
+    const resolvedPlant: PlantLocation =
+      reqPlant || (activePlant === 'ALL' ? 'Mumbai' : activePlant);
+
     createMaterialRequisition({
-      plant: activePlant,
+      plant: resolvedPlant,
       jobCardNo: reqAllocationMode === 'existing_jc' && reqJobCardNo !== 'Pending Job Card Creation' 
         ? reqJobCardNo 
         : `Line: ${targetLineForReq} (Planned Batch)`,
@@ -580,6 +593,7 @@ export const JobCardsView: React.FC = () => {
       partCode: reqPartCode || 'SUBSTRATE',
       partDescription: reqPartDesc || 'Substrates',
       colorName: reqColor,
+      sourceGrnNo: reqSourceGrnNo,
       requestedQty: Number(reqQty),
       uom: reqUom,
       requiredShift: 'General Day Shift (08:30 - 18:30)',
@@ -734,6 +748,7 @@ export const JobCardsView: React.FC = () => {
 
         return {
           grnNo: grn.grnNo,
+          plant: grn.plant,
           challanNo: grn.invoiceChallanNo,
           receivedDate,
           customer,
@@ -1352,6 +1367,16 @@ export const JobCardsView: React.FC = () => {
               onToggle={() => setIsFilterOpen(prev => !prev)}
               activeCount={activeFilterCount}
             />
+            {activeTab === 'REQUISITIONS' && (
+              <button
+                type="button"
+                onClick={() => handleOpenRequisitionModal()}
+                className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 shadow-2xs active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#8a6521]" />
+                <span>Request Material</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -2392,6 +2417,8 @@ export const JobCardsView: React.FC = () => {
                         setReqWoNo(selected.challanNo || 'WO-PLANNED');
                         setReqQty(selected.balanceAvailable > 0 ? Math.min(selected.balanceAvailable, 500) : 100);
                         setReqUom(selected.uom);
+                        setReqSourceGrnNo(selected.grnNo);
+                        setReqPlant(selected.plant);
                       }
                     }}
                     className="w-full p-2.5 rounded-[12px] border border-[#ececec] bg-[#fafafb] text-xs font-medium cursor-pointer text-[#17191c]"
@@ -2535,9 +2562,9 @@ export const JobCardsView: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-full bg-[#17191c] hover:bg-black text-[#c09748] font-bold shadow-xs cursor-pointer transition flex items-center gap-1.5"
+                  className="px-6 py-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs cursor-pointer transition flex items-center gap-1.5 active:scale-95"
                 >
-                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#c09748]" />
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
                   <span>Submit Demands to Store</span>
                 </button>
               </div>
@@ -3556,8 +3583,8 @@ export const JobCardsView: React.FC = () => {
           existingAssignments={painterAssignments.filter(
             a => a.masterJobCardNo === selectedMasterForAssign.jobCardNo || a.masterJobCardId === selectedMasterForAssign.jobCardNo
           )}
-          painters={filteredPainters}
-          booths={filteredBooths}
+          painters={filteredPainters.length > 0 ? filteredPainters : painters}
+          booths={filteredBooths.length > 0 ? filteredBooths : paintingBooths}
           onAssignBatch={(batchData) => {
             const res = createPainterAssignmentsBatch(batchData, selectedMasterForAssign);
             if (res?.success) {

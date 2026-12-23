@@ -98,9 +98,19 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   onAssignBatch,
   onAssign
 }) => {
-  const { stockBatches, activePlant } = usePortalStore();
-  const safePainters = availablePainters || painters || [];
-  const safeBooths = availableBooths || booths || [];
+  const { stockBatches, activePlant, painters: allStorePainters, paintingBooths: allStoreBooths } = usePortalStore();
+  const safePainters = useMemo(() => {
+    const passed = availablePainters || painters || [];
+    if (passed.length > 0) return passed;
+    const plantScoped = allStorePainters.filter(p => matchesPlant(p.plant, masterJobCard?.plant || activePlant));
+    return plantScoped.length > 0 ? plantScoped : allStorePainters;
+  }, [availablePainters, painters, allStorePainters, masterJobCard?.plant, activePlant]);
+  const safeBooths = useMemo(() => {
+    const passed = availableBooths || booths || [];
+    if (passed.length > 0) return passed;
+    const plantScoped = allStoreBooths.filter(b => matchesPlant(b.plant, masterJobCard?.plant || activePlant));
+    return plantScoped.length > 0 ? plantScoped : allStoreBooths;
+  }, [availableBooths, booths, allStoreBooths, masterJobCard?.plant, activePlant]);
 
   const availableCompanyBatches = useMemo(
     () =>
@@ -152,6 +162,14 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setCurrentStep(1);
+      setSelectedPainterId(prev =>
+        prev && safePainters.some(p => p.id === prev) ? prev : (safePainters[0]?.id || 'floor_painter')
+      );
+      setSelectedBoothName(prev =>
+        prev && (safeBooths.length === 0 || safeBooths.some(b => b.name === prev))
+          ? prev
+          : (safeBooths[0]?.name || 'Booth #1')
+      );
       const firstPartWithBal =
         partsList.find(p => (partBalancesMap.get(p.partCode.trim().toLowerCase()) || 0) > 0) ||
         partsList[0];
@@ -184,7 +202,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
   const selectedPainter =
     safePainters.find(p => p.id === selectedPainterId) ||
-    safePainters[0] || { id: 'unknown', name: 'Floor Technician', boothNo: 'Booth #1' };
+    safePainters[0] || { id: 'floor_painter', name: 'Floor Painter', boothNo: safeBooths[0]?.name || 'Booth #1' };
 
   const getPartKey = (partCode: string) => partCode.trim().toLowerCase();
 
@@ -430,7 +448,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       setErrorMsg('Is Master Job Card me koi pending balance nahi bacha hai.');
       return false;
     }
-    if (!selectedPainter || selectedPainter.id === 'unknown') {
+    if (!selectedPainter || !selectedPainter.name.trim()) {
       setErrorMsg('Please select an active floor painter.');
       return false;
     }
@@ -515,11 +533,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         materialName: rest.materialName.trim(),
         qty: Number(rest.qty)
       }));
-
-    if (validMaterials.length === 0) {
-      setErrorMsg('Aaj ke kaam ke liye kam se kam ek Vendor Material (Paint / Thinner / Hardener) mention karein.');
-      return;
-    }
 
     const taskLines: PainterBatchTaskLine[] = activeRows.map(r => ({
       partCode: r.partCode,
@@ -1037,10 +1050,10 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         </span>
                         <h4 className="text-base sm:text-lg font-serif text-[#17191c] font-normal mt-0.5 flex items-center gap-1.5">
                           <FlaskConical className="w-4 h-4 text-[#c09748]" />
-                          <span>Assign Vendor Materials *</span>
+                          <span>Assign Vendor Materials (Optional)</span>
                         </h4>
                         <p className="text-xs text-[#777b86] mt-0.5">
-                          Aaj ke {totalBatchQty || 0} Pcs ({distinctEnteredColors.length || 1} colour) ke liye Paints, Thinners &amp; Hardeners — Store ko Floor Demand jayegi.
+                          Aaj ke {totalBatchQty || 0} Pcs ({distinctEnteredColors.length || 1} colour) ke liye Customer Material + optional Paints, Thinners &amp; Hardeners ki Floor Demand Store ko jayegi.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -1371,6 +1384,12 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
         {/* Sticky Bottom Action Bar */}
         <footer className="shrink-0 bg-white border-t border-[#ececec] px-4 sm:px-8 py-3 shadow-xs">
+          {errorMsg && (
+            <div className="max-w-7xl mx-auto mb-2.5 p-2.5 rounded-[12px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <span className="hidden sm:inline text-[11px] font-mono text-[#777b86]">
               {currentStep === 1 && 'Step 1 of 3 • Review order balance & select Painter / Booth'}
