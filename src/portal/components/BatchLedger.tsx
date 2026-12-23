@@ -1494,7 +1494,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
 
           const res = issueMaterialRequisitionWithBatches({
             mrnNo: targetMrn.mrnNo,
-            storeInchargeName: currentUser?.name || 'Manoj Tiwari (Stores)',
+            storeInchargeName: currentUser?.name || '',
             storeRemarks: `Dispatched directly from Stock Ledger (${refLabel})`,
             lineAllocations: mergedAllocations
           });

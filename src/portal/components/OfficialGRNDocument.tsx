@@ -2,6 +2,7 @@ import React from 'react';
 import { GoodsReceiptNote, GRNLineItem } from '../types/portalTypes';
 import { Download, Printer, CheckCircle2, ShieldCheck, FileText, X, BadgeCheck } from 'lucide-react';
 import { downloadStandardGRNPdf } from '../utils/pdfStandardHeader';
+import { resolveSignerName } from '../utils/portalAuth';
 
 interface OfficialGRNDocumentProps {
   grn: GoodsReceiptNote;
@@ -294,7 +295,7 @@ export const OfficialGRNDocument: React.FC<OfficialGRNDocumentProps> = ({
             Store Incharge (Receiver)
           </span>
           <div className="font-serif font-bold text-sm text-[#17191c]">
-            {grn.storeIncharge || 'Manoj Tiwari (Stores)'}
+            {resolveSignerName(grn.storeIncharge)}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -307,7 +308,7 @@ export const OfficialGRNDocument: React.FC<OfficialGRNDocumentProps> = ({
             Quality Approved (IQC Lead)
           </span>
           <div className="font-serif font-bold text-sm text-emerald-900">
-            {grn.qualityApprovedBy || 'Amit Verma (QA Lead)'}
+            {resolveSignerName(grn.qualityApprovedBy, resolveSignerName(grn.storeIncharge))}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -317,10 +318,10 @@ export const OfficialGRNDocument: React.FC<OfficialGRNDocumentProps> = ({
 
         <div className="bg-[#fafafb] p-4 rounded-[18px] border border-[#ececec] space-y-2">
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#777b86] block">
-            Approved By (Plant Head)
+            Approved By
           </span>
           <div className="font-serif font-bold text-sm text-[#17191c]">
-            {grn.approvedBy || 'Satish Sharma (Plant Head)'}
+            {resolveSignerName(grn.approvedBy, resolveSignerName(grn.storeIncharge))}
           </div>
           <div className="flex items-center gap-1.5 text-[10px] text-emerald-800 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />

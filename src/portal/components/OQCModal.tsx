@@ -115,9 +115,9 @@ export const OQCModal: React.FC<OQCModalProps> = ({
   });
 
   // Sign-off
-  const [preparedBy, setPreparedBy] = useState<string>(currentUser?.name || 'Manoj Tiwari (Quality Engineer)');
-  const [approvedBy, setApprovedBy] = useState<string>('Rajesh Nair (Head QA & Compliance)');
-  const [acceptanceProductionIncharge, setAcceptanceProductionIncharge] = useState<string>('Vikram Patel (Production Incharge)');
+  const [preparedBy, setPreparedBy] = useState<string>(currentUser?.name || '');
+  const [approvedBy, setApprovedBy] = useState<string>(currentUser?.name || '');
+  const [acceptanceProductionIncharge, setAcceptanceProductionIncharge] = useState<string>(currentUser?.name || '');
 
   // 11 Visual Parameters (S1 to S5)
   const [visualItems, setVisualItems] = useState<OQCVisualItem[]>(() =>

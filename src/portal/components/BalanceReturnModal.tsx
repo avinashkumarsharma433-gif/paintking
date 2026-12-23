@@ -71,7 +71,7 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
   const [selectedJobCardNo, setSelectedJobCardNo] = useState<string>('');
   const [returnLines, setReturnLines] = useState<ReturnLineFormItem[]>([]);
   const [returnedBy, setReturnedBy] = useState<string>('');
-  const [receivedByStore, setReceivedByStore] = useState<string>(currentUser?.name || 'Manoj Tiwari (Stores)');
+  const [receivedByStore, setReceivedByStore] = useState<string>(currentUser?.name || '');
   const [generalRemarks, setGeneralRemarks] = useState<string>('');
   const [supervisorDecision, setSupervisorDecision] = useState<string>('Restocked to active inventory with supervisor sign-off');
   const [directRestock, setDirectRestock] = useState<boolean>(false);
@@ -105,7 +105,7 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
 
     const targetJcNo = preselectedJobCardNo || eligibleJobCards[0]?.jobCardNo || '';
     setSelectedJobCardNo(targetJcNo);
-    setReceivedByStore(currentUser?.name || 'Manoj Tiwari (Stores)');
+    setReceivedByStore(currentUser?.name || '');
   }, [isOpen, preselectedJobCardNo, eligibleJobCards, currentUser]);
 
   // Real-time End-of-Job Reconciliation Metrics

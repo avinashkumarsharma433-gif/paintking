@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
-import { matchesPlant } from '../utils/portalAuth';
+import { matchesPlant, resolveSignerName } from '../utils/portalAuth';
 import {
   CheckCircle2,
   Download,
@@ -82,8 +82,18 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
         setInvoiceDate(pendingJob.invoiceChallanDate || pendingJob.challanDate || new Date().toISOString().split('T')[0]);
         setIqcReportNo(pendingJob.reportNo || pendingJob.iqcReportNo || '');
         setRemarks(`IQC Cleared (Report: ${pendingJob.reportNo || pendingJob.iqcReportNo || ''}). Received into store stock.`);
-        setQualityApprovedBy(pendingJob.preparedBy || pendingJob.iqcRecord?.inspector || '');
-        setApprovedBy(pendingJob.verifiedBy || pendingJob.iqcRecord?.verifiedBy || '');
+        const inspectorName = resolveSignerName(
+          pendingJob.preparedBy || pendingJob.iqcRecord?.inspector,
+          currentUser?.name,
+          ''
+        );
+        const verifierName = resolveSignerName(
+          pendingJob.verifiedBy || pendingJob.iqcRecord?.verifiedBy,
+          inspectorName || currentUser?.name,
+          ''
+        );
+        setQualityApprovedBy(inspectorName);
+        setApprovedBy(verifierName);
 
         if (pendingJob.items && pendingJob.items.length > 0) {
           const usedPartCodes = new Set<string>();

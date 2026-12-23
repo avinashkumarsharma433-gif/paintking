@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, isStaffWorkflowMode, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
+import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, isStaffWorkflowMode, PORTAL_UNIT_OPTIONS, resolveSignerName } from '../utils/portalAuth';
 import { downloadStandardGateInwardPdf, downloadStandardGateOutwardPdf, formatUnitBreakdown, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
 import {
@@ -627,8 +627,8 @@ export const GatePassView: React.FC = () => {
     poNumber: '',
     totalBoxes: '',
     materialCategory: 'Party Material' as 'Party Material' | 'Internal Company',
-    receivedBy: 'Manoj Tiwari (Store Dept)',
-    securitySignature: currentUser?.name ? `${currentUser.name} (Gate Security)` : 'Ram Singh (Gate Security)',
+    receivedBy: currentUser?.name || '',
+    securitySignature: currentUser?.name || '',
     remarks: 'Boxes intact, physical seal verified at gate.'
   });
 
@@ -678,8 +678,8 @@ export const GatePassView: React.FC = () => {
       poNumber: '',
       totalBoxes: '',
       materialCategory: 'Party Material',
-      receivedBy: 'Manoj Tiwari (Store Dept)',
-      securitySignature: currentUser?.name ? `${currentUser.name} (Gate Security)` : 'Ram Singh (Gate Security)',
+      receivedBy: currentUser?.name || '',
+      securitySignature: currentUser?.name || '',
       remarks: 'Boxes intact, physical seal verified at gate.'
     });
     setInwardItems([
@@ -2177,11 +2177,11 @@ export const GatePassView: React.FC = () => {
             signoffs={[
               {
                 label: 'Received By (Store)',
-                value: selectedInward.receivedBy || 'Manoj Tiwari (Store Dept)',
+                value: resolveSignerName(selectedInward.receivedBy, resolveSignerName(selectedInward.securitySignature, currentUser?.name)),
               },
               {
                 label: 'Verified By (Security)',
-                value: selectedInward.securitySignature || 'Ram Singh (Gate Security)',
+                value: resolveSignerName(selectedInward.securitySignature, currentUser?.name),
               },
             ]}
             remarksLabel="Remarks"

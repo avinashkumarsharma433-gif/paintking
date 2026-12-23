@@ -273,7 +273,7 @@ export const JobCardsView: React.FC = () => {
   const [reqQty, setReqQty] = useState<number>(200);
   const [reqUom, setReqUom] = useState<string>('Pcs');
   const [reqUrgency, setReqUrgency] = useState<'Normal' | 'High (Line Stoppage Risk)' | 'Urgent Batch Run'>('Normal');
-  const [reqRequestedBy, setReqRequestedBy] = useState<string>('Vikram Patel (Production Manager)');
+  const [reqRequestedBy, setReqRequestedBy] = useState<string>(currentUser?.name || '');
   const [reqSourceGrnNo, setReqSourceGrnNo] = useState<string | undefined>(undefined);
   const [reqPlant, setReqPlant] = useState<PlantLocation | undefined>(undefined);
 
@@ -284,7 +284,7 @@ export const JobCardsView: React.FC = () => {
   const [showAcceptModal, setShowAcceptModal] = useState<boolean>(false);
   const [selectedReqForAccept, setSelectedReqForAccept] = useState<MaterialRequisitionNote | null>(null);
   const [actualReceivedCount, setActualReceivedCount] = useState<number>(0);
-  const [acceptingPerson, setAcceptingPerson] = useState<string>('Vikram Patel (Line Supervisor)');
+  const [acceptingPerson, setAcceptingPerson] = useState<string>(currentUser?.name || '');
   const [discrepancyReasonChoice, setDiscrepancyReasonChoice] = useState<MaterialRequisitionNote['discrepancyReason']>('Count Shortage from Store');
   const [acceptRemarks, setAcceptRemarks] = useState<string>('Material received and counted physically on shop floor.');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -617,7 +617,7 @@ export const JobCardsView: React.FC = () => {
     setSelectedReqForAccept(req);
     const expected = req.issuedQty || req.requestedQty;
     setActualReceivedCount(expected);
-    setAcceptingPerson(currentUser?.name || 'Vikram Patel (Line Supervisor)');
+    setAcceptingPerson(currentUser?.name || '');
     setDiscrepancyReasonChoice('Count Shortage from Store');
     setAcceptRemarks(`Material received and verified on floor against Store Issue Slip ${req.issuedSlipNo || 'MIN-DIRECT'}.`);
     setShowAcceptModal(true);

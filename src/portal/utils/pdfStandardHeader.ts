@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation, HRLeaveRecord, computeIqcSamplingSummary, formatIqcPercent } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
+import { resolveSignerName } from './portalAuth';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
 export const TABLE_LINE_WIDTH = 0.45;
@@ -813,8 +814,8 @@ export const downloadStandardGateInwardPdf = (item: MaterialInwardRecord): void 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.0);
   doc.setTextColor(100, 105, 115);
-  doc.text(item.receivedBy || 'Manoj Tiwari (Store Dept)', 20, sigStartY + 5.5);
-  doc.text(item.securitySignature || 'Ram Singh (Gate Security)', securitySigX, sigStartY + 5.5);
+  doc.text(resolveSignerName(item.receivedBy, resolveSignerName(item.securitySignature)), 20, sigStartY + 5.5);
+  doc.text(resolveSignerName(item.securitySignature), securitySigX, sigStartY + 5.5);
 
   // Stamp Footers on All Pages with exact total pages & "Continued to Xth Page"
   const totalPages = doc.getNumberOfPages();
@@ -2080,8 +2081,10 @@ export const downloadStandardIQCPdf = (record: IQCInspectionRecord): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.0);
   doc.setTextColor(23, 25, 28);
-  doc.text(record.preparedBy || record.inspector || 'Manoj Tiwari (IQC Inspector)', 20, currentY + 11.0);
-  doc.text(record.verifiedBy || 'Sanjay Rawat (Production Manager)', 110, currentY + 11.0);
+  const iqcPreparedBy = resolveSignerName(record.preparedBy, resolveSignerName(record.inspector));
+  const iqcVerifiedBy = resolveSignerName(record.verifiedBy, iqcPreparedBy);
+  doc.text(iqcPreparedBy, 20, currentY + 11.0);
+  doc.text(iqcVerifiedBy, 110, currentY + 11.0);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
@@ -2434,9 +2437,10 @@ export const downloadStandardGRNPdf = (grn: GoodsReceiptNote): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(23, 25, 28);
-  doc.text(grn.storeIncharge || 'Manoj Tiwari (Stores)', sigCol1X, currentY + 12);
-  doc.text(grn.qualityApprovedBy || 'Amit Verma (QA Lead)', sigCol2X, currentY + 12);
-  doc.text(grn.approvedBy || 'Satish Sharma (Plant Head)', sigCol3X, currentY + 12);
+  const grnStoreReceiver = resolveSignerName(grn.storeIncharge);
+  doc.text(grnStoreReceiver, sigCol1X, currentY + 12);
+  doc.text(resolveSignerName(grn.qualityApprovedBy, grnStoreReceiver), sigCol2X, currentY + 12);
+  doc.text(resolveSignerName(grn.approvedBy, grnStoreReceiver), sigCol3X, currentY + 12);
 
   // Subtitles / Stamps
   doc.setFont('helvetica', 'normal');
@@ -4910,8 +4914,8 @@ export const downloadStandardMINPdf = (mrn: MaterialRequisitionNote): void => {
     ? `DEVIATION: ${mrn.overrideReasonCode || 'Authorized'}` 
     : 'COMPLIANT (FEFO / FIFO)';
   drawMetaField('FIFO / FEFO STATUS:', fifoBadge, metaCol1X, metaY + 30.5, metaY + 34.5);
-  drawMetaField('STORE INCHARGE:', mrn.storeInchargeName || 'Manoj Tiwari (Stores)', metaCol2X, metaY + 30.5, metaY + 34.5);
-  drawMetaField('RECEIVED BY (FLOOR):', mrn.receivedBy || 'Line Supervisor / Painter', metaCol3X, metaY + 30.5, metaY + 34.5);
+  drawMetaField('STORE INCHARGE:', resolveSignerName(mrn.storeInchargeName), metaCol2X, metaY + 30.5, metaY + 34.5);
+  drawMetaField('RECEIVED BY (FLOOR):', resolveSignerName(mrn.receivedBy), metaCol3X, metaY + 30.5, metaY + 34.5);
 
   let currentY = metaY + 50;
 
@@ -5121,7 +5125,7 @@ export const downloadStandardMINPdf = (mrn: MaterialRequisitionNote): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.0);
   doc.setTextColor(23, 25, 28);
-  doc.text(mrn.storeInchargeName || 'Manoj Tiwari (Stores)', MARGIN_X + 3, currentY + 13);
+  doc.text(resolveSignerName(mrn.storeInchargeName), MARGIN_X + 3, currentY + 13);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
@@ -5142,7 +5146,7 @@ export const downloadStandardMINPdf = (mrn: MaterialRequisitionNote): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.0);
   doc.setTextColor(23, 25, 28);
-  doc.text(mrn.receivedBy || 'Line Supervisor / Painter', sig2X + 3, currentY + 13);
+  doc.text(resolveSignerName(mrn.receivedBy), sig2X + 3, currentY + 13);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.5);
@@ -5718,7 +5722,7 @@ export const downloadStandardOqcPdf = (release: FinalQualityRelease): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(release.productionInchargeSign || 'Vikram Patel', sig1X, currentY + 10.5);
+  doc.text(resolveSignerName(release.productionInchargeSign, release.inspector), sig1X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
@@ -5732,7 +5736,7 @@ export const downloadStandardOqcPdf = (release: FinalQualityRelease): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(release.qualityEngineerSign || release.inspector || 'Manoj Tiwari', sig2X, currentY + 10.5);
+  doc.text(resolveSignerName(release.qualityEngineerSign, release.inspector), sig2X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
@@ -5746,7 +5750,7 @@ export const downloadStandardOqcPdf = (release: FinalQualityRelease): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(release.managerQASign || release.plantHeadSign || 'Rajesh Nair', sig3X, currentY + 10.5);
+  doc.text(resolveSignerName(release.managerQASign, release.plantHeadSign || release.inspector), sig3X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
@@ -6251,7 +6255,7 @@ export const downloadStandardPdiPdf = (release: FinalQualityRelease): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(release.pdiQualityEngineerSign || release.qualityEngineerSign || release.inspector || 'Manoj Tiwari', sig1X, currentY + 10.5);
+  doc.text(resolveSignerName(release.pdiQualityEngineerSign, release.qualityEngineerSign || release.inspector), sig1X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
@@ -6266,7 +6270,7 @@ export const downloadStandardPdiPdf = (release: FinalQualityRelease): void => {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(23, 25, 28);
-  doc.text(release.pdiManagerQASign || release.managerQASign || release.plantHeadSign || 'Rajesh Nair', sig2X, currentY + 10.5);
+  doc.text(resolveSignerName(release.pdiManagerQASign, release.managerQASign || release.plantHeadSign || release.inspector), sig2X, currentY + 10.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(119, 123, 134);
@@ -6703,10 +6707,10 @@ export const downloadStandardProductionOfferingPdf = (
     doc.text(designation, x, currentY + 14.8);
   };
 
-  const painterName = jc?.assignedPainterName || off?.preparedBy || 'Ramesh Kumar (P1)';
-  const supervisorName = off?.checkedBy || 'Vikram Patel';
-  const qaName = rel?.inspector || off?.qaCheckedBy || 'Deepak Joshi';
-  const plantHeadName = off?.approvedBy || rel?.plantHeadSign || 'Satish Sharma';
+  const painterName = resolveSignerName(jc?.assignedPainterName || off?.preparedBy);
+  const supervisorName = resolveSignerName(off?.checkedBy);
+  const qaName = resolveSignerName(rel?.inspector || off?.qaCheckedBy);
+  const plantHeadName = resolveSignerName(off?.approvedBy || rel?.plantHeadSign);
 
   drawTierSign('TIER 1: FLOOR INCHARGE', painterName, 'Booth Operator / Painter', 0);
   drawTierSign('TIER 2: PROD. SUPERVISOR', supervisorName, 'Shift Line Supervisor', 1);

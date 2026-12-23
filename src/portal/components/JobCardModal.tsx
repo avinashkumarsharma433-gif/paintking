@@ -1022,7 +1022,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       cumulativeGoodQty: currentGoodQty,
       painterName: painterName,
       boothNo: dept.split('(')[0]?.trim() || 'Booth #1',
-      recordedBy: currentUser.name || 'Vikram Patel',
+      recordedBy: currentUser.name || '',
       remarks: newMatRemark.trim() || undefined
     };
 
@@ -1089,7 +1089,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       issuedMaterials,
       progressLogs: liveProgressLogs,
       plant: initialData?.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
-      prodSupervisor: currentUser.name || 'Vikram Patel'
+      prodSupervisor: currentUser.name || ''
     };
 
     const resolvedFocusPainter =
@@ -1849,7 +1849,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       assignmentId: targetAssignment?.id,
       painterName: resolvedPainterName,
       boothNo: resolvedBoothNo,
-      recordedBy: currentUser.name || 'Vikram Patel',
+      recordedBy: currentUser.name || '',
       remarks: logRemarksInput.trim() || undefined
     };
 
@@ -2000,7 +2000,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
         cumulativeGoodQty: 0,
         painterName: painterName,
         boothNo: dept.split('(')[0]?.trim() || 'Booth #1',
-        recordedBy: currentUser.name || 'Vikram Patel',
+        recordedBy: currentUser.name || '',
         remarks: 'New Job Card initialized and released for shop floor coating'
       };
       logsToSave = [creationLog, ...logsToSave];
@@ -2028,7 +2028,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           cumulativeGoodQty: currentGoodQty,
           painterName: painterName,
           boothNo: dept.split('(')[0]?.trim() || 'Booth #1',
-          recordedBy: currentUser.name || 'Vikram Patel',
+          recordedBy: currentUser.name || '',
           remarks: 'Master specifications updated by supervisor'
         };
         logsToSave = [editLog, ...logsToSave];
@@ -2113,9 +2113,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       topcoatCompletedQty: stageCounts.stage3.completed,
       topcoatRejectQty: stageCounts.stage3.rejects,
       
-      storeIncharge: initialData?.storeIncharge || 'Manoj Tiwari',
-      prodSupervisor: currentUser.name || 'Vikram Patel',
-      approvedBy: initialData?.approvedBy || 'Satish Sharma (Plant Head)'
+      storeIncharge: initialData?.storeIncharge || currentUser.name || '',
+      prodSupervisor: currentUser.name || '',
+      approvedBy: initialData?.approvedBy || currentUser.name || ''
     };
 
     if (isExistingCard) {
@@ -4788,7 +4788,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             <div className="pt-8 grid grid-cols-3 gap-6 text-center text-[11px]">
               <div className="border-t border-[#17191c] pt-1">
                 <strong>Prepared By (Supervisor)</strong>
-                <div className="text-[10px] text-gray-500">{currentUser.name || 'Vikram Patel'}</div>
+                <div className="text-[10px] text-gray-500">{currentUser.name || '-'}</div>
               </div>
               <div className="border-t border-[#17191c] pt-1">
                 <strong>Received By (Painter)</strong>
@@ -4796,7 +4796,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
               </div>
               <div className="border-t border-[#17191c] pt-1">
                 <strong>Approved By (Plant Head)</strong>
-                <div className="text-[10px] text-gray-500">Satish Sharma</div>
+                <div className="text-[10px] text-gray-500">{initialData?.approvedBy || currentUser.name || '-'}</div>
               </div>
             </div>
           </div>

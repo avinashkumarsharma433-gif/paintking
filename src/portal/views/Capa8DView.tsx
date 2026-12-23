@@ -616,7 +616,7 @@ export const Capa8DView: React.FC = () => {
                     customerApprovalReceived: true,
                     plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
                     proposedBy: currentUser.name,
-                    approvedByQA: 'Rajesh Nair (Head QA)',
+                    approvedByQA: currentUser.name || '',
                     status: 'Approved'
                   };
                   addFourMChange(newRec);

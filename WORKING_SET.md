@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-23: Replace Hardcoded Role/Approver Names with Active User Identity (`portalAuth.ts`, `QAView.tsx`, `StoresView.tsx`, `CreateGRNModal.tsx`, `OfficialGRNDocument.tsx`, `GatePassView.tsx`, `pdfStandardHeader.ts`, modals/context)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`resolveSignerName`, `LEGACY_PLACEHOLDER_SIGNERS`, search `resolveSignerName`): Added shared sanitizer stripping hardcoded demo placeholders (`Sanjay Rawat (Production Manager)`, `Manoj Tiwari`, `Vikram Patel`, `Rajesh Nair`, `Amit Verma`, `Satish Sharma`, `Deepak Joshi`, etc.) in favor of the actual recorded operator or active `currentUser.name`.
+    - `src/portal/views/QAView.tsx`, `src/portal/views/StoresView.tsx`, `src/portal/components/CreateGRNModal.tsx`, `src/portal/components/OfficialGRNDocument.tsx`, `src/portal/views/GatePassView.tsx`, `src/portal/utils/pdfStandardHeader.ts`, `src/portal/components/IssueWizardModal.tsx`, `BalanceReturnModal.tsx`, `BatchLedger.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `JobCardModal.tsx`, `UniversalJobModal.tsx`, `JobCardsView.tsx`, `ProductionOfferingView.tsx`, `Capa8DView.tsx`, `PortalStoreContext.tsx`: Replaced hardcoded approver/inspector/store defaults with `currentUser.name` and wrapped UI signoffs + PDFs in `resolveSignerName(...)`.
+  - Status: Verified `npm run lint` (`0` errors) and `npm run build`.
+
 - 2026-12-23: Standardize GRN Acceptance Modal, Minimal Floor Dispatch Logs & Rename `Production & QA` (`CreateGRNModal.tsx`, `BatchLedger.tsx`, `PortalSidebar.tsx`, `portalAuth.ts`)
   - Files touched:
     - `src/portal/components/CreateGRNModal.tsx` (search `Goods Receipt Note (GRN) Acceptance`): Standardized onto PaintKing popup shell (`createPortal`, scroll lock, minimal sticky header with `{grnNo}`, right-aligned sticky footer), 2-zone Hero + Metadata summary (`IQC Reference`), clean Stock-Ledger-style table (`#`, `MATERIAL / ITEM`, `CHALLAN / IQC OK`, `RECEIVED QTY *`, `STATUS`) with charcoal/champagne palette, and full-width `Intake Remarks (Optional)` (auto `storeIncharge` from logged-in user).
@@ -87,7 +93,7 @@
   - Files touched:
     - `src/portal/views/GatePassView.tsx` (`handleStep1Next`, `handleInwardSubmit`, `inwardStep`, search `inward-step1-next`): Fixed React 19 DOM node reuse where clicking Step 1 `<button type="button">` (`Next: Materials`) updated `inwardStep` to `2` in-place and mutated that same button into `<button type="submit">` mid-click (causing Customer inwards with pre-filled `firstMat` to immediately submit and close before showing Step 2, while Vendor stopped on `missingBatch`). Added distinct React `key`s (`inward-step1-*` vs `inward-step2-*`), guarded `handleInwardSubmit` to return to `handleStep1Next()` whenever `inwardStep !== 2`, and preserved Customer `firstMat.itemCode`.
   - Live Data: Updated Supabase `pk_finalised_customers` (`CUS-1797406148664-516` • `Spectrum Electrical Industries Ltd`, `Mumbai`) with 61 substrates (`56` with `Item code`) from `Spectrum stock statement ( SONY ) (1).xlsx`.
-  - Status: Verifying `npm run lint`, `git diff --check`, and `npm run build`.
+  - Status: Verified `npm run lint` (`0` errors) and `npm run build`.
 
 - 2026-12-17: Mumbai Excel Vendors/Chemicals Seed + 5 Chemical Types + Customer Item Code vs Vendor Batch No. (`portalTypes.ts`, `mockInitialData.ts`, `PortalStoreContext.tsx`, `GatePassView.tsx`, `CreateGRNModal.tsx`)
   - Files touched:

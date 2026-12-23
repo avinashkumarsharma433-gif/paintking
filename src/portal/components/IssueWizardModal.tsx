@@ -97,7 +97,7 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
   }, [jobCards, mrn]);
 
   const [lines, setLines] = useState<EditableLineState[]>([]);
-  const [storeInchargeName, setStoreInchargeName] = useState<string>(currentUser?.name || 'Manoj Tiwari (Stores)');
+  const [storeInchargeName, setStoreInchargeName] = useState<string>(currentUser?.name || '');
   const [storeRemarks, setStoreRemarks] = useState<string>('');
   const [overrideReasonCode, setOverrideReasonCode] = useState<FifoOverrideReasonCode>('Older batch quantity insufficient');
   const [overrideRemark, setOverrideRemark] = useState<string>('');
@@ -126,7 +126,7 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
       return;
     }
 
-    setStoreInchargeName(currentUser?.name || 'Manoj Tiwari (Stores)');
+    setStoreInchargeName(currentUser?.name || '');
     setStoreRemarks('');
     setSubmissionError(null);
 

@@ -96,8 +96,8 @@ export const UniversalJobModal: React.FC<UniversalJobModalProps> = ({ isOpen, on
         dispatchedQty: 0
       },
 
-      securityOfficer: currentUser.name || 'Ram Singh Security',
-      storeIncharge: 'Manoj Tiwari Stores',
+      securityOfficer: currentUser.name || '',
+      storeIncharge: currentUser.name || '',
       remarks
     };
 

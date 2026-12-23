@@ -995,3 +995,56 @@ export const HIGHER_AUTHORITY_ROLES: ReadonlyArray<UserRole> = [
 export function isHigherAuthorityRole(role?: UserRole | null): boolean {
   return Boolean(role && HIGHER_AUTHORITY_ROLES.includes(role));
 }
+
+const LEGACY_PLACEHOLDER_SIGNERS = new Set([
+  'sanjay rawat (production manager)',
+  'sanjay rawat',
+  'manoj tiwari (iqc inspector)',
+  'manoj tiwari (stores)',
+  'manoj tiwari (store dept)',
+  'manoj tiwari (store incharge)',
+  'manoj tiwari (quality engineer)',
+  'manoj tiwari stores',
+  'manoj tiwari',
+  'vikram patel (production incharge)',
+  'vikram patel (production manager)',
+  'vikram patel (line supervisor)',
+  'vikram patel',
+  'rajesh nair (head qa & compliance)',
+  'rajesh nair (head qa)',
+  'rajesh nair',
+  'amit verma (qa lead)',
+  'amit verma',
+  'satish sharma (plant head)',
+  'satish sharma',
+  'deepak joshi',
+  'ram singh (gate security)',
+  'ram singh security',
+  'ram singh',
+  'ramesh kumar (line 1 supervisor)',
+  'ramesh kumar (p1)',
+  'ramesh kumar',
+  'ramesh sharma',
+  'suresh verma (p2)',
+  'vikram singh (pu spray tech)',
+]);
+
+/**
+ * Resolves a real recorded operator/approver name, stripping legacy demo placeholders
+ * so reports and sign-off cards always display the logged-in user who performed the work.
+ */
+export function resolveSignerName(
+  recordedName?: string | null,
+  fallbackName?: string | null,
+  emptyLabel: string = '-'
+): string {
+  const cleanRecorded = (recordedName || '').trim();
+  if (cleanRecorded && !LEGACY_PLACEHOLDER_SIGNERS.has(cleanRecorded.toLowerCase())) {
+    return cleanRecorded;
+  }
+  const cleanFallback = (fallbackName || '').trim();
+  if (cleanFallback && !LEGACY_PLACEHOLDER_SIGNERS.has(cleanFallback.toLowerCase())) {
+    return cleanFallback;
+  }
+  return emptyLabel;
+}

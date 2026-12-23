@@ -38,7 +38,7 @@ import {
 import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
 import { BatchLedger, buildStockLedgerGroups, computeGroupFloorDemandMap, matchesStockLedgerGroup } from '../components/BatchLedger';
-import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
+import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant, resolveSignerName } from '../utils/portalAuth';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
 import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
 import {
@@ -212,7 +212,7 @@ export const StoresView: React.FC = () => {
   const [selectedItemForIssue, setSelectedItemForIssue] = useState<any | null>(null);
   const [issueQtyInput, setIssueQtyInput] = useState<number>(0);
   const [issueTargetJobCard, setIssueTargetJobCard] = useState<string>('');
-  const [issuedToPerson, setIssuedToPerson] = useState<string>('Ramesh Kumar (Line 1 Supervisor)');
+  const [issuedToPerson, setIssuedToPerson] = useState<string>(currentUser?.name || '');
   const [issueRemarks, setIssueRemarks] = useState<string>('Issued for Coating Production');
 
   // Local Issue Slips Ledger
@@ -304,8 +304,8 @@ export const StoresView: React.FC = () => {
           totalQty: rec.actualReceived || rec.totalQty || matchedInward?.totalQuantity || 1000,
           uom: rec.uom || rec.unit || matchedInward?.unit || 'Pcs',
           items: itemsList,
-          preparedBy: rec.preparedBy || rec.inspector || 'Manoj Tiwari (IQC Inspector)',
-          verifiedBy: rec.verifiedBy || 'Sanjay Rawat (Production Manager)',
+          preparedBy: resolveSignerName(rec.preparedBy || rec.inspector, currentUser?.name),
+          verifiedBy: resolveSignerName(rec.verifiedBy, resolveSignerName(rec.preparedBy || rec.inspector, currentUser?.name)),
           generatedTimestamp: rec.generatedTimestamp || rec.date,
           aqlSampleChecked: rec.sampleSize || 50,
           aqlRejectQty: rec.rejectQty || 0
@@ -354,8 +354,8 @@ export const StoresView: React.FC = () => {
             quantity: inw.totalQuantity || inw.quantity || 1000,
             unit: inw.unit || 'Pcs'
           }],
-          preparedBy: 'Manoj Tiwari (IQC Inspector)',
-          verifiedBy: 'Sanjay Rawat (Production Manager)',
+          preparedBy: resolveSignerName(inw.securitySignature, currentUser?.name),
+          verifiedBy: resolveSignerName(inw.securitySignature, currentUser?.name),
           generatedTimestamp: inw.date,
           aqlSampleChecked: 50,
           aqlRejectQty: 0
@@ -877,7 +877,7 @@ export const StoresView: React.FC = () => {
     setSelectedItemForIssue(item);
     setIssueQtyInput(Math.min(item.balanceAvailable, 100));
     setIssueTargetJobCard(jobCards[0]?.jobCardId || 'JC-2026-001');
-    setIssuedToPerson('Ramesh Kumar (Line 1 Supervisor)');
+    setIssuedToPerson(currentUser?.name || '');
     setIssueRemarks('Issued for Coating Line batch');
     setShowIssueModal(true);
   };
@@ -2776,9 +2776,9 @@ export const StoresView: React.FC = () => {
             rows={rows}
             footerSummaryRows={footerSummaryRows}
             signoffs={[
-              { label: 'Store Incharge (Receiver)', value: grn.storeIncharge || 'Store Incharge' },
-              { label: 'Quality Approved (IQC)', value: grn.qualityApprovedBy || 'QA Inspector' },
-              ...(grn.approvedBy ? [{ label: 'Plant Head Approval', value: grn.approvedBy }] : [])
+              { label: 'Store Incharge (Receiver)', value: resolveSignerName(grn.storeIncharge, currentUser?.name) },
+              { label: 'Quality Approved (IQC)', value: resolveSignerName(grn.qualityApprovedBy, resolveSignerName(grn.storeIncharge, currentUser?.name)) },
+              ...(grn.approvedBy && resolveSignerName(grn.approvedBy, '', '') ? [{ label: 'Approved By', value: resolveSignerName(grn.approvedBy) }] : [])
             ]}
             remarks={grn.remarks}
             actions={[

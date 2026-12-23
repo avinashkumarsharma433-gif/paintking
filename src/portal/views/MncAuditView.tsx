@@ -668,7 +668,7 @@ export const MncAuditView: React.FC = () => {
                   </div>
                   <div className="border border-slate-200 rounded-[16px] p-4">
                     <div className="text-slate-400 mb-6 font-medium">Verified by Plant Head</div>
-                    <div className="font-bold text-slate-900">Satish Sharma</div>
+                    <div className="font-bold text-slate-900">{currentUser.name}</div>
                     <div className="text-[11px] text-slate-500">Plant Head ({activePlant})</div>
                   </div>
                   <div className="border border-slate-200 rounded-[16px] p-4 bg-[#faf3e0]/50 border-[#f4e5be]">

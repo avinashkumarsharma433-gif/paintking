@@ -318,9 +318,9 @@ export const ProductionOfferingView: React.FC = () => {
                     totalReworkQty: 2,
                     preparedBy: currentUser.name,
                     preparedDate: new Date().toLocaleString(),
-                    checkedBy: 'Vikram Patel',
-                    qaCheckedBy: 'Deepak Joshi',
-                    approvedBy: 'Satish Sharma',
+                    checkedBy: currentUser.name || '',
+                    qaCheckedBy: currentUser.name || '',
+                    approvedBy: currentUser.name || '',
                     status: 'Offered to QA'
                   };
 

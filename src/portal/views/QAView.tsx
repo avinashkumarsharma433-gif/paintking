@@ -55,7 +55,7 @@ import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { DefectPhotoReasonRow, DefectEvidenceGallery, defectPhotoMapToItems } from '../components/DefectPhotoReasonRow';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, isStaffWorkflowMode, matchesPlant, PORTAL_UNIT_OPTIONS } from '../utils/portalAuth';
+import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, isStaffWorkflowMode, matchesPlant, PORTAL_UNIT_OPTIONS, resolveSignerName } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -1149,8 +1149,8 @@ export const QAView: React.FC = () => {
     remarks: 'Material meets all quality specs. Approved for production issue.',
     status: 'Accepted' as 'Accepted' | 'Rejected' | 'Hold',
     materialCategory: 'Party Material' as 'Party Material' | 'Internal Company',
-    preparedBy: currentUser.name || 'Manoj Tiwari (IQC Inspector)',
-    verifiedBy: 'Sanjay Rawat (Production Manager)',
+    preparedBy: currentUser.name || '',
+    verifiedBy: currentUser.name || '',
     generatedAt: '',
     generatedTimestamp: ''
   });
@@ -1257,8 +1257,8 @@ export const QAView: React.FC = () => {
       remarks: '',
       status: 'Accepted',
       materialCategory: (inward.materialCategory || 'Party Material') as 'Party Material' | 'Internal Company',
-      preparedBy: currentUser.name || 'Manoj Tiwari (IQC Inspector)',
-      verifiedBy: 'Sanjay Rawat (Production Manager)',
+      preparedBy: currentUser.name || '',
+      verifiedBy: currentUser.name || '',
       generatedAt: '',
       generatedTimestamp: ''
     });
@@ -1815,7 +1815,7 @@ export const QAView: React.FC = () => {
     dunnageProtection: 'Pass' as 'Pass' | 'Fail',
     coaIncluded: 'Pass' as 'Pass' | 'Fail',
     vehicleReadiness: 'Pass' as 'Pass' | 'Fail' | 'N/A',
-    plantHeadSign: 'Satish Sharma'
+    plantHeadSign: currentUser.name || ''
   });
 
   // Auto-Fill Selectors
@@ -1840,7 +1840,7 @@ export const QAView: React.FC = () => {
         woNo: found.woNo,
         partCode: found.partCode,
         color: found.color,
-        painter: found.painterName || 'Ramesh Sharma',
+        painter: found.painterName || '',
         booth: found.boothNo || 'Booth #2'
       }));
     }
@@ -1879,7 +1879,7 @@ export const QAView: React.FC = () => {
         dunnageProtection: 'Pass',
         coaIncluded: 'Pass',
         vehicleReadiness: 'Pass',
-        plantHeadSign: 'Satish Sharma'
+        plantHeadSign: currentUser.name || ''
       });
     }
   };
@@ -1894,7 +1894,7 @@ export const QAView: React.FC = () => {
         customer: found.customer,
         partCode: found.partCode,
         color: found.color,
-        painter: found.painterName || 'Ramesh Sharma',
+        painter: found.painterName || '',
         booth: found.boothNo || 'Booth #2',
         paintBatch: found.paintBatch || 'BAT-PPG-2609-R4'
       }));
@@ -7654,15 +7654,15 @@ export const QAView: React.FC = () => {
             signoffs={[
               {
                 label: 'Prepared By',
-                value: rep.preparedBy || 'IQC Inspector',
+                value: resolveSignerName(rep.preparedBy, rep.inspector || currentUser.name),
                 sublabel: rep.generatedTimestamp || formatDateDDMMYYYY(rep.inspectionDate || rep.date),
                 badge: 'Inspector Sign-off',
                 badgeTone: 'gold'
               },
               {
                 label: 'Verified & Approved By',
-                value: rep.verifiedBy || 'Production Manager',
-                sublabel: 'Production & QA Manager Clearance',
+                value: resolveSignerName(rep.verifiedBy, resolveSignerName(rep.preparedBy, currentUser.name)),
+                sublabel: 'Quality Clearance',
                 badge: 'Digital Authorization',
                 badgeTone: 'gold'
               }
@@ -8478,9 +8478,9 @@ export const QAView: React.FC = () => {
               { label: 'PDI Staging', value: rel.pdiStatus || 'Ready for PDI', tone: 'gold' }
             ]}
             signoffs={[
-              { label: 'Checked / Prepared By', value: rel.qualityEngineerSign || rel.inspector || 'Packing & OQC Desk', badge: 'OQC Logged', badgeTone: 'gold' },
-              { label: 'Approved By Manager QA', value: rel.managerQASign || 'Pending QA Sign-Off', badge: isSigned ? 'Signed' : 'Pending', badgeTone: isSigned ? 'gold' : 'amber' },
-              { label: 'Production Handover', value: rel.productionInchargeSign || 'Production Line', badge: 'Synced', badgeTone: 'neutral' }
+              { label: 'Checked / Prepared By', value: resolveSignerName(rel.qualityEngineerSign, rel.inspector || currentUser.name), badge: 'OQC Logged', badgeTone: 'gold' },
+              { label: 'Approved By Manager QA', value: resolveSignerName(rel.managerQASign, undefined, 'Pending QA Sign-Off'), badge: isSigned ? 'Signed' : 'Pending', badgeTone: isSigned ? 'gold' : 'amber' },
+              { label: 'Production Handover', value: resolveSignerName(rel.productionInchargeSign, rel.inspector || currentUser.name), badge: 'Synced', badgeTone: 'neutral' }
             ]}
             actions={[
               ...(!isSigned
@@ -8678,8 +8678,8 @@ export const QAView: React.FC = () => {
               { label: 'ASTM 5B Tape Test', value: rel.crossCutTapeTest || 'OK', tone: 'gold' }
             ]}
             signoffs={[
-              { label: 'Quality Engineer', value: rel.pdiQualityEngineerSign || rel.inspector || 'Manoj Tiwari', badge: 'Verified', badgeTone: 'gold' },
-              { label: 'Approved By QA', value: rel.pdiManagerQASign || 'Rajesh Nair', badge: 'Authorized', badgeTone: 'gold' }
+              { label: 'Quality Engineer', value: resolveSignerName(rel.pdiQualityEngineerSign, rel.inspector || currentUser.name), badge: 'Verified', badgeTone: 'gold' },
+              { label: 'Approved By QA', value: resolveSignerName(rel.pdiManagerQASign, rel.managerQASign || rel.inspector || currentUser.name), badge: 'Authorized', badgeTone: 'gold' }
             ]}
             actions={[
               {

@@ -91,8 +91,8 @@ export const PDIModal: React.FC<PDIModalProps> = ({
   const [lotAcceptance, setLotAcceptance] = useState<'Accepted' | 'Rejected' | 'Hold'>('Accepted');
 
   // Sign-off
-  const [qualityEngineerSign, setQualityEngineerSign] = useState<string>(currentUser?.name || 'Manoj Tiwari (Quality Engineer)');
-  const [managerQASign, setManagerQASign] = useState<string>('Rajesh Nair (Head QA & Compliance)');
+  const [qualityEngineerSign, setQualityEngineerSign] = useState<string>(currentUser?.name || '');
+  const [managerQASign, setManagerQASign] = useState<string>(currentUser?.name || '');
 
   const [createdPdiRelease, setCreatedPdiRelease] = useState<FinalQualityRelease | null>(null);
   const [pdiDefectPhotos, setPdiDefectPhotos] = useState<Record<string, { reason?: string; photoUrl?: string }>>({});
