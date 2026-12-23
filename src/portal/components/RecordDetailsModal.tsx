@@ -32,7 +32,7 @@ export interface RecordDetailTableColumn {
 
 export interface RecordDetailTableRow {
   id: string;
-  cells: Record<string, string | number | undefined>;
+  cells: Record<string, React.ReactNode>;
   mobileTitle?: string;
   mobileSubcode?: string;
   mobileQty?: string;
@@ -60,6 +60,7 @@ export interface RecordDetailAction {
   onClick: () => void;
   variant?: 'gold' | 'primary' | 'secondary' | 'danger';
   title?: string;
+  disabled?: boolean;
 }
 
 export interface RecordDetailsModalProps {
@@ -399,9 +400,10 @@ export const RecordDetailsModal: React.FC<RecordDetailsModalProps> = ({
                 <button
                   key={idx}
                   type="button"
+                  disabled={act.disabled}
                   onClick={act.onClick}
                   title={act.title}
-                  className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs ${
+                  className={`flex items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer active:scale-95 whitespace-nowrap shadow-2xs disabled:opacity-50 disabled:cursor-not-allowed ${
                     act.variant === 'gold'
                       ? 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
                       : act.variant === 'danger'

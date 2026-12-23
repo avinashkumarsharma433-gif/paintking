@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote, GRNLineItem, RequisitionLineItem, groupPainterDemandsByPainter } from '../types/portalTypes';
+import { GoodsReceiptNote, GRNLineItem } from '../types/portalTypes';
 import { 
   Plus, 
   Clock, 
@@ -12,7 +12,6 @@ import {
   Search, 
   Eye, 
   Printer, 
-  Layers, 
   TrendingUp, 
   AlertTriangle,
   Building2,
@@ -37,9 +36,8 @@ import {
   Archive
 } from 'lucide-react';
 import { CreateGRNModal } from '../components/CreateGRNModal';
-import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardMINPdf, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
-import { BatchLedger, BatchGroupItem, buildStockLedgerGroups, matchesStockLedgerGroup } from '../components/BatchLedger';
-import { IssueWizardModal } from '../components/IssueWizardModal';
+import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
+import { BatchLedger, buildStockLedgerGroups, computeGroupFloorDemandMap, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
 import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
@@ -65,10 +63,7 @@ export const StoresView: React.FC = () => {
     plantHeadPriorities,
     activePlant,
     materialRequisitions,
-    createMaterialRequisition,
-    issueMaterialRequisition,
     stockBatches,
-    fifoOverrideLogs,
     currentUser,
     activeSubTab,
     setActiveSubTab,
@@ -83,12 +78,12 @@ export const StoresView: React.FC = () => {
   const [selectedGrnForView, setSelectedGrnForView] = useState<GoodsReceiptNote | null>(null);
   const [selectedPendingJobForView, setSelectedPendingJobForView] = useState<any | null>(null);
 
-  // Dedicated Tabs for Store Role (3 Clean Lifecycle Modules — Stock & Issues unified inside Stock Ledger):
+  // Dedicated Tabs for Store Role (3 Clean Lifecycle Modules):
   // 1. PENDING (Inward GRN): Linked Pending GRN + GRN Register
-  // 2. TRACKER (Stock Ledger): In Stock (>0) + Exhausted (0) + Job Card Requests (MRN) + Issue Slips (MIN)
+  // 2. TRACKER (Stock Ledger): In Stock (>0, with inline Floor Demands + View Details -> Send to Floor) + Exhausted (0)
   // 3. FG_DISPATCH: Packed FG Box Custody & Final Dispatch (Stores Incharge Control)
   type StoresTabKey = 'PENDING' | 'TRACKER' | 'FG_DISPATCH';
-  type LedgerModeKey = 'IN_STOCK' | 'EXHAUSTED' | 'JC_REQUESTS' | 'ISSUE_SLIPS';
+  type LedgerModeKey = 'IN_STOCK' | 'EXHAUSTED';
   const allowedStoreTabs = useMemo(
     () => getAllowedSubKeys(currentUser, 'stores') as StoresTabKey[],
     [currentUser]
@@ -121,16 +116,9 @@ export const StoresView: React.FC = () => {
   const [grnViewMode, setGrnViewMode] = useState<'PENDING' | 'COMPLETED'>(() =>
     activeSubTab === 'GRN_REGISTER' ? 'COMPLETED' : 'PENDING'
   );
-  const [ledgerViewMode, setLedgerViewMode] = useState<LedgerModeKey>(() => {
-    if (activeSubTab === 'STOCK_EXHAUSTED') return 'EXHAUSTED';
-    if (activeSubTab === 'JC_REQUESTS' || activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS') {
-      return 'JC_REQUESTS';
-    }
-    if (activeSubTab === 'ISSUE_SLIPS' || activeSubTab === 'ISSUED_SLIPS') {
-      return 'ISSUE_SLIPS';
-    }
-    return 'IN_STOCK';
-  });
+  const [ledgerViewMode, setLedgerViewMode] = useState<LedgerModeKey>(() =>
+    activeSubTab === 'STOCK_EXHAUSTED' ? 'EXHAUSTED' : 'IN_STOCK'
+  );
   const [fgViewMode, setFgViewMode] = useState<'PENDING_FG' | 'COMPLETED'>('PENDING_FG');
 
   // Role Permissions
@@ -152,14 +140,6 @@ export const StoresView: React.FC = () => {
     }).length;
   }, [plantFgSlips]);
 
-  // New Modals State
-  const [showIssueWizard, setShowIssueWizard] = useState<boolean>(false);
-  const [selectedMrnForWizard, setSelectedMrnForWizard] = useState<MaterialRequisitionNote | null>(null);
-  const [preselectedGroupForWizard, setPreselectedGroupForWizard] = useState<BatchGroupItem | null>(null);
-  const [assignTargetStockGroup, setAssignTargetStockGroup] = useState<BatchGroupItem | null>(null);
-  const [assignJcSearch, setAssignJcSearch] = useState<string>('');
-  const [selectedMrnForView, setSelectedMrnForView] = useState<MaterialRequisitionNote | null>(null);
-
   // Synchronize when sidebar sub-item is clicked & clamp to permitted sub-tabs
   useEffect(() => {
     if (activeSubTab === 'GRN_REGISTER' && allowedStoreTabs.includes('PENDING')) {
@@ -171,13 +151,15 @@ export const StoresView: React.FC = () => {
     } else if (activeSubTab === 'STOCK_EXHAUSTED' && allowedStoreTabs.includes('TRACKER')) {
       setActiveTab('TRACKER');
       setLedgerViewMode('EXHAUSTED');
-    } else if ((activeSubTab === 'JC_REQUESTS' || activeSubTab === 'ISSUES' || activeSubTab === 'REQUISITIONS') && allowedStoreTabs.includes('TRACKER')) {
-      setActiveTab('TRACKER');
-      setLedgerViewMode('JC_REQUESTS');
-    } else if ((activeSubTab === 'ISSUE_SLIPS' || activeSubTab === 'ISSUED_SLIPS') && allowedStoreTabs.includes('TRACKER')) {
-      setActiveTab('TRACKER');
-      setLedgerViewMode('ISSUE_SLIPS');
-    } else if (activeSubTab === 'TRACKER' && allowedStoreTabs.includes('TRACKER')) {
+    } else if (
+      (activeSubTab === 'TRACKER' ||
+        activeSubTab === 'JC_REQUESTS' ||
+        activeSubTab === 'ISSUE_SLIPS' ||
+        activeSubTab === 'ISSUES' ||
+        activeSubTab === 'REQUISITIONS' ||
+        activeSubTab === 'ISSUED_SLIPS') &&
+      allowedStoreTabs.includes('TRACKER')
+    ) {
       setActiveTab('TRACKER');
       setLedgerViewMode('IN_STOCK');
     } else if (activeSubTab === 'FG_DISPATCH' && allowedStoreTabs.includes('FG_DISPATCH')) {
@@ -199,10 +181,7 @@ export const StoresView: React.FC = () => {
     if (tab === 'PENDING') {
       setActiveSubTab(grnViewMode === 'COMPLETED' ? 'GRN_REGISTER' : 'PENDING');
     } else if (tab === 'TRACKER') {
-      if (ledgerViewMode === 'EXHAUSTED') setActiveSubTab('STOCK_EXHAUSTED');
-      else if (ledgerViewMode === 'JC_REQUESTS') setActiveSubTab('JC_REQUESTS');
-      else if (ledgerViewMode === 'ISSUE_SLIPS') setActiveSubTab('ISSUE_SLIPS');
-      else setActiveSubTab('TRACKER');
+      setActiveSubTab(ledgerViewMode === 'EXHAUSTED' ? 'STOCK_EXHAUSTED' : 'TRACKER');
     } else {
       setActiveSubTab(tab);
     }
@@ -235,7 +214,6 @@ export const StoresView: React.FC = () => {
   const [issueTargetJobCard, setIssueTargetJobCard] = useState<string>('');
   const [issuedToPerson, setIssuedToPerson] = useState<string>('Ramesh Kumar (Line 1 Supervisor)');
   const [issueRemarks, setIssueRemarks] = useState<string>('Issued for Coating Production');
-  const [selectedIssueSlipForPrint, setSelectedIssueSlipForPrint] = useState<any | null>(null);
 
   // Local Issue Slips Ledger
   const [customIssuedRecords, setCustomIssuedRecords] = useState<Array<{
@@ -631,93 +609,6 @@ export const StoresView: React.FC = () => {
     setShowGRNModal(true);
   };
 
-  const handleDownloadMinPdf = (slip: (typeof allIssuedSlips)[number]) => {
-    const mrnForPdf: MaterialRequisitionNote = slip.rawMrn || {
-      mrnNo: `MRN-${slip.slipNo.replace('MIN-', '')}`,
-      jobCardNo: slip.jobCardId,
-      date: slip.date,
-      plant: activePlant,
-      customer: slip.customer,
-      partCode: slip.partCode,
-      partDescription: slip.partDescription || slip.partCode,
-      requestedQty: slip.qty,
-      issuedQty: slip.qty,
-      uom: slip.uom,
-      status: 'Dispatched by Store',
-      urgency: 'Normal',
-      requestedBy: slip.issuedTo,
-      issuedSlipNo: slip.slipNo,
-      sourceGrnNo: slip.grnNo,
-      fifoStatus: slip.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
-      issuedBatchLines: slip.batchLines || [],
-      issuedMaterials: slip.materials || []
-    };
-    downloadStandardMINPdf(mrnForPdf);
-  };
-
-  // Unified List of Issued MIN Slips (Dispatched MRNs + Legacy Slips — unfiltered base for stable tab counts)
-  const allIssuedSlips = useMemo(() => {
-    // 1. From plantMaterialRequisitions that are dispatched or partially issued
-    const mrnIssued = plantMaterialRequisitions
-      .filter(r => r.issuedSlipNo || r.status === 'Dispatched by Store' || r.status === 'Partially Issued')
-      .map(r => {
-        const slipNo = r.issuedSlipNo || `MIN-2026-${r.mrnNo.replace('MRN-', '')}`;
-        const hasOverride = r.fifoStatus === 'FIFO Override' || fifoOverrideLogs.some(l => l.minNo === slipNo || l.mrnNo === r.mrnNo);
-        
-        const resolvedBatchLines = (r.batchLines && r.batchLines.length > 0)
-          ? r.batchLines
-          : (r.issuedBatchLines || []);
-
-        const resolvedIssuedTo =
-          (r.painterDemands && r.painterDemands.length > 0)
-            ? Array.from(new Set(r.painterDemands.map(pd => pd.painterName.split('(')[0].trim()).filter(Boolean))).join(', ')
-            : (r.issuedTo || r.requestedBy || 'Line Supervisor');
-
-        return {
-          slipNo,
-          date: r.storeIssuedTimestamp || r.issuedDate || `${r.date} ${r.time}`,
-          filterDate: r.issuedDate || r.date,
-          grnNo: r.sourceGrnNo || r.issuedMaterials?.[0]?.grnNo || 'Direct Store Issue',
-          partCode: r.partCode,
-          partDescription: r.partDescription,
-          customer: r.customer,
-          qty: r.issuedQty || r.requestedQty,
-          uom: r.uom,
-          issuedTo: resolvedIssuedTo,
-          jobCardId: r.jobCardNo,
-          remarks: r.storeRemarks || r.issueRemarks || r.productionRemarks || 'Issued for coating line',
-          batchLines: resolvedBatchLines,
-          requisitionLines: r.requisitionLines || [],
-          materials: r.issuedMaterials || [],
-          hasOverride,
-          overrideReasonCode: r.overrideReasonCode,
-          overrideRemark: r.overrideRemark,
-          rawMrn: r
-        };
-      });
-
-    // 2. Custom issued records
-    const legacyIssued = customIssuedRecords
-      .filter(c => !mrnIssued.some(m => m.slipNo === c.slipNo))
-      .map(c => {
-        const hasOverride = fifoOverrideLogs.some(l => l.minNo === c.slipNo);
-        return {
-          ...c,
-          filterDate: c.date,
-          partDescription: c.partCode,
-          batchLines: [],
-          requisitionLines: [],
-          materials: [],
-          hasOverride,
-          overrideReasonCode: undefined,
-          overrideRemark: undefined,
-          rawMrn: null
-        };
-      });
-
-    return [...mrnIssued, ...legacyIssued];
-  }, [plantMaterialRequisitions, customIssuedRecords, fifoOverrideLogs]);
-
   const collectParties = (names: (string | undefined)[]) =>
     Array.from(new Set(names.map(n => (n || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
@@ -752,56 +643,6 @@ export const StoresView: React.FC = () => {
     );
   };
 
-  const matchesRequisitionFilters = (r: MaterialRequisitionNote, f: ListFilterState, rawQ: string) => {
-    if (f.party !== 'ALL' && (r.customer || '').trim() !== f.party) return false;
-    if (!matchesDateRange(r.date, f.fromDate, f.toDate)) return false;
-    if (f.status !== 'ALL' && r.status !== f.status) return false;
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      r.mrnNo.toLowerCase().includes(q) ||
-      r.jobCardNo.toLowerCase().includes(q) ||
-      r.customer.toLowerCase().includes(q) ||
-      (r.partCode || '').toLowerCase().includes(q) ||
-      (r.partDescription || '').toLowerCase().includes(q)
-    );
-  };
-
-  const matchesIssuedSlipFilters = (s: (typeof allIssuedSlips)[number], f: ListFilterState, rawQ: string) => {
-    if (f.party !== 'ALL' && (s.customer || '').trim() !== f.party) return false;
-    if (!matchesDateRange(s.filterDate, f.fromDate, f.toDate)) return false;
-    if (f.status === 'FIFO_OK' && s.hasOverride) return false;
-    if (f.status === 'FIFO_OVERRIDE' && !s.hasOverride) return false;
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.slipNo.toLowerCase().includes(q) ||
-      s.customer.toLowerCase().includes(q) ||
-      (s.partCode || '').toLowerCase().includes(q) ||
-      s.jobCardId.toLowerCase().includes(q) ||
-      s.grnNo.toLowerCase().includes(q)
-    );
-  };
-
-  const matchesFgFilters = (s: (typeof plantFgSlips)[number], f: ListFilterState, rawQ: string) => {
-    if (f.party !== 'ALL' && (s.customer || '').trim() !== f.party) return false;
-    if (!matchesDateRange(s.date, f.fromDate, f.toDate)) return false;
-    const okQty = s.packedOkQty ?? s.packedQty ?? 0;
-    const dispQty = s.dispatchedQty || 0;
-    const bal = Math.max(0, okQty - dispQty);
-    if (f.status === 'IN_FG' && bal <= 0) return false;
-    if (f.status === 'DISPATCHED' && dispQty <= 0) return false;
-    const q = rawQ.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.customer.toLowerCase().includes(q) ||
-      (s.jobCardNo || s.woNo).toLowerCase().includes(q) ||
-      s.model.toLowerCase().includes(q) ||
-      s.color.toLowerCase().includes(q) ||
-      s.slipNo.toLowerCase().includes(q)
-    );
-  };
-
   const filteredPending = useMemo(
     () => pendingJobs.filter(j => matchesPendingFilters(j, filtersByTab.PENDING, searchQuery)),
     [pendingJobs, filtersByTab.PENDING, searchQuery]
@@ -810,16 +651,6 @@ export const StoresView: React.FC = () => {
   const filteredGrnList = useMemo(
     () => plantGrnList.filter(g => matchesGrnFilters(g, filtersByTab.PENDING, searchQuery)),
     [plantGrnList, filtersByTab.PENDING, searchQuery]
-  );
-
-  const filteredRequisitions = useMemo(
-    () => pendingFloorDemands.filter(r => matchesRequisitionFilters(r, filtersByTab.TRACKER, searchQuery)),
-    [pendingFloorDemands, filtersByTab.TRACKER, searchQuery]
-  );
-
-  const filteredIssuedSlips = useMemo(
-    () => allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, filtersByTab.TRACKER, searchQuery)),
-    [allIssuedSlips, filtersByTab.TRACKER, searchQuery]
   );
 
   const plantStockBatches = useMemo(
@@ -845,6 +676,11 @@ export const StoresView: React.FC = () => {
     [stockLedgerData.groups]
   );
 
+  const activeDemandMap = useMemo(
+    () => computeGroupFloorDemandMap(activeStockGroups, materialRequisitions, activePlant),
+    [activeStockGroups, materialRequisitions, activePlant]
+  );
+
   const exhaustedStockGroups = useMemo(
     () => stockLedgerData.groups.filter(g => g.totalBalance <= 0),
     [stockLedgerData.groups]
@@ -852,10 +688,38 @@ export const StoresView: React.FC = () => {
 
   const currentStockPool = ledgerViewMode === 'EXHAUSTED' ? exhaustedStockGroups : activeStockGroups;
 
+  const matchesStockWithDemand = (g: (typeof currentStockPool)[number], f: ListFilterState, rawQ: string) => {
+    if (f.status === 'HAS_DEMAND') {
+      const demand = activeDemandMap.get(g.itemKey);
+      if (!demand || demand.totalDemandQty <= 0) return false;
+      return matchesStockLedgerGroup(g, { ...f, status: 'ALL' }, rawQ);
+    }
+    return matchesStockLedgerGroup(g, f, rawQ);
+  };
+
   const filteredStockGroups = useMemo(
-    () => currentStockPool.filter(g => matchesStockLedgerGroup(g, filtersByTab.TRACKER, searchQuery)),
-    [currentStockPool, filtersByTab.TRACKER, searchQuery]
+    () => currentStockPool.filter(g => matchesStockWithDemand(g, filtersByTab.TRACKER, searchQuery)),
+    [currentStockPool, filtersByTab.TRACKER, searchQuery, activeDemandMap]
   );
+
+  const matchesFgFilters = (s: (typeof plantFgSlips)[number], f: ListFilterState, rawQ: string) => {
+    if (f.party !== 'ALL' && (s.customer || '').trim() !== f.party) return false;
+    if (!matchesDateRange(s.date, f.fromDate, f.toDate)) return false;
+    const okQty = s.packedOkQty ?? s.packedQty ?? 0;
+    const dispQty = s.dispatchedQty || 0;
+    const bal = Math.max(0, okQty - dispQty);
+    if (f.status === 'IN_FG' && bal <= 0) return false;
+    if (f.status === 'DISPATCHED' && dispQty <= 0) return false;
+    const q = rawQ.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.customer.toLowerCase().includes(q) ||
+      (s.jobCardNo || s.woNo).toLowerCase().includes(q) ||
+      s.model.toLowerCase().includes(q) ||
+      s.color.toLowerCase().includes(q) ||
+      s.slipNo.toLowerCase().includes(q)
+    );
+  };
 
   const pendingFgSlips = useMemo(
     () =>
@@ -918,13 +782,7 @@ export const StoresView: React.FC = () => {
 
   const getDraftMatchCount = (draft: ListFilterState): number => {
     if (activeTab === 'TRACKER') {
-      if (ledgerViewMode === 'JC_REQUESTS') {
-        return pendingFloorDemands.filter(r => matchesRequisitionFilters(r, draft, searchQuery)).length;
-      }
-      if (ledgerViewMode === 'ISSUE_SLIPS') {
-        return allIssuedSlips.filter(s => matchesIssuedSlipFilters(s, draft, searchQuery)).length;
-      }
-      return currentStockPool.filter(g => matchesStockLedgerGroup(g, draft, searchQuery)).length;
+      return currentStockPool.filter(g => matchesStockWithDemand(g, draft, searchQuery)).length;
     }
     if (activeTab === 'PENDING') {
       return grnViewMode === 'PENDING'
@@ -937,36 +795,6 @@ export const StoresView: React.FC = () => {
 
   const tabFilterConfig = useMemo(() => {
     if (activeTab === 'TRACKER') {
-      if (ledgerViewMode === 'JC_REQUESTS') {
-        return {
-          title: 'Filter Job Card Requests (MRN)',
-          partyOptions: collectParties(pendingFloorDemands.map(r => r.customer)),
-          partyLabel: 'Customer',
-          dateLabel: 'Request Date Range',
-          categoryLabel: 'Type',
-          categoryOptions: [],
-          statusLabel: 'Issue Status',
-          statusOptions: [
-            { value: 'Pending Store Issue', label: 'Pending Store Issue' },
-            { value: 'Partially Issued', label: 'Partially Issued' }
-          ]
-        };
-      }
-      if (ledgerViewMode === 'ISSUE_SLIPS') {
-        return {
-          title: 'Filter Material Issue Slips (MIN)',
-          partyOptions: collectParties(allIssuedSlips.map(s => s.customer)),
-          partyLabel: 'Customer',
-          dateLabel: 'Issue Date Range',
-          categoryLabel: 'Type',
-          categoryOptions: [],
-          statusLabel: 'FIFO Compliance',
-          statusOptions: [
-            { value: 'FIFO_OK', label: 'FIFO OK' },
-            { value: 'FIFO_OVERRIDE', label: 'FIFO Override' }
-          ]
-        };
-      }
       return {
         title: ledgerViewMode === 'EXHAUSTED' ? 'Filter Exhausted Stock Lots' : 'Filter In-Stock Ledger',
         partyOptions: collectParties(
@@ -984,6 +812,7 @@ export const StoresView: React.FC = () => {
           ledgerViewMode === 'EXHAUSTED'
             ? []
             : [
+                { value: 'HAS_DEMAND', label: 'Has Floor Demand (>0)' },
                 { value: 'AVAILABLE', label: 'Available Only (>0)' },
                 { value: 'NEAR_EXPIRY', label: 'Near Expiry (<30d)' },
                 { value: 'EXPIRED', label: 'Expired Batches' },
@@ -1037,76 +866,7 @@ export const StoresView: React.FC = () => {
               { value: 'DISPATCHED', label: 'Partially Dispatched' }
             ]
     };
-  }, [activeTab, grnViewMode, ledgerViewMode, fgViewMode, currentStockPool, currentFgPool, pendingJobs, plantGrnList, pendingFloorDemands, allIssuedSlips]);
-
-  const handleOpenAssignStockGroup = (group: BatchGroupItem) => {
-    setAssignTargetStockGroup(group);
-    setAssignJcSearch('');
-  };
-
-  const handleAssignStockGroupToJobCard = (jcNo: string) => {
-    if (!assignTargetStockGroup) return;
-    const jc = jobCards.find(j => j.jobCardNo === jcNo);
-    if (!jc) return;
-
-    const existingPendingMrn = plantMaterialRequisitions.find(
-      r => r.jobCardNo === jc.jobCardNo && isPendingFloorDemand(r.status)
-    );
-
-    if (existingPendingMrn) {
-      setSelectedMrnForWizard(existingPendingMrn);
-      setPreselectedGroupForWizard(assignTargetStockGroup);
-      setAssignTargetStockGroup(null);
-      setShowIssueWizard(true);
-      return;
-    }
-
-    const activeBatches = assignTargetStockGroup.batches.filter(
-      b => b.status === 'Available' && Number(b.balanceQty || 0) > 0
-    );
-    const firstBatch = activeBatches[0];
-    const reqLines = activeBatches.slice(0, 5).map((b, idx) => ({
-      id: `rl_dir_${Date.now()}_${idx}`,
-      itemCode: b.partCode || b.itemCode || 'MAT',
-      itemName: b.itemName,
-      category: b.category,
-      materialType: b.materialType,
-      requestedQty:
-        b.category === 'PARTY_MATERIAL'
-          ? Math.min(Number(b.balanceQty || 0), Number(jc.targetQty || b.balanceQty || 0))
-          : Math.min(Number(b.balanceQty || 0), 5),
-      uom: b.uom || (b.category === 'COMPANY_CONSUMABLE' ? 'Litres' : 'Pcs'),
-      customer: b.customer || jc.customer,
-      partCode: b.partCode || b.itemCode || jc.partCode,
-      colour: b.colour || jc.color,
-      assignedByStore: true,
-      status: 'Pending' as const
-    }));
-
-    const createdMrn = createMaterialRequisition({
-      plant: jc.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
-      jobCardNo: jc.jobCardNo,
-      woNo: jc.woNo || jc.wNo || 'WO-AUTO',
-      customer: jc.customer,
-      partCode: firstBatch?.partCode || jc.partCode || 'MAT',
-      partDescription: assignTargetStockGroup.title,
-      colorName: jc.color,
-      requestedQty: reqLines.reduce((s, l) => s + Number(l.requestedQty || 0), 0),
-      uom: assignTargetStockGroup.uom || 'Pcs',
-      sourceGrnNo: firstBatch?.grnNo || jc.sourceGrnNo,
-      requiredShift: 'General Day Shift (08:30 - 18:30)',
-      requestedBy: currentUser?.name || 'Stores Incharge',
-      urgency: 'Normal',
-      requestOrigin: 'STORE_DIRECT',
-      requisitionLines: reqLines,
-      productionRemarks: `Direct Stock Ledger assignment (${assignTargetStockGroup.category === 'COMPANY_CONSUMABLE' ? 'Vendor' : 'Customer'}) for ${jc.jobCardNo}`
-    });
-
-    setSelectedMrnForWizard(createdMrn);
-    setPreselectedGroupForWizard(assignTargetStockGroup);
-    setAssignTargetStockGroup(null);
-    setShowIssueWizard(true);
-  };
+  }, [activeTab, grnViewMode, ledgerViewMode, fgViewMode, currentStockPool, currentFgPool, pendingJobs, plantGrnList]);
 
   // Handlers for Material Issue Slip (MIN) and Return to Store
   const handleOpenIssueModal = (item: any) => {
@@ -1142,7 +902,6 @@ export const StoresView: React.FC = () => {
 
     setCustomIssuedRecords(prev => [newRecord, ...prev]);
     setShowIssueModal(false);
-    setSelectedIssueSlipForPrint(newRecord);
     setEmailSentToast(`✓ Material Issue Note ${nextSlipNumber} created! Issued ${issueQtyInput} ${selectedItemForIssue.uom} to ${issuedToPerson}.`);
     setTimeout(() => setEmailSentToast(null), 5000);
   };
@@ -1349,54 +1108,6 @@ export const StoresView: React.FC = () => {
                     {exhaustedStockGroups.length}
                   </span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLedgerViewMode('JC_REQUESTS');
-                    setActiveSubTab('JC_REQUESTS');
-                    setFiltersByTab(prev => ({ ...prev, TRACKER: { ...prev.TRACKER, status: 'ALL' } }));
-                  }}
-                  className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                    ledgerViewMode === 'JC_REQUESTS'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                  }`}
-                >
-                  <ArrowRightLeft className={`w-3.5 h-3.5 ${ledgerViewMode === 'JC_REQUESTS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                  <span>Job Card Requests</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                      ledgerViewMode === 'JC_REQUESTS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                    }`}
-                  >
-                    {pendingFloorDemands.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLedgerViewMode('ISSUE_SLIPS');
-                    setActiveSubTab('ISSUE_SLIPS');
-                    setFiltersByTab(prev => ({ ...prev, TRACKER: { ...prev.TRACKER, status: 'ALL' } }));
-                  }}
-                  className={`flex-1 sm:flex-none h-7 px-3 rounded-full text-xs font-semibold transition cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                    ledgerViewMode === 'ISSUE_SLIPS'
-                      ? 'bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-bold shadow-2xs'
-                      : 'text-[#777b86] hover:text-[#17191c] border border-transparent'
-                  }`}
-                >
-                  <Layers className={`w-3.5 h-3.5 ${ledgerViewMode === 'ISSUE_SLIPS' ? 'text-[#8a6521]' : 'text-[#777b86]'}`} />
-                  <span>Issue Slips</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold ${
-                      ledgerViewMode === 'ISSUE_SLIPS' ? 'bg-[#f4e5be] text-[#8a6521]' : 'bg-white text-[#777b86]'
-                    }`}
-                  >
-                    {allIssuedSlips.length}
-                  </span>
-                </button>
               </div>
             ) : activeTab === 'FG_DISPATCH' ? (
               <div className="inline-flex items-center p-1 rounded-full bg-[#f2f2f3] border border-[#ececec] gap-1 w-full sm:w-auto overflow-x-auto no-scrollbar">
@@ -1465,9 +1176,7 @@ export const StoresView: React.FC = () => {
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder={
                   activeTab === 'TRACKER'
-                    ? ledgerViewMode === 'JC_REQUESTS' || ledgerViewMode === 'ISSUE_SLIPS'
-                      ? 'Search MRN, Job Card, MIN slip, party...'
-                      : 'Search lot, party, part, GRN...'
+                    ? 'Search lot, party, part, GRN...'
                     : 'Search party, ref, code, GRN...'
                 }
                 style={{ paddingLeft: '32px' }}
@@ -1532,437 +1241,27 @@ export const StoresView: React.FC = () => {
         />
 
       {/* ====================================================================== */}
-      {/* TAB 1: UNIFIED STOCK LEDGER (IN STOCK / EXHAUSTED / JC REQUESTS / MIN) */}
+      {/* TAB 1: STOCK LEDGER (IN STOCK WITH INLINE FLOOR DEMANDS <-> EXHAUSTED) */}
       {/* ====================================================================== */}
       {activeTab === 'TRACKER' && (
-        <>
-          {(ledgerViewMode === 'IN_STOCK' || ledgerViewMode === 'EXHAUSTED') && (
-            <BatchLedger
-              groups={filteredStockGroups}
-              totalCount={currentStockPool.length}
-              hasActiveSearchOrFilter={Boolean(searchQuery.trim() || activeFilterCount > 0)}
-              onClearFilters={clearCurrentSearchAndFilters}
-              isUnreadKey={isStoreRecordUnread}
-              onMarkSeenKey={markStoreRecordSeen}
-              onAssignToJobCard={isStoreIncharge && ledgerViewMode === 'IN_STOCK' ? handleOpenAssignStockGroup : undefined}
-              emptyMessage={
-                ledgerViewMode === 'EXHAUSTED'
-                  ? 'Abhi koi completely exhausted lot ya consumable nahi hai.'
-                  : 'Abhi koi active in-stock material available nahi hai.'
-              }
-            />
-          )}
-
-          {ledgerViewMode === 'JC_REQUESTS' && (
-        <div className="p-3 sm:p-4 space-y-3">
-          {filteredRequisitions.length === 0 ? (
-            <div className="bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec] p-8 text-center text-xs text-[#777b86] space-y-2">
-              <div>
-                {pendingFloorDemands.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
-                  ? 'Active search/filters se koi floor demand match nahi hui.'
-                  : 'Koi pending floor demand nahi hai.'}
-              </div>
-              {pendingFloorDemands.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
-                <button
-                  type="button"
-                  onClick={clearCurrentSearchAndFilters}
-                  className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                >
-                  Clear Search &amp; Filters
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
-              {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + Actions */}
-              <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
-                <table className="w-full table-fixed text-left text-xs">
-                  <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
-                    <tr>
-                      <th className="py-2.5 px-3 w-[22%]">JOB CARD / MRN</th>
-                      <th className="py-2.5 px-2.5 w-[13%]">DATE</th>
-                      <th className="py-2.5 px-3 w-[24%]">CUSTOMER</th>
-                      <th className="py-2.5 px-2.5 w-[14%] text-right">QTY</th>
-                      <th className="py-2.5 px-3 w-[27%] text-right">ACTION</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                    {filteredRequisitions.map((req, idx) => {
-                      const canIssue = isPendingFloorDemand(req.status);
-                      const isUnread = Boolean(req.mrnNo) && isStoreRecordUnread(`MRN:${req.mrnNo}`);
-                      const displayQty =
-                        req.status === 'Partially Issued'
-                          ? Math.max(0, Number(req.pendingQty ?? (Number(req.requestedQty || 0) - Number(req.issuedQty || 0))))
-                          : Number(req.requestedQty || 0);
-
-                      return (
-                        <tr key={req.mrnNo || idx} className="hover:bg-[#fafafb] transition-colors">
-                          <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={`${req.jobCardNo} • ${req.mrnNo}`}>
-                            <div className="flex items-center gap-2 min-w-0">
-                              <UnreadRecordDot show={isUnread} />
-                              <div className="min-w-0">
-                                <div className="truncate">{req.jobCardNo}</div>
-                                <div className="text-[10px] font-normal text-[#777b86] truncate">{req.mrnNo}</div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
-                            {formatDateDDMMYYYY(req.date)}
-                          </td>
-                          <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={req.customer}>
-                            {req.customer}
-                          </td>
-                          <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
-                            {displayQty.toLocaleString('en-IN')} {req.uom}
-                          </td>
-                          <td className="py-2.5 px-3 text-right">
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              {canIssue && (
-                                <button
-                                  type="button"
-                                  disabled={!isStoreIncharge}
-                                  onClick={() => {
-                                    markStoreRecordSeen(`MRN:${req.mrnNo}`);
-                                    setSelectedMrnForWizard(req);
-                                    setShowIssueWizard(true);
-                                  }}
-                                  className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
-                                  title={!isStoreIncharge ? 'Store Incharge persona required to issue stock' : req.status === 'Partially Issued' ? 'Transfer Balance to Floor' : 'Review & Transfer to Floor'}
-                                >
-                                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
-                                  <span>{req.status === 'Partially Issued' ? 'Assign Bal' : 'Assign & Issue'}</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  markStoreRecordSeen(`MRN:${req.mrnNo}`);
-                                  setSelectedMrnForView(req);
-                                }}
-                                className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                                title="View full floor demand, painter breakdown & status"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>View Details</span>
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* MOBILE & TABLET VIEW (<1024px): Clean Balanced Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-                {filteredRequisitions.map((req, idx) => {
-                  const canIssue = isPendingFloorDemand(req.status);
-                  const isUnread = Boolean(req.mrnNo) && isStoreRecordUnread(`MRN:${req.mrnNo}`);
-                  const requestedQty = Number(req.requestedQty || 0);
-                  const issuedQty = Number(req.issuedQty || 0);
-                  const displayQty =
-                    req.status === 'Partially Issued'
-                      ? Math.max(0, Number(req.pendingQty ?? (requestedQty - issuedQty)))
-                      : requestedQty;
-                  const shortStatus =
-                    req.status === 'Received by Production'
-                      ? 'Received'
-                      : req.status === 'Dispatched by Store'
-                        ? 'Dispatched'
-                        : req.status;
-                  const statusToneClass =
-                    req.status === 'Discrepancy Flagged'
-                      ? 'text-rose-700'
-                      : req.status === 'Received by Production'
-                        ? 'text-[#8a6521]'
-                        : 'text-[#777b86]';
-
-                  return (
-                    <div key={req.mrnNo || idx} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
-                      {/* Row 1: MRN No + Demand Date */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <UnreadRecordDot show={isUnread} />
-                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">
-                            {req.mrnNo}
-                          </span>
-                        </div>
-                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                          {formatDateDDMMYYYY(req.date)}
-                        </span>
-                      </div>
-
-                      {/* Row 2: Party Name + Job Card Ref */}
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div className="font-semibold text-sm text-[#17191c] leading-snug truncate" title={req.customer}>
-                          {req.customer}
-                        </div>
-                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                          {req.jobCardNo}
-                        </span>
-                      </div>
-
-                      {/* Row 3: Demanded Qty + Issued Qty */}
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#777b86]">
-                        <span>
-                          Demanded:{' '}
-                          <strong className="text-[#17191c] font-semibold">
-                            {requestedQty.toLocaleString('en-IN')} {req.uom}
-                          </strong>
-                        </span>
-                        <span>
-                          Issued:{' '}
-                          <strong className={issuedQty > 0 ? 'text-[#8a6521] font-semibold' : 'text-[#777b86] font-normal'}>
-                            {issuedQty.toLocaleString('en-IN')} {req.uom}
-                          </strong>
-                        </span>
-                      </div>
-
-                      {/* Row 4: Pending/Status + Action Pills */}
-                      <div className="pt-2 border-t border-[#ececec] flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-xs font-mono">
-                          {canIssue ? (
-                            <>
-                              <span className="text-[#777b86]">Pending: </span>
-                              <span className="font-bold text-[13px] text-[#8a6521]">
-                                {displayQty.toLocaleString('en-IN')} {req.uom}
-                              </span>
-                            </>
-                          ) : (
-                            <span className={`font-bold text-xs ${statusToneClass}`}>
-                              {shortStatus}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              markStoreRecordSeen(`MRN:${req.mrnNo}`);
-                              setSelectedMrnForView(req);
-                            }}
-                            className="px-3 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Details</span>
-                          </button>
-                          {canIssue && (
-                            <button
-                              type="button"
-                              disabled={!isStoreIncharge}
-                              onClick={() => {
-                                markStoreRecordSeen(`MRN:${req.mrnNo}`);
-                                setSelectedMrnForWizard(req);
-                                setShowIssueWizard(true);
-                              }}
-                              className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 disabled:cursor-not-allowed text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95"
-                            >
-                              <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
-                              <span>{req.status === 'Partially Issued' ? 'Issue Bal' : 'Issue'}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
-          )}
-
-          {ledgerViewMode === 'ISSUE_SLIPS' && (
-        <div className="p-3 sm:p-4 space-y-3">
-          {/* DESKTOP VIEW (>=1024px): Clean Zero-Scroll 4 Key Details + View Details */}
-          <div className="hidden lg:block border border-[#ececec] rounded-[16px] overflow-hidden">
-            <table className="w-full table-fixed text-left text-xs">
-              <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
-                <tr>
-                  <th className="py-2.5 px-3 w-[20%]">MIN SLIP NO</th>
-                  <th className="py-2.5 px-2.5 w-[14%]">DATE</th>
-                  <th className="py-2.5 px-3 w-[30%]">CUSTOMER</th>
-                  <th className="py-2.5 px-2.5 w-[15%] text-right">QTY</th>
-                  <th className="py-2.5 px-3 w-[21%] text-right">ACTION</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                {filteredIssuedSlips.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="p-8 text-center text-[#777b86]">
-                      {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) ? (
-                        <div className="space-y-2">
-                          <div>Active search/filters se koi MIN slip match nahi hui.</div>
-                          <button
-                            type="button"
-                            onClick={clearCurrentSearchAndFilters}
-                            className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                          >
-                            Clear Search &amp; Filters
-                          </button>
-                        </div>
-                      ) : (
-                        'Abhi tak koi material floor par issue nahi kiya gaya hai.'
-                      )}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredIssuedSlips.map((slip, idx) => {
-                    const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`MIN:${slip.slipNo}`);
-                    return (
-                    <tr key={slip.slipNo || idx} className="hover:bg-[#fafafb] transition-colors">
-                      <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <UnreadRecordDot show={isUnread} />
-                          <span className="truncate">{slip.slipNo}</span>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-2.5 font-mono text-[11px] lg:text-xs text-[#777b86] whitespace-nowrap">
-                        {formatDateDDMMYYYY(slip.filterDate || slip.date)}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={slip.customer}>
-                        {slip.customer}
-                      </td>
-                      <td className="py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-[#17191c] text-right whitespace-nowrap">
-                        {Number(slip.qty || 0).toLocaleString('en-IN')} {slip.uom}
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              markStoreRecordSeen(`MIN:${slip.slipNo}`);
-                              setSelectedIssueSlipForPrint(slip);
-                            }}
-                            className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                            title="View MIN Slip & Download PDF"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                            <span>View Details</span>
-                          </button>
-                          {currentUser.role === 'SUPER_ADMIN' && slip.rawMrn?.mrnNo && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openSuperAdminDeleteConfirm({
-                                  entityType: 'MRN',
-                                  key: slip.rawMrn!.mrnNo,
-                                  entityLabel: 'MIN / Requisition Slip',
-                                  title: `Delete MIN ${slip.slipNo}`,
-                                  cascadeItems: ['MRN & Material Issue Slip', 'Restores Issued Stock Batch Qty']
-                                })
-                              }
-                              className="p-1.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer transition active:scale-95"
-                              title="Super Admin Cascade Delete MIN Slip"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* MOBILE & TABLET VIEW (<1024px): Ultra-Clean 4-Key Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 md:gap-3 lg:hidden">
-            {filteredIssuedSlips.length === 0 ? (
-              <div className="md:col-span-2 p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-2">
-                <div>
-                  {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0)
-                    ? 'Active search/filters se koi MIN slip match nahi hui.'
-                    : 'Abhi tak koi material floor par issue nahi kiya gaya hai.'}
-                </div>
-                {allIssuedSlips.length > 0 && (searchQuery.trim() || activeFilterCount > 0) && (
-                  <button
-                    type="button"
-                    onClick={clearCurrentSearchAndFilters}
-                    className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-semibold cursor-pointer transition"
-                  >
-                    Clear Search &amp; Filters
-                  </button>
-                )}
-              </div>
-            ) : (
-              filteredIssuedSlips.map((slip, idx) => {
-                const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`MIN:${slip.slipNo}`);
-                return (
-                <div key={slip.slipNo || idx} className="bg-[#fafafb] p-3 rounded-[18px] border border-[#ececec] space-y-2 shadow-2xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <UnreadRecordDot show={isUnread} />
-                      <span className="font-mono font-bold text-xs text-[#c09748] tracking-tight truncate">
-                        {slip.slipNo}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-mono text-[#777b86] shrink-0">
-                      {formatDateDDMMYYYY(slip.filterDate || slip.date)}
-                    </span>
-                  </div>
-
-                  <div className="flex items-baseline justify-between gap-2">
-                    <div className="font-semibold text-[13px] text-[#17191c] truncate" title={slip.customer}>
-                      {slip.customer}
-                    </div>
-                    <div className="font-mono font-bold text-[13px] text-[#17191c] shrink-0">
-                      {Number(slip.qty || 0).toLocaleString('en-IN')} {slip.uom}
-                    </div>
-                  </div>
-
-                  <div className="pt-2 border-t border-[#ececec] flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        markStoreRecordSeen(`MIN:${slip.slipNo}`);
-                        setSelectedIssueSlipForPrint(slip);
-                      }}
-                      className="flex-1 h-8.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-95 shadow-2xs"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-[#c09748]" />
-                      <span>View Details</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadMinPdf(slip)}
-                      className="h-8.5 px-3.5 rounded-full border border-[#dcdfe4] bg-white hover:bg-gray-100 text-[#17191c] text-xs font-medium flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-95"
-                      title="Download Standard MIN PDF"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>PDF</span>
-                    </button>
-                    {currentUser.role === 'SUPER_ADMIN' && slip.rawMrn?.mrnNo && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openSuperAdminDeleteConfirm({
-                            entityType: 'MRN',
-                            key: slip.rawMrn!.mrnNo,
-                            entityLabel: 'MIN / Requisition Slip',
-                            title: `Delete MIN ${slip.slipNo}`,
-                            cascadeItems: ['MRN & Material Issue Slip', 'Restores Issued Stock Batch Qty']
-                          })
-                        }
-                        className="h-8.5 w-8.5 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 inline-flex items-center justify-center cursor-pointer shrink-0 transition active:scale-95"
-                        title="Super Admin Cascade Delete MIN Slip"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-              })
-            )}
-          </div>
-        </div>
-          )}
-        </>
+        <BatchLedger
+          groups={filteredStockGroups}
+          totalCount={currentStockPool.length}
+          hasActiveSearchOrFilter={Boolean(searchQuery.trim() || activeFilterCount > 0)}
+          onClearFilters={clearCurrentSearchAndFilters}
+          isUnreadKey={isStoreRecordUnread}
+          onMarkSeenKey={markStoreRecordSeen}
+          showFloorDemandColumn={ledgerViewMode === 'IN_STOCK'}
+          onDispatchedToFloor={(msg) => {
+            setEmailSentToast(msg);
+            setTimeout(() => setEmailSentToast(null), 5000);
+          }}
+          emptyMessage={
+            ledgerViewMode === 'EXHAUSTED'
+              ? 'Abhi koi completely exhausted lot ya consumable nahi hai.'
+              : 'Abhi koi active in-stock material available nahi hai.'
+          }
+        />
       )}
 
       {/* ====================================================================== */}
@@ -3038,376 +2337,6 @@ export const StoresView: React.FC = () => {
         </div>
       )}
 
-      {/* ASSIGN IN-STOCK CUSTOMER / VENDOR MATERIAL TO JOB CARD MODAL */}
-      {assignTargetStockGroup && (() => {
-        const isVendorStock = assignTargetStockGroup.category === 'COMPANY_CONSUMABLE';
-        const q = assignJcSearch.trim().toLowerCase();
-        const eligibleJobCards = jobCards
-          .filter(jc => matchesPlant(jc.plant, activePlant))
-          .filter(jc => jc.jobCardType === 'master' || (!jc.jobCardType && !jc.parentJobCardId))
-          .filter(jc => jc.status !== 'Closed' && jc.status !== 'Completed')
-          .filter(jc => {
-            if (!q) return true;
-            return (
-              jc.jobCardNo.toLowerCase().includes(q) ||
-              jc.customer.toLowerCase().includes(q) ||
-              (jc.partDescription || '').toLowerCase().includes(q) ||
-              (jc.partCode || '').toLowerCase().includes(q)
-            );
-          })
-          .sort((a, b) => {
-            if (!isVendorStock) {
-              const targetCust = assignTargetStockGroup.title.trim().toLowerCase();
-              const aMatch = targetCust.includes(a.customer.trim().toLowerCase()) || a.customer.trim().toLowerCase().includes(targetCust) ? 0 : 1;
-              const bMatch = targetCust.includes(b.customer.trim().toLowerCase()) || b.customer.trim().toLowerCase().includes(targetCust) ? 0 : 1;
-              if (aMatch !== bMatch) return aMatch - bMatch;
-            }
-            return (b.issueDate || '').localeCompare(a.issueDate || '');
-          });
-
-        return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-            <div className="bg-white rounded-[24px] max-w-2xl w-full p-4 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 max-h-[88vh] flex flex-col">
-              <div className="flex items-start justify-between gap-3 border-b border-[#ececec] pb-3 shrink-0">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                      {isVendorStock ? 'Vendor Stock' : 'Customer Stock'}
-                    </span>
-                    <h3 className="font-serif font-normal text-lg text-[#17191c]">
-                      Assign &amp; Issue to Job Card
-                    </h3>
-                  </div>
-                  <p className="text-xs text-[#777b86] mt-0.5">
-                    <strong className="text-[#17191c]">{assignTargetStockGroup.title}</strong> • Available:{' '}
-                    <strong className="font-mono text-[#8a6521]">
-                      {assignTargetStockGroup.totalBalance.toLocaleString('en-IN')} {assignTargetStockGroup.uom}
-                    </strong>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setAssignTargetStockGroup(null)}
-                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="relative shrink-0">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Search className="w-3.5 h-3.5 text-[#777b86]" />
-                </div>
-                <input
-                  type="text"
-                  value={assignJcSearch}
-                  onChange={e => setAssignJcSearch(e.target.value)}
-                  placeholder="Search Job Card No, Customer, Part..."
-                  style={{ paddingLeft: '32px' }}
-                  className="w-full h-9 pr-3 rounded-full bg-[#fafafb] border border-[#dcdfe4] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748] focus:bg-white"
-                />
-              </div>
-
-              <div className="overflow-y-auto flex-1 space-y-2 pr-0.5">
-                {eligibleJobCards.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                    Koi active Master Job Card nahi mila. Pehle Production floor par Job Card create karein.
-                  </div>
-                ) : (
-                  eligibleJobCards.map(jc => {
-                    const pendingReq = plantMaterialRequisitions.find(
-                      r => r.jobCardNo === jc.jobCardNo && isPendingFloorDemand(r.status)
-                    );
-                    return (
-                      <div
-                        key={jc.jobCardNo}
-                        className="p-3 rounded-[16px] bg-[#fafafb] border border-[#ececec] hover:border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 transition"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-bold text-xs text-[#c09748]">{jc.jobCardNo}</span>
-                            <span className="text-[11px] font-mono text-[#777b86]">
-                              {formatDateDDMMYYYY(jc.issueDate)}
-                            </span>
-                            {pendingReq && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be]">
-                                Open Req: {pendingReq.mrnNo}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs font-semibold text-[#17191c] truncate">
-                            {jc.customer} — {jc.partDescription || jc.partCode} ({Number(jc.targetQty || 0).toLocaleString('en-IN')} Pcs)
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleAssignStockGroupToJobCard(jc.jobCardNo)}
-                          className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shrink-0 transition active:scale-95"
-                        >
-                          <ArrowRightLeft className="w-3.5 h-3.5" />
-                          <span>{pendingReq ? 'Assign to Request' : 'Assign & Issue'}</span>
-                        </button>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* ISSUE WIZARD MODAL (FIFO/FEFO ENFORCED MULTI-BATCH ISSUE) */}
-      <IssueWizardModal
-        isOpen={showIssueWizard}
-        mrn={selectedMrnForWizard}
-        preselectedGroup={preselectedGroupForWizard}
-        onClose={() => {
-          setShowIssueWizard(false);
-          setSelectedMrnForWizard(null);
-          setPreselectedGroupForWizard(null);
-        }}
-        onSuccess={(minNo) => {
-          setShowIssueWizard(false);
-          setSelectedMrnForWizard(null);
-          setPreselectedGroupForWizard(null);
-          setEmailSentToast(`✓ Material Issue Note ${minNo} generated & dispatched!`);
-          setTimeout(() => setEmailSentToast(null), 5000);
-        }}
-      />
-      {/* MODAL 3: MATERIAL ISSUE NOTE (MIN) — UNIVERSAL PK-OS DETAILS MODAL */}
-      {selectedIssueSlipForPrint && (() => {
-        const columns: RecordDetailTableColumn[] = [
-          { key: 'sr', label: 'SR NO.', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
-          { key: 'desc', label: 'ITEM / MODEL', align: 'left' },
-          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-28', mono: true },
-          { key: 'batch', label: 'BATCH / GRN', align: 'left', widthClass: 'w-32', mono: true },
-          { key: 'qty', label: 'ISSUED QTY', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
-          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
-        ];
-
-        const rawReqLines = selectedIssueSlipForPrint.requisitionLines || [];
-        const rawBatchLines = selectedIssueSlipForPrint.batchLines || [];
-
-        const mergedReqLines: Array<{
-          id: string;
-          itemName: string;
-          partCode: string;
-          category?: string;
-          requestedQty: number;
-          issuedQty: number;
-          uom: string;
-          batchRefs: string[];
-        }> = [];
-        rawReqLines.forEach((rl: any, idx: number) => {
-          const code = (rl.partCode || rl.itemCode || '').trim();
-          const unit = rl.uom || selectedIssueSlipForPrint.uom;
-          const refs: string[] = (rl.issuedLines || [])
-            .map((il: any) => il.supplierBatchNo || il.grnNo || il.batchId)
-            .filter(Boolean);
-          const issuedVal = Number(rl.issuedQty ?? rl.requestedQty ?? 0);
-          const reqVal = Number(rl.requestedQty ?? issuedVal);
-
-          if (rl.category === 'COMPANY_CONSUMABLE') {
-            const existing = mergedReqLines.find(
-              m =>
-                m.category === 'COMPANY_CONSUMABLE' &&
-                m.itemName.trim().toLowerCase() === String(rl.itemName || '').trim().toLowerCase() &&
-                m.uom === unit
-            );
-            if (existing) {
-              existing.requestedQty = Number((existing.requestedQty + reqVal).toFixed(2));
-              existing.issuedQty = Number((existing.issuedQty + issuedVal).toFixed(2));
-              refs.forEach(ref => {
-                if (!existing.batchRefs.includes(ref)) existing.batchRefs.push(ref);
-              });
-              return;
-            }
-          }
-
-          mergedReqLines.push({
-            id: rl.id || String(idx + 1),
-            itemName: rl.itemName,
-            partCode: code,
-            category: rl.category,
-            requestedQty: reqVal,
-            issuedQty: issuedVal,
-            uom: unit,
-            batchRefs: Array.from(new Set(refs))
-          });
-        });
-
-        const rows: RecordDetailTableRow[] =
-          mergedReqLines.length > 0
-            ? mergedReqLines.map((rl, idx) => {
-                const batchLabel = rl.batchRefs.length > 0 ? rl.batchRefs.join(', ') : 'Direct Issue';
-                const qtyStr = rl.issuedQty.toLocaleString('en-IN');
-                const subCodeParts = [
-                  rl.partCode || (rl.category === 'COMPANY_CONSUMABLE' ? 'Chemical' : ''),
-                  batchLabel
-                ].filter(Boolean);
-                return {
-                  id: rl.id,
-                  cells: {
-                    sr: idx + 1,
-                    desc: rl.itemName,
-                    code: rl.partCode || '-',
-                    batch: batchLabel,
-                    qty: qtyStr,
-                    unit: rl.uom
-                  },
-                  mobileTitle: rl.itemName,
-                  mobileSubcode: subCodeParts.join(' • '),
-                  mobileQty: `${qtyStr} ${rl.uom}`,
-                  mobileSubQty:
-                    rl.requestedQty !== rl.issuedQty
-                      ? `Req: ${rl.requestedQty.toLocaleString('en-IN')} ${rl.uom}`
-                      : rl.category === 'COMPANY_CONSUMABLE'
-                        ? 'Consumable'
-                        : 'Substrate'
-                };
-              })
-            : rawBatchLines.length > 0
-              ? rawBatchLines.map((line: any, idx: number) => {
-                  const itemTitle = line.itemName || selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode || 'Material';
-                  const itemCode = (line.partCode || selectedIssueSlipForPrint.partCode || '').trim();
-                  const batchLabel = line.supplierBatchNo || line.grnNo || line.batchId || '-';
-                  const unit = line.uom || selectedIssueSlipForPrint.uom;
-                  const qtyStr = Number(line.issuedQty || 0).toLocaleString('en-IN');
-                  return {
-                    id: String(idx + 1),
-                    cells: {
-                      sr: idx + 1,
-                      desc: itemTitle,
-                      code: itemCode || '-',
-                      batch: batchLabel,
-                      qty: qtyStr,
-                      unit
-                    },
-                    mobileTitle: itemTitle,
-                    mobileSubcode: [itemCode, batchLabel].filter(Boolean).join(' • '),
-                    mobileQty: `${qtyStr} ${unit}`,
-                    mobileSubQty: 'Issued'
-                  };
-                })
-              : [
-                  {
-                    id: '1',
-                    cells: {
-                      sr: 1,
-                      desc: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
-                      code: selectedIssueSlipForPrint.partCode || '-',
-                      batch: selectedIssueSlipForPrint.grnNo,
-                      qty: Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN'),
-                      unit: selectedIssueSlipForPrint.uom
-                    },
-                    mobileTitle: selectedIssueSlipForPrint.partDescription || selectedIssueSlipForPrint.partCode,
-                    mobileSubcode: [selectedIssueSlipForPrint.partCode, selectedIssueSlipForPrint.grnNo].filter(Boolean).join(' • '),
-                    mobileQty: `${Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN')} ${selectedIssueSlipForPrint.uom}`,
-                    mobileSubQty: 'Issued'
-                  }
-                ];
-
-        const footerSummaryRows: RecordDetailFooterRow[] = [
-          {
-            label: 'Total Issued Quantity',
-            qty: Number(selectedIssueSlipForPrint.qty || 0).toLocaleString('en-IN'),
-            unit: selectedIssueSlipForPrint.uom,
-            highlighted: true
-          }
-        ];
-
-        const uniqueGrns = Array.from(
-          new Set(
-            [
-              ...rawBatchLines.map((bl: any) => bl.grnNo).filter(Boolean),
-              ...(selectedIssueSlipForPrint.grnNo
-                ? String(selectedIssueSlipForPrint.grnNo)
-                    .split(',')
-                    .map((s: string) => s.trim())
-                    .filter(Boolean)
-                : [])
-            ]
-          )
-        );
-        const sourceGrnsLabel = uniqueGrns.length > 0 ? uniqueGrns.join(', ') : 'Direct Store Issue';
-        const uniqueRecipients = Array.from(
-          new Set(
-            String(selectedIssueSlipForPrint.issuedTo || '')
-              .split(',')
-              .map(s => s.split('(')[0].trim())
-              .filter(Boolean)
-          )
-        );
-        const displayIssuedTo = uniqueRecipients.length > 0 ? uniqueRecipients.join(', ') : 'Line Supervisor';
-
-        return (
-          <RecordDetailsModal
-            isOpen={true}
-            onClose={() => setSelectedIssueSlipForPrint(null)}
-            title="Material Issue Note (MIN)"
-            refNo={selectedIssueSlipForPrint.slipNo}
-            statusBadge={{
-              label: selectedIssueSlipForPrint.hasOverride ? 'FIFO Override' : 'FIFO Compliant',
-              tone: selectedIssueSlipForPrint.hasOverride ? 'amber' : 'gold'
-            }}
-            heroSlots={[
-              { label: 'Issue Date', value: formatDateDDMMYYYY(selectedIssueSlipForPrint.filterDate || selectedIssueSlipForPrint.date), mono: true },
-              { label: 'Job Card', value: selectedIssueSlipForPrint.jobCardId, mono: true },
-              { label: 'Work Order', value: selectedIssueSlipForPrint.rawMrn?.woNo || '-', mono: true },
-              { label: 'Issued To', value: displayIssuedTo }
-            ]}
-            metadataColsClass="grid-cols-1 sm:grid-cols-2"
-            metadataFields={[
-              { label: 'Customer', value: selectedIssueSlipForPrint.customer },
-              { label: 'Source GRNs', value: sourceGrnsLabel, mono: true }
-            ]}
-            tableTitle={`Issued Items Breakdown (${rows.length})`}
-            tableTotalLabel={`${rows.length} Item${rows.length === 1 ? '' : 's'}`}
-            columns={columns}
-            rows={rows}
-            footerSummaryRows={footerSummaryRows}
-            signoffs={[
-              { label: 'Store Incharge', value: currentUser.name },
-              { label: 'Received By (Floor)', value: displayIssuedTo }
-            ]}
-            remarks={selectedIssueSlipForPrint.overrideRemark || selectedIssueSlipForPrint.remarks}
-            actions={[
-              {
-                label: 'Download PDF',
-                icon: <Download className="w-3.5 h-3.5" />,
-                variant: 'gold',
-                onClick: () => handleDownloadMinPdf(selectedIssueSlipForPrint)
-              },
-              {
-                label: 'Close',
-                variant: 'primary',
-                onClick: () => setSelectedIssueSlipForPrint(null)
-              },
-              ...(currentUser.role === 'SUPER_ADMIN' && selectedIssueSlipForPrint.rawMrn?.mrnNo
-                ? [
-                    {
-                      label: 'Delete MIN / MRN',
-                      icon: <Trash2 className="w-3.5 h-3.5" />,
-                      variant: 'danger' as const,
-                      onClick: () =>
-                        openSuperAdminDeleteConfirm({
-                          entityType: 'MRN',
-                          key: selectedIssueSlipForPrint.rawMrn.mrnNo,
-                          entityLabel: 'Material Requisition / Issue Slip',
-                          title: `Delete MIN / MRN ${selectedIssueSlipForPrint.rawMrn.mrnNo}`,
-                          cascadeItems: ['Material Issue Slip & Refunds Issued Chemical Stock'],
-                          onAfterDelete: () => setSelectedIssueSlipForPrint(null)
-                        })
-                    }
-                  ]
-                : [])
-            ]}
-          />
-        );
-      })()}
-
       {/* PENDING IQC LOT VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
       {selectedPendingJobForView && (() => {
         const rawItems = selectedPendingJobForView.items || [];
@@ -3546,206 +2475,6 @@ export const StoresView: React.FC = () => {
                 : [])
             ]}
           />
-        );
-      })()}
-
-      {/* FLOOR DEMAND (MRN) VIEW DETAILS MODAL — UNIVERSAL PK-OS DETAILS MODAL */}
-      {selectedMrnForView && (() => {
-        const req = selectedMrnForView;
-        const canIssue = isPendingFloorDemand(req.status);
-        const isAutoGeneratedRemarks = req.productionRemarks?.startsWith('Auto-generated from Job Card creation');
-
-        const statusBadge = req.status === 'Discrepancy Flagged'
-          ? { label: req.status, tone: 'rose' as const }
-          : req.status === 'Received by Production'
-          ? { label: req.status, tone: 'gold' as const }
-          : req.status === 'Dispatched by Store'
-          ? { label: req.status, tone: 'neutral' as const }
-          : { label: req.status, tone: 'amber' as const };
-
-        const mergedLines: Array<{
-          itemName: string;
-          rawCategory: RequisitionLineItem['category'];
-          partCode: string;
-          requestedQty: number;
-          issuedQty: number;
-          uom: string;
-        }> = [];
-        (req.requisitionLines || []).forEach((l: RequisitionLineItem) => {
-          if (l.category === 'COMPANY_CONSUMABLE') {
-            const existing = mergedLines.find(
-              x =>
-                x.rawCategory === 'COMPANY_CONSUMABLE' &&
-                x.itemName.trim().toLowerCase() === String(l.itemName || '').trim().toLowerCase() &&
-                x.uom === l.uom
-            );
-            if (existing) {
-              existing.requestedQty = Number((existing.requestedQty + Number(l.requestedQty || 0)).toFixed(2));
-              existing.issuedQty = Number((existing.issuedQty + Number(l.issuedQty || 0)).toFixed(2));
-              return;
-            }
-          }
-          mergedLines.push({
-            itemName: l.itemName,
-            rawCategory: l.category,
-            partCode: (l.partCode || l.itemCode || '').trim(),
-            requestedQty: Number(l.requestedQty || 0),
-            issuedQty: Number(l.issuedQty || 0),
-            uom: l.uom || req.uom
-          });
-        });
-
-        const columns: RecordDetailTableColumn[] = [
-          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
-          { key: 'item', label: 'MATERIAL DESCRIPTION', align: 'left' },
-          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-32', mono: true },
-          { key: 'req', label: 'DEMANDED', align: 'right', widthClass: 'w-24', mono: true },
-          { key: 'iss', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
-          { key: 'unit', label: 'UNIT', align: 'center', widthClass: 'w-20', emphasis: 'muted' }
-        ];
-
-        const rows: RecordDetailTableRow[] =
-          mergedLines.length > 0
-            ? mergedLines.map((line, i) => ({
-                id: String(i + 1),
-                cells: {
-                  sr: i + 1,
-                  item: line.itemName,
-                  code: line.partCode || '-',
-                  req: line.requestedQty.toLocaleString('en-IN'),
-                  iss: line.issuedQty.toLocaleString('en-IN'),
-                  unit: line.uom
-                },
-                mobileTitle: line.itemName,
-                mobileSubcode: line.partCode || (line.rawCategory === 'COMPANY_CONSUMABLE' ? 'Company Consumable' : 'Party Substrate'),
-                mobileQty: `Req: ${line.requestedQty.toLocaleString('en-IN')} ${line.uom}`,
-                mobileSubQty: `Issued: ${line.issuedQty.toLocaleString('en-IN')} ${line.uom}`
-              }))
-            : [
-                {
-                  id: '1',
-                  cells: {
-                    sr: 1,
-                    item: req.partDescription || 'Coating Line Material',
-                    code: req.partCode || '-',
-                    req: Number(req.requestedQty || 0).toLocaleString('en-IN'),
-                    iss: Number(req.issuedQty || 0).toLocaleString('en-IN'),
-                    unit: req.uom
-                  },
-                  mobileTitle: req.partDescription || 'Coating Line Material',
-                  mobileSubcode: req.partCode || 'Coating Line Material',
-                  mobileQty: `Req: ${Number(req.requestedQty || 0).toLocaleString('en-IN')} ${req.uom}`,
-                  mobileSubQty: `Issued: ${Number(req.issuedQty || 0).toLocaleString('en-IN')} ${req.uom}`
-                }
-              ];
-
-        const displayTotalQty =
-          req.status === 'Partially Issued'
-            ? Math.max(0, Number(req.pendingQty ?? (Number(req.requestedQty || 0) - Number(req.issuedQty || 0))))
-            : Number(req.requestedQty || 0);
-
-        const groupedPainters =
-          req.painterDemands && req.painterDemands.length > 0
-            ? groupPainterDemandsByPainter(req.painterDemands)
-            : [];
-
-        const shortPriority = req.urgency?.includes('High')
-          ? 'High'
-          : req.urgency?.includes('Urgent')
-            ? 'Urgent'
-            : 'Normal';
-        const priorityTone = req.urgency?.includes('High')
-          ? ('rose' as const)
-          : req.urgency?.includes('Urgent')
-            ? ('amber' as const)
-            : ('default' as const);
-
-        return (
-          <RecordDetailsModal
-            isOpen={true}
-            onClose={() => setSelectedMrnForView(null)}
-            title="Floor Material Demand (MRN)"
-            refNo={req.mrnNo}
-            statusBadge={statusBadge}
-            heroSlots={[
-              { label: 'Job Card No.', value: req.jobCardNo, mono: true, tone: 'gold' },
-              { label: 'Store MIN Slip', value: req.issuedSlipNo || 'Pending Issue', mono: true, tone: req.issuedSlipNo ? 'default' : 'amber' },
-              { label: 'Demand Date', value: formatDateDDMMYYYY(req.date), mono: true },
-              { label: 'Demand Time', value: req.time || '-', mono: true }
-            ]}
-            metadataColsClass="grid-cols-2 sm:grid-cols-3"
-            metadataFields={[
-              { label: 'Customer', value: req.customer },
-              { label: 'Priority', value: shortPriority, tone: priorityTone },
-              { label: 'Plant Unit', value: req.plant }
-            ]}
-            tableTitle={`Demanded Materials (${rows.length})`}
-            columns={columns}
-            rows={rows}
-            footerSummaryRows={[
-              {
-                label: req.status === 'Partially Issued' ? 'Pending Floor Balance' : 'Total Demanded Quantity',
-                qty: displayTotalQty.toLocaleString('en-IN'),
-                unit: req.uom,
-                highlighted: true
-              }
-            ]}
-            signoffs={[
-              { label: 'Raised By (Production)', value: req.requestedBy },
-              ...(req.storeInchargeName ? [{ label: 'Issued By (Store)', value: req.storeInchargeName }] : [])
-            ]}
-            remarks={!isAutoGeneratedRemarks ? req.productionRemarks : undefined}
-            actions={
-              canIssue && isStoreIncharge
-                ? [
-                    {
-                      label: req.status === 'Partially Issued' ? 'Transfer Balance to Floor' : 'Review & Transfer to Floor',
-                      icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
-                      variant: 'gold',
-                      onClick: () => {
-                        setSelectedMrnForView(null);
-                        setSelectedMrnForWizard(req);
-                        setShowIssueWizard(true);
-                      }
-                    }
-                  ]
-                : []
-            }
-          >
-            {groupedPainters.length > 0 && (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
-                    Painter-Wise Allocation ({groupedPainters.length} Painter{groupedPainters.length > 1 ? 's' : ''})
-                  </span>
-                </div>
-                <div className="border border-[#ececec] rounded-[16px] divide-y divide-[#ececec] bg-[#fafafb]">
-                  {groupedPainters.map(gp => (
-                    <div key={gp.painterKey} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="text-[#17191c]">
-                        <strong>{gp.painterName}</strong>
-                        <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
-                        {gp.partyBreakdownLabel && (
-                          <span className="text-[#777b86] ml-2">
-                            • <strong className="text-[#8a6521]">{gp.partyBreakdownLabel}</strong>
-                          </span>
-                        )}
-                      </div>
-                      {gp.companyMaterials.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {gp.companyMaterials.map((cm, cmi) => (
-                            <span key={cmi} className="px-2 py-0.5 rounded-full bg-white border border-[#dcdfe4] text-[10px] font-mono text-[#17191c]">
-                              {cm.materialName}: <strong className="text-[#8a6521]">{cm.qty} {cm.uom}</strong>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </RecordDetailsModal>
         );
       })()}
 

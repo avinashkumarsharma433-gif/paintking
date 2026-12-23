@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
+  BatchIssueLine,
   GoodsReceiptNote,
   JobCard,
   MaterialInwardRecord,
@@ -14,8 +15,10 @@ import {
   getEligibleSortedBatches,
   extractYearMonthKey,
   toComparableDateKey,
-  formatOrdinalLot
+  formatOrdinalLot,
+  isChemicalConsumable
 } from '../utils/stockEngine';
+import { matchesPlant } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { ListFilterState, matchesDateRange } from './ListFilterBar';
@@ -27,7 +30,7 @@ import {
   RecordDetailTableColumn,
   RecordDetailTableRow
 } from './RecordDetailsModal';
-import { ArrowRightLeft, Boxes, Eye, Trash2, User } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Boxes, CheckCircle2, Eye, Trash2, User } from 'lucide-react';
 
 export interface JobCardDeduction {
   jobCardNo: string;
@@ -706,6 +709,234 @@ export const matchesStockLedgerGroup = (
   );
 };
 
+export interface GroupFloorDemandInfo {
+  totalDemandQty: number;
+  uom: string;
+  matchingMrns: MaterialRequisitionNote[];
+  perModelDemand: Map<string, number>;
+  perBatchDemand: Map<string, number>;
+}
+
+const isPendingFloorMrn = (status: MaterialRequisitionNote['status']): boolean =>
+  status === 'Pending Store Issue' ||
+  status === 'Partially Issued' ||
+  status === 'DEMAND_RAISED_TO_STORE';
+
+const normalizeText = (s?: string | null): string => (s || '').trim().toLowerCase();
+
+/**
+ * Maps pending Floor Demands (MRNs from Production / Job Cards) onto In-Stock Ledger groups
+ * for both Customer (PARTY_MATERIAL) and Vendor (COMPANY_CONSUMABLE) stock items.
+ */
+export const computeGroupFloorDemandMap = (
+  groups: BatchGroupItem[],
+  materialRequisitions: MaterialRequisitionNote[],
+  activePlant: PlantLocation | 'ALL'
+): Map<string, GroupFloorDemandInfo> => {
+  const result = new Map<string, GroupFloorDemandInfo>();
+  const ensureEntry = (group: BatchGroupItem): GroupFloorDemandInfo => {
+    const existing = result.get(group.itemKey);
+    if (existing) return existing;
+    const created: GroupFloorDemandInfo = {
+      totalDemandQty: 0,
+      uom: group.uom || 'Pcs',
+      matchingMrns: [],
+      perModelDemand: new Map<string, number>(),
+      perBatchDemand: new Map<string, number>()
+    };
+    result.set(group.itemKey, created);
+    return created;
+  };
+
+  const pendingMrns = materialRequisitions
+    .filter(r => matchesPlant(r.plant, activePlant))
+    .filter(r => isPendingFloorMrn(r.status));
+
+  const activePartyGroups = groups
+    .filter(g => g.category === 'PARTY_MATERIAL' && g.totalBalance > 0)
+    .slice()
+    .sort((a, b) => toComparableDateKey(a.primaryDate).localeCompare(toComparableDateKey(b.primaryDate)));
+
+  const activeVendorGroups = groups.filter(
+    g => g.category === 'COMPANY_CONSUMABLE' && g.totalBalance > 0
+  );
+
+  // Track cumulative demand assigned per model/batch across MRNs so multi-MRN demands don't over-allocate one lot when another exists
+  const assignedModelTotals = new Map<string, number>();
+  const assignedBatchTotals = new Map<string, number>();
+
+  pendingMrns.forEach(req => {
+    const mrnLines =
+      req.requisitionLines && req.requisitionLines.length > 0
+        ? req.requisitionLines
+        : [
+            {
+              id: 'legacy_1',
+              itemCode: req.partCode,
+              itemName: req.partDescription || req.partCode || 'Coating Material',
+              category: isChemicalConsumable(undefined, undefined, req.partDescription)
+                ? ('COMPANY_CONSUMABLE' as const)
+                : ('PARTY_MATERIAL' as const),
+              materialType: undefined,
+              requestedQty: Number(req.requestedQty || 0),
+              issuedQty: Number(req.issuedQty || 0),
+              pendingQty: req.pendingQty,
+              uom: req.uom || 'Pcs',
+              customer: req.customer,
+              partCode: req.partCode
+            }
+          ];
+
+    const mrnGrns = new Set(
+      (req.sourceGrnNo || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+    );
+    const reqCust = normalizeText(req.customer);
+
+    mrnLines.forEach(rl => {
+      const pendingQty =
+        req.status === 'Partially Issued'
+          ? Math.max(
+              0,
+              Number(
+                rl.pendingQty !== undefined
+                  ? rl.pendingQty
+                  : Number(rl.requestedQty || 0) - Number(rl.issuedQty || 0)
+              )
+            )
+          : Math.max(0, Number(rl.requestedQty || 0));
+
+      if (pendingQty <= 0.0001) return;
+
+      const isChemLine =
+        rl.category === 'COMPANY_CONSUMABLE' ||
+        isChemicalConsumable(rl.materialType, rl.category, rl.itemName);
+
+      if (!isChemLine) {
+        const lineCust = normalizeText(rl.customer) || reqCust;
+        const lineCode = normalizeText(rl.partCode || rl.itemCode);
+        const lineName = normalizeText(rl.itemName);
+
+        const matchesCustomer = (g: BatchGroupItem): boolean => {
+          const gCust = normalizeText(g.title);
+          if (!lineCust || !gCust) return true;
+          return gCust === lineCust || gCust.includes(lineCust) || lineCust.includes(gCust);
+        };
+
+        const findMatchingModel = (g: BatchGroupItem): PartyModelGroup | undefined => {
+          const models = g.partyModels || [];
+          if (models.length === 0) return undefined;
+          return (
+            models.find(m => {
+              const mCode = normalizeText(m.partCode);
+              const mName = normalizeText(m.itemName);
+              if (lineCode && mCode && mCode === lineCode) return true;
+              if (lineName && mName && (mName === lineName || mName.includes(lineName) || lineName.includes(mName))) {
+                return true;
+              }
+              return false;
+            }) || (mrnGrns.size > 0 && models.length === 1 ? models[0] : undefined)
+          );
+        };
+
+        let candidates = activePartyGroups.filter(g => {
+          const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(b.grnNo));
+          if (mrnGrns.size > 0 && !hasGrn) return false;
+          if (!hasGrn && !matchesCustomer(g)) return false;
+          return Boolean(findMatchingModel(g));
+        });
+
+        if (candidates.length === 0 && mrnGrns.size > 0) {
+          // Fallback to customer+model match if sourceGrnNo lot is already exhausted
+          candidates = activePartyGroups.filter(
+            g => matchesCustomer(g) && Boolean(findMatchingModel(g))
+          );
+        }
+
+        if (candidates.length === 0) return;
+
+        let remaining = pendingQty;
+        candidates.forEach((g, idx) => {
+          if (remaining <= 0.0001) return;
+          const model = findMatchingModel(g);
+          if (!model) return;
+          const modelCapKey = `${g.itemKey}::${model.modelKey}`;
+          const alreadyClaimed = assignedModelTotals.get(modelCapKey) || 0;
+          const availLeft = Math.max(0, model.totalBalance - alreadyClaimed);
+          const isLastCandidate = idx === candidates.length - 1;
+          const take = isLastCandidate
+            ? (availLeft > 0 ? Math.min(remaining, availLeft) : (idx === 0 ? remaining : 0))
+            : Math.min(remaining, availLeft);
+          const finalTake = take > 0 ? take : idx === 0 && candidates.length === 1 ? remaining : 0;
+          if (finalTake <= 0) return;
+
+          const info = ensureEntry(g);
+          info.totalDemandQty = Number((info.totalDemandQty + finalTake).toFixed(3));
+          info.perModelDemand.set(
+            model.modelKey,
+            Number(((info.perModelDemand.get(model.modelKey) || 0) + finalTake).toFixed(3))
+          );
+          if (!info.matchingMrns.some(m => m.mrnNo === req.mrnNo)) {
+            info.matchingMrns.push(req);
+          }
+          assignedModelTotals.set(modelCapKey, alreadyClaimed + finalTake);
+          remaining = Math.max(0, Number((remaining - finalTake).toFixed(3)));
+        });
+      } else {
+        // Vendor Chemical Consumable matching across active Vendor Stock groups
+        const lineName = normalizeText(rl.itemName);
+        const lineCode = normalizeText(rl.partCode || rl.itemCode);
+        const matchedVendorBatches: Array<{ group: BatchGroupItem; batch: StockBatch; score: number }> = [];
+
+        activeVendorGroups.forEach(g => {
+          g.batches.forEach(b => {
+            if (Number(b.balanceQty || 0) <= 0) return;
+            const bName = normalizeText(b.itemName);
+            if (matchesBatchDescriptor(b, lineCode, lineCode, lineName)) {
+              matchedVendorBatches.push({ group: g, batch: b, score: 0 });
+            } else if (lineName && bName && (bName.includes(lineName) || lineName.includes(bName))) {
+              matchedVendorBatches.push({ group: g, batch: b, score: 1 });
+            } else if (rl.materialType && b.materialType === rl.materialType) {
+              matchedVendorBatches.push({ group: g, batch: b, score: 2 });
+            }
+          });
+        });
+
+        const bestScore = matchedVendorBatches.reduce((min, item) => Math.min(min, item.score), 99);
+        const bestMatches = matchedVendorBatches.filter(m => m.score === bestScore);
+        if (bestMatches.length === 0) return;
+
+        let remaining = pendingQty;
+        bestMatches.forEach((m, idx) => {
+          if (remaining <= 0.0001) return;
+          const bAvail = Math.max(0, Number(m.batch.balanceQty || 0) - (assignedBatchTotals.get(m.batch.batchId) || 0));
+          const take =
+            idx === bestMatches.length - 1
+              ? (bAvail > 0 ? Math.min(remaining, bAvail) : idx === 0 ? remaining : 0)
+              : Math.min(remaining, bAvail);
+          if (take <= 0) return;
+
+          const info = ensureEntry(m.group);
+          info.totalDemandQty = Number((info.totalDemandQty + take).toFixed(3));
+          info.perBatchDemand.set(
+            m.batch.batchId,
+            Number(((info.perBatchDemand.get(m.batch.batchId) || 0) + take).toFixed(3))
+          );
+          if (!info.matchingMrns.some(x => x.mrnNo === req.mrnNo)) {
+            info.matchingMrns.push(req);
+          }
+          assignedBatchTotals.set(m.batch.batchId, (assignedBatchTotals.get(m.batch.batchId) || 0) + take);
+          remaining = Math.max(0, Number((remaining - take).toFixed(3)));
+        });
+      }
+    });
+  });
+
+  return result;
+};
+
 export interface BatchLedgerProps {
   groups: BatchGroupItem[];
   totalCount: number;
@@ -713,13 +944,15 @@ export interface BatchLedgerProps {
   onClearFilters: () => void;
   isUnreadKey?: (key: string) => boolean;
   onMarkSeenKey?: (key: string) => void;
-  onAssignToJobCard?: (group: BatchGroupItem) => void;
+  showFloorDemandColumn?: boolean;
+  onDispatchedToFloor?: (message: string) => void;
   emptyMessage?: string;
 }
 
 /**
  * Minimalist PK-OS Stock Ledger List & Full Traceability Popup.
- * Renders crisp 4-key columns on Tablet/Desktop, 4-key cards on Mobile, and opens RecordDetailsModal for complete batch/lot trace.
+ * Renders crisp columns with inline Floor Demand on In Stock rows, pre-filled Issue inputs inside View Details,
+ * one-click Send to Floor dispatch, and live Floor Dispatch Logs inside the same modal.
  */
 export const BatchLedger: React.FC<BatchLedgerProps> = ({
   groups,
@@ -728,14 +961,50 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
   onClearFilters,
   isUnreadKey,
   onMarkSeenKey,
-  onAssignToJobCard,
+  showFloorDemandColumn = true,
+  onDispatchedToFloor,
   emptyMessage
 }) => {
-  const { currentUser, openSuperAdminDeleteConfirm } = usePortalStore();
+  const {
+    currentUser,
+    activePlant,
+    materialRequisitions,
+    jobCards,
+    createMaterialRequisition,
+    issueMaterialRequisitionWithBatches,
+    openSuperAdminDeleteConfirm
+  } = usePortalStore();
   const [selectedGroupKey, setSelectedGroupKey] = useState<string | null>(null);
+  const [issueQtyByRowId, setIssueQtyByRowId] = useState<Record<string, string>>({});
+  const [selectedTargetMrnNo, setSelectedTargetMrnNo] = useState<string>('');
+  const [manualTargetJobCardNo, setManualTargetJobCardNo] = useState<string>('');
+  const [dispatchSuccessMsg, setDispatchSuccessMsg] = useState<string | null>(null);
+  const [dispatchErrorMsg, setDispatchErrorMsg] = useState<string | null>(null);
+
+  const isStoreIncharge =
+    currentUser.role === 'SUPER_ADMIN' ||
+    currentUser.role === 'STORES' ||
+    currentUser.role === 'PLANT_HEAD' ||
+    currentUser.role === 'DIRECTOR';
+
+  const floorDemandMap = useMemo(
+    () => computeGroupFloorDemandMap(groups, materialRequisitions, activePlant),
+    [groups, materialRequisitions, activePlant]
+  );
+
+  const activePlantJobCards = useMemo(
+    () =>
+      jobCards
+        .filter(jc => matchesPlant(jc.plant, activePlant))
+        .filter(jc => jc.jobCardType === 'master' || (!jc.jobCardType && !jc.parentJobCardId))
+        .filter(jc => jc.status !== 'Closed' && jc.status !== 'Completed'),
+    [jobCards, activePlant]
+  );
 
   const openGroupDetails = (itemKey: string) => {
     onMarkSeenKey?.(`LOT:${itemKey}`);
+    setDispatchSuccessMsg(null);
+    setDispatchErrorMsg(null);
     setSelectedGroupKey(itemKey);
   };
 
@@ -743,6 +1012,56 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
     () => (selectedGroupKey ? groups.find(g => g.itemKey === selectedGroupKey) || null : null),
     [groups, selectedGroupKey]
   );
+
+  const selectedGroupDemand = useMemo(
+    () => (selectedGroup ? floorDemandMap.get(selectedGroup.itemKey) || null : null),
+    [selectedGroup, floorDemandMap]
+  );
+
+  // Pre-fill Issue column quantities automatically whenever a stock group opens or its Floor Demand / balance updates
+  useEffect(() => {
+    if (!selectedGroup) {
+      setIssueQtyByRowId({});
+      setSelectedTargetMrnNo('');
+      setManualTargetJobCardNo('');
+      return;
+    }
+
+    const nextMap: Record<string, string> = {};
+    if (selectedGroup.category === 'COMPANY_CONSUMABLE') {
+      selectedGroup.batches.forEach(b => {
+        const avail = Math.max(0, Number(b.balanceQty || 0));
+        const demanded = selectedGroupDemand?.perBatchDemand.get(b.batchId) || 0;
+        const prefill = avail > 0 && demanded > 0 ? Math.min(avail, demanded) : 0;
+        nextMap[b.batchId] = prefill > 0 ? String(prefill) : '0';
+      });
+    } else {
+      (selectedGroup.partyModels || []).forEach(m => {
+        const avail = Math.max(0, Number(m.totalBalance || 0));
+        const demanded = selectedGroupDemand?.perModelDemand.get(m.modelKey) || 0;
+        const prefill = avail > 0 && demanded > 0 ? Math.min(avail, demanded) : 0;
+        nextMap[m.modelKey] = prefill > 0 ? String(prefill) : '0';
+      });
+    }
+
+    setIssueQtyByRowId(nextMap);
+    const matchingMrns = selectedGroupDemand?.matchingMrns || [];
+    setSelectedTargetMrnNo(prev =>
+      prev && matchingMrns.some(m => m.mrnNo === prev) ? prev : (matchingMrns[0]?.mrnNo || '')
+    );
+
+    const matchingCustJob = activePlantJobCards.find(jc => {
+      if (selectedGroup.category === 'COMPANY_CONSUMABLE') return true;
+      const gCust = normalizeText(selectedGroup.title);
+      const jCust = normalizeText(jc.customer);
+      return Boolean(gCust && jCust && (gCust === jCust || gCust.includes(jCust) || jCust.includes(gCust)));
+    });
+    setManualTargetJobCardNo(prev =>
+      prev && activePlantJobCards.some(j => j.jobCardNo === prev)
+        ? prev
+        : (matchingCustJob?.jobCardNo || activePlantJobCards[0]?.jobCardNo || '')
+    );
+  }, [selectedGroupKey, selectedGroup?.totalBalance, selectedGroupDemand, activePlantJobCards]);
 
   const getBalanceToneClass = (g: BatchGroupItem): string => {
     if (g.expiredCount > 0) return 'text-rose-700';
@@ -777,16 +1096,19 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
         </div>
       ) : (
         <>
-          {/* TABLET & DESKTOP VIEW (>=640px): Zero-Scroll 4 Key Details + View Details */}
+          {/* TABLET & DESKTOP VIEW (>=640px): Clean Summary Columns + Floor Demand + View Details */}
           <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden">
             <table className="w-full table-fixed text-left text-xs">
               <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
                 <tr>
-                  <th className="py-2.5 px-3 w-[18%]">REF / LOT</th>
-                  <th className="py-2.5 px-2.5 w-[15%]">DATE</th>
-                  <th className="py-2.5 px-3 w-[34%]">CUSTOMER / VENDOR MATERIAL</th>
-                  <th className="py-2.5 px-2.5 w-[15%] text-right">BALANCE</th>
-                  <th className="py-2.5 px-3 w-[18%] text-right">ACTION</th>
+                  <th className={`py-2.5 px-3 ${showFloorDemandColumn ? 'w-[14%]' : 'w-[18%]'}`}>REF / LOT</th>
+                  <th className={`py-2.5 px-2.5 ${showFloorDemandColumn ? 'w-[12%]' : 'w-[15%]'}`}>DATE</th>
+                  <th className={`py-2.5 px-3 ${showFloorDemandColumn ? 'w-[28%]' : 'w-[34%]'}`}>CUSTOMER / VENDOR MATERIAL</th>
+                  {showFloorDemandColumn && (
+                    <th className="py-2.5 px-2.5 w-[16%] text-right">FLOOR DEMAND</th>
+                  )}
+                  <th className={`py-2.5 px-2.5 ${showFloorDemandColumn ? 'w-[14%]' : 'w-[15%]'} text-right`}>BALANCE</th>
+                  <th className={`py-2.5 px-3 ${showFloorDemandColumn ? 'w-[16%]' : 'w-[18%]'} text-right`}>ACTION</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -794,12 +1116,15 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   const refLabel = getShortStockRef(group);
                   const dateLabel = formatDateDDMMYYYY(group.primaryDate);
                   const isUnread = Boolean(isUnreadKey?.(`LOT:${group.itemKey}`));
+                  const demandInfo = showFloorDemandColumn ? floorDemandMap.get(group.itemKey) : undefined;
+                  const demandQty = demandInfo?.totalDemandQty || 0;
+                  const firstJc = demandInfo?.matchingMrns[0]?.jobCardNo;
 
                   return (
                     <tr key={group.itemKey} className="hover:bg-[#fafafb] transition-colors">
                       <td className="py-2.5 px-3 font-mono font-bold text-xs lg:text-[13px] text-[#c09748]" title={refLabel}>
                         <div className="flex items-center gap-2 min-w-0">
-                          <UnreadRecordDot show={isUnread} />
+                          <UnreadRecordDot show={isUnread || demandQty > 0} />
                           <span className="truncate">{refLabel}</span>
                         </div>
                       </td>
@@ -809,27 +1134,34 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                       <td className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate" title={group.title}>
                         {group.title}
                       </td>
+                      {showFloorDemandColumn && (
+                        <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                          {demandQty > 0 ? (
+                            <div className="inline-flex flex-col items-end">
+                              <span className="font-mono font-bold text-xs lg:text-[13px] text-[#8a6521]">
+                                {demandQty.toLocaleString('en-IN')} {group.uom}
+                              </span>
+                              {firstJc && (
+                                <span className="font-mono text-[10px] text-[#777b86]">
+                                  {firstJc}{(demandInfo?.matchingMrns.length || 0) > 1 ? ` +${(demandInfo?.matchingMrns.length || 1) - 1}` : ''}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="font-mono text-xs text-[#979799]">-</span>
+                          )}
+                        </td>
+                      )}
                       <td className={`py-2.5 px-2.5 font-mono font-bold text-xs lg:text-[13px] text-right whitespace-nowrap ${getBalanceToneClass(group)}`}>
                         {group.totalBalance.toLocaleString('en-IN')} {group.uom}
                       </td>
                       <td className="py-2.5 px-3 text-right">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {onAssignToJobCard && group.totalBalance > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => onAssignToJobCard(group)}
-                              className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
-                              title="Assign & Issue this Customer / Vendor material to a Job Card"
-                            >
-                              <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
-                              <span>Assign</span>
-                            </button>
-                          )}
                           <button
                             type="button"
                             onClick={() => openGroupDetails(group.itemKey)}
                             className="px-2.5 lg:px-3.5 py-1.5 rounded-full border border-[#dcdfe4] bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[11px] lg:text-xs font-semibold text-[#17191c] transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95 whitespace-nowrap"
-                            title="View full batch, date, challan & deduction details"
+                            title="View full batch, floor demand & dispatch to floor"
                           >
                             <Eye className="w-3.5 h-3.5 text-[#c09748]" />
                             <span>View Details</span>
@@ -875,6 +1207,9 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
               const itemsCountLabel = isChemical
                 ? `${group.distinctItemsCount} Shade${group.distinctItemsCount === 1 ? '' : 's'}`
                 : `${group.distinctItemsCount} Model${group.distinctItemsCount === 1 ? '' : 's'}`;
+              const demandInfo = showFloorDemandColumn ? floorDemandMap.get(group.itemKey) : undefined;
+              const demandQty = demandInfo?.totalDemandQty || 0;
+              const firstJc = demandInfo?.matchingMrns[0]?.jobCardNo;
 
               return (
                 <div
@@ -884,7 +1219,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   {/* Row 1: Lot/Ref + Challan/Inward Date */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <UnreadRecordDot show={isUnread} />
+                      <UnreadRecordDot show={isUnread || demandQty > 0} />
                       <span className="font-mono font-bold text-xs text-[#c09748] truncate">
                         {refLabel}
                       </span>
@@ -904,7 +1239,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                     </span>
                   </div>
 
-                  {/* Row 3: Total Inward + Total Issued */}
+                  {/* Row 3: Total Inward + Floor Demand / Issued */}
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#777b86]">
                     <span>
                       Inward:{' '}
@@ -912,12 +1247,19 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                         {group.totalReceived.toLocaleString('en-IN')} {group.uom}
                       </strong>
                     </span>
-                    <span>
-                      Issued:{' '}
-                      <strong className={group.totalIssued > 0 ? 'text-[#8a6521] font-semibold' : 'text-[#777b86] font-normal'}>
-                        {group.totalIssued.toLocaleString('en-IN')} {group.uom}
-                      </strong>
-                    </span>
+                    {demandQty > 0 ? (
+                      <span className="text-[#8a6521] font-semibold">
+                        Demand: <strong>{demandQty.toLocaleString('en-IN')} {group.uom}</strong>
+                        {firstJc ? ` (${firstJc})` : ''}
+                      </span>
+                    ) : (
+                      <span>
+                        Issued:{' '}
+                        <strong className={group.totalIssued > 0 ? 'text-[#8a6521] font-semibold' : 'text-[#777b86] font-normal'}>
+                          {group.totalIssued.toLocaleString('en-IN')} {group.uom}
+                        </strong>
+                      </span>
+                    )}
                   </div>
 
                   {/* Row 4: Balance + View Details CTA */}
@@ -929,16 +1271,6 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {onAssignToJobCard && group.totalBalance > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => onAssignToJobCard(group)}
-                          className="px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 shrink-0"
-                        >
-                          <ArrowRightLeft className="w-3.5 h-3.5 text-[#8a6521]" />
-                          <span>Assign</span>
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => openGroupDetails(group.itemKey)}
@@ -978,10 +1310,217 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
         </>
       )}
 
-      {/* FULL TRACEABILITY POPUP — UNIVERSAL PK-OS DETAILS MODAL */}
+      {/* FULL TRACEABILITY & DIRECT FLOOR DISPATCH POPUP — UNIVERSAL PK-OS DETAILS MODAL */}
       {selectedGroup && (() => {
         const isChemical = selectedGroup.category === 'COMPANY_CONSUMABLE';
         const refLabel = getShortStockRef(selectedGroup);
+        const canDispatchFromModal = isStoreIncharge && selectedGroup.totalBalance > 0;
+        const demandTotal = selectedGroupDemand?.totalDemandQty || 0;
+        const matchingMrns = selectedGroupDemand?.matchingMrns || [];
+
+        const totalEnteredIssue = Object.entries(issueQtyByRowId).reduce((sum, [rowId, rawVal]) => {
+          const val = Number(rawVal || 0);
+          if (!isFinite(val) || val <= 0) return sum;
+          const existsInGroup = isChemical
+            ? selectedGroup.batches.some(b => b.batchId === rowId && Number(b.balanceQty || 0) > 0)
+            : (selectedGroup.partyModels || []).some(m => m.modelKey === rowId && m.totalBalance > 0);
+          return existsInGroup ? Number((sum + val).toFixed(3)) : sum;
+        }, 0);
+
+        const handleIssueInputChange = (rowId: string, maxAvail: number, raw: string) => {
+          setDispatchErrorMsg(null);
+          if (raw === '') {
+            setIssueQtyByRowId(prev => ({ ...prev, [rowId]: '' }));
+            return;
+          }
+          const num = Number(raw);
+          if (!isFinite(num) || num < 0) return;
+          const clamped = Math.min(maxAvail, num);
+          setIssueQtyByRowId(prev => ({ ...prev, [rowId]: String(clamped) }));
+        };
+
+        const handleSendToFloor = () => {
+          setDispatchErrorMsg(null);
+          setDispatchSuccessMsg(null);
+
+          if (!canDispatchFromModal) return;
+          if (totalEnteredIssue <= 0) {
+            setDispatchErrorMsg('Kam se kam ek row ke Issue column mein quantity (> 0) enter karein.');
+            return;
+          }
+
+          const lineAllocations: Array<{
+            requisitionLineId?: string;
+            itemName: string;
+            category?: StockCategory;
+            materialType?: StockMaterialType | string;
+            partCode?: string;
+            colour?: string;
+            customer?: string;
+            uom?: string;
+            requestedQty?: number;
+            assignedByStore?: boolean;
+            batchLines: BatchIssueLine[];
+          }> = [];
+
+          if (isChemical) {
+            selectedGroup.batches.forEach(b => {
+              const qty = Number(issueQtyByRowId[b.batchId] || 0);
+              if (qty <= 0) return;
+              const avail = Number(b.balanceQty || 0);
+              if (qty > avail + 0.0001) {
+                setDispatchErrorMsg(`${b.itemName} (${b.supplierBatchNo || b.batchId}) ki issue qty available balance (${avail} ${b.uom}) se zyada hai.`);
+                return;
+              }
+              lineAllocations.push({
+                itemName: b.itemName,
+                category: 'COMPANY_CONSUMABLE',
+                materialType: b.materialType,
+                partCode: b.partCode || b.itemCode,
+                colour: b.colour,
+                customer: b.customer,
+                uom: b.uom || selectedGroup.uom,
+                requestedQty: qty,
+                batchLines: [
+                  {
+                    batchId: b.batchId,
+                    grnNo: b.grnNo,
+                    supplierBatchNo: b.supplierBatchNo || b.batchId,
+                    issuedQty: qty,
+                    expiryDate: b.expiryDate,
+                    uom: b.uom || selectedGroup.uom
+                  }
+                ]
+              });
+            });
+          } else {
+            (selectedGroup.partyModels || []).forEach(m => {
+              const qty = Number(issueQtyByRowId[m.modelKey] || 0);
+              if (qty <= 0) return;
+              if (qty > m.totalBalance + 0.0001) {
+                setDispatchErrorMsg(`${m.itemName} ki issue qty available balance (${m.totalBalance} ${m.uom}) se zyada hai.`);
+                return;
+              }
+              const sortedBatches = m.batches
+                .filter(b => b.status === 'Available' && Number(b.balanceQty || 0) > 0)
+                .slice()
+                .sort((a, b) => toComparableDateKey(a.receivedDate).localeCompare(toComparableDateKey(b.receivedDate)));
+
+              let remaining = qty;
+              const batchLines: BatchIssueLine[] = [];
+              for (const batch of sortedBatches) {
+                if (remaining <= 0.0001) break;
+                const avail = Number(batch.balanceQty || 0);
+                const take = Math.min(remaining, avail);
+                if (take <= 0) continue;
+                batchLines.push({
+                  batchId: batch.batchId,
+                  grnNo: batch.grnNo,
+                  supplierBatchNo: batch.supplierBatchNo || batch.batchId,
+                  issuedQty: Number(take.toFixed(3)),
+                  expiryDate: batch.expiryDate,
+                  uom: m.uom || selectedGroup.uom
+                });
+                remaining = Math.max(0, Number((remaining - take).toFixed(3)));
+              }
+
+              if (batchLines.length > 0) {
+                lineAllocations.push({
+                  itemName: m.itemName,
+                  category: 'PARTY_MATERIAL',
+                  materialType: 'substrate',
+                  partCode: m.partCode,
+                  customer: selectedGroup.title,
+                  uom: m.uom || selectedGroup.uom,
+                  requestedQty: qty,
+                  batchLines
+                });
+              }
+            });
+          }
+
+          if (lineAllocations.length === 0) {
+            setDispatchErrorMsg('Issue quantity ke liye valid available stock batch nahi mila.');
+            return;
+          }
+
+          let targetMrn = matchingMrns.find(m => m.mrnNo === selectedTargetMrnNo) || matchingMrns[0];
+          if (!targetMrn) {
+            const targetJc = activePlantJobCards.find(j => j.jobCardNo === manualTargetJobCardNo) || activePlantJobCards[0];
+            if (!targetJc) {
+              setDispatchErrorMsg('Koi active Master Job Card nahi mila. Pehle Job Card create karein.');
+              return;
+            }
+            targetMrn = createMaterialRequisition({
+              plant: targetJc.plant || (activePlant === 'ALL' ? 'Haridwar' : activePlant),
+              jobCardNo: targetJc.jobCardNo,
+              woNo: targetJc.woNo || targetJc.wNo || 'WO-AUTO',
+              customer: targetJc.customer,
+              partCode: lineAllocations[0]?.partCode || targetJc.partCode || 'MAT',
+              partDescription: selectedGroup.title,
+              colorName: targetJc.color,
+              requestedQty: totalEnteredIssue,
+              uom: selectedGroup.uom || 'Pcs',
+              sourceGrnNo: lineAllocations[0]?.batchLines[0]?.grnNo || targetJc.sourceGrnNo,
+              requiredShift: 'General Day Shift (08:30 - 18:30)',
+              requestedBy: currentUser?.name || 'Stores Incharge',
+              urgency: 'Normal',
+              requestOrigin: 'STORE_DIRECT',
+              requisitionLines: lineAllocations.map((la, lIdx) => ({
+                id: `rl_ledger_${Date.now()}_${lIdx}`,
+                itemCode: la.partCode || la.itemName.slice(0, 10).toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                itemName: la.itemName,
+                category: la.category || (isChemical ? 'COMPANY_CONSUMABLE' : 'PARTY_MATERIAL'),
+                materialType: (la.materialType as StockMaterialType) || (isChemical ? 'paint' : 'substrate'),
+                requestedQty: Number(la.requestedQty || 0),
+                uom: la.uom || selectedGroup.uom,
+                customer: la.customer || targetJc.customer,
+                partCode: la.partCode,
+                colour: la.colour || targetJc.color,
+                assignedByStore: true,
+                status: 'Pending'
+              })),
+              productionRemarks: `Sent directly to floor from Stock Ledger (${selectedGroup.title})`
+            });
+          } else {
+            // Link requisitionLineId where item matches existing MRN lines
+            const existingLines = targetMrn.requisitionLines || [];
+            lineAllocations.forEach(la => {
+              const matched = existingLines.find(
+                el =>
+                  (la.partCode && el.partCode && normalizeText(el.partCode) === normalizeText(la.partCode)) ||
+                  normalizeText(el.itemName) === normalizeText(la.itemName)
+              );
+              if (matched) {
+                la.requisitionLineId = matched.id;
+              } else {
+                la.assignedByStore = true;
+              }
+            });
+          }
+
+          const res = issueMaterialRequisitionWithBatches({
+            mrnNo: targetMrn.mrnNo,
+            storeInchargeName: currentUser?.name || 'Manoj Tiwari (Stores)',
+            storeRemarks: `Dispatched directly from Stock Ledger (${refLabel})`,
+            lineAllocations
+          });
+
+          if (!res.success) {
+            setDispatchErrorMsg(res.error || 'Material floor par send nahi ho paya.');
+            return;
+          }
+
+          const sentItemsSummary = lineAllocations
+            .map(la => {
+              const q = la.batchLines.reduce((s, bl) => s + Number(bl.issuedQty || 0), 0);
+              return `${la.itemName} (${q.toLocaleString('en-IN')} ${la.uom || selectedGroup.uom})`;
+            })
+            .join(', ');
+          const successText = `✓ Sent to Floor (${res.minNo} • ${targetMrn.jobCardNo}): ${sentItemsSummary}`;
+          setDispatchSuccessMsg(successText);
+          onDispatchedToFloor?.(successText);
+        };
 
         const statusBadge = selectedGroup.expiredCount > 0
           ? { label: `${selectedGroup.expiredCount} Expired`, tone: 'rose' as const }
@@ -989,13 +1528,15 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
           ? { label: `${selectedGroup.nearExpiryCount} Near Expiry`, tone: 'amber' as const }
           : selectedGroup.hasHoldBatch
           ? { label: 'QC Hold Present', tone: 'amber' as const }
+          : demandTotal > 0
+          ? { label: `Demand: ${demandTotal.toLocaleString('en-IN')} ${selectedGroup.uom}`, tone: 'gold' as const }
           : selectedGroup.totalBalance > 0
           ? { label: 'In Stock', tone: 'gold' as const }
           : { label: 'Exhausted (0)', tone: 'neutral' as const };
 
         const heroSlots: RecordDetailHeroSlot[] = isChemical
           ? [
-              { label: 'Category', value: 'Company Consumable' },
+              { label: 'Category', value: 'Vendor Consumable' },
               { label: 'Issue Rule', value: selectedGroup.strategy || 'FEFO / FIFO', mono: true, tone: 'gold' },
               { label: 'Active Batches', value: `${selectedGroup.batches.filter(b => b.balanceQty > 0).length} / ${selectedGroup.batches.length}`, mono: true },
               { label: 'Latest Inward', value: formatDateDDMMYYYY(selectedGroup.primaryDate), mono: true }
@@ -1021,29 +1562,38 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             mono: true
           },
           {
-            label: 'Total Issued',
-            value: `${selectedGroup.totalIssued.toLocaleString('en-IN')} ${selectedGroup.uom}`,
+            label: demandTotal > 0 ? 'Floor Demand' : 'Total Issued',
+            value:
+              demandTotal > 0
+                ? `${demandTotal.toLocaleString('en-IN')} ${selectedGroup.uom} (${matchingMrns.map(m => m.jobCardNo).join(', ')})`
+                : `${selectedGroup.totalIssued.toLocaleString('en-IN')} ${selectedGroup.uom}`,
             mono: true,
-            tone: selectedGroup.totalIssued > 0 ? 'gold' : 'default'
+            tone: demandTotal > 0 || selectedGroup.totalIssued > 0 ? 'gold' : 'default'
           }
         ];
 
         const columns: RecordDetailTableColumn[] = isChemical
           ? [
-              { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+              { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-10', mono: true, emphasis: 'muted' },
               { key: 'item', label: 'SHADE / ITEM', align: 'left' },
               { key: 'batch', label: 'BATCH NO.', align: 'left', widthClass: 'w-28', mono: true },
               { key: 'grn', label: 'GRN REF', align: 'left', widthClass: 'w-28', mono: true },
-              { key: 'expiry', label: 'EXPIRY / LIFE', align: 'center', widthClass: 'w-28', mono: true },
-              { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' }
+              { key: 'expiry', label: 'EXPIRY / LIFE', align: 'center', widthClass: 'w-24', mono: true },
+              { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
+              ...(canDispatchFromModal
+                ? [{ key: 'issue', label: 'ISSUE', align: 'right' as const, widthClass: 'w-28', mono: true }]
+                : [])
             ]
           : [
-              { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
+              { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-10', mono: true, emphasis: 'muted' },
               { key: 'model', label: 'MODEL / PART NAME', align: 'left' },
               { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-28', mono: true },
-              { key: 'inward', label: 'INWARD', align: 'right', widthClass: 'w-24', mono: true },
-              { key: 'issued', label: 'ISSUED', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
-              { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' }
+              { key: 'inward', label: 'INWARD', align: 'right', widthClass: 'w-20', mono: true },
+              { key: 'issued', label: 'ISSUED', align: 'right', widthClass: 'w-20', mono: true, emphasis: 'gold' },
+              { key: 'balance', label: 'BALANCE', align: 'right', widthClass: 'w-24', mono: true, emphasis: 'gold' },
+              ...(canDispatchFromModal
+                ? [{ key: 'issue', label: 'ISSUE', align: 'right' as const, widthClass: 'w-28', mono: true }]
+                : [])
             ];
 
         const rows: RecordDetailTableRow[] = isChemical
@@ -1055,8 +1605,11 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 : b.expiryDate
                 ? formatDateDDMMYYYY(b.expiryDate)
                 : `${shelf.daysSinceReceived}d old`;
-              const balText = `${Number(b.balanceQty || 0).toLocaleString('en-IN')} ${b.uom}`;
-              const bIssued = Math.max(0, Number(b.receivedQty || 0) - Number(b.balanceQty || 0));
+              const availBal = Math.max(0, Number(b.balanceQty || 0));
+              const balText = `${availBal.toLocaleString('en-IN')} ${b.uom}`;
+              const bIssued = Math.max(0, Number(b.receivedQty || 0) - availBal);
+              const demandedForRow = selectedGroupDemand?.perBatchDemand.get(b.batchId) || 0;
+
               return {
                 id: b.batchId || String(idx + 1),
                 cells: {
@@ -1065,7 +1618,26 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   batch: b.supplierBatchNo || b.batchId,
                   grn: b.grnNo,
                   expiry: expiryLabel,
-                  balance: balText
+                  balance: balText,
+                  ...(canDispatchFromModal
+                    ? {
+                        issue: availBal > 0 ? (
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={availBal}
+                              step="any"
+                              value={issueQtyByRowId[b.batchId] ?? (demandedForRow > 0 ? String(Math.min(availBal, demandedForRow)) : '0')}
+                              onChange={e => handleIssueInputChange(b.batchId, availBal, e.target.value)}
+                              className="w-20 h-7 px-2 rounded-[8px] border border-[#c09748]/70 bg-white font-mono font-bold text-xs text-right text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-mono text-[#979799]">0</span>
+                        )
+                      }
+                    : {})
                 },
                 mobileTitle: isFirst ? `${b.itemName} (FEFO 1st)` : b.itemName,
                 mobileSubcode: `${b.grnNo} • ${b.supplierBatchNo || b.batchId} • ${expiryLabel}`,
@@ -1075,6 +1647,8 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             })
           : (selectedGroup.partyModels || []).map((m, idx) => {
               const balText = `${m.totalBalance.toLocaleString('en-IN')} ${m.uom}`;
+              const demandedForRow = selectedGroupDemand?.perModelDemand.get(m.modelKey) || 0;
+
               return {
                 id: m.modelKey,
                 cells: {
@@ -1083,7 +1657,26 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   code: m.partCode || '-',
                   inward: m.totalReceived.toLocaleString('en-IN'),
                   issued: m.totalIssued.toLocaleString('en-IN'),
-                  balance: balText
+                  balance: balText,
+                  ...(canDispatchFromModal
+                    ? {
+                        issue: m.totalBalance > 0 ? (
+                          <div className="inline-flex items-center justify-end gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={m.totalBalance}
+                              step="any"
+                              value={issueQtyByRowId[m.modelKey] ?? (demandedForRow > 0 ? String(Math.min(m.totalBalance, demandedForRow)) : '0')}
+                              onChange={e => handleIssueInputChange(m.modelKey, m.totalBalance, e.target.value)}
+                              className="w-20 h-7 px-2 rounded-[8px] border border-[#c09748]/70 bg-white font-mono font-bold text-xs text-right text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-[11px] font-mono text-[#979799]">0</span>
+                        )
+                      }
+                    : {})
                 },
                 mobileTitle: m.itemName,
                 mobileSubcode: m.partCode
@@ -1111,26 +1704,31 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             tableTotalLabel={`Balance: ${selectedGroup.totalBalance.toLocaleString('en-IN')} ${selectedGroup.uom}`}
             columns={columns}
             rows={rows}
-            footerSummaryRows={[
-              {
-                label: 'Available Store Balance',
-                qty: selectedGroup.totalBalance.toLocaleString('en-IN'),
-                unit: selectedGroup.uom,
-                highlighted: true
-              }
-            ]}
+            footerSummaryRows={
+              canDispatchFromModal
+                ? []
+                : [
+                    {
+                      label: 'Available Store Balance',
+                      qty: selectedGroup.totalBalance.toLocaleString('en-IN'),
+                      unit: selectedGroup.uom,
+                      highlighted: true
+                    }
+                  ]
+            }
             actions={[
-              ...(onAssignToJobCard && selectedGroup.totalBalance > 0
+              ...(canDispatchFromModal
                 ? [
                     {
-                      label: 'Assign to Job Card',
+                      label:
+                        totalEnteredIssue > 0
+                          ? `Send to Floor (${totalEnteredIssue.toLocaleString('en-IN')} ${selectedGroup.uom})`
+                          : 'Send to Floor',
                       icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
                       variant: 'gold' as const,
-                      onClick: () => {
-                        const targetGroup = selectedGroup;
-                        setSelectedGroupKey(null);
-                        onAssignToJobCard(targetGroup);
-                      }
+                      disabled: totalEnteredIssue <= 0,
+                      title: 'Confirm Issue quantities and dispatch to Production Floor',
+                      onClick: handleSendToFloor
                     }
                   ]
                 : []),
@@ -1165,17 +1763,76 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 : [])
             ]}
           >
-            {selectedGroup.deductions.length > 0 && (
+            {/* Target Request / Job Card selector & Status feedback */}
+            {canDispatchFromModal && (matchingMrns.length > 1 || (matchingMrns.length === 0 && totalEnteredIssue > 0)) && (
+              <div className="p-3 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <span className="font-semibold text-[#8a6521]">
+                  {matchingMrns.length > 1 ? 'Select Floor Request (MRN):' : 'Target Active Job Card:'}
+                </span>
+                {matchingMrns.length > 1 ? (
+                  <select
+                    value={selectedTargetMrnNo}
+                    onChange={e => setSelectedTargetMrnNo(e.target.value)}
+                    className="h-8 px-3 rounded-[10px] border border-[#f4e5be] bg-white font-mono text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                  >
+                    {matchingMrns.map(m => (
+                      <option key={m.mrnNo} value={m.mrnNo}>
+                        {m.jobCardNo} • {m.mrnNo} ({m.requestedQty} {m.uom})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={manualTargetJobCardNo}
+                    onChange={e => setManualTargetJobCardNo(e.target.value)}
+                    className="h-8 px-3 rounded-[10px] border border-[#f4e5be] bg-white font-mono text-xs font-semibold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                  >
+                    {activePlantJobCards.length === 0 ? (
+                      <option value="">No active Job Cards in {activePlant}</option>
+                    ) : (
+                      activePlantJobCards.map(jc => (
+                        <option key={jc.jobCardNo} value={jc.jobCardNo}>
+                          {jc.jobCardNo} — {jc.customer} ({jc.partDescription || jc.partCode})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                )}
+              </div>
+            )}
+
+            {dispatchErrorMsg && (
+              <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{dispatchErrorMsg}</span>
+              </div>
+            )}
+
+            {dispatchSuccessMsg && (
+              <div className="p-3 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-[#8a6521] text-xs font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-[#c09748] shrink-0" />
+                <span>{dispatchSuccessMsg}</span>
+              </div>
+            )}
+
+            {/* FLOOR DISPATCH LOGS SECTION (Always shown when logs exist, or prompt when ready to dispatch) */}
+            {(selectedGroup.deductions.length > 0 || canDispatchFromModal) && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
-                    Floor Issue Deductions ({selectedGroup.deductions.length})
+                    Floor Dispatch Logs ({selectedGroup.deductions.length})
                   </span>
                   <span className="text-[10.5px] font-mono text-[#777b86]">
-                    Model-Wise Running Balance Trail
+                    Items Sent to Production &amp; Running Balance
                   </span>
                 </div>
 
+                {selectedGroup.deductions.length === 0 ? (
+                  <div className="p-4 rounded-[14px] bg-[#fafafb] border border-dashed border-[#ececec] text-center text-xs text-[#777b86]">
+                    Abhi tak is stock se floor par koi item send nahi hua hai. Upar Issue quantity confirm karke <strong>Send to Floor</strong> click karein.
+                  </div>
+                ) : (
+                  <>
                 {/* Desktop & Tablet Responsive 4-Column Ledger Trail */}
                 <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
                   <div className="overflow-x-auto">
@@ -1184,7 +1841,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                         <tr className="divide-x divide-[#ececec]">
                           <th className="py-2.5 px-3">JOB CARD &amp; ISSUE INFO</th>
                           <th className="py-2.5 px-3">MODEL / MATERIAL</th>
-                          <th className="py-2.5 px-3 text-right w-32">ISSUED (-)</th>
+                          <th className="py-2.5 px-3 text-right w-32">SENT QTY (-)</th>
                           <th className="py-2.5 px-3 text-right w-36">REMAINING BAL</th>
                         </tr>
                       </thead>
@@ -1286,6 +1943,8 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                     </div>
                   ))}
                 </div>
+                  </>
+                )}
               </div>
             )}
           </RecordDetailsModal>
