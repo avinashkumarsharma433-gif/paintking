@@ -307,7 +307,7 @@ export const ERP_MODULE_CATALOG: ErpModuleOption[] = [
   },
   {
     id: 'jobcards',
-    label: 'Job Cards & Batches',
+    label: 'Production & QA',
     description: 'Production scheduling, floor assignments & batch logs',
     docCode: 'PK-PRD-JCR-001',
   },

@@ -45,7 +45,7 @@ export type PortalTab =
 
 export const TAB_LABELS: Record<PortalTab, string> = {
   dashboard: 'Executive Cockpit',
-  jobcards: 'Job Cards & Batches',
+  jobcards: 'Production & QA',
   painter_desk: 'Painter Floor Desk (Kiosk)',
   billing: 'Billing & PO Rec',
   stores: 'Stores & Inward GRN',
@@ -708,7 +708,7 @@ export const PortalSidebar: React.FC<PortalSidebarProps> = ({
     },
     {
       id: 'jobcards',
-      label: 'Job Cards & Batches',
+      label: 'Production & QA',
       icon: Briefcase,
       badge: openOverrunCount > 0 ? 'Over-run' : null,
       badgeColor: 'bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521]',

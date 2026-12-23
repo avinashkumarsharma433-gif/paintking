@@ -1,32 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, CHEMICAL_TYPE_OPTIONS, MATERIAL_TYPE_OPTIONS, StockMaterialType, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
+import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
 import { matchesPlant } from '../utils/portalAuth';
-import { isChemicalConsumable } from '../utils/stockEngine';
-import { 
-  CheckCircle2, 
-  Truck, 
-  Package, 
-  ShieldCheck, 
-  Download, 
-  Printer, 
-  Save, 
-  Sparkles, 
-  Check, 
-  X, 
-  FileText, 
-  Building2, 
-  MapPin,
-  Layers,
-  Calendar,
-  Warehouse,
-  Boxes,
-  ArrowRight,
+import {
+  CheckCircle2,
+  Download,
+  Printer,
+  Save,
+  X,
   RotateCcw
 } from 'lucide-react';
 import { OfficialGRNDocument } from './OfficialGRNDocument';
-import { downloadStandardGRNPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
-import { PaintkingDatePicker } from './PaintkingDatePicker';
+import { downloadStandardGRNPdf, formatDateDDMMYYYY, formatUnitBreakdown } from '../utils/pdfStandardHeader';
 
 interface CreateGRNModalProps {
   isOpen: boolean;
@@ -55,11 +41,10 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
   const [transportName, setTransportName] = useState<string>('');
   const [iqcReportNo, setIqcReportNo] = useState<string>('');
 
-  // 2. Official Signatures & Storage Location
-  const [storeIncharge, setStoreIncharge] = useState<string>(currentUser?.name || '');
+  // 2. Official Signatures (Store Incharge auto-captured from active logged-in user)
+  const storeIncharge = currentUser?.name || '';
   const [qualityApprovedBy, setQualityApprovedBy] = useState<string>('');
   const [approvedBy, setApprovedBy] = useState<string>('');
-  const [storeBayLocation, setStoreBayLocation] = useState<string>('Bay A-1 (Substrates Rack)');
   const [remarks, setRemarks] = useState<string>('');
 
   // Customer Color Splits for Job Cards
@@ -187,14 +172,35 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
       }
   }, [isOpen, pendingJob]);
 
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'none';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overscrollBehavior = prevBodyOverscroll;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   // Total calculations
   const totalInvoicedQty = items.reduce((sum, item) => sum + (Number(item.invoicedQty) || 0), 0);
   const totalActualReceivedQty = items.reduce((sum, item) => sum + (Number(item.actualReceivedQty) || 0), 0);
-  const totalOkByIqcQty = items.reduce((sum, item) => sum + (Number(item.okByIqcQty) || 0), 0);
-  const totalRejectionQty = items.reduce((sum, item) => sum + (Number(item.rejectionQty) || 0), 0);
   const totalShortExcessQty = totalActualReceivedQty - totalInvoicedQty;
+  const intakeUnitBreakdown = formatUnitBreakdown(
+    items.map(it => ({ quantity: Number(it.actualReceivedQty) || 0, unit: it.uom || 'Pcs' }))
+  );
+  const totalIntakeLabel = intakeUnitBreakdown.isSingleUnit
+    ? `${totalActualReceivedQty.toLocaleString('en-IN')} ${intakeUnitBreakdown.primaryUnit}`
+    : `${items.length} Line Items (${intakeUnitBreakdown.multiItemUnitTotals.map(u => `${u.quantity.toLocaleString('en-IN')} ${u.unit}`).join(' + ')})`;
+  const isVendorMaterial = pendingJob?.materialCategory === 'Internal Company';
+  const partyRoleLabel = isVendorMaterial ? 'Vendor Name' : 'Customer Name';
 
   const handleUpdateItemActual = (id: string, newActual: number) => {
     setItems(prev => prev.map(it => {
@@ -218,10 +224,6 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
         shortExcessQty: ok - Number(it.invoicedQty || 0)
       };
     }));
-  };
-
-  const handleUpdateItemField = (id: string, field: keyof GRNLineItem, val: any) => {
-    setItems(prev => prev.map(it => it.id === id ? { ...it, [field]: val } : it));
   };
 
   const resolvedGrnPlant: PlantLocation = (
@@ -251,7 +253,7 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
     storeIncharge,
     qualityApprovedBy,
     approvedBy,
-    remarks: `${remarks} [Location: ${storeBayLocation}] (Linked IQC: ${iqcReportNo})`,
+    remarks: `${remarks} (Linked IQC: ${iqcReportNo})`,
     sourceIqcReportNo: iqcReportNo,
     colorSplits,
     partCode: items[0]?.partCode || 'SUBSTRATE',
@@ -284,395 +286,442 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
     setIsSubmitting(false);
   };
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="bg-white rounded-[24px] max-w-4xl w-full p-4 sm:p-6 shadow-2xl border border-[#ececec] space-y-4 max-h-[94vh] overflow-y-auto no-scrollbar animate-in zoom-in-95 duration-150 relative">
-        
-        {/* Top Close Button */}
-        <button 
-          onClick={onClose}
-          className="absolute top-4 right-4 w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition z-10 active:scale-95"
-          title="Close"
-        >
-          <X className="w-4 h-4" />
-        </button>
-
-        {/* ========================================================================= */}
-        {/* VIEW 1: SUCCESS STATE (OFFICIAL GRN GENERATED & PDF READY)                 */}
-        {/* ========================================================================= */}
+  const modalContent = (
+    <div className="fixed inset-0 z-[90000] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none">
+      <div className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150">
         {createdGRN ? (
-          <div className="space-y-4 animate-in fade-in duration-150">
-            {/* Top Celebration Strip */}
-            <div className="p-4 sm:p-5 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-[#c09748] text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <CheckCircle2 className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="font-serif font-normal text-base sm:text-lg text-[#17191c]">
-                    Material Successfully Received into Store Stock!
+          <>
+            {/* STICKY SUCCESS HEADER */}
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
+                    <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
+                      {createdGRN.grnNo} • IQC Ref: {createdGRN.sourceIqcReportNo || iqcReportNo || 'Cleared'}
+                    </span>
+                  </div>
+                  <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
+                    Official GRN Generated &amp; Stocked
                   </h3>
-                  <p className="text-[11px] sm:text-xs text-[#777b86]">
-                    Official GRN (<strong>{createdGRN.grnNo}</strong>) has been generated and <strong>{createdGRN.totalQty} Pcs</strong> added to live inventory ledger.
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="hidden sm:inline-flex items-center px-3 py-1 rounded-full text-[11px] font-mono font-bold border bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]">
+                    Added to Live Ledger
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* SCROLLABLE GRN DOCUMENT BODY */}
+            <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
+              <div className="p-3.5 sm:p-4 rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] flex items-center gap-3">
+                <div className="w-9 h-9 rounded-full bg-[#c09748] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-semibold text-[#17191c]">
+                    Material Successfully Received into Store Stock
+                  </div>
+                  <p className="text-[11px] text-[#777b86] mt-0.5">
+                    GRN <strong>{createdGRN.grnNo}</strong> recorded with <strong>{totalIntakeLabel}</strong> in {resolvedGrnPlant} Unit inventory.
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => downloadStandardGRNPdf(createdGRN)}
-                  className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-                >
-                  <Download className="w-3.5 h-3.5 text-[#8a6521]" />
-                  <span>Download PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="px-4 py-2 rounded-full border border-[#dcdfe4] bg-white hover:bg-[#f2f2f3] text-[#17191c] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-                >
-                  <Printer className="w-3.5 h-3.5 text-[#777b86]" />
-                  <span>Print GRN</span>
-                </button>
+              <div className="p-1.5 sm:p-2 bg-[#fafafb] rounded-[18px] border border-[#ececec] overflow-x-auto">
+                <OfficialGRNDocument grn={createdGRN} />
               </div>
             </div>
 
-            {/* Render Official GRN Document */}
-            <div className="p-1 sm:p-2 bg-[#fafafb] rounded-[20px] border border-[#ececec] overflow-x-auto">
-              <OfficialGRNDocument grn={createdGRN} />
-            </div>
-
-            {/* Action to Close / Return */}
-            <div className="flex justify-end pt-2 border-t border-[#ececec]">
+            {/* STICKY SUCCESS FOOTER */}
+            <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 py-2 rounded-full border border-[#e5e7eb] bg-white hover:bg-gray-50 text-[#777b86] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print GRN</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadStandardGRNPdf(createdGRN)}
+                className="px-4 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download PDF</span>
+              </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-6 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-semibold text-xs transition cursor-pointer shadow-2xs active:scale-95"
+                className="px-5 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer shadow-2xs active:scale-95"
               >
-                Done (Return to Stores Dashboard)
+                Done
               </button>
             </div>
-          </div>
+          </>
         ) : (
-          /* ========================================================================= */
-          /* VIEW 2: REDESIGNED EDITORIAL INDUSTRIAL MATERIAL ACCEPTANCE & GRN SLIP    */
-          /* ========================================================================= */
-          <form onSubmit={handleAcceptAndGenerateGRN} className="space-y-4">
-            
-            {/* Modal Header */}
-            <div className="space-y-1.5 pb-3 border-b border-[#ececec] pr-8">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold">
-                  DOC NO: 00 • Rev.00
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-medium flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-emerald-600" />
-                  IQC Verified & Cleared
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono">
-                  IQC Ref: {iqcReportNo}
-                </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[#777b86] text-[10px] font-mono">
-                  Plant: {activePlant}
-                </span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-serif text-[#17191c] font-normal tracking-tight">
-                Goods Receipt Note (GRN) Inward Acceptance
-              </h2>
-              <p className="text-[11px] sm:text-xs text-[#777b86]">
-                Review IQC cleared material, confirm physical intake count & generate official GRN into Store Inventory
-              </p>
-            </div>
-
-            {/* ========================================================================= */}
-            {/* PART 1: INWARD & IQC DETAILS (4 EDITORIAL TILES)                         */}
-            {/* ========================================================================= */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[10.5px] font-semibold text-[#777b86] uppercase tracking-wider block font-mono">
-                  1. Inward & Quality Clearance Overview
-                </span>
-                <span className="text-[10.5px] font-mono text-emerald-700 font-semibold flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Gate & IQC Sign-off Passed
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                {/* Tile 1: Supplier / Party */}
-                <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                  <div className="flex items-center gap-1.5 text-[#777b86]">
-                    <Building2 className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span className="text-[10px] font-mono uppercase font-semibold">Customer / Vendor</span>
+          <form onSubmit={handleAcceptAndGenerateGRN} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            {/* 1. COMPACT STICKY EDITORIAL MODAL HEADER */}
+            <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
+                    <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
+                      {grnNo}
+                    </span>
                   </div>
-                  <div className="font-semibold text-xs sm:text-sm text-[#17191c] truncate" title={supplierCustomer}>
-                    {supplierCustomer}
-                  </div>
-                  <div className="text-[10px] text-[#777b86] font-mono">
-                    Intake: {formatDateDDMMYYYY(receivedDate)}
-                  </div>
+                  <h2 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
+                    Goods Receipt Note (GRN) Acceptance
+                  </h2>
                 </div>
 
-                {/* Tile 2: Challan No & Date */}
-                <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                  <div className="flex items-center gap-1.5 text-[#777b86]">
-                    <FileText className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span className="text-[10px] font-mono uppercase font-semibold">Challan / Invoice</span>
-                  </div>
-                  <div className="font-mono font-bold text-xs sm:text-sm text-[#17191c] truncate">
-                    {invoiceChallanNo}
-                  </div>
-                  <div className="text-[10px] text-[#777b86]">
-                    Date: {formatDateDDMMYYYY(invoiceDate)}
-                  </div>
-                </div>
-
-                {/* Tile 3: Vehicle & Transporter */}
-                <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] space-y-1">
-                  <div className="flex items-center gap-1.5 text-[#777b86]">
-                    <Truck className="w-3.5 h-3.5 text-[#c09748]" />
-                    <span className="text-[10px] font-mono uppercase font-semibold">Logistics</span>
-                  </div>
-                  <div className="font-mono text-xs sm:text-sm font-semibold text-[#17191c] uppercase truncate">
-                    {vehicleNo}
-                  </div>
-                  <div className="text-[10px] text-[#777b86] truncate">
-                    {transportName}
-                  </div>
-                </div>
-
-                {/* Tile 4: Auto GRN & IQC Clearance */}
-                <div className="p-3.5 rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] space-y-1">
-                  <div className="flex items-center gap-1.5 text-[#8a6521]">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="text-[10px] font-mono uppercase font-bold">GRN Ref (Auto)</span>
-                  </div>
-                  <div className="font-mono font-bold text-xs sm:text-sm text-[#8a6521] truncate">
-                    {grnNo}
-                  </div>
-                  <div className="text-[10px] text-emerald-700 font-medium">
-                    100% Quality Approved
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close"
+                  className="w-8 h-8 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] border border-[#ececec] flex items-center justify-center cursor-pointer transition shrink-0 active:scale-95"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            {/* ========================================================================= */}
-            {/* PART 2: MATERIAL & ACTUALLY RECEIVED QUANTITY ENTER OPTION                */}
-            {/* ========================================================================= */}
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10.5px] font-semibold text-[#777b86] uppercase tracking-wider font-mono">
-                  2. Material & Actually Received Quantity ({items.length} {items.length === 1 ? 'Item' : 'Items'})
-                </span>
-                <span className="text-[11px] text-[#777b86] hidden sm:inline">
-                  IQC Passed count pre-filled. Adjust count if any physical discrepancy.
-                </span>
-              </div>
-
-              {/* Items List */}
-              <div className="space-y-3">
-                {items.map((item, idx) => (
-                  <div key={item.id || idx} className="p-4 sm:p-4.5 rounded-[20px] bg-[#fafafb] border border-[#ececec] space-y-3 shadow-2xs hover:border-[#dcdfe4] transition">
-                    
-                    {/* Header Row: Part Code + Description + Status Badges */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[#ececec]">
-                      <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                        <span className="font-mono text-xs font-bold text-[#8a6521] px-2.5 py-1 rounded-full bg-[#faf3e0] border border-[#f4e5be] shrink-0">
-                          {item.partCode}
-                        </span>
-                        <div className="font-semibold text-xs sm:text-sm text-[#17191c] truncate max-w-[200px]" title={item.partDescription}>
-                          {item.partDescription}
-                        </div>
-                        <select
-                          value={item.materialType || 'substrate'}
-                          onChange={e => handleUpdateItemField(item.id!, 'materialType', e.target.value)}
-                          className="h-7 px-2 rounded-[8px] border border-[#dcdfe4] bg-white text-[11px] font-semibold text-[#17191c] shrink-0"
-                          title="Select exact chemical / substrate classification"
-                        >
-                          {(item.category === 'COMPANY_CONSUMABLE' ? CHEMICAL_TYPE_OPTIONS : MATERIAL_TYPE_OPTIONS).map(opt => (
-                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-                        <span className="px-2.5 py-1 rounded-full bg-white border border-[#ececec] text-[11px] font-mono text-[#777b86]">
-                          Challan: <strong className="text-[#17191c]">{Number(item.invoicedQty).toLocaleString('en-IN')}</strong>
-                        </span>
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-mono font-semibold text-emerald-800 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                          <span>IQC Approved: {Number(item.okByIqcQty).toLocaleString('en-IN')}</span>
-                        </span>
-                        {item.sampleCheckedQty ? (
-                          <span className="px-2 py-1 rounded-full bg-[#f2f2f3] text-[10.5px] font-mono text-[#777b86]">
-                            {item.sampleCheckedQty} Sampled
-                          </span>
-                        ) : null}
-                        {Number(item.rejectionQty) > 0 && (
-                          <span className="px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-[11px] font-mono font-bold text-red-700">
-                            Rej: {item.rejectionQty}
-                          </span>
-                        )}
-                      </div>
+            {/* 2. SCROLLABLE WORKSPACE BODY */}
+            <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4 space-y-4">
+              {/* 2A. STANDARD 2-ZONE EDITORIAL SUMMARY */}
+              <div className="space-y-2.5">
+                <div className="rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
+                      {partyRoleLabel}
+                    </span>
+                    <div className="text-sm font-semibold text-[#17191c] break-words" title={supplierCustomer}>
+                      {supplierCustomer || '-'}
                     </div>
+                  </div>
+                  <div className="min-w-0 space-y-0.5 sm:border-l sm:border-[#f4e5be] sm:pl-4">
+                    <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
+                      Challan / Inv No.
+                    </span>
+                    <div className="text-sm font-mono font-bold text-[#17191c] truncate">
+                      {invoiceChallanNo || 'N/A'}
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-0.5 sm:border-l sm:border-[#f4e5be] sm:pl-4">
+                    <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
+                      Store Intake Qty
+                    </span>
+                    <div className={`text-sm font-mono font-bold break-words ${totalShortExcessQty < 0 ? 'text-rose-700' : 'text-[#8a6521]'}`}>
+                      {totalIntakeLabel}
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-0.5 sm:border-l sm:border-[#f4e5be] sm:pl-4">
+                    <span className="text-[10px] font-semibold text-[#8a6521] uppercase tracking-wider block truncate">
+                      IQC Reference
+                    </span>
+                    <div
+                      className="text-sm font-mono font-bold text-[#8a6521] truncate"
+                      title={iqcReportNo || 'IQC Cleared'}
+                    >
+                      {iqcReportNo || 'IQC Cleared'}
+                    </div>
+                  </div>
+                </div>
 
-                    {/* Body Row: 2-Column Responsive Input Grid */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-0.5">
-                      {/* Col 1: Actually Received Qty (Store Intake) */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <label className="block text-[10.5px] font-semibold text-[#777b86] uppercase tracking-wider font-mono">
-                            Actually Received Qty (Store Intake) *
-                          </label>
-                          {item.actualReceivedQty !== item.okByIqcQty && (
-                            <button
-                              type="button"
-                              onClick={() => handleResetToIqcCount(item.id!)}
-                              className="text-[10px] text-[#c09748] hover:underline font-semibold flex items-center gap-0.5 cursor-pointer"
-                            >
-                              <RotateCcw className="w-2.5 h-2.5" /> Reset to IQC Count
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="number"
-                            min="0"
-                            required
-                            value={item.actualReceivedQty}
-                            onChange={e => handleUpdateItemActual(item.id!, Number(e.target.value))}
-                            className="w-full sm:w-32 h-10 px-3.5 rounded-[12px] border border-[#dcdfe4] font-mono font-bold text-xs sm:text-sm text-[#17191c] bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
-                          />
-                          <span className="text-xs font-medium text-[#777b86] shrink-0">{item.uom || 'Pcs'}</span>
-                          <span className={`px-3 py-2 rounded-[12px] text-xs font-mono font-bold shrink-0 flex items-center gap-1 ${
-                            item.shortExcessQty < 0 
-                              ? 'bg-red-50 text-red-700 border border-red-200' 
-                              : item.shortExcessQty > 0 
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200' 
-                              : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-x-5 gap-y-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+                      Intake Date
+                    </span>
+                    <div className="text-xs font-mono font-bold text-[#17191c]">
+                      {formatDateDDMMYYYY(receivedDate)}
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+                      Challan Date
+                    </span>
+                    <div className="text-xs font-mono font-bold text-[#17191c]">
+                      {formatDateDDMMYYYY(invoiceDate)}
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+                      Vehicle No.
+                    </span>
+                    <div className="text-xs font-mono font-bold text-[#17191c] uppercase truncate">
+                      {vehicleNo || 'N/A'}
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="text-[10px] font-semibold text-[#777b86] uppercase tracking-wider block truncate">
+                      Transporter
+                    </span>
+                    <div className="text-xs font-semibold text-[#17191c] truncate" title={transportName || 'N/A'}>
+                      {transportName || 'N/A'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2B. MATERIAL LINE ITEMS & PHYSICAL INTAKE VERIFICATION (STOCK LEDGER TABLE) */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+                    Material Verification &amp; Intake ({items.length} {items.length === 1 ? 'Item' : 'Items'})
+                  </span>
+                  <span className="text-[11px] text-[#777b86]">
+                    Confirm physical intake count before generating official GRN
+                  </span>
+                </div>
+
+                {/* Desktop & Tablet Stock-Ledger Style Table */}
+                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+                  <table className="w-full table-fixed text-left text-xs">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] sm:text-[11px] uppercase tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3 w-[7%] text-center">#</th>
+                        <th className="py-2.5 px-3 w-[37%]">MATERIAL / ITEM</th>
+                        <th className="py-2.5 px-3 w-[19%] text-right">CHALLAN / IQC OK</th>
+                        <th className="py-2.5 px-3 w-[22%] text-right">RECEIVED QTY *</th>
+                        <th className="py-2.5 px-3 w-[15%] text-right">STATUS</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                      {items.map((item, idx) => {
+                        const hasValidCode =
+                          Boolean(item.partCode) &&
+                          item.partCode.trim().toUpperCase() !== 'N/A';
+                        const uomLabel = item.uom || 'Pcs';
+                        return (
+                          <tr key={item.id || idx} className="hover:bg-[#fafafb] transition-colors align-middle">
+                            <td className="py-3 px-3 text-center font-mono text-[#777b86]">
+                              {idx + 1}
+                            </td>
+                            <td className="py-3 px-3 min-w-0">
+                              <div className="font-semibold text-xs sm:text-[13px] text-[#17191c] leading-snug break-words">
+                                {item.partDescription}
+                              </div>
+                              {(hasValidCode || Number(item.rejectionQty) > 0) && (
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[10.5px] font-mono text-[#777b86]">
+                                  {hasValidCode && (
+                                    <span className="font-bold text-[#8a6521]">{item.partCode}</span>
+                                  )}
+                                  {Number(item.rejectionQty) > 0 && (
+                                    <span className="font-bold text-rose-700">Rej: {item.rejectionQty}</span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                              <div className="font-mono font-bold text-xs text-[#17191c]">
+                                {Number(item.okByIqcQty).toLocaleString('en-IN')} {uomLabel}
+                              </div>
+                              <div className="font-mono text-[10.5px] text-[#777b86]">
+                                Challan: {Number(item.invoicedQty).toLocaleString('en-IN')}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <div className="h-8.5 w-28 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white focus-within:border-[#c09748] focus-within:ring-2 focus-within:ring-[#c09748]/20 flex items-center gap-1 transition shadow-2xs">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    required
+                                    value={item.actualReceivedQty}
+                                    onChange={e => handleUpdateItemActual(item.id!, Number(e.target.value))}
+                                    className="w-full min-w-0 bg-transparent font-mono font-bold text-xs text-right text-[#17191c] focus:outline-none"
+                                  />
+                                  <span className="text-[10.5px] font-medium text-[#777b86] shrink-0">
+                                    {uomLabel}
+                                  </span>
+                                </div>
+                              </div>
+                              {item.actualReceivedQty !== item.okByIqcQty && (
+                                <div className="mt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetToIqcCount(item.id!)}
+                                    className="text-[10px] text-[#8a6521] hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    <span>Reset ({item.okByIqcQty})</span>
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
+                                item.shortExcessQty < 0
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                              }`}>
+                                {item.shortExcessQty > 0
+                                  ? `+${item.shortExcessQty} Excess`
+                                  : item.shortExcessQty === 0
+                                    ? '✓ Match'
+                                    : `${item.shortExcessQty} Short`}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="bg-[#fafafb] border-t border-[#dcdfe4] font-bold text-xs">
+                      <tr>
+                        <td colSpan={2} className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
+                          Consolidated Store Intake
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-[#777b86]">
+                          Challan: {totalInvoicedQty.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-[#8a6521]">
+                          {totalIntakeLabel}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            totalShortExcessQty < 0
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
                           }`}>
-                            {item.shortExcessQty > 0 ? `+${item.shortExcessQty} Excess` : item.shortExcessQty === 0 ? '✓ Match (0)' : `${item.shortExcessQty} Short`}
+                            {totalShortExcessQty > 0
+                              ? `+${totalShortExcessQty}`
+                              : totalShortExcessQty === 0
+                                ? '100% Match'
+                                : `${totalShortExcessQty} Short`}
+                          </span>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Mobile Cards (<640px) */}
+                <div className="sm:hidden space-y-2.5">
+                  {items.map((item, idx) => {
+                    const hasValidCode =
+                      Boolean(item.partCode) &&
+                      item.partCode.trim().toUpperCase() !== 'N/A';
+                    const uomLabel = item.uom || 'Pcs';
+                    return (
+                      <div key={item.id || idx} className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#17191c] leading-snug">
+                              {idx + 1}. {item.partDescription}
+                            </div>
+                            {hasValidCode && (
+                              <div className="text-[10.5px] font-mono font-bold text-[#8a6521] mt-0.5">{item.partCode}</div>
+                            )}
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border shrink-0 ${
+                            item.shortExcessQty < 0
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                          }`}>
+                            {item.shortExcessQty > 0
+                              ? `+${item.shortExcessQty} Excess`
+                              : item.shortExcessQty === 0
+                                ? '✓ Match'
+                                : `${item.shortExcessQty} Short`}
                           </span>
                         </div>
-                      </div>
 
-                      {/* Col 2: Store Bay / Rack Bin Placement */}
-                      <div className="space-y-1.5">
-                        <label className="block text-[10.5px] font-semibold text-[#777b86] uppercase tracking-wider font-mono">
-                          Store Bay / Rack Bin Placement
-                        </label>
-                        <input
-                          type="text"
-                          value={storeBayLocation}
-                          onChange={e => setStoreBayLocation(e.target.value)}
-                          placeholder="e.g. Bay A-1 (Substrates Rack)"
-                          className="w-full h-10 px-3.5 rounded-[12px] border border-[#dcdfe4] text-xs text-[#17191c] font-medium bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
-                        />
-                      </div>
-                    </div>
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#777b86]">
+                          <span>Challan: <strong className="text-[#17191c]">{Number(item.invoicedQty).toLocaleString('en-IN')}</strong></span>
+                          <span>IQC OK: <strong className="text-[#17191c]">{Number(item.okByIqcQty).toLocaleString('en-IN')} {uomLabel}</strong></span>
+                        </div>
 
-                    {/* Batch Traceability & FEFO Shelf-Life (PK-OS Store Upgrade) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#ececec]">
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] font-semibold text-[#777b86] uppercase font-mono">
-                          Batch / Lot No {isChemicalConsumable(item.materialType, item.category, item.partDescription) && <span className="text-red-600 font-bold">*</span>}
-                        </label>
-                        <input
-                          type="text"
-                          required={isChemicalConsumable(item.materialType, item.category, item.partDescription)}
-                          value={item.supplierBatchNo || ''}
-                          onChange={e => handleUpdateItemField(item.id!, 'supplierBatchNo', e.target.value)}
-                          placeholder="e.g. PPG-RD-2610-A"
-                          className="w-full h-9.5 px-3 rounded-[12px] border border-[#dcdfe4] font-mono font-bold text-xs text-[#17191c] bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
-                        />
+                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#ececec]">
+                          <div className="text-[10.5px] font-mono font-semibold text-[#777b86] uppercase">
+                            Received Qty *
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {item.actualReceivedQty !== item.okByIqcQty && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetToIqcCount(item.id!)}
+                                className="text-[10px] text-[#8a6521] font-semibold inline-flex items-center gap-0.5 cursor-pointer"
+                              >
+                                <RotateCcw className="w-2.5 h-2.5" /> Reset
+                              </button>
+                            )}
+                            <div className="h-8.5 w-28 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white flex items-center gap-1">
+                              <input
+                                type="number"
+                                min="0"
+                                required
+                                value={item.actualReceivedQty}
+                                onChange={e => handleUpdateItemActual(item.id!, Number(e.target.value))}
+                                className="w-full min-w-0 bg-transparent font-mono font-bold text-xs text-right text-[#17191c] focus:outline-none"
+                              />
+                              <span className="text-[10px] text-[#777b86] shrink-0">{uomLabel}</span>
+                            </div>
+                          </div>
+                        </div>
                       </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block text-[10px] font-semibold text-[#777b86] uppercase font-mono">
-                          Mfg Date (Optional)
-                        </label>
-                        <PaintkingDatePicker
-                          value={item.mfgDate || ''}
-                          onChange={date => handleUpdateItemField(item.id!, 'mfgDate', date)}
-                          placeholder="DD-MM-YYYY"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            {/* ========================================================================= */}
-            {/* PART 3: STORE INCHARGE SIGNATURE & STORAGE REMARKS                        */}
-            {/* ========================================================================= */}
-            <div className="p-3.5 rounded-[18px] bg-[#fafafb] border border-[#ececec] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="space-y-1">
-                <label className="block text-[10.5px] font-semibold text-[#777b86] uppercase font-mono">
-                  Store Incharge Sign-off
-                </label>
-                <input
-                  type="text"
-                  value={storeIncharge}
-                  onChange={e => setStoreIncharge(e.target.value)}
-                  className="w-full h-9 px-3 rounded-[12px] border border-[#dcdfe4] text-xs font-semibold text-[#17191c] bg-white focus:outline-none focus:border-[#c09748]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-[10.5px] font-semibold text-[#777b86] uppercase font-mono">
-                  Storage & Intake Remarks
+              {/* 2C. INTAKE REMARKS */}
+              <div className="rounded-[18px] border border-[#ececec] bg-[#fafafb] p-4 space-y-1.5 text-xs">
+                <label className="block text-[10.5px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
+                  Intake Remarks (Optional)
                 </label>
                 <input
                   type="text"
                   value={remarks}
                   onChange={e => setRemarks(e.target.value)}
                   placeholder="e.g. Physical count matches challan. Stored safely."
-                  className="w-full h-9 px-3 rounded-[12px] border border-[#dcdfe4] text-xs text-[#17191c] bg-white focus:outline-none focus:border-[#c09748]"
+                  className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] text-xs text-[#17191c] bg-white focus:outline-none focus:ring-2 focus:ring-[#c09748]/20 focus:border-[#c09748] transition shadow-2xs"
                 />
               </div>
+
+              {submitError && (
+                <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+                  {submitError}
+                </div>
+              )}
             </div>
 
-            {/* ========================================================================= */}
-            {/* PART 4: ACCEPTANCE & REPORT GENERATION ACTION BAR (NO BLACK BUTTONS)       */}
-            {/* ========================================================================= */}
-            {submitError && (
-              <div className="p-3 rounded-[14px] bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
-                {submitError}
-              </div>
-            )}
-
-            <div className="pt-3 border-t border-[#ececec] flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-2 self-start sm:self-auto">
-                <span className="text-xs text-[#777b86]">Total Store Intake Quantity:</span>
-                <span className="font-mono font-bold text-xs text-[#8a6521] px-3.5 py-1.5 bg-[#faf3e0] rounded-full border border-[#f4e5be]">
-                  {totalActualReceivedQty.toLocaleString('en-IN')} Pcs
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+            {/* 3. STICKY EDITORIAL ACTION FOOTER */}
+            <div className="shrink-0 border-t border-[#ececec] px-4 sm:px-6 py-3 bg-[#fafafb] flex items-center justify-end gap-2.5">
+              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-5 py-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer transition active:scale-95"
+                  className="px-4 py-2 rounded-full bg-white hover:bg-gray-50 text-[#777b86] border border-[#e5e7eb] text-xs font-semibold cursor-pointer transition active:scale-95"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting || Boolean(createdGRN)}
-                  className="px-6 py-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] font-bold text-xs cursor-pointer flex items-center gap-2 shadow-2xs transition active:scale-95"
+                  className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs transition active:scale-95 whitespace-nowrap"
                 >
-                  <Save className="w-4 h-4 text-[#8a6521]" />
-                  <span>{isSubmitting ? 'Generating Official GRN...' : 'Accept Material & Generate Official GRN'}</span>
+                  <Save className="w-3.5 h-3.5 text-[#8a6521]" />
+                  <span>{isSubmitting ? 'Generating GRN...' : 'Accept & Generate GRN'}</span>
                 </button>
               </div>
             </div>
-
           </form>
         )}
-
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

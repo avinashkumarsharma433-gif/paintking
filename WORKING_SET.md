@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-23: Standardize GRN Acceptance Modal, Minimal Floor Dispatch Logs & Rename `Production & QA` (`CreateGRNModal.tsx`, `BatchLedger.tsx`, `PortalSidebar.tsx`, `portalAuth.ts`)
+  - Files touched:
+    - `src/portal/components/CreateGRNModal.tsx` (search `Goods Receipt Note (GRN) Acceptance`): Standardized onto PaintKing popup shell (`createPortal`, scroll lock, minimal sticky header with `{grnNo}`, right-aligned sticky footer), 2-zone Hero + Metadata summary (`IQC Reference`), clean Stock-Ledger-style table (`#`, `MATERIAL / ITEM`, `CHALLAN / IQC OK`, `RECEIVED QTY *`, `STATUS`) with charcoal/champagne palette, and full-width `Intake Remarks (Optional)` (auto `storeIncharge` from logged-in user).
+    - `src/portal/components/BatchLedger.tsx` (search `Floor Dispatch Logs`): Simplified `Floor Dispatch Logs` inside Stock Ledger View Details modal to match the clean upper table (`DATE`, `JOB CARD`, `MODEL / MATERIAL`, `ISSUED`, `BALANCE`, 1 clean value per cell) + minimal 2-line mobile rows so every issue appends neatly line by line.
+    - `src/portal/components/PortalSidebar.tsx` & `src/portal/utils/portalAuth.ts` (search `Production & QA`): Renamed `Job Cards & Batches` (`jobcards`) to `Production & QA` in left sidebar, tab labels, and module catalog.
+  - Status: Verified `npm run lint` (`0` errors), `git diff --check`, and `npm run build`; pushed to `main`.
+
 - 2026-12-23: Fix Material Request Creation & Stock Ledger Floor Demand Matching (`DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`, `PortalStoreContext.tsx`, `BatchLedger.tsx`)
   - Files touched:
     - `src/portal/components/DailyAssignmentModal.tsx` & `src/portal/components/JobCardModal.tsx` (search `safePainters`, `Assign Vendor Materials`): Added store painter/booth fallback for plants without local painters, synced modal selections on open, surfaced validation errors in sticky footer, and allowed Customer-only Floor Demand submission without blocking on empty Vendor chemicals.

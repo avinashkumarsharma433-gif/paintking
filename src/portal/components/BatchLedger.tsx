@@ -30,7 +30,7 @@ import {
   RecordDetailTableColumn,
   RecordDetailTableRow
 } from './RecordDetailsModal';
-import { AlertTriangle, ArrowRightLeft, Boxes, CheckCircle2, Eye, Trash2, User } from 'lucide-react';
+import { AlertTriangle, ArrowRightLeft, Boxes, CheckCircle2, Eye, Trash2 } from 'lucide-react';
 
 export interface JobCardDeduction {
   jobCardNo: string;
@@ -1777,134 +1777,91 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
               </div>
             )}
 
-            {/* FLOOR DISPATCH LOGS SECTION (Always shown when logs exist, or prompt when ready to dispatch) */}
+            {/* FLOOR DISPATCH LOGS SECTION (Matches upper table styling — minimal single-line rows per issue) */}
             {(selectedGroup.deductions.length > 0 || canDispatchFromModal) && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
                     Floor Dispatch Logs ({selectedGroup.deductions.length})
                   </span>
-                  <span className="text-[10.5px] font-mono text-[#777b86]">
-                    Items Sent to Production &amp; Running Balance
+                  <span className="text-[11px] font-mono font-semibold text-[#17191c] bg-[#fafafb] px-2.5 py-0.5 rounded-full border border-[#ececec]">
+                    Issued: {selectedGroup.totalIssued.toLocaleString('en-IN')} {selectedGroup.uom}
                   </span>
                 </div>
 
                 {selectedGroup.deductions.length === 0 ? (
-                  <div className="p-4 rounded-[14px] bg-[#fafafb] border border-dashed border-[#ececec] text-center text-xs text-[#777b86]">
-                    Abhi tak is stock se floor par koi item send nahi hua hai. Upar Issue quantity confirm karke <strong>Send to Floor</strong> click karein.
+                  <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-center text-xs text-[#777b86]">
+                    No floor dispatches recorded yet.
                   </div>
                 ) : (
                   <>
-                {/* Desktop & Tablet Responsive 4-Column Ledger Trail */}
-                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
-                        <tr className="divide-x divide-[#ececec]">
-                          <th className="py-2.5 px-3">JOB CARD &amp; ISSUE INFO</th>
-                          <th className="py-2.5 px-3">MODEL / MATERIAL</th>
-                          <th className="py-2.5 px-3 text-right w-32">SENT QTY (-)</th>
-                          <th className="py-2.5 px-3 text-right w-36">REMAINING BAL</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                        {selectedGroup.deductions.map((ded, dIdx) => (
-                          <tr key={`${ded.jobCardNo}-${ded.itemName}-${ded.minNo}-${dIdx}`} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition">
-                            <td className="py-2.5 px-3">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] font-mono font-bold text-[10.5px] text-[#8a6521]">
-                                  {ded.jobCardNo}
-                                </span>
-                                <span className="font-mono text-[11px] text-[#777b86]">
+                    {/* Desktop & Tablet Minimal Table (Matches upper RecordDetailsModal table structure) */}
+                    <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[560px] text-left text-xs border-collapse">
+                          <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
+                            <tr className="divide-x divide-[#ececec]">
+                              <th className="py-2.5 px-3 whitespace-nowrap w-24">DATE</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap w-32">JOB CARD</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">MODEL / MATERIAL</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap w-28">ISSUED</th>
+                              <th className="py-2.5 px-3 text-right whitespace-nowrap w-28">BALANCE</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                            {selectedGroup.deductions.map((ded, dIdx) => (
+                              <tr key={`${ded.jobCardNo}-${ded.itemName}-${ded.minNo}-${dIdx}`} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition">
+                                <td className="py-2.5 px-3 font-mono text-[#777b86] whitespace-nowrap">
                                   {formatDateDDMMYYYY(ded.date)}
-                                </span>
-                                {ded.minNo && (
-                                  <span className="font-mono text-[10.5px] text-[#777b86]">
-                                    • {ded.minNo}
-                                  </span>
-                                )}
-                              </div>
-                              {ded.painterName && (
-                                <div className="text-[11px] text-[#777b86] flex items-center gap-1 mt-1 truncate">
-                                  <User className="w-3 h-3 text-[#c09748] shrink-0" />
-                                  <span className="truncate">{ded.painterName}{ded.boothNo ? ` (${ded.boothNo})` : ''}</span>
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div className="font-semibold text-xs text-[#17191c] break-words">
-                                {ded.itemName}
-                              </div>
-                              {(ded.partCode || ded.batchRef) && (
-                                <div className="text-[10.5px] font-mono text-[#777b86] mt-0.5">
-                                  {ded.partCode || ded.batchRef}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-700 whitespace-nowrap">
-                              - {ded.issuedQty.toLocaleString('en-IN')} {ded.uom}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[#8a6521] whitespace-nowrap">
-                              {ded.remainingBalance.toLocaleString('en-IN')} {ded.uom}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Mobile Model-Wise Running Deduction Cards */}
-                <div className="sm:hidden border border-[#ececec] rounded-[16px] overflow-hidden bg-white divide-y divide-[#ececec]">
-                  {selectedGroup.deductions.map((ded, dIdx) => (
-                    <div
-                      key={`${ded.jobCardNo}-${ded.itemName}-${ded.minNo}-${dIdx}`}
-                      className="px-3.5 py-3 space-y-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#17191c] break-words">
-                            {ded.itemName}
-                          </div>
-                          {(ded.partCode || ded.batchRef) && (
-                            <div className="text-[10.5px] font-mono text-[#777b86]">
-                              #{dIdx + 1} • {ded.partCode || ded.batchRef}
-                            </div>
-                          )}
-                        </div>
-                        <span className="font-mono text-[11px] text-[#777b86] shrink-0">
-                          {formatDateDDMMYYYY(ded.date)}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#777b86]">
-                        <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] font-mono font-bold text-[10.5px] text-[#8a6521]">
-                          {ded.jobCardNo}
-                        </span>
-                        {ded.minNo && (
-                          <span className="font-mono text-[10.5px] text-[#777b86]">
-                            {ded.minNo}
-                          </span>
-                        )}
-                        {ded.painterName && (
-                          <span className="inline-flex items-center gap-1 min-w-0 truncate">
-                            <User className="w-3 h-3 text-[#c09748] shrink-0" />
-                            <span className="truncate">{ded.painterName}{ded.boothNo ? ` (${ded.boothNo})` : ''}</span>
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#f2f2f3] font-mono text-xs">
-                        <span className="font-bold text-rose-700">
-                          Issued: -{ded.issuedQty.toLocaleString('en-IN')} {ded.uom}
-                        </span>
-                        <span className="font-bold text-[#8a6521]">
-                          Bal: {ded.remainingBalance.toLocaleString('en-IN')} {ded.uom}
-                        </span>
+                                </td>
+                                <td className="py-2.5 px-3 font-mono font-semibold text-[#17191c] whitespace-nowrap">
+                                  {ded.jobCardNo}
+                                </td>
+                                <td className="py-2.5 px-3 text-[#17191c]">
+                                  {ded.itemName}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono text-rose-700 whitespace-nowrap">
+                                  -{ded.issuedQty.toLocaleString('en-IN')} {ded.uom}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#8a6521] whitespace-nowrap">
+                                  {ded.remainingBalance.toLocaleString('en-IN')} {ded.uom}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
-                  ))}
-                </div>
+
+                    {/* Mobile Minimal Rows (<640px) */}
+                    <div className="sm:hidden border border-[#ececec] rounded-[16px] overflow-hidden bg-white divide-y divide-[#ececec]">
+                      {selectedGroup.deductions.map((ded, dIdx) => (
+                        <div
+                          key={`${ded.jobCardNo}-${ded.itemName}-${ded.minNo}-${dIdx}`}
+                          className="px-3.5 py-2.5 space-y-1"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-xs font-medium text-[#17191c] min-w-0 break-words">
+                              {ded.itemName}
+                            </div>
+                            <span className="font-mono text-[11px] text-[#777b86] shrink-0">
+                              {formatDateDDMMYYYY(ded.date)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                            <span className="text-[#17191c] font-semibold">{ded.jobCardNo}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-rose-700 font-semibold">
+                                -{ded.issuedQty.toLocaleString('en-IN')} {ded.uom}
+                              </span>
+                              <span className="text-[#8a6521] font-bold">
+                                Bal: {ded.remainingBalance.toLocaleString('en-IN')} {ded.uom}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </>
                 )}
               </div>
