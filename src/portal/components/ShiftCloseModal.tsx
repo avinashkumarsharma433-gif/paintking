@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, CheckCircle2, AlertTriangle, Layers, FlaskConical, Scale, ArrowRight, Save } from 'lucide-react';
 import { PainterAssignment, DefectCategory } from '../types/portalTypes';
+import { formatPainterName } from '../utils/portalAuth';
 
 interface ShiftCloseModalProps {
   isOpen: boolean;
@@ -186,7 +187,7 @@ export const ShiftCloseModal: React.FC<ShiftCloseModalProps> = ({
               Close Daily Assignment • {assignment.id}
             </h3>
             <p className="text-xs text-[#777b86] mt-0.5">
-              Painter: <strong className="text-[#17191c]">{assignment.painterName}</strong> • {assignment.boothNumber} ({assignment.processStage})
+              Painter: <strong className="text-[#17191c]">{formatPainterName(assignment.painterName)}</strong> • {assignment.boothNumber} ({assignment.processStage})
             </p>
           </div>
 

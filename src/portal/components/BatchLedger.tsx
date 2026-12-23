@@ -95,10 +95,11 @@ export interface BatchGroupItem {
 const normalizeConsumableType = (rawType?: string, itemName?: string, itemCode?: string): string => {
   const t = (rawType || '').trim().toLowerCase();
   if (t === 'base paint' || t === 'basecoat' || t === 'paint') return 'paint';
-  if (t === 'topcoat' || t === 'clear_coat' || t === 'clear coat' || t === 'lacquer') return 'clear_coat';
-  if (t === 'hardener' || t === 'catalyst') return 'hardener';
+  if (t === 'topcoat' || t === 'clear_coat' || t === 'clear coat' || t === 'lacquer' || t === 'lequer') return 'clear_coat';
+  if (t === 'hardener' || t === 'hardner' || t === 'catalyst') return 'hardener';
   if (t === 'thinner' || t === 'cleaning solvent' || t === 'solvent') return 'thinner';
   if (t === 'primer' || t === 'undercoat') return 'primer';
+  if (t === 'cubic film role' || t === 'cubic_film_roll') return 'cubic_film_roll';
   if (t === 'activator') return 'activator';
   if (t === 'uv_ink' || t === 'uv ink') return 'uv_ink';
   if (t && t !== 'substrate' && t !== 'consumable') return t;
@@ -127,6 +128,7 @@ const getClassificationTitle = (type: string): string => {
     case 'hardener': return 'Hardener / Catalyst';
     case 'primer': return 'Primer / Undercoat';
     case 'clear_coat': return 'Clear Coat / PU Lacquer';
+    case 'cubic_film_roll': return 'Cubic Film Roll';
     case 'activator': return 'Activator / Immersion';
     case 'uv_ink': return 'UV Ink / Printing';
     case 'consumable': return 'Other Consumables';
@@ -145,6 +147,7 @@ export const getShortStockRef = (group: BatchGroupItem): string => {
     case 'hardener': return 'HARDENER';
     case 'primer': return 'PRIMER';
     case 'clear_coat': return 'CLEAR';
+    case 'cubic_film_roll': return 'CUBIC FILM';
     case 'activator': return 'ACTIVATOR';
     case 'uv_ink': return 'UV INK';
     default: return 'CONSUMABLE';

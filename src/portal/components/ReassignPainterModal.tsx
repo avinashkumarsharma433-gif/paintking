@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, ArrowRightLeft, Paintbrush, AlertTriangle } from 'lucide-react';
 import { PainterAssignment, PainterProfile, PaintingBooth } from '../types/portalTypes';
+import { formatPainterName } from '../utils/portalAuth';
 
 interface ReassignPainterModalProps {
   isOpen: boolean;
@@ -126,7 +127,7 @@ export const ReassignPainterModal: React.FC<ReassignPainterModalProps> = ({
             <div className="flex items-center justify-between font-mono text-[11px]">
               <span className="text-[#8a6521] font-bold flex items-center gap-1.5">
                 <Paintbrush className="w-3.5 h-3.5" />
-                Current: {assignment.painterName}
+                Current: {formatPainterName(assignment.painterName)}
               </span>
               <span className="text-[#17191c] font-bold">{assignment.boothNumber}</span>
             </div>
@@ -160,7 +161,7 @@ export const ReassignPainterModal: React.FC<ReassignPainterModalProps> = ({
               >
                 {activePainters.map(p => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.code})
+                    {formatPainterName(p.name)}
                   </option>
                 ))}
               </select>

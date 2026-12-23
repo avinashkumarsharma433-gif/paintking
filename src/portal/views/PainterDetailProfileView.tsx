@@ -22,6 +22,7 @@ import {
 import { JobCard, PainterProfile } from '../types/portalTypes';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
+import { formatPainterName } from '../utils/portalAuth';
 
 interface PainterDetailProfileViewProps {
   painter: PainterProfile;
@@ -247,7 +248,7 @@ export const PainterDetailProfileView: React.FC<PainterDetailProfileViewProps> =
             <span className="mx-1.5">/</span>
             <span>Painting Lines & Spray Booth Fleet</span>
             <span className="mx-1.5">/</span>
-            <span className="text-[#8a6521] font-semibold">{painter.name}</span>
+            <span className="text-[#8a6521] font-semibold">{formatPainterName(painter.name)}</span>
           </div>
         </div>
 
@@ -269,13 +270,19 @@ export const PainterDetailProfileView: React.FC<PainterDetailProfileViewProps> =
           {/* Left Avatar & Name */}
           <div className="flex items-start sm:items-center gap-4">
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#faf3e0] border-2 border-[#c09748] flex items-center justify-center font-mono font-bold text-xl sm:text-2xl text-[#8a6521] shadow-xs shrink-0">
-              {painter.code || 'PTR'}
+              {formatPainterName(painter.name)
+                .split(/\s+/)
+                .filter(Boolean)
+                .map(w => w[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase() || 'PK'}
             </div>
 
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-serif font-normal text-2xl sm:text-3xl text-[#17191c]">
-                  {painter.name}
+                  {formatPainterName(painter.name)}
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-emerald-50 text-emerald-800 border-emerald-200">
                   ● Certified Coating Technician

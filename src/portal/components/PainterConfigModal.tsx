@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, UserPlus, Save, User, Sparkles, Phone, Layers, ChevronDown, Check, MapPin, Clock } from 'lucide-react';
 import { PainterProfile, PaintingBooth, PlantLocation, ShiftType } from '../types/portalTypes';
+import { formatPainterName } from '../utils/portalAuth';
 
 interface PainterConfigModalProps {
   isOpen: boolean;
@@ -38,7 +39,7 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
     setPlant(effectivePlant);
 
     if (editingPainter) {
-      setName(editingPainter.name);
+      setName(formatPainterName(editingPainter.name, editingPainter.name));
       setCode(editingPainter.code);
       setBoothNo(editingPainter.boothNo || (availableBooths[0]?.name || 'Floating / Reliever Pool'));
       setShift(editingPainter.shift || 'General Day Shift (08:30 - 18:30)');
@@ -78,12 +79,8 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
       return;
     }
 
-    // Auto-append code if not already formatted e.g. "Ramesh Kumar (P1)"
-    let formattedName = name.trim();
-    const assignedCode = code.trim().toUpperCase() || 'P';
-    if (!formattedName.includes('(') && assignedCode) {
-      formattedName = `${formattedName} (${assignedCode})`;
-    }
+    const formattedName = formatPainterName(name, name.trim());
+    const assignedCode = code.trim().toUpperCase() || 'PTR';
 
     if (editingPainter && onUpdate) {
       onUpdate(editingPainter.id, {
@@ -127,7 +124,7 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
               </span>
             </div>
             <h3 className="text-2xl font-serif text-[#17191c] font-normal tracking-tight">
-              {editingPainter ? `Edit ${editingPainter.name}` : 'Add New Coating Painter / Operator'}
+              {editingPainter ? `Edit ${formatPainterName(editingPainter.name)}` : 'Add New Coating Painter / Operator'}
             </h3>
             <p className="text-xs text-[#777b86]">
               Coating specialist profile, spray booth line assignment aur active workload profile.
@@ -164,38 +161,21 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
             </select>
           </div>
 
-          {/* Row 1: Name & Code Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <div className="sm:col-span-3 space-y-1.5">
-              <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                <User className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>1. Painter Full Name</span>
-                <span className="text-[#c09748]">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder="e.g. Suresh Verma"
-                className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
-              />
-            </div>
-
-            <div className="sm:col-span-1 space-y-1.5">
-              <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
-                <span>Code</span>
-                <span className="text-[#c09748]">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={code}
-                onChange={e => setCode(e.target.value)}
-                placeholder="e.g. P2"
-                className="w-full h-11 px-3.5 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-mono font-bold text-xs text-[#8a6521] text-center uppercase focus:border-[#c09748] focus:outline-none transition-all shadow-2xs"
-              />
-            </div>
+          {/* Row 1: Painter Full Name */}
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#17191c] uppercase tracking-wider font-mono">
+              <User className="w-3.5 h-3.5 text-[#c09748]" />
+              <span>1. Painter Full Name</span>
+              <span className="text-[#c09748]">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={e => setName(e.target.value)}
+              placeholder="e.g. Suresh Verma"
+              className="w-full h-11 px-4 rounded-[16px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white font-semibold text-xs text-[#17191c] focus:border-[#c09748] focus:ring-2 focus:ring-[#c09748]/15 focus:outline-none transition-all shadow-2xs"
+            />
           </div>
 
           {/* Row 2: Booth Assignment & Phone Number Grid */}

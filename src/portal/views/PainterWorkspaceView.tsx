@@ -30,7 +30,7 @@ import { FPAModal } from '../components/FPAModal';
 import { IPQCModal } from '../components/IPQCModal';
 import { ShiftCloseModal } from '../components/ShiftCloseModal';
 import { downloadStandardFPAPdf, downloadStandardIPQCPdf } from '../utils/pdfStandardHeader';
-import { matchesPlant } from '../utils/portalAuth';
+import { formatPainterName, matchesPlant } from '../utils/portalAuth';
 
 export const PainterWorkspaceView: React.FC = () => {
   const { 
@@ -273,12 +273,9 @@ export const PainterWorkspaceView: React.FC = () => {
             <div className="relative">
               <img 
                 src={loggedInPainter.avatar} 
-                alt={loggedInPainter.name} 
+                alt={formatPainterName(loggedInPainter.name)} 
                 className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-[#c09748] shadow-sm"
               />
-              <span className="absolute -bottom-1 -right-1 px-2 py-0.5 rounded-full bg-[#17191c] text-[#c09748] text-[10px] font-mono font-bold border border-[#f4e5be]">
-                {loggedInPainter.code}
-              </span>
             </div>
 
             <div>
@@ -292,7 +289,7 @@ export const PainterWorkspaceView: React.FC = () => {
                 </span>
               </div>
               <h1 className="text-xl sm:text-2xl font-serif font-normal text-[#17191c] tracking-tight">
-                {loggedInPainter.name}
+                {formatPainterName(loggedInPainter.name)}
               </h1>
               <div className="text-xs text-[#777b86] mt-0.5 flex flex-wrap items-center gap-2">
                 <span>{loggedInPainter.boothNo}</span>
@@ -409,13 +406,13 @@ export const PainterWorkspaceView: React.FC = () => {
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
                           src={p.avatar}
-                          alt={p.name}
+                          alt={formatPainterName(p.name)}
                           className="w-10 h-10 rounded-full object-cover border border-[#c09748] shrink-0"
                         />
                         <div className="min-w-0">
-                          <h4 className="font-bold text-xs text-[#17191c] truncate">{p.name}</h4>
+                          <h4 className="font-bold text-xs text-[#17191c] truncate">{formatPainterName(p.name)}</h4>
                           <span className="text-[10px] text-[#777b86] font-mono block truncate">
-                            {p.code} • {p.boothNo.split('(')[0]}
+                            {p.boothNo.split('(')[0]}
                           </span>
                         </div>
                       </div>
@@ -514,7 +511,7 @@ export const PainterWorkspaceView: React.FC = () => {
         >
           <Clock className="w-4 h-4" />
           <span>
-            {isManager ? `${activeTargetPainter.name.split(' ')[0]}'s Pending Work` : 'My Pending Work'} ({activeCount} Active / Max 2)
+            {isManager ? `${formatPainterName(activeTargetPainter.name).split(' ')[0]}'s Pending Work` : 'My Pending Work'} ({activeCount} Active / Max 2)
           </span>
         </button>
 
@@ -528,7 +525,7 @@ export const PainterWorkspaceView: React.FC = () => {
         >
           <CheckCircle2 className="w-4 h-4" />
           <span>
-            {isManager ? `${activeTargetPainter.name.split(' ')[0]}'s Completed History` : 'My Completed Work'} ({completedPainterJobs.length} Verified)
+            {isManager ? `${formatPainterName(activeTargetPainter.name).split(' ')[0]}'s Completed History` : 'My Completed Work'} ({completedPainterJobs.length} Verified)
           </span>
         </button>
       </div>
@@ -590,7 +587,7 @@ export const PainterWorkspaceView: React.FC = () => {
 
           <div className="flex items-center justify-between pb-1">
             <h2 className="text-base font-serif font-semibold text-[#17191c]">
-              Pending Job Cards Assigned to {activeTargetPainter.name} ({activeTargetPainter.boothNo})
+              Pending Job Cards Assigned to {formatPainterName(activeTargetPainter.name)} ({activeTargetPainter.boothNo})
             </h2>
             <span className="text-xs text-[#777b86]">
               Maximum 2 Job Cards capacity at any time
@@ -607,7 +604,7 @@ export const PainterWorkspaceView: React.FC = () => {
               </h3>
               <p className="text-xs text-[#777b86] max-w-md mx-auto">
                 {isManager 
-                  ? `${activeTargetPainter.name} ke booth par abhi koi active job assigned nahi hai. Aap Job Cards & Batches se isko maximum 2 jobs assign kar sakte hain.`
+                  ? `${formatPainterName(activeTargetPainter.name)} ke booth par abhi koi active job assigned nahi hai. Aap Job Cards & Batches se isko maximum 2 jobs assign kar sakte hain.`
                   : 'Aapke booth par abhi koi pending kaam nahi hai. Production Manager naya Job Card create karke aapko assign karega (Max 2 jobs).'
                 }
               </p>
@@ -1026,10 +1023,10 @@ export const PainterWorkspaceView: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#ececec]">
               <div>
                 <h3 className="font-serif font-normal text-lg sm:text-xl text-[#17191c]">
-                  Completed & Verified Work History ({activeTargetPainter.name})
+                  Completed & Verified Work History ({formatPainterName(activeTargetPainter.name)})
                 </h3>
                 <p className="text-xs text-[#777b86] mt-0.5">
-                  All Job Cards finished by {activeTargetPainter.name} that passed physical inspection and were verified by the Production Manager.
+                  All Job Cards finished by {formatPainterName(activeTargetPainter.name)} that passed physical inspection and were verified by the Production Manager.
                 </p>
               </div>
               <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-mono font-bold self-start sm:self-auto">
@@ -1094,7 +1091,7 @@ export const PainterWorkspaceView: React.FC = () => {
 
             {historyDailyAssignments.length === 0 ? (
               <div className="p-6 text-center text-xs text-[#777b86] bg-[#fafafb] rounded-[16px] border border-dashed border-[#ececec]">
-                No closed or expired daily shift assignments yet for {activeTargetPainter.name}.
+                No closed or expired daily shift assignments yet for {formatPainterName(activeTargetPainter.name)}.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1164,13 +1161,13 @@ export const PainterWorkspaceView: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <img
                     src={painter.avatar}
-                    alt={painter.name}
+                    alt={formatPainterName(painter.name)}
                     className="w-12 h-12 rounded-full object-cover border-2 border-[#c09748]"
                   />
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase">
-                        {painter.code} • {painter.boothNo}
+                        {painter.boothNo}
                       </span>
                       {stats.hasDelayedJobs ? (
                         <span className="px-2.5 py-0.5 rounded-full bg-rose-100 border border-rose-300 text-rose-900 text-[10px] font-bold">
@@ -1183,7 +1180,7 @@ export const PainterWorkspaceView: React.FC = () => {
                       )}
                     </div>
                     <h3 className="text-lg font-serif font-normal text-[#17191c] mt-0.5">
-                      {painter.name} — SLA Performance Desk
+                      {formatPainterName(painter.name)} — SLA Performance Desk
                     </h3>
                   </div>
                 </div>

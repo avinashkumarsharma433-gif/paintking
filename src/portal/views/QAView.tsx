@@ -55,7 +55,7 @@ import { OQCModal } from '../components/OQCModal';
 import { PDIModal } from '../components/PDIModal';
 import { DefectPhotoReasonRow, DefectEvidenceGallery, defectPhotoMapToItems } from '../components/DefectPhotoReasonRow';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
-import { buildInwardFieldDiffs, formatMaterialOwnership, getAllowedQaGates, getInwardCorrectionAccess, isStaffWorkflowMode, matchesPlant, PORTAL_UNIT_OPTIONS, resolveSignerName } from '../utils/portalAuth';
+import { buildInwardFieldDiffs, formatMaterialOwnership, formatPainterName, getAllowedQaGates, getInwardCorrectionAccess, isStaffWorkflowMode, matchesPlant, PORTAL_UNIT_OPTIONS, resolveSignerName } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -418,7 +418,7 @@ export const QAView: React.FC = () => {
                 partCode: pCode,
                 partDescription: asg.partDescription || jc.partDescription || pCode,
                 color: shade,
-                painter: asg.painterName,
+                painter: formatPainterName(asg.painterName),
                 paintBatch:
                   ipqcRecords.find(ip => ip.jobCardNo === jc.jobCardNo || ip.woNo === jc.woNo)?.paintBatchNumber ||
                   fpaRecords.find(f => f.jobCardNo === jc.jobCardNo || f.woNo === jc.woNo)?.paintBatch ||
@@ -446,7 +446,7 @@ export const QAView: React.FC = () => {
                 partCode: p.partCode,
                 partDescription: p.partDescription,
                 color: jc.color || 'Standard Shade',
-                painter: jc.assignedPainterName || jc.painterName || 'Production Floor',
+                painter: formatPainterName(jc.assignedPainterName || jc.painterName, 'Production Floor'),
                 paintBatch: 'BAT-STD',
                 prodOkQty: partOk,
                 alreadyOqcQty,
@@ -7935,7 +7935,7 @@ export const QAView: React.FC = () => {
             metadataFields={[
               { label: 'Part Description', value: job.partDescription || job.partCode || '-' },
               { label: 'Paint Shade', value: job.color || '-' },
-              { label: 'Assigned Painter', value: job.assignedPainterName || job.painterName || 'Lead Painter' }
+              { label: 'Assigned Painter', value: formatPainterName(job.assignedPainterName || job.painterName, 'Lead Painter') }
             ]}
             actions={[
               {

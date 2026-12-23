@@ -48,8 +48,7 @@ import { DailyAssignmentModal } from '../components/DailyAssignmentModal';
 import { ShiftCloseModal } from '../components/ShiftCloseModal';
 import { ReassignPainterModal } from '../components/ReassignPainterModal';
 import { downloadStandardFPAPdf, downloadStandardIPQCPdf, downloadStandardJobCardPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
-import { BalanceReturnModal } from '../components/BalanceReturnModal';
-import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
+import { formatPainterName, getAllowedSubKeys, isStaffWorkflowMode, matchesPlant } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -250,10 +249,6 @@ export const JobCardsView: React.FC = () => {
   // Job Card Create/View Modal State
   const [showJobCardModal, setShowJobCardModal] = useState<boolean>(false);
   const [selectedJobCardForView, setSelectedJobCardForView] = useState<JobCard | null>(null);
-
-  // Balance Return to Store Modal State
-  const [showReturnModal, setShowReturnModal] = useState<boolean>(false);
-  const [jobCardForReturn, setJobCardForReturn] = useState<string | undefined>(undefined);
 
   // Expanded master cards for sub-tree view
   const [expandedMasterIds, setExpandedMasterIds] = useState<Record<string, boolean>>({});
@@ -1166,7 +1161,7 @@ export const JobCardsView: React.FC = () => {
                       </div>
                       <div className="text-[11px] text-[#17191c] font-semibold mt-1 flex items-center gap-1 truncate">
                         <Paintbrush className="w-3 h-3 text-[#c09748] shrink-0" />
-                        <span className="truncate">{jc.assignedPainterName || jc.painterName || 'Floor Sprayer'}</span>
+                        <span className="truncate">{formatPainterName(jc.assignedPainterName || jc.painterName, 'Floor Sprayer')}</span>
                       </div>
                       {jc.painterNotes && (
                         <div className="text-[10.5px] text-[#777b86] italic bg-[#fafafb] p-1.5 rounded-[10px] mt-1.5 border border-[#ececec] truncate">
@@ -1921,7 +1916,7 @@ export const JobCardsView: React.FC = () => {
             <div className="p-3.5 bg-[#fafafb] rounded-[16px] border border-[#ececec] space-y-1">
               <div className="flex justify-between">
                 <span className="text-[#777b86]">Operator / Painter:</span>
-                <strong className="text-[#17191c]">{selectedJobCardForProgress.assignedPainterName || selectedJobCardForProgress.painterName}</strong>
+                <strong className="text-[#17191c]">{formatPainterName(selectedJobCardForProgress.assignedPainterName || selectedJobCardForProgress.painterName)}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#777b86]">Color Shade:</span>
@@ -2760,7 +2755,7 @@ export const JobCardsView: React.FC = () => {
                       {groupedPainters.map(gp => (
                         <div key={gp.painterKey} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="text-[#17191c]">
-                            <strong>{gp.painterName}</strong>
+                            <strong>{formatPainterName(gp.painterName)}</strong>
                             <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
                             {gp.partyBreakdownLabel && (
                               <span className="text-[#777b86] ml-2">
@@ -3121,7 +3116,7 @@ export const JobCardsView: React.FC = () => {
                             className="text-[#c09748] focus:ring-[#c09748]"
                           />
                           <div>
-                            <div className="font-bold text-xs text-[#17191c]">{painter.name}</div>
+                            <div className="font-bold text-xs text-[#17191c]">{formatPainterName(painter.name)}</div>
                             <div className="text-[10px] text-[#777b86]">{painter.boothNumber} • {painter.specialization}</div>
                           </div>
                         </div>
@@ -3205,7 +3200,7 @@ export const JobCardsView: React.FC = () => {
               </div>
               <div className="text-xs text-[#17191c] font-semibold flex items-center gap-1.5 pt-1">
                 <Paintbrush className="w-3.5 h-3.5 text-[#c09748]" />
-                <span>Finished by: {selectedJcForVerification.assignedPainterName || selectedJcForVerification.painterName}</span>
+                <span>Finished by: {formatPainterName(selectedJcForVerification.assignedPainterName || selectedJcForVerification.painterName)}</span>
               </div>
               {selectedJcForVerification.painterNotes && (
                 <div className="text-[11px] text-[#777b86] italic bg-white p-2 rounded-lg border border-[#ececec]">
@@ -3264,13 +3259,13 @@ export const JobCardsView: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <img
                     src={painter.avatar}
-                    alt={painter.name}
+                    alt={formatPainterName(painter.name)}
                     className="w-12 h-12 rounded-full object-cover border-2 border-[#c09748]"
                   />
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2.5 py-0.5 rounded-full bg-[#faf3e0] border border-[#f4e5be] text-[#8a6521] text-[10px] font-mono font-bold uppercase">
-                        {painter.code} • {painter.boothNo}
+                        {painter.boothNo}
                       </span>
                       {stats.hasDelayedJobs ? (
                         <span className="px-2.5 py-0.5 rounded-full bg-rose-100 border border-rose-300 text-rose-900 text-[10px] font-bold">
@@ -3283,7 +3278,7 @@ export const JobCardsView: React.FC = () => {
                       )}
                     </div>
                     <h3 className="text-lg font-serif font-normal text-[#17191c] mt-0.5">
-                      {painter.name} — SLA Performance Desk
+                      {formatPainterName(painter.name)} — SLA Performance Desk
                     </h3>
                   </div>
                 </div>
@@ -3432,26 +3427,6 @@ export const JobCardsView: React.FC = () => {
       />
 
       {/* ====================================================================== */}
-      {/* MODAL 13: BALANCE RETURN TO STORE MODAL                                */}
-      {/* ====================================================================== */}
-      {showReturnModal && (
-        <BalanceReturnModal
-          isOpen={showReturnModal}
-          onClose={() => {
-            setShowReturnModal(false);
-            setJobCardForReturn(undefined);
-          }}
-          preselectedJobCardNo={jobCardForReturn}
-          onSuccess={(rtnNo) => {
-            setShowReturnModal(false);
-            setJobCardForReturn(undefined);
-            setToastMessage(`Balance return slip ${rtnNo} generated & submitted to store.`);
-            setTimeout(() => setToastMessage(null), 4000);
-          }}
-        />
-      )}
-
-      {/* ====================================================================== */}
       {/* MODAL 14: NEXT DAY QUOTA REQUISITION MODAL (DAILY PRODUCTION TARGET)   */}
       {/* ====================================================================== */}
       {showNextQuotaModal && selectedJcForQuota && (() => {
@@ -3590,7 +3565,7 @@ export const JobCardsView: React.FC = () => {
             if (res?.success) {
               const totalPcs = batchData.taskLines.reduce((s, t) => s + Number(t.dailyTargetQty || 0), 0);
               setToastMessage(
-                `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${batchData.painterName} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
+                `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${formatPainterName(batchData.painterName)} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
               );
               setTimeout(() => setToastMessage(null), 4000);
             }
@@ -3610,7 +3585,7 @@ export const JobCardsView: React.FC = () => {
           assignment={selectedAssignmentForClose}
           onConfirmClose={(assignmentId, completionData, materialReconciliations) => {
             const res = closePainterAssignment(assignmentId, completionData, materialReconciliations);
-            setToastMessage(`✓ Shift closed for ${selectedAssignmentForClose.painterName}. Master JC updated!`);
+            setToastMessage(`✓ Shift closed for ${formatPainterName(selectedAssignmentForClose.painterName)}. Master JC updated!`);
             setTimeout(() => setToastMessage(null), 3500);
             return res;
           }}
@@ -3631,7 +3606,7 @@ export const JobCardsView: React.FC = () => {
           });
           if (res.success && res.newAssignment) {
             setToastMessage(
-              `✓ Transferred ${params.transferQty.toLocaleString('en-IN')} Pcs to ${params.newPainterName} (${params.newBoothNumber}) • Audit logged!`
+              `✓ Transferred ${params.transferQty.toLocaleString('en-IN')} Pcs to ${formatPainterName(params.newPainterName)} (${params.newBoothNumber}) • Audit logged!`
             );
             setTimeout(() => setToastMessage(null), 4000);
           }
@@ -3646,6 +3621,7 @@ export const JobCardsView: React.FC = () => {
           masterCard,
           totalLotQty,
           inwardPartsList,
+          jcAllAssignments,
           activeJcAssignments,
           expiredJcAssignmentsCount,
           assignedPaintersCount,
@@ -3666,26 +3642,46 @@ export const JobCardsView: React.FC = () => {
               ? { label: 'On Hold', tone: 'neutral' as const }
               : { label: 'P3 Standard', tone: 'gold' as const };
 
-        const columns: RecordDetailTableColumn[] = [
-          { key: 'sr', label: 'SR', align: 'center', widthClass: 'w-12', mono: true, emphasis: 'muted' },
-          { key: 'desc', label: 'PART DESCRIPTION', align: 'left' },
-          { key: 'code', label: 'PART CODE', align: 'left', widthClass: 'w-32', mono: true },
-          { key: 'qty', label: 'TARGET QTY', align: 'right', widthClass: 'w-28', mono: true, emphasis: 'gold' }
-        ];
+        const normStr = (v?: string) => (v || '').trim().toLowerCase();
+        const partRows = inwardPartsList.map((part, idx) => {
+          const target = Number(part.targetQty || 0);
+          const pCodeNorm = normStr(part.partCode);
+          const pDescNorm = normStr(part.partDescription || prio.partDescription);
+          const hasValidCode = Boolean(pCodeNorm && pCodeNorm !== 'na' && pCodeNorm !== 'n/a' && pCodeNorm !== '-');
 
-        const rows: RecordDetailTableRow[] = inwardPartsList.map((part, idx) => ({
-          id: `${part.partCode}-${idx}`,
-          cells: {
+          const matchedAchieved = jcAllAssignments.reduce((sum, asg) => {
+            const aCodeNorm = normStr(asg.partCode);
+            const aDescNorm = normStr(asg.partDescription);
+            const matchesByCode = hasValidCode && Boolean(aCodeNorm) && aCodeNorm === pCodeNorm;
+            const matchesByDesc = Boolean(pDescNorm) && Boolean(aDescNorm) && aDescNorm === pDescNorm;
+            const fallbackSinglePart = inwardPartsList.length === 1 && !aCodeNorm && !aDescNorm;
+            if (matchesByCode || matchesByDesc || fallbackSinglePart) {
+              return sum + Number(asg.actualCompletedQty || 0);
+            }
+            return sum;
+          }, 0);
+
+          const achieved =
+            matchedAchieved > 0
+              ? matchedAchieved
+              : jcAllAssignments.length === 0 && inwardPartsList.length === 1 && masterCard
+                ? Number(masterCard.goodQty || 0)
+                : 0;
+
+          return {
+            id: `${part.partCode || 'PART'}-${idx}`,
             sr: idx + 1,
             desc: part.partDescription || prio.partDescription,
-            code: part.partCode || '-',
-            qty: `${Number(part.targetQty || 0).toLocaleString('en-IN')} ${unit}`
-          },
-          mobileTitle: part.partDescription || prio.partDescription,
-          mobileSubcode: part.partCode || 'Substrate',
-          mobileQty: `${Number(part.targetQty || 0).toLocaleString('en-IN')} ${unit}`,
-          mobileSubQty: 'Target'
-        }));
+            code: hasValidCode ? (part.partCode || '-') : '-',
+            targetQty: target,
+            achievedQty: achieved
+          };
+        });
+
+        const totalAchievedQty = Math.max(
+          completedOkQty,
+          partRows.reduce((sum, r) => sum + r.achievedQty, 0)
+        );
 
         return (
           <RecordDetailsModal
@@ -3709,19 +3705,7 @@ export const JobCardsView: React.FC = () => {
             metadataFields={[
               { label: 'Customer', value: prio.customer },
               { label: 'Painters Assigned', value: `${assignedPaintersCount} Assigned`, mono: true },
-              { label: 'OK Completed', value: `${completedOkQty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: completedOkQty > 0 ? 'gold' : 'default' }
-            ]}
-            tableTitle={`Parts & Substrates (${rows.length})`}
-            tableTotalLabel={`${rows.length} Part${rows.length === 1 ? '' : 's'}`}
-            columns={columns}
-            rows={rows}
-            footerSummaryRows={[
-              {
-                label: 'Total Order Quantity',
-                qty: totalLotQty.toLocaleString('en-IN'),
-                unit,
-                highlighted: true
-              }
+              { label: 'OK Completed', value: `${totalAchievedQty.toLocaleString('en-IN')} ${unit}`, mono: true, tone: totalAchievedQty > 0 ? 'gold' : 'default' }
             ]}
             remarks={prio.plantHeadRemarks}
             remarksLabel="Plant Head Directive"
@@ -3797,101 +3781,198 @@ export const JobCardsView: React.FC = () => {
                   : [])
             ]}
           >
-            {masterCard && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedJcForFpa(masterCard);
-                      setShowFpaModal(true);
-                    }}
-                    className={`px-3 py-1 rounded-full text-[11px] font-mono font-semibold border cursor-pointer transition ${
-                      isFpaApproved
-                        ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
-                        : 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4] hover:bg-[#e5e7eb]'
-                    }`}
-                  >
-                    Gate 1: FPA {isFpaApproved ? '(Approved)' : '(Pending)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedJcForIpqc(masterCard);
-                      setShowIpqcModal(true);
-                    }}
-                    className="px-3 py-1 rounded-full bg-[#fafafb] hover:bg-[#f2f2f3] text-[#17191c] border border-[#ececec] text-[11px] font-mono font-semibold cursor-pointer transition"
-                  >
-                    Gate 2: IPQC ({jcIpqcCount})
-                  </button>
+            <div className="space-y-4">
+              {/* 1. PARTS & SUBSTRATES TABLE WITH TARGET VS ACHIEVED QTY */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+                    Parts &amp; Substrates ({partRows.length})
+                  </span>
+                  <span className="text-[11px] font-mono font-semibold text-[#17191c] bg-[#fafafb] px-2.5 py-0.5 rounded-full border border-[#ececec]">
+                    {partRows.length} Part{partRows.length === 1 ? '' : 's'}
+                  </span>
                 </div>
 
-                {activeJcAssignments.length > 0 && (
-                  <div className="space-y-2">
-                    <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider block">
-                      Active Painter Tasks ({activeJcAssignments.length})
+                {/* Desktop & Tablet Stock-Ledger Table */}
+                <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+                  <table className="w-full table-fixed text-left text-xs border-collapse">
+                    <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
+                      <tr className="divide-x divide-[#ececec]">
+                        <th className="py-2.5 px-2.5 text-center w-[7%]">SR</th>
+                        <th className="py-2.5 px-3 w-[41%]">PART DESCRIPTION</th>
+                        <th className="py-2.5 px-3 w-[18%]">PART CODE</th>
+                        <th className="py-2.5 px-3 text-right w-[17%]">TARGET QTY</th>
+                        <th className="py-2.5 px-3 text-right w-[17%]">ACHIEVED QTY</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                      {partRows.map(row => (
+                        <tr key={row.id} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition">
+                          <td className="py-2.5 px-2.5 text-center font-mono text-[#777b86]">
+                            {row.sr}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-[#17191c] break-words">
+                            {row.desc}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-[#777b86] truncate" title={row.code}>
+                            {row.code}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#17191c] whitespace-nowrap">
+                            {row.targetQty.toLocaleString('en-IN')} {unit}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                            <span className={row.achievedQty > 0 ? 'font-bold text-[#8a6521]' : 'text-[#979799]'}>
+                              {row.achievedQty.toLocaleString('en-IN')} {unit}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-[#fafafb] border-t border-[#dcdfe4] font-bold text-xs">
+                      <tr className="divide-x divide-[#ececec]">
+                        <td colSpan={3} className="py-2.5 px-3 text-right text-[11px] uppercase tracking-wider text-[#17191c]">
+                          Total Order Quantity
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-[#17191c] whitespace-nowrap">
+                          {totalLotQty.toLocaleString('en-IN')} {unit}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-[#8a6521] whitespace-nowrap">
+                          {totalAchievedQty.toLocaleString('en-IN')} {unit}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+
+                {/* Mobile Cards (<640px) */}
+                <div className="sm:hidden space-y-2">
+                  {partRows.map(row => (
+                    <div key={row.id} className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-1.5">
+                      <div className="text-xs font-semibold text-[#17191c] leading-snug break-words">
+                        {row.sr}. {row.desc}
+                      </div>
+                      {row.code !== '-' && (
+                        <div className="text-[10.5px] font-mono text-[#777b86]">{row.code}</div>
+                      )}
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ececec] font-mono text-[11px]">
+                        <span className="text-[#777b86]">
+                          Target: <strong className="text-[#17191c]">{row.targetQty.toLocaleString('en-IN')} {unit}</strong>
+                        </span>
+                        <span className={row.achievedQty > 0 ? 'font-bold text-[#8a6521]' : 'text-[#979799]'}>
+                          Achieved: {row.achievedQty.toLocaleString('en-IN')} {unit}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="rounded-[14px] bg-[#f2f2f3] border border-[#dcdfe4] px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-mono font-bold">
+                    <span className="text-[#17191c]">TOTAL: {totalLotQty.toLocaleString('en-IN')} {unit}</span>
+                    <span className="text-[#8a6521]">Achieved: {totalAchievedQty.toLocaleString('en-IN')} {unit}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. REDESIGNED FLOOR EXECUTION: QUALITY GATES + PAINTER TASKS TABLE */}
+              {masterCard && (
+                <div className="space-y-3">
+                  {/* Structured Quality Gates Strip */}
+                  <div className="rounded-[16px] border border-[#ececec] bg-[#fafafb] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-bold text-[#777b86] uppercase tracking-wider font-mono">
+                      In-Process Quality Gates
                     </span>
-                    <div className="border border-[#ececec] rounded-[16px] bg-white divide-y divide-[#ececec]">
-                      {activeJcAssignments.map(asg => {
-                        const remQty = Math.max(
-                          0,
-                          Number(asg.dailyTargetQty || 0) -
-                            Number(asg.actualCompletedQty || 0) -
-                            Number(asg.scrapQty || 0)
-                        );
-                        return (
-                          <div key={asg.id} className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono font-bold text-[#8a6521] text-[11px]">
-                                  {asg.assignmentId || asg.id}
-                                </span>
-                                <strong className="text-[#17191c]">{asg.painterName}</strong>
-                                <span className="text-[11px] text-[#777b86] font-mono">
-                                  • {asg.boothNumber}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-[#777b86]">
-                                {asg.partDescription || asg.partCode || 'Coating Task'} • Done:{' '}
-                                <strong className="text-[#8a6521] font-mono">{asg.actualCompletedQty || 0}</strong> /{' '}
-                                <strong className="text-[#17191c] font-mono">{asg.dailyTargetQty} {unit}</strong>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  downloadStandardJobCardPdf(masterCard, {
-                                    assignments: painterAssignments,
-                                    materialLogs: assignmentMaterialLogs,
-                                    requisitions: materialRequisitions,
-                                    focusedPainterName: asg.painterName
-                                  })
-                                }
-                                className="h-7 px-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                              >
-                                <Download className="w-3 h-3" />
-                                <span>PDF</span>
-                              </button>
-                              {remQty > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => setReassigningAssignment(asg)}
-                                  className="h-7 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
-                                >
-                                  <ArrowRightLeft className="w-3 h-3 text-[#c09748]" />
-                                  <span>Reassign</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-mono font-semibold border ${
+                          isFpaApproved
+                            ? 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]'
+                            : 'bg-white text-[#17191c] border-[#dcdfe4]'
+                        }`}
+                      >
+                        Gate 1: FPA • {isFpaApproved ? 'Approved' : 'Pending'}
+                      </span>
+                      <span className="px-3 py-1 rounded-full bg-white text-[#17191c] border border-[#dcdfe4] text-[11px] font-mono font-semibold">
+                        Gate 2: IPQC • {jcIpqcCount} Check{jcIpqcCount === 1 ? '' : 's'}
+                      </span>
                     </div>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {/* Active Painter Tasks Table */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
+                        Active Painter Tasks ({activeJcAssignments.length})
+                      </span>
+                    </div>
+
+                    {activeJcAssignments.length === 0 ? (
+                      <div className="p-3.5 rounded-[16px] bg-[#fafafb] border border-[#ececec] text-center text-xs text-[#777b86]">
+                        Abhi kisi painter ko task assign nahi hua hai.
+                      </div>
+                    ) : (
+                      <>
+                        {/* Desktop Table */}
+                        <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+                          <table className="w-full table-fixed text-left text-xs border-collapse">
+                            <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
+                              <tr className="divide-x divide-[#ececec]">
+                                <th className="py-2.5 px-3 w-[26%]">PAINTER</th>
+                                <th className="py-2.5 px-3 w-[52%]">MODEL</th>
+                                <th className="py-2.5 px-3 text-right w-[22%]">DONE / TARGET</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                              {activeJcAssignments.map(asg => {
+                                const painterLabel = formatPainterName(asg.painterName);
+                                const modelText = asg.partDescription || asg.partCode || '-';
+                                return (
+                                  <tr key={asg.id} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition align-middle">
+                                    <td className="py-2.5 px-3 font-semibold text-[#17191c] truncate" title={painterLabel}>
+                                      {painterLabel}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-[#17191c] truncate" title={modelText}>
+                                      {modelText}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                                      <strong className={Number(asg.actualCompletedQty || 0) > 0 ? 'text-[#8a6521]' : 'text-[#979799]'}>
+                                        {Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')}
+                                      </strong>{' '}
+                                      <span className="text-[#777b86]">/ {Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')} {unit}</span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* Mobile Cards (<640px) */}
+                        <div className="sm:hidden space-y-2">
+                          {activeJcAssignments.map(asg => {
+                            const painterLabel = formatPainterName(asg.painterName);
+                            const modelText = asg.partDescription || asg.partCode || '-';
+                            return (
+                              <div key={asg.id} className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-1 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#17191c] truncate">{painterLabel}</span>
+                                  <div className="font-mono text-[11px] shrink-0 whitespace-nowrap">
+                                    <strong className={Number(asg.actualCompletedQty || 0) > 0 ? 'text-[#8a6521]' : 'text-[#979799]'}>
+                                      {Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')}
+                                    </strong>
+                                    <span className="text-[#777b86]"> / {Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')} {unit}</span>
+                                  </div>
+                                </div>
+                                <div className="text-[11px] text-[#777b86] truncate" title={modelText}>
+                                  {modelText}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </RecordDetailsModal>
         );
       })()}

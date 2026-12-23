@@ -1048,3 +1048,15 @@ export function resolveSignerName(
   }
   return emptyLabel;
 }
+
+/**
+ * Strips any trailing or inline painter badge/code in parentheses
+ * (e.g. "Shiva (04)" -> "Shiva", "Ramesh Kumar (P1)" -> "Ramesh Kumar")
+ * so only the painter's clean name is displayed across the ERP.
+ */
+export function formatPainterName(name?: string | null, fallback: string = '-'): string {
+  const clean = (name || '').trim();
+  if (!clean) return fallback;
+  const stripped = clean.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  return stripped || clean;
+}

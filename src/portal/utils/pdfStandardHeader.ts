@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation, HRLeaveRecord, computeIqcSamplingSummary, formatIqcPercent } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
-import { resolveSignerName } from './portalAuth';
+import { formatPainterName, resolveSignerName } from './portalAuth';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
 export const TABLE_LINE_WIDTH = 0.45;
@@ -2676,14 +2676,16 @@ export const resolveJobCardTraceability = (
 
   const isThinnerHint = (mType?: string, text?: string) =>
     mType === 'thinner' ||
+    mType === 'THINNER' ||
     mType === 'Thinner' ||
     mType === 'Cleaning Solvent' ||
     /thinner|solvent|reducer/i.test(text || '');
 
   const isHardenerHint = (mType?: string, text?: string) =>
     mType === 'hardener' ||
+    mType === 'HARDNER' ||
     mType === 'Hardener' ||
-    /hardener|catalyst|activator|curing/i.test(text || '');
+    /hardener|hardner|catalyst|activator|curing/i.test(text || '');
 
   const isPaintHint = (mType?: string, text?: string, category?: string) => {
     if (mType === 'substrate' || mType === 'consumable') return false;
@@ -2692,9 +2694,12 @@ export const resolveJobCardTraceability = (
       mType === 'paint' ||
       mType === 'primer' ||
       mType === 'clear_coat' ||
+      mType === 'PAINT' ||
+      mType === 'PRIMER' ||
+      mType === 'LEQUER' ||
       mType === 'Base Paint' ||
       mType === 'Topcoat' ||
-      /paint|basecoat|topcoat|pu\b|primer|clear|lacquer|enamel|epoxy/i.test(text || '')
+      /paint|basecoat|topcoat|pu\b|primer|clear|lacquer|lequer|enamel|epoxy/i.test(text || '')
     ) {
       return true;
     }
@@ -4407,12 +4412,13 @@ export const downloadStandardJobCardPdf = (
   const scopedTargetSum = scopedAssignments.reduce((s, a) => s + Number(a.dailyTargetQty || 0), 0);
   const effectiveTargetQty = scopedAssignments.length > 0 ? scopedTargetSum : Number(jobCard.targetQty || 0);
 
-  const resolvedPainterDisplay =
+  const rawPainterDisplay =
     distinctPainters.length > 0
-      ? distinctPainters.join(', ')
+      ? distinctPainters.map(n => formatPainterName(n)).join(', ')
       : jobCard.assignedPainterName && jobCard.assignedPainterName !== 'Unassigned'
-        ? jobCard.assignedPainterName
-        : jobCard.painterName || 'Pending Floor Allocation';
+        ? formatPainterName(jobCard.assignedPainterName)
+        : formatPainterName(jobCard.painterName, 'Pending Floor Allocation');
+  const resolvedPainterDisplay = rawPainterDisplay;
   const resolvedBoothDisplay =
     distinctBooths.length > 0 ? distinctBooths.join(', ') : jobCard.dept || 'Main Spray Booth';
   const resolvedColorDisplay =
@@ -6707,7 +6713,7 @@ export const downloadStandardProductionOfferingPdf = (
     doc.text(designation, x, currentY + 14.8);
   };
 
-  const painterName = resolveSignerName(jc?.assignedPainterName || off?.preparedBy);
+  const painterName = formatPainterName(resolveSignerName(jc?.assignedPainterName || off?.preparedBy));
   const supervisorName = resolveSignerName(off?.checkedBy);
   const qaName = resolveSignerName(rel?.inspector || off?.qaCheckedBy);
   const plantHeadName = resolveSignerName(off?.approvedBy || rel?.plantHeadSign);

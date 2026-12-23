@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { matchesPlant } from '../utils/portalAuth';
+import { formatPainterName, matchesPlant } from '../utils/portalAuth';
 import { 
   JobCard, 
   BalanceReturnCondition, 
@@ -559,7 +559,7 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
                       Part: <strong className="text-[#17191c]">{selectedJobCard.partCode}</strong> ({selectedJobCard.color})
                     </div>
                     <div className="text-[#777b86]">
-                      Painter: <strong className="text-[#17191c]">{selectedJobCard.assignedPainterName || selectedJobCard.painterName || 'N/A'}</strong>
+                      Painter: <strong className="text-[#17191c]">{formatPainterName(selectedJobCard.assignedPainterName || selectedJobCard.painterName, 'N/A')}</strong>
                     </div>
                   </div>
                 )}

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PortalTab } from './PortalSidebar';
 import { JobCard, PainterProfile, PaintingBooth } from '../types/portalTypes';
-import { canAccessPortalTab, matchesPlant } from '../utils/portalAuth';
+import { canAccessPortalTab, formatPainterName, matchesPlant } from '../utils/portalAuth';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -149,7 +149,7 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
       const st = (p.boothNo || p.boothNumber || '').toLowerCase();
       return Boolean(st) && (st.includes(bName) || bName.includes(st) || (Boolean(bId) && st.includes(bId)));
     });
-    return matched.length > 0 ? matched.map(p => p.name).join(', ') : 'Dynamic Allocation';
+    return matched.length > 0 ? matched.map(p => formatPainterName(p.name)).join(', ') : 'Dynamic Allocation';
   };
 
   const handleDeleteBooth = (id: string, name: string) => {
@@ -542,7 +542,7 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
                 <table className="w-full table-fixed text-left text-xs">
                   <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[11px] uppercase tracking-wider">
                     <tr>
-                      <th className="py-2.5 px-3 w-[18%]">CODE / ID</th>
+                      <th className="py-2.5 px-3 w-[18%]">PAINTER ID</th>
                       <th className="py-2.5 px-3 w-[29%]">PAINTER NAME</th>
                       <th className="py-2.5 px-2.5 w-[18%]">STATION / BOOTH</th>
                       <th className="py-2.5 px-2.5 w-[14%] text-right">WORKLOAD</th>
@@ -556,19 +556,14 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
 
                       return (
                         <tr key={painter.id} className="hover:bg-[#fafafb] transition-colors">
-                          <td className="py-2.5 px-3 font-mono font-bold text-xs text-[#c09748]">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="px-1.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-bold shrink-0">
-                                {painter.code}
-                              </span>
-                              <span className="truncate">{painter.id}</span>
-                            </div>
+                          <td className="py-2.5 px-3 font-mono font-bold text-xs text-[#c09748] truncate">
+                            {painter.id}
                           </td>
                           <td
                             className="py-2.5 px-3 font-semibold text-xs lg:text-[13px] text-[#17191c] truncate"
-                            title={`${painter.name} • ${painter.specialization || 'General Spray Coating'}`}
+                            title={`${formatPainterName(painter.name)} • ${painter.specialization || 'General Spray Coating'}`}
                           >
-                            {painter.name}
+                            {formatPainterName(painter.name)}
                           </td>
                           <td className="py-2.5 px-2.5 text-xs text-[#777b86] truncate" title={painter.boothNo || 'Dynamic'}>
                             {painter.boothNo || 'Dynamic'}
@@ -604,19 +599,14 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
                   return (
                     <div key={painter.id} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2 shadow-2xs">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="px-1.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-mono text-[10px] font-bold shrink-0">
-                            {painter.code}
-                          </span>
-                          <span className="font-mono font-bold text-xs text-[#c09748] truncate">{painter.id}</span>
-                        </div>
+                        <span className="font-mono font-bold text-xs text-[#c09748] truncate">{painter.id}</span>
                         <span className="font-mono font-bold text-[11px] text-[#8a6521] shrink-0">
                           {painter.status || 'Active'}
                         </span>
                       </div>
 
                       <div className="flex items-baseline justify-between gap-2">
-                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{painter.name}</div>
+                        <div className="font-semibold text-[13px] text-[#17191c] truncate min-w-0">{formatPainterName(painter.name)}</div>
                         <span className="font-mono text-[11px] text-[#777b86] shrink-0 truncate max-w-[42%]">
                           {painter.boothNo || 'Dynamic'}
                         </span>
@@ -730,11 +720,11 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
           id: asg.id,
           cells: {
             asg: asg.assignmentId || asg.id,
-            jc: `${asg.jobCardNo} • ${asg.painterName}`,
+            jc: `${asg.jobCardNo} • ${formatPainterName(asg.painterName)}`,
             part: asg.partDescription || asg.partCode || asg.color || '-',
             qty: `${Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')} / ${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')}`
           },
-          mobileTitle: `${asg.jobCardNo} • ${asg.painterName}`,
+          mobileTitle: `${asg.jobCardNo} • ${formatPainterName(asg.painterName)}`,
           mobileSubcode: asg.assignmentId || asg.id,
           mobileQty: `${Number(asg.actualCompletedQty || 0).toLocaleString('en-IN')} / ${Number(asg.dailyTargetQty || 0).toLocaleString('en-IN')}`,
           mobileSubQty: asg.status || 'Active'
@@ -865,7 +855,7 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
             isOpen={true}
             onClose={() => setSelectedPainterForView(null)}
             title="Painter & Technician Dossier"
-            refNo={`${painter.code} • ${painter.id}`}
+            refNo={painter.id}
             statusBadge={{
               label: painter.status || 'Active',
               tone: painter.status && painter.status !== 'Active' ? 'amber' : 'gold'
@@ -876,7 +866,7 @@ export const BoothPainterFleetPanel: React.FC<BoothPainterFleetPanelProps> = ({ 
               { label: `${activeJobsCount}/2 Active Slots`, tone: isCapped ? 'amber' : 'gold' }
             ]}
             heroSlots={[
-              { label: 'Technician Name', value: painter.name },
+              { label: 'Technician Name', value: formatPainterName(painter.name) },
               { label: 'Active Workload', value: `${activeJobsCount} / 2 Slots`, mono: true, tone: isCapped ? 'amber' : 'gold' },
               { label: 'QA Pass Rate', value: `${stats.passRate}%`, mono: true, tone: 'gold' },
               { label: 'Floor Rating', value: `${stats.rating} / 5.0`, mono: true, tone: 'gold' }

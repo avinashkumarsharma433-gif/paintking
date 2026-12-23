@@ -1,5 +1,52 @@
 # WORKING SET
 
+- 2026-12-23: Flat All-Vendor Chemical Material Dropdown Without Category/Vendor Lock (`portalTypes.ts`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`buildPainterChemicalOptions`, `PainterChemicalCatalogOption`, search `buildPainterChemicalOptions`): Compiled deduplicated flat list of materials across all `finalisedVendors` (all plants) plus `COMPANY_CONSUMABLE` `stockBatches` without guessing categories or displaying vendor-wise headers.
+    - `src/portal/components/TypeableDropdown.tsx` (`TypeableDropdown`, `isFiltering`, `expandToScope`): Portaled dropdown menu to `document.body` at `z-[99999]` across `[data-pk-dropdown-scope]` width, always showing all materials on open/focus and filtering live once typed.
+    - `src/portal/components/DailyAssignmentModal.tsx` & `src/portal/components/JobCardModal.tsx` (`chemicalCatalogOptions`, search `chemicalCatalogOptions`): Wired `<TypeableDropdown>` into Step 2 `Chemical / Paint Name *`, `Add Target`, and `Add Chemical` while leaving the user-selected `Type` category untouched.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
+- 2026-12-23: Standardize Painter Chemical Types (`PAINT`, `THINNER`, `HARDNER`, `PRIMER`, `LEQUER`, `CUBIC FILM ROLE`) (`portalTypes.ts`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `PortalStoreContext.tsx`, `BatchLedger.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`PAINTER_CHEMICAL_TYPE_OPTIONS`, `PainterChemicalType`, search `CUBIC FILM ROLE`): Defined the exact 6 chemical types (`PAINT`, `THINNER`, `HARDNER`, `PRIMER`, `LEQUER`, `CUBIC FILM ROLE`) while keeping `PainterMaterialTypeValue` backward-compatible with legacy stored records.
+    - `src/portal/components/DailyAssignmentModal.tsx`, `src/portal/components/JobCardModal.tsx`, `src/portal/context/PortalStoreContext.tsx`, `src/portal/components/BatchLedger.tsx`, `src/portal/utils/pdfStandardHeader.ts`: Updated all Type dropdowns, quick presets, auto-estimate defaults, and stock/PDF type mappers strictly to those 6 options.
+  - Status: Done (verified `npm run lint`, `git diff --check`, and `npm run build`).
+
+- 2026-12-23: Portal Top-Layer & Full-Form-Width Dropdown Menu (`PKDropdown.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/components/PKDropdown.tsx` (`PKDropdown`, `expandToScope`): Portaled dropdown menu to `document.body` at `z-[99999]` with upward/downward viewport flip so parent modal/scroll containers never clip it, and added optional `expandToScope` anchoring to `[data-pk-dropdown-scope]` for full form width and wrapping option labels.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`data-pk-dropdown-scope`): Added dropdown scope wrapper and `expandToScope` on the Model selector so long part descriptions display across the full form width above the modal footer.
+  - Status: Done (verified `npm run lint`, `git diff --check src/portal/components/PKDropdown.tsx src/portal/components/DailyAssignmentModal.tsx`, and `npm run build`).
+
+- 2026-12-23: Super Admin Delete for Painter Jobs & Fix Step 1 Auto-Submit Bug (`DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `PortalStoreContext.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` (`handleConfirmAssign`, search `btn-next-chemicals`): Prevented clicking `Next: Chemicals` on Step 1 from triggering form submission by giving Step 1/Step 2 buttons distinct React `key`s, switching Step 2 Assign CTA to `type="button" onClick={handleConfirmAssign}`, and guarding `onSubmit`.
+    - `src/portal/context/PortalStoreContext.tsx` (`superAdminDeleteRecord`, case `PAINTER_ASSIGNMENT`): Upgraded cascade deletion to support single or comma-separated assignment IDs, pruning matching assignments, material logs, pending Store MRNs, job card progress logs & good/scrap totals, and packing slips.
+    - `src/portal/components/JobCardModal.tsx` (`openSuperAdminDeleteConfirm`): Added `SUPER_ADMIN`-only delete actions on Painter Shifts rows (desktop + mobile), `Assigned Materials & Targets` rows (desktop + mobile with spacious `overflow-x-auto` table columns so `Locked`/`Update` + `Trash` never clip), and the `View Details` modal footer.
+  - Status: Done (verified `npm run lint`, `git diff --check`, and `npm run build`).
+
+- 2026-12-23: Redesign Assign Painter Modal (`DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` (`DailyAssignmentModal`, search `Assign Painter Target`): Converted full-screen desktop layout into centered popup (`sm:max-w-3xl`, full-screen `<640px` only), consolidated 3 steps into 2 steps (`1. Painter & Models` -> `2. Chemicals (Optional)`), removed redundant right `Live Allocation Ledger` sidebar, duplicate `Quick Add` model chip cloud, duplicate error banners, and green/rose styling while fixing `formatPainterName` and `formatDateDDMMYYYY` formatting.
+  - Status: Done (verified `npm run lint`, `git diff --check src/portal/components/DailyAssignmentModal.tsx`, and `npm run build`).
+
+- 2026-12-23: Consolidated Painter Shift Grouping + Assigned Materials & Targets Table (`JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx` (`groupShiftsByPainterDate`, `Assigned Materials & Targets`, `handleSelectStage`, search `Assigned Materials &amp; Targets`): Grouped Painter Shifts list rows by `(painterName, assignmentDate)`, streamlined the `View Details` header to `JC No • Date • Booth`, painter serif title, and `% Done` pill, placed `Production Quantity & EOD` at the top, added per-row `Update` / `Done` / `Locked` actions on `Assigned Materials & Targets`, converted `Activity Logs` to a 4-column table (`DATE & TIME` stacked, `MODEL / COATING`, `OUTPUT`, `BY` w-25%), and replaced green/red colors inside the `View Details` modal with Champagne Gold & neutral charcoal tokens.
+  - Status: Done (verified `npm run lint` and `git diff --check src/portal/components/JobCardModal.tsx`).
+
+- 2026-12-23: Hide Painter Codes & Clean Master Job Card Execution Modal (`portalAuth.ts`, `JobCardsView.tsx`, `JobCardModal.tsx`, fleet & QA files)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`formatPainterName`, search `formatPainterName`): Added shared formatter stripping parenthesized painter codes like `(04)` / `(P1)` from stored painter names while preserving underlying storage matching keys.
+    - Updated `PainterConfigModal.tsx`, `JobCardsView.tsx` (made `In-Process Quality Gates` FPA/IPQC pills static non-clickable badges and removed dead `BalanceReturnModal` state), `JobCardModal.tsx` (removed duplicate `Work Order Metadata & Part Breakdown`, `Total Materials & Chemicals Consumed`, and `Return Leftover` / `BalanceReturnModal` flow; replaced `Order Summary` `Delayed` pill with `Deadline: DD-MM-YYYY`; simplified Painter Shifts table/cards; redesigned Painter Shift `View Details` popup to editorial hero banner + flat segmented KPI bar + bordered Materials table & Activity Logs timeline), `BoothPainterFleetPanel.tsx`, `DailyAssignmentModal.tsx`, `ReassignPainterModal.tsx`, `ShiftCloseModal.tsx`, `PainterWorkspaceView.tsx`, `PainterDetailProfileView.tsx`, `IssueWizardModal.tsx`, `BalanceReturnModal.tsx`, `QAView.tsx`, and `pdfStandardHeader.ts`.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, and `npm run build`).
+
+- 2026-12-23: Master Job Card View Details (`Achieved Qty` Column + Minimal 1-Line Active Painter Tasks) (`JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/views/JobCardsView.tsx` (`selectedPriorityForView`, search `ACHIEVED QTY`): Added `ACHIEVED QTY` column alongside `TARGET QTY` on the `Parts & Substrates` table & mobile cards (aggregated per part from `jcAllAssignments`), aligned the table totals footer directly under `TARGET QTY` and `ACHIEVED QTY`, framed `In-Process Quality Gates`, and simplified `Active Painter Tasks` to a clean single-line 3-column quick-detail table (`PAINTER`, `MODEL`, `DONE / TARGET`) + compact 2-line mobile cards without `PDF`/`Reassign` buttons or assignment ID/booth clutter.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, and `git diff --check`).
+
 - 2026-12-23: Replace Hardcoded Role/Approver Names with Active User Identity (`portalAuth.ts`, `QAView.tsx`, `StoresView.tsx`, `CreateGRNModal.tsx`, `OfficialGRNDocument.tsx`, `GatePassView.tsx`, `pdfStandardHeader.ts`, modals/context)
   - Files touched:
     - `src/portal/utils/portalAuth.ts` (`resolveSignerName`, `LEGACY_PLACEHOLDER_SIGNERS`, search `resolveSignerName`): Added shared sanitizer stripping hardcoded demo placeholders (`Sanjay Rawat (Production Manager)`, `Manoj Tiwari`, `Vikram Patel`, `Rajesh Nair`, `Amit Verma`, `Satish Sharma`, `Deepak Joshi`, etc.) in favor of the actual recorded operator or active `currentUser.name`.

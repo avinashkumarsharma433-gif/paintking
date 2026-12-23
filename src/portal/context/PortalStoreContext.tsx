@@ -250,7 +250,7 @@ interface PortalContextType {
     },
     materialReconciliations?: Array<{
       materialName: string;
-      materialType: 'Base Paint' | 'Topcoat' | 'Hardener' | 'Thinner' | 'Cleaning Solvent';
+      materialType: PainterDailyMaterialAllocation['materialType'];
       batchNumber?: string;
       issuedQty: number;
       goodReturnedQty: number;
@@ -6012,9 +6012,11 @@ export const PortalProvider: React.FC<{
   const mapPainterMatTypeToStockType = (
     mType: PainterDailyMaterialAllocation['materialType']
   ): StockMaterialType => {
-    if (mType === 'Topcoat') return 'clear_coat';
-    if (mType === 'Hardener') return 'hardener';
-    if (mType === 'Thinner' || mType === 'Cleaning Solvent') return 'thinner';
+    if (mType === 'LEQUER' || mType === 'Topcoat') return 'clear_coat';
+    if (mType === 'PRIMER') return 'primer';
+    if (mType === 'HARDNER' || mType === 'Hardener') return 'hardener';
+    if (mType === 'THINNER' || mType === 'Thinner' || mType === 'Cleaning Solvent') return 'thinner';
+    if (mType === 'CUBIC FILM ROLE') return 'cubic_film_roll';
     return 'paint';
   };
 
@@ -6760,7 +6762,7 @@ export const PortalProvider: React.FC<{
     assignmentId: string,
     materials: Array<{
       materialName: string;
-      materialType: 'Base Paint' | 'Topcoat' | 'Hardener' | 'Thinner' | 'Cleaning Solvent';
+      materialType: PainterDailyMaterialAllocation['materialType'];
       batchNumber?: string;
       issuedQty: number;
       uom: 'Litres' | 'Kg' | 'Pcs';
@@ -7024,7 +7026,7 @@ export const PortalProvider: React.FC<{
     },
     materialReconciliations?: Array<{
       materialName: string;
-      materialType: 'Base Paint' | 'Topcoat' | 'Hardener' | 'Thinner' | 'Cleaning Solvent';
+      materialType: PainterDailyMaterialAllocation['materialType'];
       batchNumber?: string;
       issuedQty: number;
       goodReturnedQty: number;
@@ -8746,11 +8748,77 @@ export const PortalProvider: React.FC<{
       }
 
       case 'PAINTER_ASSIGNMENT': {
-        const removedSlips = packingSlips.filter(s => s.assignmentId === targetKey);
+        const targetKeys = new Set(
+          targetKey
+            .split(',')
+            .map(k => k.trim())
+            .filter(Boolean)
+        );
+        const matchesKey = (a: PainterAssignment) =>
+          targetKeys.has(a.id) || Boolean(a.assignmentId && targetKeys.has(a.assignmentId));
+
+        const removedAssignments = latestAssignmentsRef.current.filter(matchesKey);
+        const allRemovedIds = new Set<string>(targetKeys);
+        removedAssignments.forEach(a => {
+          allRemovedIds.add(a.id);
+          if (a.assignmentId) allRemovedIds.add(a.assignmentId);
+        });
+
+        const removedSlips = packingSlips.filter(s => s.assignmentId && allRemovedIds.has(s.assignmentId));
         const slipNos = new Set(removedSlips.map(s => s.slipNo));
-        latestAssignmentsRef.current = latestAssignmentsRef.current.filter(a => a.assignmentId !== targetKey);
-        setPainterAssignments(prev => prev.filter(a => a.assignmentId !== targetKey));
-        setAssignmentMaterialLogs(prev => prev.filter(l => l.assignmentId !== targetKey));
+
+        latestAssignmentsRef.current = latestAssignmentsRef.current.filter(a => !allRemovedIds.has(a.id) && !(a.assignmentId && allRemovedIds.has(a.assignmentId)));
+        setPainterAssignments([...latestAssignmentsRef.current]);
+        setAssignmentMaterialLogs(prev => prev.filter(l => !allRemovedIds.has(l.assignmentId)));
+
+        // Remove orphaned pending Store demands tied strictly to deleted assignments
+        const nextReqs = latestReqsRef.current
+          .map(r => {
+            if (r.status !== 'Pending Store Issue' || !r.painterDemands) return r;
+            const remainingDemands = r.painterDemands.filter(d => !allRemovedIds.has(d.assignmentId));
+            if (remainingDemands.length === r.painterDemands.length) return r;
+            if (remainingDemands.length === 0) return null;
+            return { ...r, painterDemands: remainingDemands };
+          })
+          .filter((r): r is MaterialRequisitionNote => r !== null);
+        latestReqsRef.current = nextReqs;
+        setMaterialRequisitions(nextReqs);
+
+        // Clean matching progressLogs and subtract recorded good/scrap from affected Master Job Cards
+        if (removedAssignments.length > 0) {
+          const removedByJc = new Map<string, { good: number; scrap: number }>();
+          removedAssignments.forEach(a => {
+            const jcNo = a.masterJobCardNo || a.masterJobCardId;
+            if (!jcNo) return;
+            const prev = removedByJc.get(jcNo) || { good: 0, scrap: 0 };
+            prev.good += Number(a.actualCompletedQty || 0);
+            prev.scrap += Number(a.scrapQty || 0);
+            removedByJc.set(jcNo, prev);
+          });
+
+          const nextJobCards = latestJobCardsRef.current.map(jc => {
+            const delta = removedByJc.get(jc.jobCardNo);
+            const hasMatchingLogs = (jc.progressLogs || []).some(
+              l => l.assignmentId && allRemovedIds.has(l.assignmentId)
+            );
+            if (!delta && !hasMatchingLogs) return jc;
+            const nextGood = Math.max(0, Number(jc.goodQty || 0) - (delta?.good || 0));
+            const nextReject = Math.max(0, Number(jc.rejectQty || 0) - (delta?.scrap || 0));
+            const nextLogs = (jc.progressLogs || []).filter(
+              l => !(l.assignmentId && allRemovedIds.has(l.assignmentId))
+            );
+            return {
+              ...jc,
+              goodQty: nextGood,
+              sprayedQty: nextGood,
+              rejectQty: nextReject,
+              progressLogs: nextLogs
+            };
+          });
+          latestJobCardsRef.current = nextJobCards;
+          setJobCards(nextJobCards);
+        }
+
         if (slipNos.size > 0) {
           setPackingSlips(prev => prev.filter(s => !slipNos.has(s.slipNo)));
           setMaterialOutwardLogs(prev => prev.filter(o => !o.packingSlipNos?.some(n => slipNos.has(n))));

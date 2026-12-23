@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
-import { matchesPlant } from '../utils/portalAuth';
+import { formatPainterName, matchesPlant } from '../utils/portalAuth';
 import { 
   MaterialRequisitionNote, 
   RequisitionLineItem, 
@@ -660,7 +660,7 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
                   {groupedPainters.map(gp => (
                     <div key={gp.painterKey} className="p-2.5 rounded-[12px] bg-white border border-[#f4e5be] flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div>
-                        <strong className="text-[#17191c]">{gp.painterName}</strong>
+                        <strong className="text-[#17191c]">{formatPainterName(gp.painterName)}</strong>
                         <span className="text-[#777b86] font-mono ml-1.5">({gp.boothLabel})</span>
                         {gp.partyBreakdownLabel && (
                           <span className="text-[#777b86] ml-2">

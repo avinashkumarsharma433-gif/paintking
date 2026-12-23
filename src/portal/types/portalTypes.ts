@@ -676,9 +676,95 @@ export type AssignmentShiftType = 'General Day Shift (08:30 - 18:30)' | 'Day 12H
 export type AssignmentProcessStage = 'Primer' | 'Basecoat' | 'Topcoat / Clear Coat' | 'Full Coating System';
 export type AssignmentStatus = 'Active' | 'Closed - Target Met' | 'Closed - Partial/Incomplete' | 'Expired';
 
+export type PainterChemicalType =
+  | 'PAINT'
+  | 'THINNER'
+  | 'HARDNER'
+  | 'PRIMER'
+  | 'LEQUER'
+  | 'CUBIC FILM ROLE';
+
+export const PAINTER_CHEMICAL_TYPE_OPTIONS: Array<{ value: PainterChemicalType; label: string }> = [
+  { value: 'PAINT', label: 'PAINT' },
+  { value: 'THINNER', label: 'THINNER' },
+  { value: 'HARDNER', label: 'HARDNER' },
+  { value: 'PRIMER', label: 'PRIMER' },
+  { value: 'LEQUER', label: 'LEQUER' },
+  { value: 'CUBIC FILM ROLE', label: 'CUBIC FILM ROLE' }
+];
+
+export interface PainterChemicalCatalogOption {
+  value: string;
+  label: string;
+  badge?: string;
+}
+
+export const buildPainterChemicalOptions = (
+  finalisedVendors: FinalisedVendor[],
+  stockBatches: StockBatch[],
+  plantMatches?: (itemPlant?: string | null) => boolean
+): PainterChemicalCatalogOption[] => {
+  const byKey = new Map<string, PainterChemicalCatalogOption>();
+  const matchesTargetPlant = (p?: string | null): boolean =>
+    !p || p === 'ALL' || !plantMatches || plantMatches(p);
+
+  const stockQtyByName = new Map<string, number>();
+  const stockUomByName = new Map<string, string>();
+  const stockNames = new Map<string, string>();
+  for (const b of stockBatches) {
+    if (b.category === 'COMPANY_CONSUMABLE' && b.materialType !== 'substrate') {
+      const name = (b.itemName || '').trim();
+      const key = name.toLowerCase();
+      if (!key) continue;
+      if (!stockNames.has(key)) stockNames.set(key, name);
+      if (matchesTargetPlant(b.plant)) {
+        stockQtyByName.set(key, (stockQtyByName.get(key) || 0) + (b.balanceQty || 0));
+        if (!stockUomByName.has(key)) stockUomByName.set(key, b.uom || 'Litres');
+      }
+    }
+  }
+
+  for (const vendor of finalisedVendors) {
+    for (const mat of vendor.materials || []) {
+      const name = (mat.materialName || '').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (byKey.has(key)) continue;
+      const avail = stockQtyByName.get(key) || 0;
+      const uom = stockUomByName.get(key) || mat.defaultUnit || 'Litres';
+      byKey.set(key, {
+        value: name,
+        label: name,
+        badge: avail > 0 ? `${avail} ${uom} Stock` : undefined
+      });
+    }
+  }
+
+  for (const [key, name] of stockNames.entries()) {
+    if (byKey.has(key)) continue;
+    const avail = stockQtyByName.get(key) || 0;
+    const uom = stockUomByName.get(key) || 'Litres';
+    byKey.set(key, {
+      value: name,
+      label: name,
+      badge: avail > 0 ? `${avail} ${uom} Stock` : undefined
+    });
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label));
+};
+
+export type PainterMaterialTypeValue =
+  | PainterChemicalType
+  | 'Base Paint'
+  | 'Topcoat'
+  | 'Hardener'
+  | 'Thinner'
+  | 'Cleaning Solvent';
+
 export interface PainterDailyMaterialAllocation {
   materialName: string;
-  materialType: 'Base Paint' | 'Topcoat' | 'Hardener' | 'Thinner' | 'Cleaning Solvent';
+  materialType: PainterMaterialTypeValue;
   qty: number;
   uom: 'Litres' | 'Kg' | 'Pcs';
   batchNumber?: string;
@@ -712,7 +798,7 @@ export interface AssignmentMaterialLog {
   shift: string;                       // Shift string
   materialItemId?: string;             // Store item part code / ID
   materialName: string;                // e.g. "PU Metallic Silver Basecoat"
-  materialType: 'Base Paint' | 'Topcoat' | 'Hardener' | 'Thinner' | 'Cleaning Solvent';
+  materialType: PainterMaterialTypeValue;
   batchNumber?: string;                // Store lot/batch number
   issuedQty: number;                   // Deducted from store (Litres / Kg)
   goodReturnedQty: number;             // Unmixed/fresh returned to store (Litres / Kg)
