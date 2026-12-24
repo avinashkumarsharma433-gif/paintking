@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-24: Restore Step 2 Store Chemicals Inline Table Layout (`DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` (`DailyMaterialDraftRow`, `resolveDefaultProcessForChemType`, search `CHEMICAL / PAINT NAME *`): Reverted the 12-column horizontal matrix layout (`a65b001`) back to the prior `a0d267c` / `6e2247d` Step 2 inline table (`SR`, `TYPE`, `CHEMICAL / PAINT NAME *`, `PROCESS *`, `QTY *`, `UNIT`, `DEL`) while preserving plant-scoped Painters/Helpers/Booths and GRN FIFO routing.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
 - 2026-12-24: 12-Column Matrix Structure (`Paint/Unit`, `Thinner/Unit`, `Hardner/Unit`, `Primer/Unit`, `Laqquer/Unit`, `Cubic Film/Unit`) + `Process` in Step 2 Chemicals (`DailyAssignmentModal.tsx`)
   - Files touched:
     - `src/portal/components/DailyAssignmentModal.tsx` (`ChemicalMatrixRow`, `CHEMICAL_MATRIX_SLOTS`, `handleConfirmAssign`): Replaced stacked per-item rows with the `SR` + `PROCESS *` + 12 paired columns (`PAINT | UNIT | THINNER | UNIT | HARDNER | UNIT | PRIMER | UNIT | LAQQUER | UNIT | CUBIC FILM | UNIT`) + `DEL` horizontal matrix table (plus matching mobile cards), where each chemical cell holds Material (GRN FIFO / Direct typeable) + Qty and its adjacent `UNIT` column holds `Ltr/Kg/Pcs`, cleanly widening the Step 2 modal and flattening valid cells into `PainterDailyMaterialAllocation[]`.
