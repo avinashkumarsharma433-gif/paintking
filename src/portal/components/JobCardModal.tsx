@@ -5311,14 +5311,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
           masterJobCard={currentJcForModals}
           inwardParts={resolvedInwardParts}
           existingAssignments={currentJcAssignments}
-          painters={(() => {
-            const scoped = painters.filter(p => matchesPlant(p.plant, currentJcForModals.plant || activePlant));
-            return scoped.length > 0 ? scoped : painters;
-          })()}
-          booths={(() => {
-            const scoped = paintingBooths.filter(b => matchesPlant(b.plant, currentJcForModals.plant || activePlant));
-            return scoped.length > 0 ? scoped : paintingBooths;
-          })()}
+          painters={painters.filter(p => matchesPlant(p.plant, currentJcForModals.plant || activePlant))}
+          booths={paintingBooths.filter(b => matchesPlant(b.plant, currentJcForModals.plant || activePlant))}
           onAssignBatch={(batchData) => {
             const res = createPainterAssignmentsBatch(batchData, currentJcForModals);
             if (res?.success) {

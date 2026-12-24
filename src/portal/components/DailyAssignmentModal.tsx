@@ -139,27 +139,53 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     paintingBooths: allStoreBooths
   } = usePortalStore();
 
+  const targetPlant = masterJobCard?.plant || activePlant;
+
+  const isOtherPlantLabel = (text?: string): boolean => {
+    if (!text || !targetPlant || targetPlant === 'ALL') return false;
+    const lower = text.toLowerCase();
+    const activeNorm = targetPlant.trim().toLowerCase();
+    const allUnits = ['haridwar', 'vasai', 'vapi', 'mumbai'];
+    return allUnits.some(unit => unit !== activeNorm && new RegExp(`\\b${unit}\\b`, 'i').test(lower));
+  };
+
+  const jcPlantMap = useMemo(() => {
+    const map = new Map<string, string>();
+    jobCards.forEach(jc => {
+      if (jc.jobCardNo && jc.plant) map.set(jc.jobCardNo, jc.plant);
+    });
+    return map;
+  }, [jobCards]);
+
+  const plantScopedAssignments = useMemo(
+    () =>
+      allStoreAssignments.filter(a => {
+        const jcPlant = jcPlantMap.get(a.masterJobCardNo || a.masterJobCardId || '');
+        if (jcPlant) return matchesPlant(jcPlant, targetPlant);
+        return !targetPlant || targetPlant === 'ALL';
+      }),
+    [allStoreAssignments, jcPlantMap, targetPlant]
+  );
+
   const chemicalCatalogOptions = useMemo(
     () =>
       buildPainterChemicalOptions(finalisedVendors || [], stockBatches || [], p =>
-        matchesPlant(p, masterJobCard?.plant || activePlant)
+        matchesPlant(p, targetPlant)
       ),
-    [finalisedVendors, stockBatches, masterJobCard, activePlant]
+    [finalisedVendors, stockBatches, targetPlant]
   );
 
   const safePainters = useMemo(() => {
-    const passed = availablePainters || painters || [];
+    const passed = (availablePainters || painters || []).filter(p => matchesPlant(p.plant, targetPlant));
     if (passed.length > 0) return passed;
-    const plantScoped = allStorePainters.filter(p => matchesPlant(p.plant, masterJobCard?.plant || activePlant));
-    return plantScoped.length > 0 ? plantScoped : allStorePainters;
-  }, [availablePainters, painters, allStorePainters, masterJobCard?.plant, activePlant]);
+    return allStorePainters.filter(p => matchesPlant(p.plant, targetPlant));
+  }, [availablePainters, painters, allStorePainters, targetPlant]);
 
   const safeBooths = useMemo(() => {
-    const passed = availableBooths || booths || [];
+    const passed = (availableBooths || booths || []).filter(b => matchesPlant(b.plant, targetPlant));
     if (passed.length > 0) return passed;
-    const plantScoped = allStoreBooths.filter(b => matchesPlant(b.plant, masterJobCard?.plant || activePlant));
-    return plantScoped.length > 0 ? plantScoped : allStoreBooths;
-  }, [availableBooths, booths, allStoreBooths, masterJobCard?.plant, activePlant]);
+    return allStoreBooths.filter(b => matchesPlant(b.plant, targetPlant));
+  }, [availableBooths, booths, allStoreBooths, targetPlant]);
 
   const availableCompanyBatches = useMemo(
     () =>
@@ -219,17 +245,21 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const helperOptions = useMemo(
     () =>
       mergeLearnedOptions(
-        learnedHelpers,
-        allStoreAssignments.map(a => a.helperName),
-        safePainters.map(p => formatPainterName(p.name)),
-        allStorePainters.map(p => formatPainterName(p.name))
+        learnedHelpers.filter(h => !isOtherPlantLabel(h)),
+        plantScopedAssignments.map(a => a.helperName),
+        safePainters.map(p => formatPainterName(p.name))
       ),
-    [learnedHelpers, allStoreAssignments, safePainters, allStorePainters]
+    [learnedHelpers, plantScopedAssignments, safePainters, targetPlant]
   );
 
   const painterRichOptions = useMemo<TypeableDropdownOption<{ painterId: string; boothNo?: string }>[]>(() => {
     const seen = new Set<string>();
     const list: TypeableDropdownOption<{ painterId: string; boothNo?: string }>[] = [];
+    const otherPlantPainterNames = new Set(
+      allStorePainters
+        .filter(p => !matchesPlant(p.plant, targetPlant))
+        .map(p => formatPainterName(p.name).toLowerCase())
+    );
     const pushRegistered = (p: PainterProfile) => {
       const displayName = formatPainterName(p.name);
       const key = displayName.toLowerCase();
@@ -246,7 +276,10 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     const pushLearned = (raw?: string) => {
       const displayName = formatPainterName(raw, '');
       const key = displayName.toLowerCase();
-      if (!displayName || seen.has(key)) return;
+      if (!displayName || seen.has(key) || isOtherPlantLabel(displayName)) return;
+      if (otherPlantPainterNames.has(key) && !safePainters.some(p => formatPainterName(p.name).toLowerCase() === key)) {
+        return;
+      }
       seen.add(key);
       list.push({
         value: displayName,
@@ -258,30 +291,37 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
     safePainters.forEach(pushRegistered);
     learnedPainters.forEach(pushLearned);
-    allStoreAssignments.forEach(a => pushLearned(a.painterName));
-    allStorePainters.forEach(pushRegistered);
+    plantScopedAssignments.forEach(a => pushLearned(a.painterName));
     return list;
-  }, [safePainters, learnedPainters, allStoreAssignments, allStorePainters]);
+  }, [safePainters, learnedPainters, plantScopedAssignments, allStorePainters, targetPlant]);
 
   const boothRichOptions = useMemo<TypeableDropdownOption[]>(() => {
     const seen = new Set<string>();
     const list: TypeableDropdownOption[] = [];
-    const pushBooth = (name?: string, sublabel?: string) => {
+    const otherPlantBoothNames = new Set(
+      allStoreBooths
+        .filter(b => !matchesPlant(b.plant, targetPlant))
+        .map(b => b.name.trim().toLowerCase())
+    );
+    const pushBooth = (name?: string, sublabel?: string, isFleet?: boolean) => {
       const clean = (name || '').trim();
       const key = clean.toLowerCase();
       if (!clean || key === '-' || seen.has(key)) return;
+      if (!isFleet && (isOtherPlantLabel(clean) || (otherPlantBoothNames.has(key) && !safeBooths.some(b => b.name.trim().toLowerCase() === key)))) {
+        return;
+      }
       seen.add(key);
       list.push({ value: clean, label: clean, sublabel });
     };
-    safeBooths.forEach(b => pushBooth(b.name, b.type));
+    safeBooths.forEach(b => pushBooth(b.name, b.type, true));
     learnedBooths.forEach(b => pushBooth(b, 'Saved Booth'));
-    allStoreAssignments.forEach(a => pushBooth(a.boothNumber, 'Recent Booth'));
-    allStoreBooths.forEach(b => pushBooth(b.name, b.type));
+    plantScopedAssignments.forEach(a => pushBooth(a.boothNumber, 'Recent Booth'));
     if (list.length === 0) {
-      pushBooth('Booth #1 (Continuous Conveyor Line)', 'Conveyor Line');
+      const plantTag = targetPlant && targetPlant !== 'ALL' ? `${targetPlant} Coating Line` : 'Conveyor Line';
+      pushBooth(`Booth #1 (${plantTag})`, 'Floor Line', true);
     }
     return list;
-  }, [safeBooths, learnedBooths, allStoreAssignments, allStoreBooths]);
+  }, [safeBooths, learnedBooths, plantScopedAssignments, allStoreBooths, targetPlant]);
 
   const processOptions = useMemo(
     () =>

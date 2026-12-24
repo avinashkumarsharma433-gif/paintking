@@ -3558,8 +3558,8 @@ export const JobCardsView: React.FC = () => {
           existingAssignments={painterAssignments.filter(
             a => a.masterJobCardNo === selectedMasterForAssign.jobCardNo || a.masterJobCardId === selectedMasterForAssign.jobCardNo
           )}
-          painters={filteredPainters.length > 0 ? filteredPainters : painters}
-          booths={filteredBooths.length > 0 ? filteredBooths : paintingBooths}
+          painters={painters.filter(p => matchesPlant(p.plant, selectedMasterForAssign.plant || activePlant))}
+          booths={paintingBooths.filter(b => matchesPlant(b.plant, selectedMasterForAssign.plant || activePlant))}
           onAssignBatch={(batchData) => {
             const res = createPainterAssignmentsBatch(batchData, selectedMasterForAssign);
             if (res?.success) {

@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-24: Strict Plant-Scoped Painters, Helpers & Booths Dropdowns (`DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` (`plantScopedAssignments`, `isOtherPlantLabel`, `boothRichOptions`, `painterRichOptions`, `helperOptions`): Strictly isolated Painters, Helpers, and Spray Booths/Lines to `masterJobCard?.plant || activePlant`, blocking cross-plant fleet booths (Vasai/Vapi/Haridwar) and cross-plant learned/recent booths from appearing inside Mumbai or other single-plant views.
+    - `src/portal/components/JobCardModal.tsx` & `src/portal/views/JobCardsView.tsx`: Passed strictly plant-filtered `painters` and `paintingBooths` to `DailyAssignmentModal` without falling back to other plants.
+  - Status: Done (verified `npm run lint`, diff check, and `npm run build` in `17.02s`).
+
 - 2026-12-24: Table Structure & Per-Process Allocation for Step 2 Store Chemicals (`portalTypes.ts`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`PainterDailyMaterialAllocation.processStage`): Added optional `processStage` field to link each chemical allocation to a coating process stage.
