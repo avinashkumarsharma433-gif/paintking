@@ -1,5 +1,11 @@
 # WORKING SET
 
+- 2026-12-25: Fix React StrictMode / Same-Commit Overwrite in Universal Form Draft Memory (`formDraftMemory.ts`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/utils/formDraftMemory.ts` (`readFormDraft`, `writeFormDraft`, `clearFormDraft`, `blockedImmediateWrites`, search `blockedImmediateWrites`): Added microtask write guard so same-commit / React `<StrictMode>` mount effects cannot overwrite restored drafts with empty defaults, plus dual `sessionStorage` + `localStorage` persistence.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`hydratedDraftKey`, `Assign Tasks` pill button, `SR 4% | PAINTER * 31% | HELPER 31% | BOOTH NO. * 13% | PROCESS * 16% | DEL 5%`): Replaced ref-based hydration flag with React `hydratedDraftKey` state so unsaved assignments never reset on close/reopen, matched footer submit pill to standard ERP champagne style, and maximized Painter/Helper column widths.
+  - Status: Verified with `npx.cmd tsc --noEmit`, `--noUnusedLocals`, and `npm.cmd run build`.
+
 - 2026-12-25: Dynamic Content-Fit Width Dropdowns & Step 2 Simplification in Assign Painter Target (`PKDropdown.tsx`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`, `portalTypes.ts`, `hrSupabaseService.ts`)
   - Files touched:
     - `src/portal/components/PKDropdown.tsx` & `src/portal/components/TypeableDropdown.tsx` (`DropdownMenuCoords`, `computeDropdownMenuCoords`, `clampDropdownMenuLeft`): Shared dynamic `max-content` menu sizing bounded by viewport/modal edges, direct in-field Painter/Helper combobox filtering without inner `:focus-visible` outline (`style={{ outline: 'none', boxShadow: 'none' }}`), and `"Select Painter"` / `"Select Helper"` / `"Select Booth"` / `"Select Process"` placeholders.

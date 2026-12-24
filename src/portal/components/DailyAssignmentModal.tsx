@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   X,
   Target,
@@ -253,7 +253,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const [remarks, setRemarks] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const assignDraftKey = `daily_assign::${masterJobCard.jobCardNo}`;
-  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const [hydratedDraftKey, setHydratedDraftKey] = useState<string | null>(null);
 
   const { hrPainters, hrHelpers } = useMemo(() => {
     const activeEmps = hrEmployees.filter(e => Boolean(e && e.id && e.name?.trim() && e.status !== 'INACTIVE'));
@@ -364,7 +364,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         }
         setRemarks(savedDraft.remarks || '');
         setErrorMsg(null);
-        hydratedDraftKeyRef.current = assignDraftKey;
+        setHydratedDraftKey(assignDraftKey);
         return;
       }
 
@@ -401,15 +401,15 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       setPlannedMaterials([]);
       setRemarks('');
       setErrorMsg(null);
-      hydratedDraftKeyRef.current = assignDraftKey;
+      setHydratedDraftKey(assignDraftKey);
     } else {
-      hydratedDraftKeyRef.current = null;
+      setHydratedDraftKey(null);
       setErrorMsg(null);
     }
   }, [isOpen, assignDraftKey]);
 
   useEffect(() => {
-    if (!isOpen || hydratedDraftKeyRef.current !== assignDraftKey) return;
+    if (!isOpen || hydratedDraftKey !== assignDraftKey) return;
     writeFormDraft(assignDraftKey, {
       currentStep,
       painterRows,
@@ -417,7 +417,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       plannedMaterials,
       remarks
     });
-  }, [isOpen, assignDraftKey, currentStep, painterRows, taskRows, plannedMaterials, remarks]);
+  }, [isOpen, assignDraftKey, hydratedDraftKey, currentStep, painterRows, taskRows, plannedMaterials, remarks]);
 
   // Keep painter & helper rows strictly synced with HR enrolled Painters & Helpers
   useEffect(() => {
@@ -1139,12 +1139,12 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                     <table className="w-full table-fixed text-left text-xs border-collapse">
                       <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] uppercase tracking-wider">
                         <tr className="divide-x divide-[#ececec]">
-                          <th className="py-2.5 px-2 w-[5%] text-center">SR</th>
-                          <th className="py-2.5 px-3 w-[24%]">PAINTER *</th>
-                          <th className="py-2.5 px-3 w-[22%]">HELPER</th>
-                          <th className="py-2.5 px-3 w-[24%]">BOOTH NO. *</th>
-                          <th className="py-2.5 px-3 w-[18%]">PROCESS *</th>
-                          <th className="py-2.5 px-2 w-[7%] text-center">DEL</th>
+                          <th className="py-2.5 px-1.5 w-[4%] text-center">SR</th>
+                          <th className="py-2.5 px-2.5 w-[31%]">PAINTER *</th>
+                          <th className="py-2.5 px-2.5 w-[31%]">HELPER</th>
+                          <th className="py-2.5 px-2 w-[13%]">BOOTH NO. *</th>
+                          <th className="py-2.5 px-2 w-[16%]">PROCESS *</th>
+                          <th className="py-2.5 px-1 w-[5%] text-center">DEL</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1583,13 +1583,13 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                           <table className="w-full table-fixed text-left text-xs border-collapse">
                             <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] uppercase tracking-wider">
                               <tr className="divide-x divide-[#ececec]">
-                                <th className="py-2.5 px-2 w-[5%] text-center">SR</th>
-                                <th className="py-2.5 px-2.5 w-[13%]">TYPE</th>
-                                <th className="py-2.5 px-3 w-[34%]">CHEMICAL / PAINT NAME *</th>
-                                <th className="py-2.5 px-3 w-[19%]">PROCESS *</th>
-                                <th className="py-2.5 px-2.5 w-[11%] text-right">QTY *</th>
-                                <th className="py-2.5 px-2.5 w-[11%]">UNIT</th>
-                                <th className="py-2.5 px-2 w-[7%] text-center">DEL</th>
+                                <th className="py-2.5 px-1.5 w-[4%] text-center">SR</th>
+                                <th className="py-2.5 px-2 w-[16%]">TYPE</th>
+                                <th className="py-2.5 px-2.5 w-[43%]">CHEMICAL / PAINT NAME *</th>
+                                <th className="py-2.5 px-2 w-[15%]">PROCESS *</th>
+                                <th className="py-2.5 px-2 w-[8%] text-right">QTY *</th>
+                                <th className="py-2.5 px-2 w-[9%]">UNIT</th>
+                                <th className="py-2.5 px-1 w-[5%] text-center">DEL</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -1708,29 +1708,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                             )}
                                           </div>
                                         )}
-                                        {distinctEnteredColors.length > 1 &&
-                                          (mat.materialType === 'PAINT' ||
-                                            mat.materialType === 'PRIMER' ||
-                                            mat.materialType === 'LEQUER' ||
-                                            mat.materialType === 'Base Paint' ||
-                                            mat.materialType === 'Topcoat') && (
-                                            <div className="px-2 pb-1.5">
-                                              <PKDropdown
-                                                compact
-                                                value={mat.colour || ''}
-                                                onChange={val =>
-                                                  setPlannedMaterials(prev =>
-                                                    prev.map((r, rIdx) => (rIdx === idx ? { ...r, colour: val || undefined } : r))
-                                                  )
-                                                }
-                                                options={[
-                                                  { value: '', label: 'Shared across all colours' },
-                                                  ...distinctEnteredColors.map(c => ({ value: c, label: `Colour: ${c}` }))
-                                                ]}
-                                                triggerClassName="bg-[#faf7ed] border-[#f4e5be] rounded-[8px]"
-                                              />
-                                            </div>
-                                          )}
                                       </td>
                                       <td className="p-0 min-w-0">
                                         <PKDropdown
@@ -1764,7 +1741,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                               )
                                             )
                                           }
-                                          className="w-full h-10 px-2.5 bg-transparent border-0 rounded-none text-right text-xs font-mono font-bold text-[#17191c] focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none focus-visible:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                          className="w-full h-10 px-2 bg-transparent border-0 rounded-none text-right text-xs font-mono font-bold text-[#17191c] focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none focus-visible:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                         />
                                       </td>
                                       <td className="p-0 min-w-0">
@@ -1805,11 +1782,11 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                   <td colSpan={4} className="py-2 px-3 text-[11px] uppercase tracking-wider text-[#777b86]">
                                     Total Store Chemicals ({plannedMaterials.length} Item{plannedMaterials.length === 1 ? '' : 's'})
                                   </td>
-                                  <td className="py-2 px-2.5 text-right font-mono text-[#8a6521] whitespace-nowrap">
+                                  <td className="py-2 px-2 text-right font-mono text-[#8a6521] whitespace-nowrap">
                                     {totalChemQty.toLocaleString('en-IN')}
                                   </td>
-                                  <td colSpan={2} className="py-2 px-3 text-right font-mono text-[11px] text-[#777b86]">
-                                    Ltr / Kg / Pcs / Mtr
+                                  <td colSpan={2} className="py-2 px-2 text-right font-mono text-[10px] text-[#777b86] whitespace-nowrap">
+                                    Ltr/Kg/Pcs/Mtr
                                   </td>
                                 </tr>
                               </tfoot>
@@ -2047,9 +2024,9 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                   totalBatchQty <= 0 ||
                   totalBatchQty > masterBalance.masterBalancePending
                 }
-                className="px-5 py-2 rounded-full bg-[#c09748] hover:bg-[#a97e35] disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer shadow-2xs inline-flex items-center gap-1.5 active:scale-95"
+                className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer shadow-2xs inline-flex items-center gap-1.5 active:scale-95"
               >
-                <Target className="w-3.5 h-3.5 shrink-0" />
+                <Target className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
                 <span>
                   Assign {activeTaskRows.length} Task{activeTaskRows.length !== 1 ? 's' : ''} ({totalBatchQty.toLocaleString('en-IN')} Pcs)
                 </span>

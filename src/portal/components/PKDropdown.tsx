@@ -277,7 +277,7 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
         <div
           className={
             inlineCell
-              ? `w-full min-h-10 pl-3 pr-2 py-1.5 flex items-center justify-between gap-1.5 transition bg-transparent ${
+              ? `w-full min-h-10 pl-2.5 pr-1.5 py-1.5 flex items-center justify-between gap-1 transition bg-transparent ${
                   open ? 'bg-[#faf7ed]/60 ring-1 ring-inset ring-[#c09748]' : 'hover:bg-[#faf7ed]/40'
                 } ${triggerClassName}`
               : `w-full ${compact ? 'h-8 pl-2.5 pr-2 rounded-[10px]' : 'h-10 pl-3 pr-2 rounded-[14px]'} border flex items-center justify-between gap-1.5 transition shadow-2xs ${
@@ -357,7 +357,7 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
             className="p-0.5 text-[#8a6521] shrink-0 cursor-pointer"
           >
             <ChevronDown
-              className={`w-4 h-4 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+              className={`${inlineCell ? 'w-3.5 h-3.5' : 'w-4 h-4'} transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
             />
           </button>
         </div>
@@ -367,7 +367,7 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
           onClick={() => setOpen(prev => !prev)}
           className={
             inlineCell
-              ? `w-full min-h-10 px-3 py-1.5 text-left flex items-center justify-between gap-2 transition cursor-pointer bg-transparent ${
+              ? `w-full min-h-10 px-2 py-1.5 text-left flex items-center justify-between gap-1 transition cursor-pointer bg-transparent ${
                   open ? 'bg-[#faf7ed]/60 ring-1 ring-inset ring-[#c09748]' : 'hover:bg-[#faf7ed]/40'
                 } ${triggerClassName}`
               : `w-full ${compact ? 'h-8 px-2.5 rounded-[10px]' : 'h-10 px-3 rounded-[14px]'} border text-left flex items-center justify-between gap-2 transition cursor-pointer shadow-2xs ${
@@ -396,7 +396,7 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
             )}
           </span>
           <ChevronDown
-            className={`w-4 h-4 text-[#8a6521] shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+            className={`${inlineCell ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-[#8a6521] shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
           />
         </button>
       )}
