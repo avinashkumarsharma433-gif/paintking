@@ -1,5 +1,10 @@
 # WORKING SET
 
+- 2026-12-24: 12-Column Matrix Structure (`Paint/Unit`, `Thinner/Unit`, `Hardner/Unit`, `Primer/Unit`, `Laqquer/Unit`, `Cubic Film/Unit`) + `Process` in Step 2 Chemicals (`DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` (`ChemicalMatrixRow`, `CHEMICAL_MATRIX_SLOTS`, `handleConfirmAssign`): Replaced stacked per-item rows with the `SR` + `PROCESS *` + 12 paired columns (`PAINT | UNIT | THINNER | UNIT | HARDNER | UNIT | PRIMER | UNIT | LAQQUER | UNIT | CUBIC FILM | UNIT`) + `DEL` horizontal matrix table (plus matching mobile cards), where each chemical cell holds Material (GRN FIFO / Direct typeable) + Qty and its adjacent `UNIT` column holds `Ltr/Kg/Pcs`, cleanly widening the Step 2 modal and flattening valid cells into `PainterDailyMaterialAllocation[]`.
+  - Status: Done (verified `npm run lint`, diff check, and `npm run build` in `17.21s`).
+
 - 2026-12-24: Strict Plant-Scoped Painters, Helpers & Booths Dropdowns (`DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`)
   - Files touched:
     - `src/portal/components/DailyAssignmentModal.tsx` (`plantScopedAssignments`, `isOtherPlantLabel`, `boothRichOptions`, `painterRichOptions`, `helperOptions`): Strictly isolated Painters, Helpers, and Spray Booths/Lines to `masterJobCard?.plant || activePlant`, blocking cross-plant fleet booths (Vasai/Vapi/Haridwar) and cross-plant learned/recent booths from appearing inside Mumbai or other single-plant views.

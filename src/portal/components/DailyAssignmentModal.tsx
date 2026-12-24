@@ -30,7 +30,6 @@ import {
   PainterBatchTaskLine,
   PainterBatchTeamEntry,
   ASSIGNMENT_PROCESS_STAGE_OPTIONS,
-  PAINTER_CHEMICAL_TYPE_OPTIONS,
   PainterChemicalCatalogMeta,
   buildPainterChemicalOptions,
   buildColorShadeOptions,
@@ -39,9 +38,57 @@ import {
   computeAssignmentBalance
 } from '../types/portalTypes';
 
-interface DailyMaterialDraftRow extends PainterDailyMaterialAllocation {
-  id: string;
+type ChemicalSlotKey = 'paint' | 'thinner' | 'hardner' | 'primer' | 'laqquer' | 'cubic_film';
+
+interface ChemicalSlotDraft {
+  materialName: string;
+  qty: number;
+  uom: 'Litres' | 'Kg' | 'Pcs';
+  stockBatchId?: string;
+  sourceGrnNo?: string;
+  batchNumber?: string;
+  isDirectFloorAssign?: boolean;
+  colour?: string;
 }
+
+interface ChemicalMatrixRow {
+  id: string;
+  processStage: AssignmentProcessStage;
+  slots: Record<ChemicalSlotKey, ChemicalSlotDraft>;
+}
+
+const CHEMICAL_MATRIX_SLOTS: ReadonlyArray<{
+  key: ChemicalSlotKey;
+  label: string;
+  materialType: PainterChemicalType;
+  defaultUnit: 'Litres' | 'Kg' | 'Pcs';
+}> = [
+  { key: 'paint', label: 'Paint', materialType: 'PAINT', defaultUnit: 'Litres' },
+  { key: 'thinner', label: 'Thinner', materialType: 'THINNER', defaultUnit: 'Litres' },
+  { key: 'hardner', label: 'Hardner', materialType: 'HARDNER', defaultUnit: 'Litres' },
+  { key: 'primer', label: 'Primer', materialType: 'PRIMER', defaultUnit: 'Litres' },
+  { key: 'laqquer', label: 'Laqquer', materialType: 'LEQUER', defaultUnit: 'Litres' },
+  { key: 'cubic_film', label: 'Cubic Film', materialType: 'CUBIC FILM ROLE', defaultUnit: 'Pcs' }
+];
+
+const createEmptyChemicalSlots = (): Record<ChemicalSlotKey, ChemicalSlotDraft> => ({
+  paint: { materialName: '', qty: 0, uom: 'Litres', isDirectFloorAssign: true },
+  thinner: { materialName: '', qty: 0, uom: 'Litres', isDirectFloorAssign: true },
+  hardner: { materialName: '', qty: 0, uom: 'Litres', isDirectFloorAssign: true },
+  primer: { materialName: '', qty: 0, uom: 'Litres', isDirectFloorAssign: true },
+  laqquer: { materialName: '', qty: 0, uom: 'Litres', isDirectFloorAssign: true },
+  cubic_film: { materialName: '', qty: 0, uom: 'Pcs', isDirectFloorAssign: true }
+});
+
+const mapMatTypeToSlotKey = (mType: string): ChemicalSlotKey => {
+  const norm = mType.trim().toUpperCase();
+  if (norm === 'THINNER') return 'thinner';
+  if (norm === 'HARDNER' || norm === 'HARDENER') return 'hardner';
+  if (norm === 'PRIMER') return 'primer';
+  if (norm === 'LEQUER' || norm === 'LAQQUER' || norm === 'TOPCOAT') return 'laqquer';
+  if (norm === 'CUBIC FILM ROLE' || norm === 'CUBIC FILM') return 'cubic_film';
+  return 'paint';
+};
 
 interface TaskDraftRow {
   id: string;
@@ -238,7 +285,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
   const [painterRows, setPainterRows] = useState<PainterDraftRow[]>([]);
   const [taskRows, setTaskRows] = useState<TaskDraftRow[]>([]);
-  const [plannedMaterials, setPlannedMaterials] = useState<DailyMaterialDraftRow[]>([]);
+  const [chemicalMatrixRows, setChemicalMatrixRows] = useState<ChemicalMatrixRow[]>([]);
   const [remarks, setRemarks] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -382,12 +429,13 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
           dailyTargetQty: Math.min(initialBal, 2000)
         }
       ]);
+      setChemicalMatrixRows([]);
       setErrorMsg(null);
     } else {
       setCurrentStep(1);
       setPainterRows([]);
       setTaskRows([]);
-      setPlannedMaterials([]);
+      setChemicalMatrixRows([]);
       setRemarks('');
       setErrorMsg(null);
     }
@@ -695,16 +743,24 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     setTaskRows(prev => prev.map(r => (r.id === rowId ? { ...r, colorShade: colorVal } : r)));
   };
 
-  const resolveDefaultProcessForChemType = (
-    mType: PainterDailyMaterialAllocation['materialType']
-  ): AssignmentProcessStage => {
-    const activeProcs = painterRows.map(r => r.processStage.trim()).filter(Boolean);
-    const findActive = (needle: string) =>
-      activeProcs.find(p => p.toLowerCase().includes(needle));
-    if (mType === 'PRIMER') return findActive('primer') || 'Primer';
-    if (mType === 'LEQUER') return findActive('topcoat') || findActive('clear') || 'Topcoat / Clear Coat';
-    if (mType === 'PAINT') return findActive('basecoat') || activeProcs[0] || defaultProcessStage;
-    return activeProcs[0] || defaultProcessStage;
+  const createMatrixRow = (procStage?: AssignmentProcessStage): ChemicalMatrixRow => ({
+    id: `cmrow_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    processStage: procStage || primaryPainterRow.processStage || defaultProcessStage,
+    slots: createEmptyChemicalSlots()
+  });
+
+  const updateChemicalSlot = (
+    rowId: string,
+    slotKey: ChemicalSlotKey,
+    patch: Partial<ChemicalSlotDraft>
+  ) => {
+    setChemicalMatrixRows(prev =>
+      prev.map(r =>
+        r.id === rowId
+          ? { ...r, slots: { ...r.slots, [slotKey]: { ...r.slots[slotKey], ...patch } } }
+          : r
+      )
+    );
   };
 
   const handleAddDailyMaterial = (preset?: {
@@ -719,26 +775,39 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     colour?: string;
     processStage?: AssignmentProcessStage;
   }) => {
-    const baseQty = Math.max(1, totalBatchQty || 100);
-    const scaledPaint = Math.max(0.5, Number((baseQty * 0.015).toFixed(2)));
-    const hasGrn = Boolean(preset?.stockBatchId || preset?.sourceGrnNo);
-    const matType = preset?.materialType ?? 'PAINT';
-    setPlannedMaterials(prev => [
-      ...prev,
-      {
-        id: `dmat_${Date.now()}_${prev.length}`,
-        materialName: preset?.materialName ?? '',
-        materialType: matType,
-        qty: preset?.qty ?? scaledPaint,
-        uom: preset?.uom ?? 'Litres',
-        stockBatchId: preset?.stockBatchId,
-        sourceGrnNo: preset?.sourceGrnNo,
-        batchNumber: preset?.batchNumber,
-        isDirectFloorAssign: preset?.isDirectFloorAssign ?? !hasGrn,
-        colour: preset?.colour ?? (distinctEnteredColors.length === 1 ? distinctEnteredColors[0] : undefined),
-        processStage: preset?.processStage ?? resolveDefaultProcessForChemType(matType)
+    if (!preset) {
+      setChemicalMatrixRows(prev => {
+        const activeProcs = painterRows.map(r => r.processStage.trim()).filter(Boolean);
+        const nextProc = activeProcs[prev.length % Math.max(1, activeProcs.length)] || primaryPainterRow.processStage;
+        return [...prev, createMatrixRow(nextProc)];
+      });
+      return;
+    }
+
+    const slotKey = mapMatTypeToSlotKey(preset.materialType);
+    const hasGrn = Boolean(preset.stockBatchId || preset.sourceGrnNo);
+    const nextSlot: ChemicalSlotDraft = {
+      materialName: preset.materialName,
+      qty: preset.qty,
+      uom: preset.uom,
+      stockBatchId: preset.stockBatchId,
+      sourceGrnNo: preset.sourceGrnNo,
+      batchNumber: preset.batchNumber,
+      isDirectFloorAssign: preset.isDirectFloorAssign ?? !hasGrn,
+      colour: preset.colour ?? (distinctEnteredColors.length === 1 ? distinctEnteredColors[0] : undefined)
+    };
+
+    setChemicalMatrixRows(prev => {
+      const targetIdx = prev.findIndex(r => !r.slots[slotKey].materialName.trim() && r.slots[slotKey].qty <= 0);
+      if (targetIdx !== -1) {
+        return prev.map((r, idx) =>
+          idx === targetIdx ? { ...r, slots: { ...r.slots, [slotKey]: nextSlot } } : r
+        );
       }
-    ]);
+      const fresh = createMatrixRow(preset.processStage || primaryPainterRow.processStage);
+      fresh.slots[slotKey] = nextSlot;
+      return [...prev, fresh];
+    });
   };
 
   const handleAutoEstimateMaterials = () => {
@@ -759,63 +828,47 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     });
 
     const effectiveTotal = Math.max(1, totalPcs || masterBalance.masterBalancePending || 100);
-    const estimatedRows: DailyMaterialDraftRow[] = [];
-    let totalPaintLtr = 0;
+    const colorEntries = Array.from(qtyByColor.values());
+    const activeProcs = painterRows.map(r => r.processStage.trim()).filter(Boolean);
+    const baseProc =
+      activeProcs.find(p => p.toLowerCase().includes('basecoat')) ||
+      activeProcs[0] ||
+      defaultProcessStage;
 
-    if (qtyByColor.size > 0) {
-      Array.from(qtyByColor.values()).forEach((entry, idx) => {
-        const paintLtr = Math.max(0.25, Number((entry.qty * 0.012).toFixed(2)));
-        totalPaintLtr += paintLtr;
-        estimatedRows.push({
-          id: `dmat_p_${Date.now()}_${idx}`,
-          materialName: `Basecoat 2K PU Paint (${entry.label})`,
-          materialType: 'PAINT',
-          qty: paintLtr,
-          uom: 'Litres',
-          isDirectFloorAssign: true,
-          colour: entry.label,
-          processStage: resolveDefaultProcessForChemType('PAINT')
-        });
-      });
-    } else {
-      const paintLtr = Math.max(0.5, Number((effectiveTotal * 0.012).toFixed(2)));
-      totalPaintLtr = paintLtr;
-      estimatedRows.push({
-        id: `dmat_p_${Date.now()}`,
-        materialName: 'Basecoat 2K PU Paint',
-        materialType: 'PAINT',
+    const rowsToBuild: ChemicalMatrixRow[] = (
+      colorEntries.length > 0 ? colorEntries : [{ label: '', qty: effectiveTotal }]
+    ).map((entry, idx) => {
+      const paintLtr = Math.max(0.25, Number((entry.qty * 0.012).toFixed(2)));
+      const hardenerLtr = Math.max(0.25, Number((paintLtr * 0.25).toFixed(2)));
+      const thinnerLtr = Math.max(0.25, Number((paintLtr * 0.35).toFixed(2)));
+      const slots = createEmptyChemicalSlots();
+      slots.paint = {
+        materialName: entry.label ? `Basecoat 2K PU Paint (${entry.label})` : 'Basecoat 2K PU Paint',
         qty: paintLtr,
         uom: 'Litres',
         isDirectFloorAssign: true,
-        processStage: resolveDefaultProcessForChemType('PAINT')
-      });
-    }
-
-    const hardenerLtr = Math.max(0.25, Number((totalPaintLtr * 0.25).toFixed(2)));
-    const thinnerLtr = Math.max(0.25, Number((totalPaintLtr * 0.35).toFixed(2)));
-
-    estimatedRows.push(
-      {
-        id: `dmat_h_${Date.now()}`,
+        colour: entry.label || undefined
+      };
+      slots.hardner = {
         materialName: '2K PU Hardener',
-        materialType: 'HARDNER',
         qty: hardenerLtr,
         uom: 'Litres',
-        isDirectFloorAssign: true,
-        processStage: resolveDefaultProcessForChemType('HARDNER')
-      },
-      {
-        id: `dmat_t_${Date.now()}`,
+        isDirectFloorAssign: true
+      };
+      slots.thinner = {
         materialName: 'PU Thinner 400 Solvent',
-        materialType: 'THINNER',
         qty: thinnerLtr,
         uom: 'Litres',
-        isDirectFloorAssign: true,
-        processStage: resolveDefaultProcessForChemType('THINNER')
-      }
-    );
+        isDirectFloorAssign: true
+      };
+      return {
+        id: `cmrow_est_${Date.now()}_${idx}`,
+        processStage: baseProc,
+        slots
+      };
+    });
 
-    setPlannedMaterials(estimatedRows);
+    setChemicalMatrixRows(rowsToBuild);
   };
 
   const validateStep1 = (): boolean => {
@@ -880,6 +933,18 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       return;
     }
     if (validateStep1()) {
+      setChemicalMatrixRows(prev => {
+        if (prev.length > 0) return prev;
+        const distinctProcs = Array.from(
+          new Set(painterRows.map(r => r.processStage.trim()).filter(Boolean))
+        );
+        const seedProcs = distinctProcs.length > 0 ? distinctProcs : [defaultProcessStage];
+        return seedProcs.map((proc, idx) => ({
+          id: `cmrow_${Date.now()}_${idx}`,
+          processStage: proc,
+          slots: createEmptyChemicalSlots()
+        }));
+      });
       setCurrentStep(2);
     }
   };
@@ -891,14 +956,41 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     }
     if (!validateStep1()) return;
 
+    const validMaterials: PainterDailyMaterialAllocation[] = [];
+    for (const row of chemicalMatrixRows) {
+      for (const slotDef of CHEMICAL_MATRIX_SLOTS) {
+        const slot = row.slots[slotDef.key];
+        const hasName = slot.materialName.trim().length > 0;
+        const qtyNum = Number(slot.qty || 0);
+        if (!hasName && qtyNum <= 0) continue;
+        if (hasName && qtyNum <= 0) {
+          setErrorMsg(`${slotDef.label} (${slot.materialName.trim()}) ki Quantity (> 0) enter karein.`);
+          return;
+        }
+        if (!hasName && qtyNum > 0) {
+          setErrorMsg(`${slotDef.label} ke liye Chemical / Material Name select ya type karein.`);
+          return;
+        }
+        if (!row.processStage.trim()) {
+          setErrorMsg(`${slotDef.label} row ke liye Process stage select karein.`);
+          return;
+        }
+        validMaterials.push({
+          materialName: slot.materialName.trim(),
+          materialType: slotDef.materialType,
+          qty: Number(qtyNum),
+          uom: slot.uom,
+          stockBatchId: slot.stockBatchId,
+          sourceGrnNo: slot.sourceGrnNo,
+          batchNumber: slot.batchNumber,
+          isDirectFloorAssign: slot.isDirectFloorAssign,
+          colour: slot.colour,
+          processStage: row.processStage.trim()
+        });
+      }
+    }
+
     const activeRows = taskRows.filter(r => Number(r.dailyTargetQty) > 0);
-    const validMaterials: PainterDailyMaterialAllocation[] = plannedMaterials
-      .filter(m => m.materialName.trim() && Number(m.qty) > 0)
-      .map(({ id: _id, ...rest }) => ({
-        ...rest,
-        materialName: rest.materialName.trim(),
-        qty: Number(rest.qty)
-      }));
 
     const taskLines: PainterBatchTaskLine[] = activeRows.map(r => ({
       partCode: r.partCode,
@@ -981,13 +1073,22 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       : 0;
   const boothShortLabel = primaryPainterRow.boothNumber.split('(')[0]?.trim() || primaryPainterRow.boothNumber;
 
+  const filledChemItemsCount = chemicalMatrixRows.reduce(
+    (sum, r) =>
+      sum +
+      CHEMICAL_MATRIX_SLOTS.filter(s => r.slots[s.key].materialName.trim() || Number(r.slots[s.key].qty) > 0).length,
+    0
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none"
       onClick={onClose}
     >
       <div
-        className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain text-xs font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
+        className={`bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] ${
+          currentStep === 2 ? 'sm:max-w-[96vw] xl:max-w-[1440px]' : 'sm:max-w-3xl'
+        } rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain text-xs font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150 transition-all`}
         onClick={e => e.stopPropagation()}
       >
         {/* 1. Compact Editorial Popup Header + Connected 2-Step Stepper */}
@@ -1551,7 +1652,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                     <div className="flex items-center gap-1.5">
                       <FlaskConical className="w-4 h-4 text-[#c09748]" />
                       <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
-                        Store Chemicals / Floor Demand ({plannedMaterials.length})
+                        Store Chemicals / Floor Demand ({filledChemItemsCount})
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1569,7 +1670,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95"
                       >
                         <Plus className="w-3 h-3 text-[#c09748]" />
-                        <span>Add Item</span>
+                        <span>Add Row</span>
                       </button>
                     </div>
                   </div>
@@ -1665,250 +1766,216 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                     ))}
                   </div>
 
-                  {/* Chemical Rows — Table Format Matching Step 1 */}
+                  {/* Chemical Matrix Table — Process + 12 Paired Columns (Paint/Unit, Thinner/Unit, Hardner/Unit, Primer/Unit, Laqquer/Unit, Cubic Film/Unit) */}
                   {(() => {
                     const chemProcessOptions = mergeLearnedOptions(
                       painterRows.map(r => r.processStage),
                       processOptions
                     );
-                    const totalChemQty = Number(
-                      plannedMaterials.reduce((s, m) => s + Number(m.qty || 0), 0).toFixed(2)
+                    const slotTotals = CHEMICAL_MATRIX_SLOTS.map(slotDef =>
+                      Number(
+                        chemicalMatrixRows
+                          .reduce((sum, r) => sum + Number(r.slots[slotDef.key].qty || 0), 0)
+                          .toFixed(2)
+                      )
                     );
 
                     return (
                       <>
-                        {/* Desktop Table (>=640px) */}
-                        <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
-                          <table className="w-full table-fixed text-left text-xs border-collapse">
+                        {/* Desktop Spreadsheet Matrix Table (>=640px) */}
+                        <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-x-auto bg-white">
+                          <table className="w-full min-w-[1340px] table-fixed text-left text-xs border-collapse">
                             <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] uppercase tracking-wider">
                               <tr className="divide-x divide-[#ececec]">
-                                <th className="py-2.5 px-2 w-[5%] text-center">SR</th>
-                                <th className="py-2.5 px-2.5 w-[13%]">TYPE</th>
-                                <th className="py-2.5 px-3 w-[34%]">CHEMICAL / PAINT NAME *</th>
-                                <th className="py-2.5 px-3 w-[19%]">PROCESS *</th>
-                                <th className="py-2.5 px-2.5 w-[11%] text-right">QTY *</th>
-                                <th className="py-2.5 px-2.5 w-[11%]">UNIT</th>
-                                <th className="py-2.5 px-2 w-[7%] text-center">DEL</th>
+                                <th className="py-2.5 px-1.5 w-10 text-center">SR</th>
+                                <th className="py-2.5 px-2.5 w-40">PROCESS *</th>
+                                {CHEMICAL_MATRIX_SLOTS.map(slotDef => (
+                                  <React.Fragment key={slotDef.key}>
+                                    <th className="py-2.5 px-2.5 w-44">{slotDef.label.toUpperCase()}</th>
+                                    <th className="py-2.5 px-1.5 w-[70px] text-center">UNIT</th>
+                                  </React.Fragment>
+                                ))}
+                                <th className="py-2.5 px-1.5 w-10 text-center">DEL</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                              {plannedMaterials.length === 0 ? (
+                              {chemicalMatrixRows.length === 0 ? (
                                 <tr>
-                                  <td colSpan={7} className="py-5 px-4 text-center text-xs text-[#777b86]">
-                                    Click <strong>+ Add Item</strong>, <strong>Auto-Estimate</strong>, or a preset chip above to add chemicals for a process.
+                                  <td colSpan={15} className="py-5 px-4 text-center text-xs text-[#777b86]">
+                                    Click <strong>+ Add Row</strong>, <strong>Auto-Estimate</strong>, or a preset chip above to assign chemicals.
                                   </td>
                                 </tr>
                               ) : (
-                                plannedMaterials.map((mat, idx) => {
-                                  const linkedBatch = mat.stockBatchId
-                                    ? availableCompanyBatches.find(b => b.batchId === mat.stockBatchId)
-                                    : undefined;
-                                  const isGrn = !mat.isDirectFloorAssign && Boolean(mat.stockBatchId || mat.sourceGrnNo);
-                                  const exceedsLot = Boolean(linkedBatch && Number(mat.qty) > Number(linkedBatch.balanceQty));
+                                chemicalMatrixRows.map((row, idx) => (
+                                  <tr key={row.id} className="divide-x divide-[#ececec] hover:bg-[#fafafb]/70 transition-colors align-top">
+                                    <td className="py-3 px-1.5 text-center font-mono text-[11px] text-[#777b86]">
+                                      {idx + 1}
+                                    </td>
+                                    <td className="p-0 min-w-0">
+                                      <TypeableDropdown
+                                        inlineCell
+                                        expandToScope
+                                        required
+                                        value={row.processStage}
+                                        options={chemProcessOptions}
+                                        onChange={val =>
+                                          setChemicalMatrixRows(prev =>
+                                            prev.map(r =>
+                                              r.id === row.id ? { ...r, processStage: val as AssignmentProcessStage } : r
+                                            )
+                                          )
+                                        }
+                                        headerLabel="For Process Stage"
+                                        emptyText="Type process stage & save"
+                                        placeholder="Process..."
+                                      />
+                                    </td>
+                                    {CHEMICAL_MATRIX_SLOTS.map(slotDef => {
+                                      const slot = row.slots[slotDef.key];
+                                      const linkedBatch = slot.stockBatchId
+                                        ? availableCompanyBatches.find(b => b.batchId === slot.stockBatchId)
+                                        : undefined;
+                                      const isGrn = !slot.isDirectFloorAssign && Boolean(slot.stockBatchId || slot.sourceGrnNo);
+                                      const exceedsLot = Boolean(linkedBatch && Number(slot.qty) > Number(linkedBatch.balanceQty));
 
-                                  return (
-                                    <tr key={mat.id} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition-colors align-middle">
-                                      <td className="py-2 px-2 text-center font-mono text-[11px] text-[#777b86]">
-                                        {idx + 1}
-                                      </td>
-                                      <td className="p-0 min-w-0">
-                                        <PKDropdown
-                                          inlineCell
-                                          expandToScope
-                                          value={mat.materialType}
-                                          onChange={val =>
-                                            setPlannedMaterials(prev =>
-                                              prev.map((r, rIdx) =>
-                                                rIdx === idx
-                                                  ? { ...r, materialType: val as PainterDailyMaterialAllocation['materialType'] }
-                                                  : r
-                                              )
-                                            )
-                                          }
-                                          options={PAINTER_CHEMICAL_TYPE_OPTIONS}
-                                        />
-                                      </td>
-                                      <td className="p-0 min-w-0">
-                                        <TypeableDropdown<PainterChemicalCatalogMeta>
-                                          inlineCell
-                                          required
-                                          expandToScope
-                                          value={mat.materialName}
-                                          headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
-                                          selectedOptionId={
-                                            mat.stockBatchId
-                                              ? `grn__${mat.stockBatchId}`
-                                              : mat.materialName.trim()
-                                                ? `dir__${mat.materialName.trim().toLowerCase()}`
-                                                : undefined
-                                          }
-                                          richOptions={chemicalCatalogOptions}
-                                          onChange={val =>
-                                            setPlannedMaterials(prev =>
-                                              prev.map((r, rIdx) =>
-                                                rIdx === idx
-                                                  ? {
-                                                      ...r,
-                                                      materialName: val,
-                                                      stockBatchId: undefined,
-                                                      sourceGrnNo: undefined,
-                                                      batchNumber: undefined,
-                                                      isDirectFloorAssign: true
-                                                    }
-                                                  : r
-                                              )
-                                            )
-                                          }
-                                          onSelectOption={opt => {
-                                            const meta = opt.meta;
-                                            if (!meta) return;
-                                            const isGrnPick = meta.kind === 'GRN_FIFO' && Boolean(meta.batchId);
-                                            setPlannedMaterials(prev =>
-                                              prev.map((r, rIdx) =>
-                                                rIdx === idx
-                                                  ? {
-                                                      ...r,
-                                                      materialName: opt.value,
-                                                      uom: meta.uom,
-                                                      stockBatchId: isGrnPick ? meta.batchId : undefined,
-                                                      sourceGrnNo: isGrnPick ? meta.grnNo : undefined,
-                                                      batchNumber: isGrnPick ? meta.supplierBatchNo : undefined,
-                                                      isDirectFloorAssign: !isGrnPick
-                                                    }
-                                                  : r
-                                              )
-                                            );
-                                          }}
-                                          placeholder="Pick GRN (FIFO) or type Direct..."
-                                        />
-                                        {mat.materialName.trim() && (
-                                          <div className="px-2.5 pb-1.5 flex flex-wrap items-center gap-1">
-                                            {isGrn ? (
-                                              <span className="inline-flex items-center px-1.5 py-0.2 rounded-full bg-[#faf7ed] border border-[#f4e5be] text-[9.5px] font-mono font-semibold text-[#8a6521]">
-                                                {mat.sourceGrnNo || 'GRN'} • Store Req
-                                              </span>
-                                            ) : (
-                                              <span className="inline-flex items-center px-1.5 py-0.2 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] text-[9.5px] font-medium text-[#777b86]">
-                                                Direct Assign
-                                              </span>
-                                            )}
-                                            {exceedsLot && linkedBatch && (
-                                              <span className="text-[9.5px] font-mono text-[#8a6521]">
-                                                Bal: {linkedBatch.balanceQty} {linkedBatch.uom}
-                                              </span>
-                                            )}
-                                          </div>
-                                        )}
-                                        {distinctEnteredColors.length > 1 &&
-                                          (mat.materialType === 'PAINT' ||
-                                            mat.materialType === 'PRIMER' ||
-                                            mat.materialType === 'LEQUER' ||
-                                            mat.materialType === 'Base Paint' ||
-                                            mat.materialType === 'Topcoat') && (
-                                            <div className="px-2 pb-1.5">
-                                              <PKDropdown
-                                                compact
-                                                value={mat.colour || ''}
-                                                onChange={val =>
-                                                  setPlannedMaterials(prev =>
-                                                    prev.map((r, rIdx) => (rIdx === idx ? { ...r, colour: val || undefined } : r))
-                                                  )
+                                      return (
+                                        <React.Fragment key={slotDef.key}>
+                                          <td className="p-0 min-w-0">
+                                            <div className="flex flex-col divide-y divide-[#ececec]">
+                                              <TypeableDropdown<PainterChemicalCatalogMeta>
+                                                inlineCell
+                                                expandToScope
+                                                value={slot.materialName}
+                                                headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
+                                                selectedOptionId={
+                                                  slot.stockBatchId
+                                                    ? `grn__${slot.stockBatchId}`
+                                                    : slot.materialName.trim()
+                                                      ? `dir__${slot.materialName.trim().toLowerCase()}`
+                                                      : undefined
                                                 }
-                                                options={[
-                                                  { value: '', label: 'Shared across all colours' },
-                                                  ...distinctEnteredColors.map(c => ({ value: c, label: `Colour: ${c}` }))
-                                                ]}
-                                                triggerClassName="bg-[#faf7ed] border-[#f4e5be] rounded-[8px]"
+                                                richOptions={chemicalCatalogOptions}
+                                                onChange={val =>
+                                                  updateChemicalSlot(row.id, slotDef.key, {
+                                                    materialName: val,
+                                                    stockBatchId: undefined,
+                                                    sourceGrnNo: undefined,
+                                                    batchNumber: undefined,
+                                                    isDirectFloorAssign: true
+                                                  })
+                                                }
+                                                onSelectOption={opt => {
+                                                  const meta = opt.meta;
+                                                  if (!meta) return;
+                                                  const isGrnPick = meta.kind === 'GRN_FIFO' && Boolean(meta.batchId);
+                                                  updateChemicalSlot(row.id, slotDef.key, {
+                                                    materialName: opt.value,
+                                                    uom: meta.uom,
+                                                    stockBatchId: isGrnPick ? meta.batchId : undefined,
+                                                    sourceGrnNo: isGrnPick ? meta.grnNo : undefined,
+                                                    batchNumber: isGrnPick ? meta.supplierBatchNo : undefined,
+                                                    isDirectFloorAssign: !isGrnPick
+                                                  });
+                                                }}
+                                                placeholder={`Select/type ${slotDef.label}...`}
                                               />
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1 bg-[#fafafb]/70">
+                                                <span
+                                                  className={`text-[9.5px] font-mono truncate ${
+                                                    exceedsLot
+                                                      ? 'text-rose-700 font-bold'
+                                                      : isGrn
+                                                        ? 'text-[#8a6521] font-semibold'
+                                                        : 'text-[#777b86]'
+                                                  }`}
+                                                  title={
+                                                    linkedBatch
+                                                      ? `Lot Bal: ${linkedBatch.balanceQty} ${linkedBatch.uom}`
+                                                      : undefined
+                                                  }
+                                                >
+                                                  {slot.materialName.trim()
+                                                    ? isGrn
+                                                      ? exceedsLot && linkedBatch
+                                                        ? `Bal:${linkedBatch.balanceQty}`
+                                                        : `${slot.sourceGrnNo || 'GRN'}`
+                                                      : 'Direct'
+                                                    : 'Qty'}
+                                                </span>
+                                                <input
+                                                  type="number"
+                                                  min="0"
+                                                  step="0.1"
+                                                  placeholder="0"
+                                                  value={slot.qty === 0 ? '' : slot.qty}
+                                                  onChange={e =>
+                                                    updateChemicalSlot(row.id, slotDef.key, {
+                                                      qty: Math.max(0, Number(e.target.value))
+                                                    })
+                                                  }
+                                                  className="w-16 h-6 px-1.5 rounded-[6px] border border-[#dcdfe4] bg-white text-right text-[11px] font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                                />
+                                              </div>
                                             </div>
-                                          )}
-                                      </td>
-                                      <td className="p-0 min-w-0">
-                                        <TypeableDropdown
-                                          inlineCell
-                                          expandToScope
-                                          required
-                                          value={mat.processStage || ''}
-                                          options={chemProcessOptions}
-                                          onChange={val =>
-                                            setPlannedMaterials(prev =>
-                                              prev.map((r, rIdx) =>
-                                                rIdx === idx
-                                                  ? { ...r, processStage: val as AssignmentProcessStage }
-                                                  : r
-                                              )
-                                            )
-                                          }
-                                          headerLabel="For Process Stage"
-                                          emptyText="Type process stage & save"
-                                          placeholder="Select process..."
-                                        />
-                                      </td>
-                                      <td className="p-0">
-                                        <input
-                                          type="number"
-                                          required
-                                          min="0.1"
-                                          step="0.1"
-                                          value={mat.qty === 0 ? '' : mat.qty}
-                                          onChange={e =>
-                                            setPlannedMaterials(prev =>
-                                              prev.map((r, rIdx) =>
-                                                rIdx === idx ? { ...r, qty: Math.max(0, Number(e.target.value)) } : r
-                                              )
-                                            )
-                                          }
-                                          className="w-full h-10 px-2.5 bg-transparent border-0 rounded-none text-right text-xs font-mono font-bold text-[#17191c] focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                        />
-                                      </td>
-                                      <td className="p-0 min-w-0">
-                                        <PKDropdown
-                                          inlineCell
-                                          expandToScope
-                                          value={mat.uom}
-                                          onChange={val =>
-                                            setPlannedMaterials(prev =>
-                                              prev.map((r, rIdx) =>
-                                                rIdx === idx ? { ...r, uom: val as 'Litres' | 'Kg' | 'Pcs' } : r
-                                              )
-                                            )
-                                          }
-                                          options={[
-                                            { value: 'Litres', label: 'Ltr' },
-                                            { value: 'Kg', label: 'Kg' },
-                                            { value: 'Pcs', label: 'Pcs' }
-                                          ]}
-                                        />
-                                      </td>
-                                      <td className="py-1.5 px-1">
-                                        <div className="flex items-center justify-center">
+                                          </td>
+                                          <td className="p-0 min-w-0 align-middle">
+                                            <PKDropdown
+                                              inlineCell
+                                              value={slot.uom}
+                                              onChange={val =>
+                                                updateChemicalSlot(row.id, slotDef.key, {
+                                                  uom: val as 'Litres' | 'Kg' | 'Pcs'
+                                                })
+                                              }
+                                              options={[
+                                                { value: 'Litres', label: 'Ltr' },
+                                                { value: 'Kg', label: 'Kg' },
+                                                { value: 'Pcs', label: 'Pcs' }
+                                              ]}
+                                            />
+                                          </td>
+                                        </React.Fragment>
+                                      );
+                                    })}
+                                    <td className="py-2 px-1 align-middle">
+                                      <div className="flex items-center justify-center">
+                                        {chemicalMatrixRows.length > 1 ? (
                                           <button
                                             type="button"
-                                            onClick={() => setPlannedMaterials(prev => prev.filter((_, rIdx) => rIdx !== idx))}
+                                            onClick={() =>
+                                              setChemicalMatrixRows(prev => prev.filter(r => r.id !== row.id))
+                                            }
                                             className="p-1.5 rounded-full hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition shrink-0"
-                                            title="Remove Chemical"
+                                            title="Remove Row"
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
                                           </button>
-                                        </div>
-                                      </td>
-                                    </tr>
-                                  );
-                                })
+                                        ) : (
+                                          <span className="text-[11px] text-[#a3a6af] select-none">-</span>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                ))
                               )}
                             </tbody>
-                            {plannedMaterials.length > 0 && (
+                            {chemicalMatrixRows.length > 0 && (
                               <tfoot className="bg-[#fafafb] border-t border-[#ececec] text-xs font-bold text-[#17191c]">
                                 <tr className="divide-x divide-[#ececec]">
-                                  <td colSpan={4} className="py-2 px-3 text-[11px] uppercase tracking-wider text-[#777b86]">
-                                    Total Store Chemicals ({plannedMaterials.length} Item{plannedMaterials.length === 1 ? '' : 's'})
+                                  <td colSpan={2} className="py-2 px-3 text-[11px] uppercase tracking-wider text-[#777b86]">
+                                    Totals ({chemicalMatrixRows.length} Row{chemicalMatrixRows.length === 1 ? '' : 's'})
                                   </td>
-                                  <td className="py-2 px-2.5 text-right font-mono text-[#8a6521] whitespace-nowrap">
-                                    {totalChemQty.toLocaleString('en-IN')}
-                                  </td>
-                                  <td colSpan={2} className="py-2 px-3 text-right font-mono text-[11px] text-[#777b86]">
-                                    Ltr / Kg / Pcs
-                                  </td>
+                                  {CHEMICAL_MATRIX_SLOTS.map((slotDef, sIdx) => (
+                                    <React.Fragment key={slotDef.key}>
+                                      <td className="py-2 px-2.5 text-right font-mono text-[#8a6521] whitespace-nowrap">
+                                        {slotTotals[sIdx] > 0 ? slotTotals[sIdx].toLocaleString('en-IN') : '-'}
+                                      </td>
+                                      <td className="py-2 px-1.5 text-center font-mono text-[10px] text-[#777b86]">
+                                        {slotDef.defaultUnit === 'Litres' ? 'Ltr' : slotDef.defaultUnit}
+                                      </td>
+                                    </React.Fragment>
+                                  ))}
+                                  <td />
                                 </tr>
                               </tfoot>
                             )}
@@ -1916,161 +1983,133 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         </div>
 
                         {/* Mobile Cards (<640px) */}
-                        <div className="sm:hidden space-y-2 p-0.5">
-                          {plannedMaterials.length === 0 ? (
+                        <div className="sm:hidden space-y-2.5 p-0.5">
+                          {chemicalMatrixRows.length === 0 ? (
                             <div className="p-4 rounded-[16px] bg-[#fafafb] border border-dashed border-[#dcdfe4] text-center text-xs text-[#777b86]">
-                              Optional: Tap <strong>Auto-Estimate</strong> or <strong>+ Add Item</strong> to add chemicals for a process.
+                              Optional: Tap <strong>Auto-Estimate</strong> or <strong>+ Add Row</strong> to add chemicals for a process.
                             </div>
                           ) : (
-                            plannedMaterials.map((mat, idx) => (
+                            chemicalMatrixRows.map((row, idx) => (
                               <div
-                                key={mat.id}
-                                className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-2"
+                                key={row.id}
+                                className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-2.5"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-[11px] font-bold text-[#17191c]">Chemical #{idx + 1}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPlannedMaterials(prev => prev.filter((_, rIdx) => rIdx !== idx))}
-                                    title="Remove Chemical"
-                                    className="p-1 rounded-full hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition shrink-0"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
+                                  <span className="text-[11px] font-bold text-[#17191c]">Chemical Row #{idx + 1}</span>
+                                  {chemicalMatrixRows.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setChemicalMatrixRows(prev => prev.filter(r => r.id !== row.id))
+                                      }
+                                      title="Remove Row"
+                                      className="p-1 rounded-full hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition shrink-0"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                 </div>
 
                                 <div className="space-y-1">
-                                  <label className="text-[10.5px] font-semibold text-[#777b86] block">Chemical / Paint Name *</label>
-                                  <TypeableDropdown<PainterChemicalCatalogMeta>
-                                    value={mat.materialName}
+                                  <label className="text-[10.5px] font-semibold text-[#777b86] block">For Process *</label>
+                                  <TypeableDropdown
                                     required
-                                    expandToScope
-                                    headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
-                                    selectedOptionId={
-                                      mat.stockBatchId
-                                        ? `grn__${mat.stockBatchId}`
-                                        : mat.materialName.trim()
-                                          ? `dir__${mat.materialName.trim().toLowerCase()}`
-                                          : undefined
-                                    }
-                                    richOptions={chemicalCatalogOptions}
+                                    value={row.processStage}
+                                    options={chemProcessOptions}
                                     onChange={val =>
-                                      setPlannedMaterials(prev =>
-                                        prev.map((r, rIdx) =>
-                                          rIdx === idx
-                                            ? {
-                                                ...r,
-                                                materialName: val,
-                                                stockBatchId: undefined,
-                                                sourceGrnNo: undefined,
-                                                batchNumber: undefined,
-                                                isDirectFloorAssign: true
-                                              }
-                                            : r
+                                      setChemicalMatrixRows(prev =>
+                                        prev.map(r =>
+                                          r.id === row.id ? { ...r, processStage: val as AssignmentProcessStage } : r
                                         )
                                       )
                                     }
-                                    onSelectOption={opt => {
-                                      const meta = opt.meta;
-                                      if (!meta) return;
-                                      const isGrnPick = meta.kind === 'GRN_FIFO' && Boolean(meta.batchId);
-                                      setPlannedMaterials(prev =>
-                                        prev.map((r, rIdx) =>
-                                          rIdx === idx
-                                            ? {
-                                                ...r,
-                                                materialName: opt.value,
-                                                uom: meta.uom,
-                                                stockBatchId: isGrnPick ? meta.batchId : undefined,
-                                                sourceGrnNo: isGrnPick ? meta.grnNo : undefined,
-                                                batchNumber: isGrnPick ? meta.supplierBatchNo : undefined,
-                                                isDirectFloorAssign: !isGrnPick
-                                              }
-                                            : r
-                                        )
-                                      );
-                                    }}
-                                    placeholder="Pick GRN (FIFO) or type Direct..."
+                                    headerLabel="For Process Stage"
+                                    emptyText="Type process stage & save"
+                                    placeholder="Process..."
                                     inputClassName="h-9 rounded-[10px] font-medium"
                                   />
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div className="space-y-1">
-                                    <label className="text-[10.5px] font-semibold text-[#777b86] block">Type</label>
-                                    <PKDropdown
-                                      value={mat.materialType}
-                                      onChange={val =>
-                                        setPlannedMaterials(prev =>
-                                          prev.map((r, rIdx) =>
-                                            rIdx === idx
-                                              ? { ...r, materialType: val as PainterDailyMaterialAllocation['materialType'] }
-                                              : r
-                                          )
-                                        )
-                                      }
-                                      options={PAINTER_CHEMICAL_TYPE_OPTIONS}
-                                      triggerClassName="bg-white rounded-[10px]"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <label className="text-[10.5px] font-semibold text-[#777b86] block">For Process *</label>
-                                    <TypeableDropdown
-                                      required
-                                      value={mat.processStage || ''}
-                                      options={chemProcessOptions}
-                                      onChange={val =>
-                                        setPlannedMaterials(prev =>
-                                          prev.map((r, rIdx) =>
-                                            rIdx === idx
-                                              ? { ...r, processStage: val as AssignmentProcessStage }
-                                              : r
-                                          )
-                                        )
-                                      }
-                                      headerLabel="For Process Stage"
-                                      emptyText="Type process stage & save"
-                                      placeholder="Process..."
-                                      inputClassName="h-9 rounded-[10px] font-medium"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <label className="text-[10.5px] font-semibold text-[#777b86] block">Qty *</label>
-                                    <input
-                                      type="number"
-                                      required
-                                      min="0.1"
-                                      step="0.1"
-                                      value={mat.qty === 0 ? '' : mat.qty}
-                                      onChange={e =>
-                                        setPlannedMaterials(prev =>
-                                          prev.map((r, rIdx) =>
-                                            rIdx === idx ? { ...r, qty: Math.max(0, Number(e.target.value)) } : r
-                                          )
-                                        )
-                                      }
-                                      className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <label className="text-[10.5px] font-semibold text-[#777b86] block">Unit</label>
-                                    <PKDropdown
-                                      value={mat.uom}
-                                      onChange={val =>
-                                        setPlannedMaterials(prev =>
-                                          prev.map((r, rIdx) =>
-                                            rIdx === idx ? { ...r, uom: val as 'Litres' | 'Kg' | 'Pcs' } : r
-                                          )
-                                        )
-                                      }
-                                      options={[
-                                        { value: 'Litres', label: 'Ltr' },
-                                        { value: 'Kg', label: 'Kg' },
-                                        { value: 'Pcs', label: 'Pcs' }
-                                      ]}
-                                      triggerClassName="bg-white rounded-[10px]"
-                                    />
-                                  </div>
+                                <div className="space-y-2">
+                                  {CHEMICAL_MATRIX_SLOTS.map(slotDef => {
+                                    const slot = row.slots[slotDef.key];
+                                    return (
+                                      <div
+                                        key={slotDef.key}
+                                        className="rounded-[12px] bg-white border border-[#ececec] p-2.5 space-y-1.5"
+                                      >
+                                        <span className="text-[10.5px] font-bold text-[#8a6521] uppercase tracking-wider block">
+                                          {slotDef.label}
+                                        </span>
+                                        <TypeableDropdown<PainterChemicalCatalogMeta>
+                                          value={slot.materialName}
+                                          expandToScope
+                                          headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
+                                          selectedOptionId={
+                                            slot.stockBatchId
+                                              ? `grn__${slot.stockBatchId}`
+                                              : slot.materialName.trim()
+                                                ? `dir__${slot.materialName.trim().toLowerCase()}`
+                                                : undefined
+                                          }
+                                          richOptions={chemicalCatalogOptions}
+                                          onChange={val =>
+                                            updateChemicalSlot(row.id, slotDef.key, {
+                                              materialName: val,
+                                              stockBatchId: undefined,
+                                              sourceGrnNo: undefined,
+                                              batchNumber: undefined,
+                                              isDirectFloorAssign: true
+                                            })
+                                          }
+                                          onSelectOption={opt => {
+                                            const meta = opt.meta;
+                                            if (!meta) return;
+                                            const isGrnPick = meta.kind === 'GRN_FIFO' && Boolean(meta.batchId);
+                                            updateChemicalSlot(row.id, slotDef.key, {
+                                              materialName: opt.value,
+                                              uom: meta.uom,
+                                              stockBatchId: isGrnPick ? meta.batchId : undefined,
+                                              sourceGrnNo: isGrnPick ? meta.grnNo : undefined,
+                                              batchNumber: isGrnPick ? meta.supplierBatchNo : undefined,
+                                              isDirectFloorAssign: !isGrnPick
+                                            });
+                                          }}
+                                          placeholder={`Select/type ${slotDef.label}...`}
+                                          inputClassName="h-9 rounded-[10px] font-medium"
+                                        />
+                                        <div className="grid grid-cols-2 gap-2">
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            step="0.1"
+                                            placeholder="Qty (0)"
+                                            value={slot.qty === 0 ? '' : slot.qty}
+                                            onChange={e =>
+                                              updateChemicalSlot(row.id, slotDef.key, {
+                                                qty: Math.max(0, Number(e.target.value))
+                                              })
+                                            }
+                                            className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                          />
+                                          <PKDropdown
+                                            value={slot.uom}
+                                            onChange={val =>
+                                              updateChemicalSlot(row.id, slotDef.key, {
+                                                uom: val as 'Litres' | 'Kg' | 'Pcs'
+                                              })
+                                            }
+                                            options={[
+                                              { value: 'Litres', label: 'Ltr' },
+                                              { value: 'Kg', label: 'Kg' },
+                                              { value: 'Pcs', label: 'Pcs' }
+                                            ]}
+                                            triggerClassName="bg-[#fafafb] rounded-[10px]"
+                                          />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
                               </div>
                             ))
