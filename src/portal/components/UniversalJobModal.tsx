@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { UniversalJobRecord, MaterialCategoryOption } from '../types/portalTypes';
 import { CustomSelect, SelectOption } from './CustomSelect';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { Plus, Save, Sparkles, ShieldCheck, Package, Layers, Hash } from 'lucide-react';
 
 interface UniversalJobModalProps {
@@ -30,6 +31,71 @@ export const UniversalJobModal: React.FC<UniversalJobModalProps> = ({ isOpen, on
   const [colorCode, setColorCode] = useState<string>('');
   const [unitRate, setUnitRate] = useState<number>(0);
   const [remarks, setRemarks] = useState<string>('');
+  const draftKey = 'universal_job::new';
+  const hydratedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      hydratedRef.current = false;
+      return;
+    }
+    const saved = readFormDraft<{
+      jobId: string;
+      partyName: string;
+      customerRefChallan: string;
+      challanDate: string;
+      receivingDate: string;
+      vehicleNo: string;
+      category: MaterialCategoryOption;
+      materialName: string;
+      totalQuantity: number;
+      unit: string;
+      colorName: string;
+      colorCode: string;
+      unitRate: number;
+      remarks: string;
+    }>(draftKey);
+    if (saved) {
+      setJobId(saved.jobId);
+      setPartyName(saved.partyName);
+      setCustomerRefChallan(saved.customerRefChallan);
+      setChallanDate(saved.challanDate);
+      setReceivingDate(saved.receivingDate);
+      setVehicleNo(saved.vehicleNo);
+      setCategory(saved.category);
+      setMaterialName(saved.materialName);
+      setTotalQuantity(saved.totalQuantity);
+      setUnit(saved.unit);
+      setColorName(saved.colorName);
+      setColorCode(saved.colorCode);
+      setUnitRate(saved.unitRate);
+      setRemarks(saved.remarks);
+    }
+    hydratedRef.current = true;
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !hydratedRef.current) return;
+    writeFormDraft(draftKey, {
+      jobId,
+      partyName,
+      customerRefChallan,
+      challanDate,
+      receivingDate,
+      vehicleNo,
+      category,
+      materialName,
+      totalQuantity,
+      unit,
+      colorName,
+      colorCode,
+      unitRate,
+      remarks
+    });
+  }, [
+    isOpen, jobId, partyName, customerRefChallan, challanDate, receivingDate, vehicleNo,
+    category, materialName, totalQuantity, unit, colorName, colorCode, unitRate, remarks
+  ]);
 
   if (!isOpen) return null;
 
@@ -102,6 +168,7 @@ export const UniversalJobModal: React.FC<UniversalJobModalProps> = ({ isOpen, on
     };
 
     addUniversalJob(newJob);
+    clearFormDraft(draftKey);
     onClose();
   };
 

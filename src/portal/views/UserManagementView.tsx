@@ -29,6 +29,7 @@ import {
 import { usePortalStore } from '../context/PortalStoreContext';
 import { PlantLocation, PortalUserAccount, UserRole } from '../types/portalTypes';
 import { fetchAllPortalUsers, invokeAdminUsersFunction } from '../lib/supabaseClient';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import {
   fetchPushSubscriptionCounts,
   fetchPushSubscriptionStatus,
@@ -248,6 +249,40 @@ export const UserManagementView: React.FC = () => {
     }
   }, [modalError]);
 
+  const userModalDraftKey = `user_mgmt::${editingUser?.id || 'new'}`;
+
+  useEffect(() => {
+    if (!showUserModal || isSaving) return;
+    writeFormDraft(userModalDraftKey, {
+      selectedHrEmployeeId,
+      fullName,
+      loginEmailInput,
+      passwordInput,
+      roleInput,
+      roleTitleInput,
+      plantInput,
+      allowedModulesInput,
+      isActiveInput,
+      avatarInput,
+      avatarDirty,
+    });
+  }, [
+    showUserModal,
+    isSaving,
+    userModalDraftKey,
+    selectedHrEmployeeId,
+    fullName,
+    loginEmailInput,
+    passwordInput,
+    roleInput,
+    roleTitleInput,
+    plantInput,
+    allowedModulesInput,
+    isActiveInput,
+    avatarInput,
+    avatarDirty,
+  ]);
+
   const showToast = (text: string, tone: 'gold' | 'rose' = 'gold') => {
     setToastMsg({ text, tone });
     window.setTimeout(() => setToastMsg(null), 4500);
@@ -261,6 +296,34 @@ export const UserManagementView: React.FC = () => {
     } catch {
       showToast(`Login ID: ${account.email}`);
     }
+  };
+
+  const applyUserDraftIfPresent = (draftKey: string, allowEmailOverride: boolean) => {
+    const saved = readFormDraft<{
+      selectedHrEmployeeId?: string;
+      fullName?: string;
+      loginEmailInput?: string;
+      passwordInput?: string;
+      roleInput?: UserRole;
+      roleTitleInput?: string;
+      plantInput?: PlantLocation | 'ALL';
+      allowedModulesInput?: string[];
+      isActiveInput?: boolean;
+      avatarInput?: string | null;
+      avatarDirty?: boolean;
+    }>(draftKey);
+    if (!saved) return;
+    if (typeof saved.selectedHrEmployeeId === 'string') setSelectedHrEmployeeId(saved.selectedHrEmployeeId);
+    if (typeof saved.fullName === 'string') setFullName(saved.fullName);
+    if (allowEmailOverride && typeof saved.loginEmailInput === 'string') setLoginEmailInput(saved.loginEmailInput);
+    if (typeof saved.passwordInput === 'string') setPasswordInput(saved.passwordInput);
+    if (saved.roleInput) setRoleInput(saved.roleInput);
+    if (typeof saved.roleTitleInput === 'string') setRoleTitleInput(saved.roleTitleInput);
+    if (saved.plantInput) setPlantInput(saved.plantInput);
+    if (Array.isArray(saved.allowedModulesInput)) setAllowedModulesInput(saved.allowedModulesInput);
+    if (typeof saved.isActiveInput === 'boolean') setIsActiveInput(saved.isActiveInput);
+    if (saved.avatarInput !== undefined) setAvatarInput(saved.avatarInput);
+    if (typeof saved.avatarDirty === 'boolean') setAvatarDirty(saved.avatarDirty);
   };
 
   const openCreateModal = () => {
@@ -280,6 +343,7 @@ export const UserManagementView: React.FC = () => {
     setIsActiveInput(true);
     setAvatarInput(undefined);
     setAvatarDirty(false);
+    applyUserDraftIfPresent('user_mgmt::new', true);
     setShowUserModal(true);
   };
 
@@ -305,6 +369,7 @@ export const UserManagementView: React.FC = () => {
     setIsActiveInput(account.isActive);
     setAvatarInput(account.avatarUrl || undefined);
     setAvatarDirty(false);
+    applyUserDraftIfPresent(`user_mgmt::${account.id}`, false);
     setShowUserModal(true);
   };
 
@@ -505,6 +570,7 @@ export const UserManagementView: React.FC = () => {
         }
       }
 
+      clearFormDraft(userModalDraftKey);
       setShowUserModal(false);
       showToast(
         editingUser

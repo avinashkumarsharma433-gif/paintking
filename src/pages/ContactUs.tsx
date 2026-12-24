@@ -1,22 +1,35 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { officeAddresses } from '../data';
 import { PageBanner } from '../components/PageBanner';
 import { Phone, Mail, Send, MapPin, CheckCircle, ShieldAlert } from 'lucide-react';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../portal/utils/formDraftMemory';
 
 interface ContactUsProps {
   navigateTo: (page: string) => void;
 }
 
 export const ContactUs: React.FC<ContactUsProps> = ({ navigateTo }) => {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [service, setService] = useState('Spray Painting');
-  const [message, setMessage] = useState('');
+  const initialDraft = readFormDraft<{
+    name?: string;
+    email?: string;
+    phone?: string;
+    service?: string;
+    message?: string;
+  }>('public_contact::rfq');
+  const [name, setName] = useState(initialDraft?.name || '');
+  const [email, setEmail] = useState(initialDraft?.email || '');
+  const [phone, setPhone] = useState(initialDraft?.phone || '');
+  const [service, setService] = useState(initialDraft?.service || 'Spray Painting');
+  const [message, setMessage] = useState(initialDraft?.message || '');
   const [recaptchaChecked, setRecaptchaChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (submitted) return;
+    writeFormDraft('public_contact::rfq', { name, email, phone, service, message });
+  }, [submitted, name, email, phone, service, message]);
 
   const handleSubmission = (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,6 +43,7 @@ export const ContactUs: React.FC<ContactUsProps> = ({ navigateTo }) => {
     setSubmitting(true);
 
     setTimeout(() => {
+      clearFormDraft('public_contact::rfq');
       setSubmitting(false);
       setSubmitted(true);
       setName('');

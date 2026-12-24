@@ -56,6 +56,7 @@ import { PDIModal } from '../components/PDIModal';
 import { DefectPhotoReasonRow, DefectEvidenceGallery, defectPhotoMapToItems } from '../components/DefectPhotoReasonRow';
 import { composeIqcEmailDraft, EmailDispatchPayload } from '../utils/emailDispatchEngine';
 import { buildInwardFieldDiffs, formatMaterialOwnership, formatPainterName, getAllowedQaGates, getInwardCorrectionAccess, isStaffWorkflowMode, matchesPlant, PORTAL_UNIT_OPTIONS, resolveSignerName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import {
   ActiveFilterChips,
   countActiveFilters,
@@ -191,11 +192,11 @@ export const QAView: React.FC = () => {
   const [oqcViewTab, setOqcViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
   const [oqcEdits, setOqcEdits] = useState<
     Record<string, { okQty: number; reworkQty: number; scrapQty: number; defectReason: string }>
-  >({});
+  >(() => readFormDraft<{ oqcEdits?: Record<string, { okQty: number; reworkQty: number; scrapQty: number; defectReason: string }> }>('qa_batch_oqc::state')?.oqcEdits || {});
   const [oqcVisualChecks, setOqcVisualChecks] = useState<Record<string, Record<string, 'Pass' | 'Fail'>>>({});
   const [oqcBatchDefectPhotosByJc, setOqcBatchDefectPhotosByJc] = useState<
     Record<string, Record<string, { reason?: string; photoUrl?: string }>>
-  >({});
+  >(() => readFormDraft<{ oqcBatchDefectPhotosByJc?: Record<string, Record<string, { reason?: string; photoUrl?: string }>> }>('qa_batch_oqc::state')?.oqcBatchDefectPhotosByJc || {});
   const [uploadingDefectKeys, setUploadingDefectKeys] = useState<Record<string, boolean>>({});
   const isAnyDefectUploading = Object.values(uploadingDefectKeys).some(Boolean);
   const [oqcManualDeltaByJc, setOqcManualDeltaByJc] = useState<
@@ -212,11 +213,22 @@ export const QAView: React.FC = () => {
         deltaE: string;
       }
     >
-  >({});
-  const [selectedOqcRowKeys, setSelectedOqcRowKeys] = useState<Record<string, boolean>>({});
+  >(() => readFormDraft<{ oqcManualDeltaByJc?: Record<string, { enabled: boolean; masterL: string; masterA: string; masterB: string; L: string; a: string; b: string; deltaE: string }> }>('qa_batch_oqc::state')?.oqcManualDeltaByJc || {});
+  const [selectedOqcRowKeys, setSelectedOqcRowKeys] = useState<Record<string, boolean>>(
+    () => readFormDraft<{ selectedOqcRowKeys?: Record<string, boolean> }>('qa_batch_oqc::state')?.selectedOqcRowKeys || {}
+  );
   const [activeOqcGroupJcNo, setActiveOqcGroupJcNo] = useState<string | null>(null);
   const [oqcBatchStep, setOqcBatchStep] = useState<1 | 2>(1);
   const [oqcToastMsg, setOqcToastMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    writeFormDraft('qa_batch_oqc::state', {
+      oqcEdits,
+      oqcBatchDefectPhotosByJc,
+      oqcManualDeltaByJc,
+      selectedOqcRowKeys,
+    });
+  }, [oqcEdits, oqcBatchDefectPhotosByJc, oqcManualDeltaByJc, selectedOqcRowKeys]);
 
   const [pdiViewTab, setPdiViewTab] = useState<'PENDING' | 'COMPLETED'>('PENDING');
 
@@ -1220,7 +1232,7 @@ export const QAView: React.FC = () => {
       };
     });
 
-    setMasterIqcForm({
+    const nextMasterIqcForm = {
       reportNo: repNo,
       inwardSrNo: inward.srNo,
       vendorCustomer: inward.partyName || 'Vendor',
@@ -1239,7 +1251,7 @@ export const QAView: React.FC = () => {
       uom: inward.unit || inward.items?.[0]?.unit || 'Pcs',
       actualReceived: invQty,
       shortageQty: 0,
-      boxCondition: 'Intact & Clean',
+      boxCondition: 'Intact & Clean' as const,
       hasDiscrepancy: false,
       discrepancyReportedToProductionManager: false,
       productionManagerNote: '',
@@ -1255,16 +1267,57 @@ export const QAView: React.FC = () => {
       correctiveAction: '',
       preventiveAction: '',
       remarks: '',
-      status: 'Accepted',
+      status: 'Accepted' as const,
       materialCategory: (inward.materialCategory || 'Party Material') as 'Party Material' | 'Internal Company',
       preparedBy: currentUser.name || '',
       verifiedBy: currentUser.name || '',
       generatedAt: '',
       generatedTimestamp: ''
-    });
+    };
+
+    const savedDraft = readFormDraft<{
+      iqcModalStep?: 1 | 2;
+      showCapaFields?: boolean;
+      editGateInIqcOpen?: boolean;
+      masterIqcForm?: typeof nextMasterIqcForm;
+    }>(`qa_master_iqc::${inward.srNo}`);
+
+    if (savedDraft) {
+      if (savedDraft.iqcModalStep === 1 || savedDraft.iqcModalStep === 2) setIqcModalStep(savedDraft.iqcModalStep);
+      if (typeof savedDraft.showCapaFields === 'boolean') setShowCapaFields(savedDraft.showCapaFields);
+      if (typeof savedDraft.editGateInIqcOpen === 'boolean') setEditGateInIqcOpen(savedDraft.editGateInIqcOpen);
+      setMasterIqcForm(savedDraft.masterIqcForm ? { ...nextMasterIqcForm, ...savedDraft.masterIqcForm, inwardSrNo: inward.srNo } : nextMasterIqcForm);
+    } else {
+      setMasterIqcForm(nextMasterIqcForm);
+    }
 
     setShowMasterIqcModal(true);
   };
+
+  useEffect(() => {
+    if (!showMasterIqcModal || !masterIqcForm.inwardSrNo) return;
+    writeFormDraft(`qa_master_iqc::${masterIqcForm.inwardSrNo}`, {
+      iqcModalStep,
+      showCapaFields,
+      editGateInIqcOpen,
+      masterIqcForm,
+    });
+  }, [showMasterIqcModal, iqcModalStep, showCapaFields, editGateInIqcOpen, masterIqcForm]);
+
+  useEffect(() => {
+    if (!showUniversalIqcModal) return;
+    writeFormDraft('qa_uni_iqc::active', uniIqcForm);
+  }, [showUniversalIqcModal, uniIqcForm]);
+
+  useEffect(() => {
+    if (!showUniversalQaModal) return;
+    writeFormDraft('qa_uni_qa::active', uniQaForm);
+  }, [showUniversalQaModal, uniQaForm]);
+
+  useEffect(() => {
+    if (!showIqcModal) return;
+    writeFormDraft('qa_legacy_iqc::active', iqcForm);
+  }, [showIqcModal, iqcForm]);
 
   const openMasterIqcForNewReport = () => {
     // Hard gate: IQC report can ONLY be initiated against a real Pending Gate Inward shipment
@@ -1755,6 +1808,7 @@ export const QAView: React.FC = () => {
     };
 
     submitMasterIQCReport(recordToSave);
+    if (masterIqcForm.inwardSrNo) clearFormDraft(`qa_master_iqc::${masterIqcForm.inwardSrNo}`);
     setShowMasterIqcModal(false);
     setIqcToast(`Master IQC Inspection Report ${recordToSave.reportNo} (${generatedTimestamp}) safalta se generate ho gaya!`);
   };
@@ -1975,6 +2029,7 @@ export const QAView: React.FC = () => {
       inspector: currentUser.name
     };
     addIQCRecord(newRecord);
+    clearFormDraft('qa_legacy_iqc::active');
     setShowIqcModal(false);
   };
 
@@ -2070,6 +2125,7 @@ export const QAView: React.FC = () => {
     e.preventDefault();
     if (!uniIqcForm.jobId) return;
     submitPreSprayIQC(uniIqcForm.jobId, uniIqcForm.approvedPcs, uniIqcForm.rejectedPcs, uniIqcForm.notes);
+    clearFormDraft('qa_uni_iqc::active');
     setShowUniversalIqcModal(false);
   };
 
@@ -2077,6 +2133,7 @@ export const QAView: React.FC = () => {
     e.preventDefault();
     if (!uniQaForm.jobId) return;
     submitFinalQA(uniQaForm.jobId, uniQaForm.deltaE, uniQaForm.adhesionPass, uniQaForm.finalPassedQty, uniQaForm.notes);
+    clearFormDraft('qa_uni_qa::active');
     setShowUniversalQaModal(false);
   };
 
@@ -3295,7 +3352,8 @@ export const QAView: React.FC = () => {
               onClick={() => {
                 if (universalJobs.length > 0) {
                   const job = universalJobs[0];
-                  setUniIqcForm({
+                  const savedUni = readFormDraft<typeof uniIqcForm>('qa_uni_iqc::active');
+                  setUniIqcForm(savedUni && savedUni.jobId === job.jobId ? savedUni : {
                     jobId: job.jobId,
                     approvedPcs: job.totalQuantity,
                     rejectedPcs: 0,
@@ -3383,7 +3441,8 @@ export const QAView: React.FC = () => {
                   <div className="pt-1 flex justify-end">
                     <button
                       onClick={() => {
-                        setUniIqcForm({
+                        const savedUni = readFormDraft<typeof uniIqcForm>('qa_uni_iqc::active');
+                        setUniIqcForm(savedUni && savedUni.jobId === job.jobId ? savedUni : {
                           jobId: job.jobId,
                           approvedPcs: job.preSprayIQC?.approvedPcs || job.totalQuantity,
                           rejectedPcs: job.preSprayIQC?.rejectedPcs || 0,
@@ -3426,7 +3485,8 @@ export const QAView: React.FC = () => {
               onClick={() => {
                 if (universalJobs.length > 0) {
                   const job = universalJobs[0];
-                  setUniQaForm({
+                  const savedQa = readFormDraft<typeof uniQaForm>('qa_uni_qa::active');
+                  setUniQaForm(savedQa && savedQa.jobId === job.jobId ? savedQa : {
                     jobId: job.jobId,
                     deltaE: 0.38,
                     adhesionPass: true,

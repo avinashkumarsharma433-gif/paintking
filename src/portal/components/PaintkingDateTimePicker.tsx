@@ -279,11 +279,9 @@ export const PaintkingDateTimePicker: React.FC<PaintkingDateTimePickerProps> = (
       {isOpen && typeof document !== 'undefined' && createPortal(
         <div 
           className="fixed inset-0 z-[999999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
-          onClick={() => setIsOpen(false)}
         >
           <div 
             className="bg-white w-full max-w-2xl rounded-[24px] border border-[#ececec] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
-            onClick={e => e.stopPropagation()}
           >
             {/* Header: Date & Time Highlight */}
             <div className="p-4 sm:p-5 border-b border-[#f4e5be] bg-gradient-to-r from-[#faf7ed] to-white flex items-center justify-between">

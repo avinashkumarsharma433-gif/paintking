@@ -14,6 +14,7 @@ import {
 import { downloadStandardOqcPdf, downloadStandardProductionOfferingPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 import { DefectPhotoReasonRow } from './DefectPhotoReasonRow';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface OQCModalProps {
   isOpen: boolean;
@@ -136,6 +137,8 @@ export const OQCModal: React.FC<OQCModalProps> = ({
   const [uploadingDefectKeys, setUploadingDefectKeys] = useState<Record<string, boolean>>({});
   const isAnyDefectUploading = Object.values(uploadingDefectKeys).some(Boolean);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const oqcDraftKey = `oqc_modal::${jobCard?.jobCardNo || 'default'}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     scrollBodyRef.current?.scrollTo({ top: 0 });
@@ -160,18 +163,15 @@ export const OQCModal: React.FC<OQCModalProps> = ({
     };
   }, [isOpen]);
 
-  // Populate from active jobCard, FPA & IPQC on open
+  // Populate from active jobCard, FPA & IPQC on open (preserving any unsaved draft)
   useEffect(() => {
-    if (!isOpen) return;
-    setCurrentStep(1);
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
     setReportNo(`PK-OQC-2026-${Math.floor(1000 + Math.random() * 9000)}`);
     setDate(new Date().toISOString().split('T')[0]);
-    setActiveVisualSample('s1');
-    setOqcDefectPhotos({});
     setUploadingDefectKeys({});
-    setActiveSpectroSample('s1');
-    setRejectedQty(0);
-    setLotAcceptance('Accepted');
     setCreatedRelease(null);
 
     if (jobCard) {
@@ -181,9 +181,6 @@ export const OQCModal: React.FC<OQCModalProps> = ({
       if (jobCard.partDescription) setPartDescription(jobCard.partDescription);
       if (jobCard.model) setModel(jobCard.model);
       if (jobCard.color) setColor(jobCard.color);
-      const offer = jobCard.goodQty || jobCard.sprayedQty || jobCard.targetQty || 1000;
-      setOfferedQty(offer);
-      setSampledQty(Math.max(5, Math.ceil(offer * 0.1)));
     }
 
     const jcNo = jobCard?.jobCardNo;
@@ -211,6 +208,59 @@ export const OQCModal: React.FC<OQCModalProps> = ({
     setThinnerBatch(liveTrace.thinnerBatch || matchIpqc?.thinnerBatchNumber || matchIpqc?.thinnerBatch || matchFpa?.thinnerBatch || '');
     setPainter(liveTrace.painter || matchIpqc?.painter || matchFpa?.painter || '');
     setBooth(liveTrace.booth || matchIpqc?.paintingBooth || matchIpqc?.booth || matchFpa?.booth || '');
+
+    const saved = readFormDraft<{
+      currentStep: 1 | 2;
+      offeredQty: number;
+      sampledQty: number;
+      rejectedQty: number;
+      lotAcceptance: 'Accepted' | 'Rejected' | 'Hold';
+      includeDeltaReport: boolean;
+      deltaOrigin: 'Manual' | 'IPQC' | 'None';
+      masterL: number | string;
+      masterA: number | string;
+      masterB: number | string;
+      sampleSpectro: typeof sampleSpectro;
+      visualItems: OQCVisualItem[];
+      oqcDefectPhotos: Record<string, { reason?: string; photoUrl?: string }>;
+      preparedBy: string;
+      approvedBy: string;
+      acceptanceProductionIncharge: string;
+    }>(oqcDraftKey);
+
+    if (saved) {
+      setCurrentStep(saved.currentStep === 2 ? 2 : 1);
+      setOfferedQty(saved.offeredQty);
+      setSampledQty(saved.sampledQty);
+      setRejectedQty(saved.rejectedQty);
+      setLotAcceptance(saved.lotAcceptance || 'Accepted');
+      setIncludeDeltaReport(Boolean(saved.includeDeltaReport));
+      setDeltaOrigin(saved.deltaOrigin || 'None');
+      setMasterL(saved.masterL);
+      setMasterA(saved.masterA);
+      setMasterB(saved.masterB);
+      if (saved.sampleSpectro) setSampleSpectro(saved.sampleSpectro);
+      if (Array.isArray(saved.visualItems) && saved.visualItems.length > 0) setVisualItems(saved.visualItems);
+      setOqcDefectPhotos(saved.oqcDefectPhotos || {});
+      setPreparedBy(saved.preparedBy || currentUser?.name || '');
+      setApprovedBy(saved.approvedBy || currentUser?.name || '');
+      setAcceptanceProductionIncharge(saved.acceptanceProductionIncharge || currentUser?.name || '');
+      hydratedDraftKeyRef.current = oqcDraftKey;
+      return;
+    }
+
+    setCurrentStep(1);
+    setActiveVisualSample('s1');
+    setOqcDefectPhotos({});
+    setActiveSpectroSample('s1');
+    setRejectedQty(0);
+    setLotAcceptance('Accepted');
+
+    if (jobCard) {
+      const offer = jobCard.goodQty || jobCard.sprayedQty || jobCard.targetQty || 1000;
+      setOfferedQty(offer);
+      setSampledQty(Math.max(5, Math.ceil(offer * 0.1)));
+    }
 
     const mL = matchIpqc?.masterL ?? matchFpa?.masterLab?.masterL ?? matchFpa?.masterL ?? '';
     const mA = matchIpqc?.masterA ?? matchFpa?.masterLab?.masterA ?? matchFpa?.masterA ?? '';
@@ -249,7 +299,35 @@ export const OQCModal: React.FC<OQCModalProps> = ({
       setIncludeDeltaReport(false);
       setDeltaOrigin('None');
     }
-  }, [jobCard, ipqcRecords, fpaRecords, isOpen]);
+    hydratedDraftKeyRef.current = oqcDraftKey;
+  }, [jobCard, ipqcRecords, fpaRecords, isOpen, oqcDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || createdRelease || hydratedDraftKeyRef.current !== oqcDraftKey) return;
+    writeFormDraft(oqcDraftKey, {
+      currentStep,
+      offeredQty,
+      sampledQty,
+      rejectedQty,
+      lotAcceptance,
+      includeDeltaReport,
+      deltaOrigin,
+      masterL,
+      masterA,
+      masterB,
+      sampleSpectro,
+      visualItems,
+      oqcDefectPhotos,
+      preparedBy,
+      approvedBy,
+      acceptanceProductionIncharge
+    });
+  }, [
+    isOpen, createdRelease, oqcDraftKey, currentStep, offeredQty, sampledQty,
+    rejectedQty, lotAcceptance, includeDeltaReport, deltaOrigin, masterL, masterA,
+    masterB, sampleSpectro, visualItems, oqcDefectPhotos, preparedBy, approvedBy,
+    acceptanceProductionIncharge
+  ]);
 
   if (!isOpen) return null;
 
@@ -357,6 +435,7 @@ export const OQCModal: React.FC<OQCModalProps> = ({
     };
 
     addOQCRelease(newRelease);
+    clearFormDraft(oqcDraftKey);
     setCreatedRelease(newRelease);
 
     if (onSuccess) {

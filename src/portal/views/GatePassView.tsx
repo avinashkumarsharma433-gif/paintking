@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { formatMaterialOwnership, getAllowedSubKeys, getInwardCorrectionAccess, isHigherAuthorityRole, isStaffWorkflowMode, PORTAL_UNIT_OPTIONS, resolveSignerName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { downloadStandardGateInwardPdf, downloadStandardGateOutwardPdf, formatUnitBreakdown, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { usePortalStore } from '../context/PortalStoreContext';
 import {
@@ -553,7 +554,10 @@ export const GatePassView: React.FC = () => {
     const currentYear = new Date().getFullYear();
     const slipNos = group.slips.map(s => s.slipNo);
     const boxRange = group.slips.map(s => s.boxNo).filter(Boolean).join(', ');
-    setOutwardForm({
+    const groupDraftKey = `gate_outward::${slipNos.join(',') || group.orderRef || 'group'}`;
+    outwardDraftKeyRef.current = groupDraftKey;
+    const savedOutDraft = readFormDraft<typeof outwardForm>(groupDraftKey);
+    setOutwardForm(savedOutDraft || {
       vehicleNo: '',
       gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
       partyName: group.customer,
@@ -578,7 +582,10 @@ export const GatePassView: React.FC = () => {
       ? `100% Payment verified (Ref: ${inv.paymentRef || 'Verified'}). Gate clearance approved.`
       : `Corporate credit approved (Net 30 Days). Gate clearance approved.`;
 
-    setOutwardForm({
+    const invDraftKey = `gate_outward::${inv.invoiceNo || inv.woNo || 'inv'}`;
+    outwardDraftKeyRef.current = invDraftKey;
+    const savedInvDraft = readFormDraft<typeof outwardForm>(invDraftKey);
+    setOutwardForm(savedInvDraft || {
       vehicleNo: inv.vehicleNo || 'MH-04-AB-4021',
       gatePassNo: `GTP-OUT-${currentYear}-${Math.floor(1000 + Math.random() * 9000)}`,
       partyName: inv.customer,
@@ -632,10 +639,22 @@ export const GatePassView: React.FC = () => {
     remarks: 'Boxes intact, physical seal verified at gate.'
   });
 
+  const GATE_INWARD_DRAFT_KEY = 'gate_inward::new';
+  const outwardDraftKeyRef = useRef<string>('gate_outward::new');
+
   // Step 2 Dynamic Material Items List (5. Description, 6. Quantity, 7. Unit)
   const [inwardItems, setInwardItems] = useState<InwardMaterialLineItem[]>([
     { id: 'item_1', itemCode: '', materialName: '', quantity: 100, unit: 'Pcs', batchNo: '', rawSubstrate: '' }
   ]);
+
+  useEffect(() => {
+    if (!showInwardModal) return;
+    writeFormDraft(GATE_INWARD_DRAFT_KEY, {
+      inwardStep,
+      inwardHeader,
+      inwardItems
+    });
+  }, [showInwardModal, inwardStep, inwardHeader, inwardItems]);
 
   // Auto-dismiss toast
   useEffect(() => {
@@ -662,8 +681,25 @@ export const GatePassView: React.FC = () => {
     remarks: 'Outward verified at Gate. Dispatched to Customer.'
   });
 
+  useEffect(() => {
+    if (!showOutwardModal) return;
+    writeFormDraft(outwardDraftKeyRef.current, outwardForm);
+  }, [showOutwardModal, outwardForm]);
+
   const openNewInwardModal = () => {
     setFormError(null);
+    const saved = readFormDraft<{
+      inwardStep: 1 | 2;
+      inwardHeader: typeof inwardHeader;
+      inwardItems: InwardMaterialLineItem[];
+    }>(GATE_INWARD_DRAFT_KEY);
+    if (saved) {
+      setInwardStep(saved.inwardStep === 2 ? 2 : 1);
+      if (saved.inwardHeader) setInwardHeader(saved.inwardHeader);
+      if (Array.isArray(saved.inwardItems) && saved.inwardItems.length > 0) setInwardItems(saved.inwardItems);
+      setShowInwardModal(true);
+      return;
+    }
     setInwardStep(1);
     setInwardHeader({
       challanNo: '',
@@ -1007,6 +1043,7 @@ export const GatePassView: React.FC = () => {
     };
 
     addMaterialInwardRecord(newInward);
+    clearFormDraft(GATE_INWARD_DRAFT_KEY);
     setShowInwardModal(false);
     setActiveTab('INWARD');
     setSubmittedToast(`Inward Entry ${newSrNo} (Challan: ${newInward.challanNo}) safalta se register ho gaya!`);
@@ -1077,6 +1114,7 @@ export const GatePassView: React.FC = () => {
       markInvoiceDispatched(outwardForm.invoiceRef, outwardForm.gatePassNo);
     }
 
+    clearFormDraft(outwardDraftKeyRef.current);
     setShowOutwardModal(false);
     downloadOutwardPDF(newOutward);
     setSubmittedToast(`Outward Entry Pass ${newOutward.gatePassNo} safalta se record ho gaya aur vehicle dispatch clear ho gaya!`);
@@ -1354,6 +1392,9 @@ export const GatePassView: React.FC = () => {
                   totalBoxes: 0,
                   remarks: 'Outward verified at Gate. Dispatched to Customer.'
                 });
+                outwardDraftKeyRef.current = 'gate_outward::new';
+                const savedOut = readFormDraft<typeof outwardForm>('gate_outward::new');
+                if (savedOut) setOutwardForm(savedOut);
                 setShowOutwardModal(true);
               }}
               className="order-2 md:order-3 h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs shrink-0 active:scale-95"

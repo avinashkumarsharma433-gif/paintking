@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { formatPainterName, matchesPlant } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { 
   MaterialRequisitionNote, 
   RequisitionLineItem, 
@@ -106,6 +107,8 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
   const [assignOwnershipFilter, setAssignOwnershipFilter] = useState<'ALL' | 'COMPANY_CONSUMABLE' | 'PARTY_MATERIAL'>('ALL');
   const [selectedExtraBatchId, setSelectedExtraBatchId] = useState<string>('');
   const [extraAssignQty, setExtraAssignQty] = useState<number>(1);
+  const issueDraftKey = mrn ? `issue_wizard::${mrn.mrnNo}` : '';
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   // Role validation: only Store Incharge / Plant Head / Director can issue
   const isAuthorizedToIssue = useMemo(() => {
@@ -118,11 +121,28 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
     return stockBatches.filter(b => matchesPlant(b.plant, activePlant));
   }, [stockBatches, activePlant]);
 
-  // Initialize lines from MRN
+  // Initialize lines from MRN (restoring any saved unsaved edits)
   useEffect(() => {
-    if (!isOpen || !mrn) {
-      setLines([]);
+    if (!isOpen || !mrn || !issueDraftKey) {
+      hydratedDraftKeyRef.current = null;
       setSubmissionError(null);
+      return;
+    }
+
+    const saved = readFormDraft<{
+      lines: EditableLineState[];
+      storeRemarks: string;
+      overrideReasonCode: FifoOverrideReasonCode;
+      overrideRemark: string;
+    }>(issueDraftKey);
+    if (saved && Array.isArray(saved.lines) && saved.lines.length > 0) {
+      setLines(saved.lines);
+      setStoreInchargeName(currentUser?.name || '');
+      setStoreRemarks(saved.storeRemarks || '');
+      setOverrideReasonCode(saved.overrideReasonCode || 'Older batch quantity insufficient');
+      setOverrideRemark(saved.overrideRemark || '');
+      setSubmissionError(null);
+      hydratedDraftKeyRef.current = issueDraftKey;
       return;
     }
 
@@ -402,7 +422,18 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
     setAssignOwnershipFilter(preselectedGroup?.category === 'PARTY_MATERIAL' ? 'PARTY_MATERIAL' : 'ALL');
     setSelectedExtraBatchId('');
     setExtraAssignQty(1);
+    hydratedDraftKeyRef.current = issueDraftKey;
   }, [isOpen, mrn, preselectedGroup, plantBatches, activePlant, currentUser]);
+
+  useEffect(() => {
+    if (!isOpen || !issueDraftKey || hydratedDraftKeyRef.current !== issueDraftKey) return;
+    writeFormDraft(issueDraftKey, {
+      lines,
+      storeRemarks,
+      overrideReasonCode,
+      overrideRemark
+    });
+  }, [isOpen, issueDraftKey, lines, storeRemarks, overrideReasonCode, overrideRemark]);
 
   // Available Stock Batches (Customer + Vendor) for Store Incharge to assign directly inside this request
   const assignableBatches = useMemo(() => {
@@ -589,6 +620,7 @@ export const IssueWizardModal: React.FC<IssueWizardModalProps> = ({
       return;
     }
 
+    clearFormDraft(issueDraftKey);
     onSuccess(result.minNo);
   };
 

@@ -19,6 +19,7 @@ import { FinalPartiesPanel } from '../components/FinalPartiesPanel';
 import { canAccessPortalTab, getAllowedSubKeys, isStaffWorkflowMode, matchesPlant, ROLE_PRESETS } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { isChemicalConsumable } from '../utils/stockEngine';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import {
   fetchPortalStaffRosterForHr,
   getIstDateKey,
@@ -529,8 +530,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
       setTargetShiftInput('General Day Shift (08:30 - 18:30)');
       setInstructionsInput(`Critical batch order for ${stockItem.customer}. Run as planned priority.`);
     }
+    const saved = readFormDraft<{
+      priorityLevelInput?: ProductionPriorityLevel;
+      targetDateInput?: string;
+      targetShiftInput?: ShiftType;
+      instructionsInput?: string;
+    }>(`priority_modal::${stockItem.grnNo}`);
+    if (saved) {
+      if (saved.priorityLevelInput) setPriorityLevelInput(saved.priorityLevelInput);
+      if (typeof saved.targetDateInput === 'string') setTargetDateInput(saved.targetDateInput);
+      if (saved.targetShiftInput) setTargetShiftInput(saved.targetShiftInput);
+      if (typeof saved.instructionsInput === 'string') setInstructionsInput(saved.instructionsInput);
+    }
     setShowPriorityModal(true);
   };
+
+  useEffect(() => {
+    if (!showPriorityModal || !selectedStockForPriority) return;
+    writeFormDraft(`priority_modal::${selectedStockForPriority.grnNo}`, {
+      priorityLevelInput,
+      targetDateInput,
+      targetShiftInput,
+      instructionsInput,
+    });
+  }, [
+    showPriorityModal,
+    selectedStockForPriority,
+    priorityLevelInput,
+    targetDateInput,
+    targetShiftInput,
+    instructionsInput,
+  ]);
 
   const handleSavePriority = (e: React.FormEvent) => {
     e.preventDefault();
@@ -560,6 +590,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
       plant: resolvedPlant
     });
 
+    clearFormDraft(`priority_modal::${selectedStockForPriority.grnNo}`);
     setShowPriorityModal(false);
     if (!res) {
       setToastState({
@@ -1202,11 +1233,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigateTab }) =
       {showPriorityModal && selectedStockForPriority && (
         <div
           className="fixed inset-0 z-50 bg-[#17191c]/45 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-6"
-          onClick={() => setShowPriorityModal(false)}
         >
           <div
             className="bg-white rounded-t-[24px] sm:rounded-[24px] w-full max-w-2xl h-[100dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl border border-[#ececec] animate-in fade-in zoom-in-95 duration-150"
-            onClick={e => e.stopPropagation()}
           >
             {/* Sticky Header */}
             <div className="shrink-0 px-5 sm:px-6 py-4 border-b border-[#ececec] bg-white flex items-start justify-between gap-3">

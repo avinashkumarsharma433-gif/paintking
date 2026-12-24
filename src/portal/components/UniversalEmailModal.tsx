@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   Mail, 
@@ -15,6 +15,7 @@ import {
   Check
 } from 'lucide-react';
 import { EmailDispatchPayload } from '../utils/emailDispatchEngine';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface UniversalEmailModalProps {
   isOpen: boolean;
@@ -31,26 +32,55 @@ export const UniversalEmailModal: React.FC<UniversalEmailModalProps> = ({
   onSendSuccess,
   onViewPdfAttachment
 }) => {
-  if (!isOpen || !payload) return null;
-
-  const [toEmail, setToEmail] = useState<string>(payload.toEmail || '');
-  const [ccEmail, setCcEmail] = useState<string>(payload.ccEmail || '');
-  const [subject, setSubject] = useState<string>(payload.subject || '');
-  const [bodyText, setBodyText] = useState<string>(payload.bodyText || '');
+  const [toEmail, setToEmail] = useState<string>(payload?.toEmail || '');
+  const [ccEmail, setCcEmail] = useState<string>(payload?.ccEmail || '');
+  const [subject, setSubject] = useState<string>(payload?.subject || '');
+  const [bodyText, setBodyText] = useState<string>(payload?.bodyText || '');
   const [isSending, setIsSending] = useState<boolean>(false);
   const [isSent, setIsSent] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const draftKey = payload ? `universal_email::${payload.documentType}::${payload.documentRef}` : null;
 
   useEffect(() => {
-    if (payload) {
-      setToEmail(payload.toEmail || '');
-      setCcEmail(payload.ccEmail || '');
-      setSubject(payload.subject || '');
-      setBodyText(payload.bodyText || '');
-      setIsSending(false);
-      setIsSent(false);
+    if (!isOpen || !payload || !draftKey) {
+      hydratedDraftKeyRef.current = null;
+      return;
     }
-  }, [payload]);
+
+    setToEmail(payload.toEmail || '');
+    setCcEmail(payload.ccEmail || '');
+    setSubject(payload.subject || '');
+    setBodyText(payload.bodyText || '');
+    setIsSending(false);
+    setIsSent(false);
+
+    const saved = readFormDraft<{
+      toEmail?: string;
+      ccEmail?: string;
+      subject?: string;
+      bodyText?: string;
+    }>(draftKey);
+    if (saved) {
+      if (typeof saved.toEmail === 'string') setToEmail(saved.toEmail);
+      if (typeof saved.ccEmail === 'string') setCcEmail(saved.ccEmail);
+      if (typeof saved.subject === 'string') setSubject(saved.subject);
+      if (typeof saved.bodyText === 'string') setBodyText(saved.bodyText);
+    }
+    hydratedDraftKeyRef.current = draftKey;
+  }, [payload, isOpen, draftKey]);
+
+  useEffect(() => {
+    if (!isOpen || !payload || !draftKey || isSent || hydratedDraftKeyRef.current !== draftKey) return;
+    writeFormDraft(draftKey, {
+      toEmail,
+      ccEmail,
+      subject,
+      bodyText,
+    });
+  }, [isOpen, payload, draftKey, isSent, toEmail, ccEmail, subject, bodyText]);
+
+  if (!isOpen || !payload) return null;
 
   const handleSendEmail = (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +95,7 @@ export const UniversalEmailModal: React.FC<UniversalEmailModalProps> = ({
     setTimeout(() => {
       setIsSending(false);
       setIsSent(true);
+      if (draftKey) clearFormDraft(draftKey);
 
       setTimeout(() => {
         if (onSendSuccess) {

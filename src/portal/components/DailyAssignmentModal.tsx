@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   X,
   Target,
@@ -16,6 +16,7 @@ import { usePortalStore } from '../context/PortalStoreContext';
 import { formatPainterName, matchesPlant } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { PKDropdown } from './PKDropdown';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { TypeableDropdown, TypeableDropdownOption } from './TypeableDropdown';
 import {
   JobCard,
@@ -31,7 +32,10 @@ import {
   PainterBatchTeamEntry,
   ASSIGNMENT_PROCESS_STAGE_OPTIONS,
   PAINTER_CHEMICAL_TYPE_OPTIONS,
+  PAINTER_CHEMICAL_UOM_OPTIONS,
+  PainterChemicalUom,
   PainterChemicalCatalogMeta,
+  normalizePainterUom,
   buildPainterChemicalOptions,
   buildColorShadeOptions,
   mergeLearnedOptions,
@@ -241,6 +245,8 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const [plannedMaterials, setPlannedMaterials] = useState<DailyMaterialDraftRow[]>([]);
   const [remarks, setRemarks] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const assignDraftKey = `daily_assign::${masterJobCard.jobCardNo}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   const helperOptions = useMemo(
     () =>
@@ -348,6 +354,31 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      const savedDraft = readFormDraft<{
+        currentStep: 1 | 2;
+        painterRows: PainterDraftRow[];
+        taskRows: TaskDraftRow[];
+        plannedMaterials: DailyMaterialDraftRow[];
+        remarks: string;
+      }>(assignDraftKey);
+
+      if (savedDraft && (savedDraft.painterRows?.length > 0 || savedDraft.taskRows?.length > 0)) {
+        setCurrentStep(savedDraft.currentStep === 2 ? 2 : 1);
+        if (Array.isArray(savedDraft.painterRows) && savedDraft.painterRows.length > 0) {
+          setPainterRows(savedDraft.painterRows);
+        }
+        if (Array.isArray(savedDraft.taskRows) && savedDraft.taskRows.length > 0) {
+          setTaskRows(savedDraft.taskRows);
+        }
+        if (Array.isArray(savedDraft.plannedMaterials)) {
+          setPlannedMaterials(savedDraft.plannedMaterials);
+        }
+        setRemarks(savedDraft.remarks || '');
+        setErrorMsg(null);
+        hydratedDraftKeyRef.current = assignDraftKey;
+        return;
+      }
+
       setCurrentStep(1);
       const initialPainter = safePainters[0];
       const initialBooth =
@@ -382,16 +413,26 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
           dailyTargetQty: Math.min(initialBal, 2000)
         }
       ]);
-      setErrorMsg(null);
-    } else {
-      setCurrentStep(1);
-      setPainterRows([]);
-      setTaskRows([]);
       setPlannedMaterials([]);
       setRemarks('');
       setErrorMsg(null);
+      hydratedDraftKeyRef.current = assignDraftKey;
+    } else {
+      hydratedDraftKeyRef.current = null;
+      setErrorMsg(null);
     }
-  }, [isOpen, masterJobCard?.jobCardNo]);
+  }, [isOpen, assignDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || hydratedDraftKeyRef.current !== assignDraftKey) return;
+    writeFormDraft(assignDraftKey, {
+      currentStep,
+      painterRows,
+      taskRows,
+      plannedMaterials,
+      remarks
+    });
+  }, [isOpen, assignDraftKey, currentStep, painterRows, taskRows, plannedMaterials, remarks]);
 
   if (!isOpen) return null;
 
@@ -711,7 +752,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     materialName: string;
     materialType: PainterDailyMaterialAllocation['materialType'];
     qty: number;
-    uom: 'Litres' | 'Kg' | 'Pcs';
+    uom: PainterChemicalUom;
     stockBatchId?: string;
     sourceGrnNo?: string;
     batchNumber?: string;
@@ -941,6 +982,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         remarks: remarks.trim() || undefined
       });
       if (!res || res.success) {
+        clearFormDraft(assignDraftKey);
         onClose();
       } else {
         setErrorMsg(res.error || 'Failed to create painter task assignments.');
@@ -967,6 +1009,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         remarks: remarks.trim() || undefined
       });
       if (!res || res.success) {
+        clearFormDraft(assignDraftKey);
         onClose();
       } else {
         setErrorMsg(res.error || 'Failed to create daily assignment.');
@@ -984,11 +1027,9 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none"
-      onClick={onClose}
     >
       <div
         className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-3xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain text-xs font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
-        onClick={e => e.stopPropagation()}
       >
         {/* 1. Compact Editorial Popup Header + Connected 2-Step Stepper */}
         <header className="shrink-0 bg-white border-b border-[#ececec] px-4 sm:px-6 py-3.5 space-y-2.5">
@@ -1618,7 +1659,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         materialName: 'Hydrographic Cubic Film Roll',
                         materialType: 'CUBIC FILM ROLE' as PainterChemicalType,
                         qty: 1,
-                        uom: 'Pcs' as const
+                        uom: 'Meter' as const
                       }
                     ].map(preset => (
                       <button
@@ -1650,7 +1691,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                         ? 'CUBIC FILM ROLE'
                                         : 'PAINT',
                             qty: Math.min(batch.balanceQty, Math.max(0.5, Number(((totalBatchQty || 100) * 0.01).toFixed(2)))),
-                            uom: batch.uom === 'Kg' || batch.uom === 'Pcs' ? batch.uom : 'Litres',
+                            uom: normalizePainterUom(batch.uom),
                             stockBatchId: batch.batchId,
                             sourceGrnNo: batch.grnNo,
                             batchNumber: batch.supplierBatchNo,
@@ -1716,15 +1757,23 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                           inlineCell
                                           expandToScope
                                           value={mat.materialType}
-                                          onChange={val =>
+                                          onChange={val => {
+                                            const nextType = val as PainterDailyMaterialAllocation['materialType'];
                                             setPlannedMaterials(prev =>
                                               prev.map((r, rIdx) =>
                                                 rIdx === idx
-                                                  ? { ...r, materialType: val as PainterDailyMaterialAllocation['materialType'] }
+                                                  ? {
+                                                      ...r,
+                                                      materialType: nextType,
+                                                      uom:
+                                                        nextType === 'CUBIC FILM ROLE' && !r.stockBatchId
+                                                          ? 'Meter'
+                                                          : r.uom
+                                                    }
                                                   : r
                                               )
-                                            )
-                                          }
+                                            );
+                                          }}
                                           options={PAINTER_CHEMICAL_TYPE_OPTIONS}
                                         />
                                       </td>
@@ -1869,15 +1918,11 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                           onChange={val =>
                                             setPlannedMaterials(prev =>
                                               prev.map((r, rIdx) =>
-                                                rIdx === idx ? { ...r, uom: val as 'Litres' | 'Kg' | 'Pcs' } : r
+                                                rIdx === idx ? { ...r, uom: val as PainterChemicalUom } : r
                                               )
                                             )
                                           }
-                                          options={[
-                                            { value: 'Litres', label: 'Ltr' },
-                                            { value: 'Kg', label: 'Kg' },
-                                            { value: 'Pcs', label: 'Pcs' }
-                                          ]}
+                                          options={PAINTER_CHEMICAL_UOM_OPTIONS}
                                         />
                                       </td>
                                       <td className="py-1.5 px-1">
@@ -1907,7 +1952,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                     {totalChemQty.toLocaleString('en-IN')}
                                   </td>
                                   <td colSpan={2} className="py-2 px-3 text-right font-mono text-[11px] text-[#777b86]">
-                                    Ltr / Kg / Pcs
+                                    Ltr / Kg / Pcs / Mtr
                                   </td>
                                 </tr>
                               </tfoot>
@@ -2000,15 +2045,23 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                     <label className="text-[10.5px] font-semibold text-[#777b86] block">Type</label>
                                     <PKDropdown
                                       value={mat.materialType}
-                                      onChange={val =>
+                                      onChange={val => {
+                                        const nextType = val as PainterDailyMaterialAllocation['materialType'];
                                         setPlannedMaterials(prev =>
                                           prev.map((r, rIdx) =>
                                             rIdx === idx
-                                              ? { ...r, materialType: val as PainterDailyMaterialAllocation['materialType'] }
+                                              ? {
+                                                  ...r,
+                                                  materialType: nextType,
+                                                  uom:
+                                                    nextType === 'CUBIC FILM ROLE' && !r.stockBatchId
+                                                      ? 'Meter'
+                                                      : r.uom
+                                                }
                                               : r
                                           )
-                                        )
-                                      }
+                                        );
+                                      }}
                                       options={PAINTER_CHEMICAL_TYPE_OPTIONS}
                                       triggerClassName="bg-white rounded-[10px]"
                                     />
@@ -2059,15 +2112,11 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                       onChange={val =>
                                         setPlannedMaterials(prev =>
                                           prev.map((r, rIdx) =>
-                                            rIdx === idx ? { ...r, uom: val as 'Litres' | 'Kg' | 'Pcs' } : r
+                                            rIdx === idx ? { ...r, uom: val as PainterChemicalUom } : r
                                           )
                                         )
                                       }
-                                      options={[
-                                        { value: 'Litres', label: 'Ltr' },
-                                        { value: 'Kg', label: 'Kg' },
-                                        { value: 'Pcs', label: 'Pcs' }
-                                      ]}
+                                      options={PAINTER_CHEMICAL_UOM_OPTIONS}
                                       triggerClassName="bg-white rounded-[10px]"
                                     />
                                   </div>

@@ -84,7 +84,6 @@ export const CenteredSelectModal: React.FC<CenteredSelectModalProps> = ({
           {/* Backdrop Blur Overlay */}
           <div 
             className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity animate-in fade-in duration-150"
-            onClick={() => setIsOpen(false)}
           />
 
           {/* Centered Modal Card */}

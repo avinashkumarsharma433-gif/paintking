@@ -1,12 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import { Download, FileText, CheckCircle, Sparkles } from 'lucide-react';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../portal/utils/formDraftMemory';
 
 export const DownloadCatalogue: React.FC = () => {
+  const initialDraft = readFormDraft<{ name?: string; email?: string }>('public_catalogue::download');
   const [downloading, setDownloading] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
-  const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
+  const [email, setEmail] = useState(initialDraft?.email || '');
+  const [name, setName] = useState(initialDraft?.name || '');
+
+  useEffect(() => {
+    if (downloaded) return;
+    writeFormDraft('public_catalogue::download', { name, email });
+  }, [downloaded, name, email]);
 
   const handleDownload = () => {
     setDownloading(true);
@@ -18,6 +25,7 @@ export const DownloadCatalogue: React.FC = () => {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        clearFormDraft('public_catalogue::download');
         setDownloaded(true);
       } catch (err) {
         console.error('Failed to download catalog:', err);

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Layers, Plus, Save, Gauge, Thermometer, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
 import { PaintingBooth } from '../types/portalTypes';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface BoothConfigModalProps {
   isOpen: boolean;
@@ -24,8 +25,15 @@ export const BoothConfigModal: React.FC<BoothConfigModalProps> = ({
   const [airPressureBar, setAirPressureBar] = useState<number>(4.2);
   const [curingTempC, setCuringTempC] = useState<number>(65);
   const [notes, setNotes] = useState<string>('');
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const draftKey = `booth_config::${editingBooth?.id || 'new'}`;
 
   useEffect(() => {
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
+
     if (editingBooth) {
       setName(editingBooth.name);
       setType(editingBooth.type);
@@ -43,7 +51,40 @@ export const BoothConfigModal: React.FC<BoothConfigModalProps> = ({
       setCuringTempC(65);
       setNotes('');
     }
-  }, [editingBooth, isOpen]);
+
+    const saved = readFormDraft<{
+      name?: string;
+      type?: string;
+      status?: 'Active' | 'Under Maintenance' | 'Changeover';
+      capacityPerShift?: number;
+      airPressureBar?: number;
+      curingTempC?: number;
+      notes?: string;
+    }>(draftKey);
+    if (saved) {
+      if (typeof saved.name === 'string') setName(saved.name);
+      if (typeof saved.type === 'string') setType(saved.type);
+      if (saved.status) setStatus(saved.status);
+      if (typeof saved.capacityPerShift === 'number') setCapacityPerShift(saved.capacityPerShift);
+      if (typeof saved.airPressureBar === 'number') setAirPressureBar(saved.airPressureBar);
+      if (typeof saved.curingTempC === 'number') setCuringTempC(saved.curingTempC);
+      if (typeof saved.notes === 'string') setNotes(saved.notes);
+    }
+    hydratedDraftKeyRef.current = draftKey;
+  }, [editingBooth, isOpen, draftKey]);
+
+  useEffect(() => {
+    if (!isOpen || hydratedDraftKeyRef.current !== draftKey) return;
+    writeFormDraft(draftKey, {
+      name,
+      type,
+      status,
+      capacityPerShift,
+      airPressureBar,
+      curingTempC,
+      notes,
+    });
+  }, [isOpen, draftKey, name, type, status, capacityPerShift, airPressureBar, curingTempC, notes]);
 
   if (!isOpen) return null;
 
@@ -76,6 +117,7 @@ export const BoothConfigModal: React.FC<BoothConfigModalProps> = ({
         notes: notes.trim()
       });
     }
+    clearFormDraft(draftKey);
     onClose();
   };
 

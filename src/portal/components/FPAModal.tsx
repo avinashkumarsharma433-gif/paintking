@@ -18,6 +18,7 @@ import { downloadStandardFPAPdf, resolveJobCardTraceability } from '../utils/pdf
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface FPAModalProps {
   isOpen: boolean;
@@ -173,9 +174,15 @@ export const FPAModal: React.FC<FPAModalProps> = ({
   // Result state after creation
   const [createdFpa, setCreatedFpa] = useState<FPARecord | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const fpaDraftKey = `fpa_modal::${jobCard?.jobCardNo || 'default'}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
-  // Auto-fill from selected Job Card
+  // Auto-fill from selected Job Card (preserving any unsaved draft on reopen)
   useEffect(() => {
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
     if (jobCard) {
       setJobCardNo(jobCard.jobCardNo);
       setWoNo(jobCard.woNo || jobCard.wNo || '');
@@ -191,14 +198,71 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       setChemicalBatches(liveTrace.chemicalBatches);
       setPainter(liveTrace.painter);
       setAcceptancePainter(liveTrace.painter);
+      setBooth(liveTrace.booth);
+      setCreatedFpa(null);
+      setDownloadError(null);
+      setUploadingPhotoSlot(null);
+      setUploadError(null);
+
+      const saved = readFormDraft<{
+        currentStep: 1 | 2;
+        submissionMode: 'SOFTWARE_FORM' | 'PHOTO_UPLOAD';
+        manualDecision: 'Approved' | 'Hold';
+        manualReportPhotoUrl: string;
+        tapeSamplePhotoUrl: string;
+        productionPiecePhotoUrl: string;
+        viscositySec: number;
+        glossGU: string;
+        visualChecks: FPAVisualCheckRow;
+        crossCutTest: 'Pass' | 'Fail';
+        tapeTest: 'Pass' | 'Fail';
+        adhesionPercent: number;
+        includeDeltaE: boolean;
+        masterL: number | string;
+        masterA: number | string;
+        masterB: number | string;
+        masterPlaqueRef: string;
+        deltaToleranceLimit: number;
+        deltaSamples: FPADeltaValueRow;
+        acceptancePainter: string;
+        acceptanceProductionIncharge: string;
+        qcEngineer: string;
+        managerQAApproval: boolean;
+        remarks: string;
+      }>(fpaDraftKey);
+
+      if (saved) {
+        setCurrentStep(saved.currentStep === 2 ? 2 : 1);
+        setSubmissionMode(saved.submissionMode || 'SOFTWARE_FORM');
+        setManualDecision(saved.manualDecision || 'Approved');
+        setManualReportPhotoUrl(saved.manualReportPhotoUrl || '');
+        setTapeSamplePhotoUrl(saved.tapeSamplePhotoUrl || '');
+        setProductionPiecePhotoUrl(saved.productionPiecePhotoUrl || '');
+        setViscositySec(saved.viscositySec);
+        setGlossGU(saved.glossGU || '');
+        if (saved.visualChecks) setVisualChecks(saved.visualChecks);
+        setCrossCutTest(saved.crossCutTest || 'Pass');
+        setTapeTest(saved.tapeTest || 'Pass');
+        setAdhesionPercent(saved.adhesionPercent ?? 100);
+        setIncludeDeltaE(Boolean(saved.includeDeltaE));
+        setMasterL(saved.masterL);
+        setMasterA(saved.masterA);
+        setMasterB(saved.masterB);
+        setMasterPlaqueRef(saved.masterPlaqueRef || 'OEM Approved Master Plaque #01');
+        setDeltaToleranceLimit(saved.deltaToleranceLimit ?? 0.70);
+        if (saved.deltaSamples) setDeltaSamples(saved.deltaSamples);
+        setAcceptancePainter(saved.acceptancePainter || liveTrace.painter);
+        setAcceptanceProductionIncharge(saved.acceptanceProductionIncharge || '');
+        setQcEngineer(saved.qcEngineer || currentUser?.name || '');
+        setManagerQAApproval(saved.managerQAApproval ?? true);
+        setRemarks(saved.remarks || '');
+        hydratedDraftKeyRef.current = fpaDraftKey;
+        return;
+      }
+
       setAcceptanceProductionIncharge('');
       setQcEngineer(currentUser?.name || '');
-      setBooth(liveTrace.booth);
-      if (matchingPaintMixing?.viscosityFordCupSec) {
-        setViscositySec(matchingPaintMixing.viscosityFordCupSec);
-      } else {
-        setViscositySec(15);
-      }
+      setViscositySec(matchingPaintMixing?.viscosityFordCupSec ? matchingPaintMixing.viscosityFordCupSec : 15);
       setGlossGU('');
       setDeltaToleranceLimit(0.70);
       setIncludeDeltaE(false);
@@ -207,15 +271,49 @@ export const FPAModal: React.FC<FPAModalProps> = ({
       setManualReportPhotoUrl('');
       setTapeSamplePhotoUrl('');
       setProductionPiecePhotoUrl('');
-      setUploadingPhotoSlot(null);
-      setUploadError(null);
       setDate(new Date().toISOString().split('T')[0]);
       setRemarks('');
-      setCreatedFpa(null);
-      setDownloadError(null);
       setCurrentStep(1);
+      hydratedDraftKeyRef.current = fpaDraftKey;
     }
-  }, [jobCard, isOpen]);
+  }, [jobCard, isOpen, fpaDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || createdFpa || hydratedDraftKeyRef.current !== fpaDraftKey) return;
+    writeFormDraft(fpaDraftKey, {
+      currentStep,
+      submissionMode,
+      manualDecision,
+      manualReportPhotoUrl,
+      tapeSamplePhotoUrl,
+      productionPiecePhotoUrl,
+      viscositySec,
+      glossGU,
+      visualChecks,
+      crossCutTest,
+      tapeTest,
+      adhesionPercent,
+      includeDeltaE,
+      masterL,
+      masterA,
+      masterB,
+      masterPlaqueRef,
+      deltaToleranceLimit,
+      deltaSamples,
+      acceptancePainter,
+      acceptanceProductionIncharge,
+      qcEngineer,
+      managerQAApproval,
+      remarks
+    });
+  }, [
+    isOpen, createdFpa, fpaDraftKey, currentStep, submissionMode, manualDecision,
+    manualReportPhotoUrl, tapeSamplePhotoUrl, productionPiecePhotoUrl,
+    viscositySec, glossGU, visualChecks, crossCutTest, tapeTest, adhesionPercent,
+    includeDeltaE, masterL, masterA, masterB, masterPlaqueRef, deltaToleranceLimit,
+    deltaSamples, acceptancePainter, acceptanceProductionIncharge, qcEngineer,
+    managerQAApproval, remarks
+  ]);
 
   const handleDeltaCellChange = (param: keyof FPADeltaValueRow, sampleIndex: number, val: string) => {
     setDeltaSamples(prev => {
@@ -478,6 +576,7 @@ export const FPAModal: React.FC<FPAModalProps> = ({
     };
 
     const generatedRecord = createFPARecord(fpaData);
+    clearFormDraft(fpaDraftKey);
     setCreatedFpa(generatedRecord);
 
     if (onSuccess) {

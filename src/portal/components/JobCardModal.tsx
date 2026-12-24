@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { 
   JobCard, 
   IssuedMaterialItem, 
@@ -15,7 +16,9 @@ import {
   JobCardOrderLineItem,
   AssignmentMaterialLog,
   PAINTER_CHEMICAL_TYPE_OPTIONS,
+  PAINTER_CHEMICAL_UOM_OPTIONS,
   PainterChemicalType,
+  PainterChemicalUom,
   PainterChemicalCatalogMeta,
   buildPainterChemicalOptions,
   groupPainterDemandsByPainter,
@@ -591,7 +594,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     balanceQty?: number;
   } | null>(null);
   const [chemQty, setChemQty] = useState<number>(10);
-  const [chemUom, setChemUom] = useState<'Litres' | 'Kg' | 'Pcs'>('Litres');
+  const [chemUom, setChemUom] = useState<PainterChemicalUom>('Litres');
 
   // Party Material Add-On Target Drawer (strictly unlocked when daily target is finished)
   const [showAddTargetDrawer, setShowAddTargetDrawer] = useState<boolean>(false);
@@ -753,6 +756,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
   const openPainterDetailsModal = (assignmentId: string) => {
     setSelectedAssignmentId(assignmentId);
+    clearFormDraft(outputDraftKey);
     setShowOutputLogger(false);
     setShowIssueChemDrawer(false);
     setShowAddTargetDrawer(false);
@@ -760,6 +764,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
   const closePainterDetailsModal = () => {
     setSelectedAssignmentId('');
+    clearFormDraft(outputDraftKey);
     setShowOutputLogger(false);
     setShowIssueChemDrawer(false);
     setShowAddTargetDrawer(false);
@@ -1126,9 +1131,21 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     });
   };
 
+  const hydratedWizardDraftKeyRef = useRef<string | null>(null);
+  const wizardDraftKey = `jobcard_wizard::${initialData?.jobCardNo || 'new'}`;
+
   // Sync initialData when modal opens
   useEffect(() => {
-    if (initialData && isOpen) {
+    if (!isOpen) {
+      hydratedWizardDraftKeyRef.current = null;
+      return;
+    }
+
+    const baseKey = initialData?.jobCardNo || 'new';
+    const fullDraftKey = `jobcard_wizard::${baseKey}`;
+    if (hydratedWizardDraftKeyRef.current === fullDraftKey) return;
+
+    if (initialData) {
       if (initialData.jobCardNo) setJobCardNo(initialData.jobCardNo);
       if (initialData.customer) setCustomer(initialData.customer);
       if (initialData.partCode) setPartCode(initialData.partCode);
@@ -1171,11 +1188,243 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       if (!jobCards.some(j => j.jobCardNo === initialData.jobCardNo)) {
         setInitialPainterAllocs([]);
       }
-    } else if (isOpen && !initialData) {
+    } else {
       setJobCardNo(getNextUniqueJobCardNo());
       setInitialPainterAllocs([]);
     }
+
+    const savedWizard = readFormDraft<{
+      currentStep?: number;
+      selectedGrnNo?: string;
+      customer?: string;
+      wNo?: string;
+      processType?: string;
+      partCode?: string;
+      partDescription?: string;
+      orderLineItems?: JobCardOrderLineItem[];
+      targetQty?: number;
+      dailyTargetQty?: number;
+      batchColor?: string;
+      painterName?: string;
+      assignedPainterId?: string;
+      dept?: string;
+      deadlineDate?: string;
+      deadlineTime?: string;
+      slaHours?: number;
+      initialPainterAllocs?: typeof initialPainterAllocs;
+    }>(fullDraftKey);
+    if (savedWizard && !isExistingCard) {
+      if (typeof savedWizard.currentStep === 'number') setCurrentStep(savedWizard.currentStep);
+      if (typeof savedWizard.selectedGrnNo === 'string') setSelectedGrnNo(savedWizard.selectedGrnNo);
+      if (typeof savedWizard.customer === 'string') setCustomer(savedWizard.customer);
+      if (typeof savedWizard.wNo === 'string') setWNo(savedWizard.wNo);
+      if (typeof savedWizard.processType === 'string') setProcessType(savedWizard.processType);
+      if (typeof savedWizard.partCode === 'string') setPartCode(savedWizard.partCode);
+      if (typeof savedWizard.partDescription === 'string') setPartDescription(savedWizard.partDescription);
+      if (Array.isArray(savedWizard.orderLineItems)) setOrderLineItems(savedWizard.orderLineItems);
+      if (typeof savedWizard.targetQty === 'number') setTargetQty(savedWizard.targetQty);
+      if (typeof savedWizard.dailyTargetQty === 'number') setDailyTargetQty(savedWizard.dailyTargetQty);
+      if (typeof savedWizard.batchColor === 'string') setBatchColor(savedWizard.batchColor);
+      if (typeof savedWizard.painterName === 'string') setPainterName(savedWizard.painterName);
+      if (typeof savedWizard.assignedPainterId === 'string') setAssignedPainterId(savedWizard.assignedPainterId);
+      if (typeof savedWizard.dept === 'string') setDept(savedWizard.dept);
+      if (typeof savedWizard.deadlineDate === 'string') setDeadlineDate(savedWizard.deadlineDate);
+      if (typeof savedWizard.deadlineTime === 'string') setDeadlineTime(savedWizard.deadlineTime);
+      if (typeof savedWizard.slaHours === 'number') setSlaHours(savedWizard.slaHours);
+      if (Array.isArray(savedWizard.initialPainterAllocs)) setInitialPainterAllocs(savedWizard.initialPainterAllocs);
+    }
+
+    hydratedWizardDraftKeyRef.current = fullDraftKey;
   }, [initialData, isOpen, grnList]);
+
+  useEffect(() => {
+    if (!isOpen || isExistingCard || hydratedWizardDraftKeyRef.current !== wizardDraftKey) return;
+    writeFormDraft(wizardDraftKey, {
+      currentStep,
+      selectedGrnNo,
+      customer,
+      wNo,
+      processType,
+      partCode,
+      partDescription,
+      orderLineItems,
+      targetQty,
+      dailyTargetQty,
+      batchColor,
+      painterName,
+      assignedPainterId,
+      dept,
+      deadlineDate,
+      deadlineTime,
+      slaHours,
+      initialPainterAllocs,
+    });
+  }, [
+    isOpen,
+    isExistingCard,
+    wizardDraftKey,
+    currentStep,
+    selectedGrnNo,
+    customer,
+    wNo,
+    processType,
+    partCode,
+    partDescription,
+    orderLineItems,
+    targetQty,
+    dailyTargetQty,
+    batchColor,
+    painterName,
+    assignedPainterId,
+    dept,
+    deadlineDate,
+    deadlineTime,
+    slaHours,
+    initialPainterAllocs,
+  ]);
+
+  // Sub-drawer draft persistence inside Tab 2 Painter Details Modal
+  const outputDraftKey = `jobcard_output::${jobCardNo || 'jc'}::${selectedAssignmentId || 'default'}`;
+  const hydratedOutputDraftRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showOutputLogger) {
+      hydratedOutputDraftRef.current = null;
+      return;
+    }
+    if (hydratedOutputDraftRef.current === outputDraftKey) return;
+    const saved = readFormDraft<{
+      selectedStage?: CoatingProcessStage;
+      appliedCoats?: { primer: boolean; basecoat: boolean; topcoat: boolean };
+      logPiecesSprayed?: number;
+      logGoodPieces?: number;
+      logReworkPieces?: number;
+      logRejectPieces?: number;
+      logDefectCategory?: DefectCategory;
+      logDefectReason?: string;
+      logReworkAction?: string;
+      logTimeInput?: string;
+      logRemarksInput?: string;
+    }>(outputDraftKey);
+    if (saved) {
+      if (saved.selectedStage) setSelectedStage(saved.selectedStage);
+      if (saved.appliedCoats) setAppliedCoats(saved.appliedCoats);
+      if (typeof saved.logPiecesSprayed === 'number') setLogPiecesSprayed(saved.logPiecesSprayed);
+      if (typeof saved.logGoodPieces === 'number') setLogGoodPieces(saved.logGoodPieces);
+      if (typeof saved.logReworkPieces === 'number') setLogReworkPieces(saved.logReworkPieces);
+      if (typeof saved.logRejectPieces === 'number') setLogRejectPieces(saved.logRejectPieces);
+      if (saved.logDefectCategory) setLogDefectCategory(saved.logDefectCategory);
+      if (typeof saved.logDefectReason === 'string') setLogDefectReason(saved.logDefectReason);
+      if (typeof saved.logReworkAction === 'string') setLogReworkAction(saved.logReworkAction);
+      if (typeof saved.logTimeInput === 'string') setLogTimeInput(saved.logTimeInput);
+      if (typeof saved.logRemarksInput === 'string') setLogRemarksInput(saved.logRemarksInput);
+    }
+    hydratedOutputDraftRef.current = outputDraftKey;
+  }, [showOutputLogger, outputDraftKey]);
+
+  useEffect(() => {
+    if (!showOutputLogger || hydratedOutputDraftRef.current !== outputDraftKey) return;
+    writeFormDraft(outputDraftKey, {
+      selectedStage,
+      appliedCoats,
+      logPiecesSprayed,
+      logGoodPieces,
+      logReworkPieces,
+      logRejectPieces,
+      logDefectCategory,
+      logDefectReason,
+      logReworkAction,
+      logTimeInput,
+      logRemarksInput,
+    });
+  }, [
+    showOutputLogger,
+    outputDraftKey,
+    selectedStage,
+    appliedCoats,
+    logPiecesSprayed,
+    logGoodPieces,
+    logReworkPieces,
+    logRejectPieces,
+    logDefectCategory,
+    logDefectReason,
+    logReworkAction,
+    logTimeInput,
+    logRemarksInput,
+  ]);
+
+  const chemDrawerDraftKey = `jobcard_chem::${jobCardNo || 'jc'}::${selectedAssignmentId || 'default'}`;
+  const hydratedChemDraftRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showIssueChemDrawer) {
+      hydratedChemDraftRef.current = null;
+      return;
+    }
+    if (hydratedChemDraftRef.current === chemDrawerDraftKey) return;
+    const saved = readFormDraft<{
+      chemName?: string;
+      chemType?: PainterChemicalType;
+      chemBatch?: string;
+      chemSelectedGrn?: typeof chemSelectedGrn;
+      chemQty?: number;
+      chemUom?: PainterChemicalUom;
+    }>(chemDrawerDraftKey);
+    if (saved) {
+      if (typeof saved.chemName === 'string') setChemName(saved.chemName);
+      if (saved.chemType) setChemType(saved.chemType);
+      if (typeof saved.chemBatch === 'string') setChemBatch(saved.chemBatch);
+      if (saved.chemSelectedGrn !== undefined) setChemSelectedGrn(saved.chemSelectedGrn);
+      if (typeof saved.chemQty === 'number') setChemQty(saved.chemQty);
+      if (saved.chemUom) setChemUom(saved.chemUom);
+    }
+    hydratedChemDraftRef.current = chemDrawerDraftKey;
+  }, [showIssueChemDrawer, chemDrawerDraftKey]);
+
+  useEffect(() => {
+    if (!showIssueChemDrawer || hydratedChemDraftRef.current !== chemDrawerDraftKey) return;
+    writeFormDraft(chemDrawerDraftKey, {
+      chemName,
+      chemType,
+      chemBatch,
+      chemSelectedGrn,
+      chemQty,
+      chemUom,
+    });
+  }, [showIssueChemDrawer, chemDrawerDraftKey, chemName, chemType, chemBatch, chemSelectedGrn, chemQty, chemUom]);
+
+  const addTargetDraftKey = `jobcard_target::${jobCardNo || 'jc'}::${selectedAssignmentId || 'default'}`;
+  const hydratedAddTargetRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!showAddTargetDrawer) {
+      hydratedAddTargetRef.current = null;
+      return;
+    }
+    if (hydratedAddTargetRef.current === addTargetDraftKey) return;
+    const saved = readFormDraft<{
+      addTargetExtraQty?: number;
+      addTargetExtraChems?: PainterDailyMaterialAllocation[];
+    }>(addTargetDraftKey);
+    if (saved) {
+      if (typeof saved.addTargetExtraQty === 'number') setAddTargetExtraQty(saved.addTargetExtraQty);
+      if (Array.isArray(saved.addTargetExtraChems)) setAddTargetExtraChems(saved.addTargetExtraChems);
+    }
+    hydratedAddTargetRef.current = addTargetDraftKey;
+  }, [showAddTargetDrawer, addTargetDraftKey]);
+
+  useEffect(() => {
+    if (!showAddTargetDrawer || hydratedAddTargetRef.current !== addTargetDraftKey) return;
+    writeFormDraft(addTargetDraftKey, {
+      addTargetExtraQty,
+      addTargetExtraChems,
+    });
+  }, [showAddTargetDrawer, addTargetDraftKey, addTargetExtraQty, addTargetExtraChems]);
+
+  useEffect(() => {
+    if (!showUsageModal || !selectedMatForUsage) return;
+    writeFormDraft(`jobcard_usage::${jobCardNo || 'jc'}::${selectedMatForUsage.id || selectedMatForUsage.itemDescription}`, {
+      usageConsumedInput,
+      usageRemarkInput,
+    });
+  }, [showUsageModal, selectedMatForUsage, jobCardNo, usageConsumedInput, usageRemarkInput]);
 
   // Helper to get stage totals for the currently selected Tab 2 painter assignment
   const getAssignmentStageSums = (asg: PainterAssignment, stageKey: CoatingProcessStage) => {
@@ -1592,8 +1841,11 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   // Handle Update Material Usage on Floor
   const handleOpenUpdateUsage = (mat: IssuedMaterialItem) => {
     setSelectedMatForUsage(mat);
-    setUsageConsumedInput(mat.consumedQty !== undefined ? mat.consumedQty : 0);
-    setUsageRemarkInput(mat.remark || '');
+    const saved = readFormDraft<{ usageConsumedInput?: number; usageRemarkInput?: string }>(
+      `jobcard_usage::${jobCardNo || 'jc'}::${mat.id || mat.itemDescription}`
+    );
+    setUsageConsumedInput(saved?.usageConsumedInput !== undefined ? saved.usageConsumedInput : (mat.consumedQty !== undefined ? mat.consumedQty : 0));
+    setUsageRemarkInput(typeof saved?.usageRemarkInput === 'string' ? saved.usageRemarkInput : (mat.remark || ''));
     setShowUsageModal(true);
   };
 
@@ -1655,6 +1907,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
     setToastMessage(`✓ Material usage updated: ${selectedMatForUsage.itemDescription} (${newConsumed} ${selectedMatForUsage.uom} used on floor)`);
     setTimeout(() => setToastMessage(null), 4000);
+    clearFormDraft(`jobcard_usage::${jobCardNo || 'jc'}::${selectedMatForUsage.id || selectedMatForUsage.itemDescription}`);
     setShowUsageModal(false);
     setSelectedMatForUsage(null);
   };
@@ -1863,6 +2116,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       });
     }
 
+    clearFormDraft(outputDraftKey);
     setShowOutputLogger(false);
     setLogRemarksInput('');
     const nextMax = targetAssignment
@@ -2124,6 +2378,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       });
     }
 
+    clearFormDraft(wizardDraftKey);
     onClose();
   };
 
@@ -3149,11 +3404,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 return (
               <div
                 className="fixed inset-0 z-[60] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-hidden overscroll-none"
-                onClick={closePainterDetailsModal}
               >
                 <div
                   className="bg-white w-full h-full sm:h-auto sm:max-h-[90dvh] sm:max-w-4xl rounded-none sm:rounded-[24px] sm:border sm:border-[#ececec] shadow-2xl flex flex-col overflow-hidden overscroll-contain font-sans antialiased text-[#17191c] animate-in zoom-in-95 duration-150"
-                  onClick={e => e.stopPropagation()}
                 >
                   {/* 1. Standard Editorial Modal Header */}
                   <div className="shrink-0 border-b border-[#ececec] px-4 sm:px-6 py-3.5 bg-white">
@@ -3510,15 +3763,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     onChange={e =>
                                       setAddTargetExtraChems(prev =>
                                         prev.map((r, i) =>
-                                          i === cIdx ? { ...r, uom: e.target.value as 'Litres' | 'Kg' | 'Pcs' } : r
+                                          i === cIdx ? { ...r, uom: e.target.value as PainterChemicalUom } : r
                                         )
                                       )
                                     }
                                     className="w-full h-8.5 px-2 rounded-[10px] border border-[#dcdfe4] bg-[#fafafb] text-xs font-mono"
                                   >
-                                    <option value="Litres">Ltr</option>
-                                    <option value="Kg">Kg</option>
-                                    <option value="Pcs">Pcs</option>
+                                    {PAINTER_CHEMICAL_UOM_OPTIONS.map(u => (
+                                      <option key={u.value} value={u.value}>{u.label}</option>
+                                    ))}
                                   </select>
                                 </div>
                                 <div className="sm:col-span-1 flex justify-end">
@@ -3556,6 +3809,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 setAddTargetError(res.error || 'Could not add Party Material target.');
                                 return;
                               }
+                              clearFormDraft(addTargetDraftKey);
                               setShowAddTargetDrawer(false);
                               setAddTargetExtraChems([]);
                               setToastMessage(
@@ -3910,7 +4164,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                             type="button"
                                             onClick={() => {
                                               if (isRowUpdating) {
-                                                setShowOutputLogger(false);
+                                                clearFormDraft(outputDraftKey);
+    setShowOutputLogger(false);
                                               } else {
                                                 setSelectedAssignmentId(item.id);
                                                 handleSelectStage('stage_3_topcoat', item);
@@ -4038,7 +4293,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                       type="button"
                                       onClick={() => {
                                         if (isRowUpdating) {
-                                          setShowOutputLogger(false);
+                                          clearFormDraft(outputDraftKey);
+    setShowOutputLogger(false);
                                         } else {
                                           setSelectedAssignmentId(item.id);
                                           handleSelectStage('stage_3_topcoat', item);
@@ -4389,7 +4645,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             <label className="text-[11px] font-mono font-bold text-[#17191c] block">Type</label>
                             <select
                               value={chemType}
-                              onChange={e => setChemType(e.target.value as PainterChemicalType)}
+                              onChange={e => {
+                                const nextType = e.target.value as PainterChemicalType;
+                                setChemType(nextType);
+                                if (nextType === 'CUBIC FILM ROLE' && !chemSelectedGrn) {
+                                  setChemUom('Meter');
+                                }
+                              }}
                               className="w-full px-2.5 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
                             >
                               {PAINTER_CHEMICAL_TYPE_OPTIONS.map(opt => (
@@ -4414,12 +4676,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             <label className="text-[10px] font-mono font-bold text-[#17191c] block">UOM</label>
                             <select
                               value={chemUom}
-                              onChange={e => setChemUom(e.target.value as any)}
+                              onChange={e => setChemUom(e.target.value as PainterChemicalUom)}
                               className="w-full px-2.5 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
                             >
                               <option value="Litres">Litres</option>
                               <option value="Kg">Kg</option>
                               <option value="Pcs">Pcs</option>
+                              <option value="Meter">Meter</option>
                             </select>
                           </div>
                         </div>
@@ -4472,6 +4735,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   setTimeout(() => setToastMessage(null), 4500);
                                   return;
                                 }
+                                clearFormDraft(chemDrawerDraftKey);
                                 setShowIssueChemDrawer(false);
                                 setChemBatch('');
                                 setChemName('');
@@ -4921,11 +5185,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       {showAuditLogsModal && (
         <div 
           className="fixed inset-0 z-70 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150"
-          onClick={() => setShowAuditLogsModal(false)}
         >
           <div 
             className="bg-white w-full max-w-4xl max-h-[88vh] rounded-[24px] border border-[#ececec] shadow-2xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
-            onClick={e => e.stopPropagation()}
           >
             {/* Modal Header */}
             <div className="p-4 sm:p-5 border-b border-[#ececec] flex items-center justify-between bg-[#fafafb]">

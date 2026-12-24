@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { formatPainterName, matchesPlant } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { 
   JobCard, 
   BalanceReturnCondition, 
@@ -76,6 +77,8 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
   const [supervisorDecision, setSupervisorDecision] = useState<string>('Restocked to active inventory with supervisor sign-off');
   const [directRestock, setDirectRestock] = useState<boolean>(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const balanceDraftKey = `balance_return::${preselectedJobCardNo || 'default'}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   // Role validation: Store Incharge, Plant Head, Director
   const isAuthorized = useMemo(() => {
@@ -93,20 +96,52 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
     return eligibleJobCards.find(jc => jc.jobCardNo === selectedJobCardNo);
   }, [eligibleJobCards, selectedJobCardNo]);
 
-  // Initialize selected job card when opened
+  // Initialize selected job card / restore saved draft when opened
   useEffect(() => {
     if (!isOpen) {
-      setSelectedJobCardNo('');
-      setReturnLines([]);
+      hydratedDraftKeyRef.current = null;
       setSubmissionError(null);
-      setDirectRestock(false);
+      return;
+    }
+
+    const saved = readFormDraft<{
+      selectedJobCardNo: string;
+      returnedBy: string;
+      receivedByStore: string;
+      generalRemarks: string;
+      supervisorDecision: string;
+      directRestock: boolean;
+    }>(balanceDraftKey);
+
+    if (saved) {
+      setSelectedJobCardNo(saved.selectedJobCardNo || preselectedJobCardNo || eligibleJobCards[0]?.jobCardNo || '');
+      setReturnedBy(saved.returnedBy || '');
+      setReceivedByStore(saved.receivedByStore || currentUser?.name || '');
+      setGeneralRemarks(saved.generalRemarks || '');
+      setSupervisorDecision(saved.supervisorDecision || 'Restocked to active inventory with supervisor sign-off');
+      setDirectRestock(Boolean(saved.directRestock));
+      hydratedDraftKeyRef.current = balanceDraftKey;
       return;
     }
 
     const targetJcNo = preselectedJobCardNo || eligibleJobCards[0]?.jobCardNo || '';
     setSelectedJobCardNo(targetJcNo);
     setReceivedByStore(currentUser?.name || '');
-  }, [isOpen, preselectedJobCardNo, eligibleJobCards, currentUser]);
+    setDirectRestock(false);
+    hydratedDraftKeyRef.current = balanceDraftKey;
+  }, [isOpen, balanceDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || hydratedDraftKeyRef.current !== balanceDraftKey) return;
+    writeFormDraft(balanceDraftKey, {
+      selectedJobCardNo,
+      returnedBy,
+      receivedByStore,
+      generalRemarks,
+      supervisorDecision,
+      directRestock
+    });
+  }, [isOpen, balanceDraftKey, selectedJobCardNo, returnedBy, receivedByStore, generalRemarks, supervisorDecision, directRestock]);
 
   // Real-time End-of-Job Reconciliation Metrics
   const metrics = useMemo(() => {
@@ -397,6 +432,7 @@ export const BalanceReturnModal: React.FC<BalanceReturnModalProps> = ({
       );
     }
 
+    clearFormDraft(balanceDraftKey);
     if (onSuccess) {
       onSuccess(newSlip.rtnNo);
     }

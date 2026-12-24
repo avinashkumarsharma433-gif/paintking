@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { GoodsReceiptNote, GRNLineItem, OrderColorSplit, PlantLocation, getLocalIsoDate } from '../types/portalTypes';
 import { matchesPlant, resolveSignerName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import {
   CheckCircle2,
   Download,
@@ -53,6 +54,9 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
   // Line Items with editable Actual Received Qty
   const [items, setItems] = useState<GRNLineItem[]>([]);
 
+  const openKey = `${pendingJob?.reportNo || ''}__${pendingJob?.inwardSrNo || ''}__${pendingJob?.invoiceChallanNo || pendingJob?.challanNo || ''}`;
+  const grnDraftKey = `create_grn::${openKey || 'default'}`;
+
   // Auto populate all fields ONLY when modal opens for a new pending IQC lot (never wipe createdGRN mid-save)
   useEffect(() => {
     if (!isOpen) {
@@ -62,7 +66,6 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
       return;
     }
 
-    const openKey = `${pendingJob?.reportNo || ''}__${pendingJob?.inwardSrNo || ''}__${pendingJob?.invoiceChallanNo || pendingJob?.challanNo || ''}`;
     if (lastOpenedKeyRef.current === openKey) return;
     lastOpenedKeyRef.current = openKey;
 
@@ -70,9 +73,18 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
     setIsSubmitting(false);
     setSubmitError(null);
 
+      const savedDraft = readFormDraft<{
+        receivedDate: string;
+        vehicleNo: string;
+        transportName: string;
+        remarks: string;
+        items: GRNLineItem[];
+        colorSplits: OrderColorSplit[];
+      }>(grnDraftKey);
+
       const genGrnNo = `PK-GRN-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       setGrnNo(genGrnNo);
-      setReceivedDate(new Date().toISOString().split('T')[0]);
+      setReceivedDate(savedDraft?.receivedDate || new Date().toISOString().split('T')[0]);
 
       if (pendingJob) {
         setSupplierCustomer(pendingJob.vendorCustomer || pendingJob.partyName || '');
@@ -180,7 +192,26 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
         setInvoiceChallanNo(latestGateInward?.challanNo || '');
         setVehicleNo(latestGateInward?.vehicleNo || '');
       }
+      if (savedDraft) {
+        if (savedDraft.vehicleNo !== undefined) setVehicleNo(savedDraft.vehicleNo);
+        if (savedDraft.transportName !== undefined) setTransportName(savedDraft.transportName);
+        if (savedDraft.remarks !== undefined) setRemarks(savedDraft.remarks);
+        if (Array.isArray(savedDraft.items) && savedDraft.items.length > 0) setItems(savedDraft.items);
+        if (Array.isArray(savedDraft.colorSplits) && savedDraft.colorSplits.length > 0) setColorSplits(savedDraft.colorSplits);
+      }
   }, [isOpen, pendingJob]);
+
+  useEffect(() => {
+    if (!isOpen || createdGRN || lastOpenedKeyRef.current !== openKey) return;
+    writeFormDraft(grnDraftKey, {
+      receivedDate,
+      vehicleNo,
+      transportName,
+      remarks,
+      items,
+      colorSplits
+    });
+  }, [isOpen, createdGRN, openKey, grnDraftKey, receivedDate, vehicleNo, transportName, remarks, items, colorSplits]);
 
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return;
@@ -292,6 +323,7 @@ export const CreateGRNModal: React.FC<CreateGRNModalProps> = ({ isOpen, onClose,
       setIsSubmitting(false);
       return;
     }
+    clearFormDraft(grnDraftKey);
     setCreatedGRN(res.grn);
     setIsSubmitting(false);
   };

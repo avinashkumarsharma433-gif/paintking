@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Plus,
   Download,
@@ -13,6 +13,7 @@ import { HRLeaveRecord, getLocalIsoDate } from '../types/portalTypes';
 import { Employee } from '../types/hrAttendanceTypes';
 import { PaintkingDatePicker } from '../components/PaintkingDatePicker';
 import { downloadStandardHRLeavePdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface HRLeaveViewProps {
   employees?: Employee[];
@@ -95,8 +96,69 @@ export const HRLeaveView: React.FC<HRLeaveViewProps> = ({ employees = [] }) => {
     setToDate(today);
     setTotalDays(1);
     setReason('');
+
+    const saved = readFormDraft<{
+      selectedEmpId?: string;
+      empName?: string;
+      empCode?: string;
+      fatherName?: string;
+      dept?: string;
+      designation?: string;
+      currAddr?: string;
+      permAddr?: string;
+      fromDate?: string;
+      toDate?: string;
+      totalDays?: number;
+      reason?: string;
+    }>('hr_leave::apply');
+    if (saved) {
+      if (typeof saved.selectedEmpId === 'string') setSelectedEmpId(saved.selectedEmpId);
+      if (typeof saved.empName === 'string') setEmpName(saved.empName);
+      if (typeof saved.empCode === 'string') setEmpCode(saved.empCode);
+      if (typeof saved.fatherName === 'string') setFatherName(saved.fatherName);
+      if (typeof saved.dept === 'string') setDept(saved.dept);
+      if (typeof saved.designation === 'string') setDesignation(saved.designation);
+      if (typeof saved.currAddr === 'string') setCurrAddr(saved.currAddr);
+      if (typeof saved.permAddr === 'string') setPermAddr(saved.permAddr);
+      if (typeof saved.fromDate === 'string') setFromDate(saved.fromDate);
+      if (typeof saved.toDate === 'string') setToDate(saved.toDate);
+      if (typeof saved.totalDays === 'number') setTotalDays(saved.totalDays);
+      if (typeof saved.reason === 'string') setReason(saved.reason);
+    }
     setShowApplyModal(true);
   };
+
+  useEffect(() => {
+    if (!showApplyModal) return;
+    writeFormDraft('hr_leave::apply', {
+      selectedEmpId,
+      empName,
+      empCode,
+      fatherName,
+      dept,
+      designation,
+      currAddr,
+      permAddr,
+      fromDate,
+      toDate,
+      totalDays,
+      reason,
+    });
+  }, [
+    showApplyModal,
+    selectedEmpId,
+    empName,
+    empCode,
+    fatherName,
+    dept,
+    designation,
+    currAddr,
+    permAddr,
+    fromDate,
+    toDate,
+    totalDays,
+    reason,
+  ]);
 
   const handlePickEmployee = (empIdVal: string) => {
     setSelectedEmpId(empIdVal);
@@ -133,6 +195,7 @@ export const HRLeaveView: React.FC<HRLeaveViewProps> = ({ employees = [] }) => {
       finalStatus: 'Submitted',
     };
     addHRLeave(newLv);
+    clearFormDraft('hr_leave::apply');
     setShowApplyModal(false);
     setViewingLeaveId(newLv.id);
   };
@@ -350,11 +413,9 @@ export const HRLeaveView: React.FC<HRLeaveViewProps> = ({ employees = [] }) => {
       {viewingLeave && (
         <div
           className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-          onClick={() => setViewingLeaveId(null)}
         >
           <div
             className="bg-white rounded-[24px] max-w-2xl w-full overflow-hidden border border-[#ececec] shadow-2xl my-auto"
-            onClick={e => e.stopPropagation()}
           >
             <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between gap-2">
               <div>

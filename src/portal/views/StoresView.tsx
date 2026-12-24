@@ -39,6 +39,7 @@ import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
 import { BatchLedger, buildStockLedgerGroups, computeGroupFloorDemandMap, matchesStockLedgerGroup } from '../components/BatchLedger';
 import { getAllowedSubKeys, isStaffWorkflowMode, matchesPlant, resolveSignerName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { calculateBatchShelfLife } from '../utils/stockEngine';
 import { MaterialRequisitionNote, PackingSlipRecord } from '../types/portalTypes';
 import {
@@ -875,12 +876,30 @@ export const StoresView: React.FC = () => {
   // Handlers for Material Issue Slip (MIN) and Return to Store
   const handleOpenIssueModal = (item: any) => {
     setSelectedItemForIssue(item);
-    setIssueQtyInput(Math.min(item.balanceAvailable, 100));
-    setIssueTargetJobCard(jobCards[0]?.jobCardId || 'JC-2026-001');
-    setIssuedToPerson(currentUser?.name || '');
-    setIssueRemarks('Issued for Coating Line batch');
+    const key = `stores_issue::${item?.grnNo || item?.partCode || 'item'}`;
+    const saved = readFormDraft<{
+      issueQtyInput: number;
+      issueTargetJobCard: string;
+      issuedToPerson: string;
+      issueRemarks: string;
+    }>(key);
+    setIssueQtyInput(saved ? saved.issueQtyInput : Math.min(item.balanceAvailable, 100));
+    setIssueTargetJobCard(saved ? saved.issueTargetJobCard : (jobCards[0]?.jobCardId || 'JC-2026-001'));
+    setIssuedToPerson(saved ? saved.issuedToPerson : (currentUser?.name || ''));
+    setIssueRemarks(saved ? saved.issueRemarks : 'Issued for Coating Line batch');
     setShowIssueModal(true);
   };
+
+  useEffect(() => {
+    if (!showIssueModal || !selectedItemForIssue) return;
+    const key = `stores_issue::${selectedItemForIssue?.grnNo || selectedItemForIssue?.partCode || 'item'}`;
+    writeFormDraft(key, {
+      issueQtyInput,
+      issueTargetJobCard,
+      issuedToPerson,
+      issueRemarks
+    });
+  }, [showIssueModal, selectedItemForIssue, issueQtyInput, issueTargetJobCard, issuedToPerson, issueRemarks]);
 
   const handleConfirmIssue = (e: React.FormEvent) => {
     e.preventDefault();
@@ -905,6 +924,7 @@ export const StoresView: React.FC = () => {
     };
 
     setCustomIssuedRecords(prev => [newRecord, ...prev]);
+    clearFormDraft(`stores_issue::${selectedItemForIssue?.grnNo || selectedItemForIssue?.partCode || 'item'}`);
     setShowIssueModal(false);
     setEmailSentToast(`✓ Material Issue Note ${nextSlipNumber} created! Issued ${issueQtyInput} ${selectedItemForIssue.uom} to ${issuedToPerson}.`);
     setTimeout(() => setEmailSentToast(null), 5000);

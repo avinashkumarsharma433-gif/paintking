@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, ArrowRightLeft, Paintbrush, AlertTriangle } from 'lucide-react';
 import { PainterAssignment, PainterProfile, PaintingBooth } from '../types/portalTypes';
 import { formatPainterName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface ReassignPainterModalProps {
   isOpen: boolean;
@@ -48,9 +49,29 @@ export const ReassignPainterModal: React.FC<ReassignPainterModalProps> = ({
   const [transferQty, setTransferQty] = useState<number>(remainingQty);
   const [reason, setReason] = useState<string>('Workload rebalance / Painter unavailability');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const reassignDraftKey = assignment ? `reassign_painter::${assignment.id}` : '';
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen || !assignment) return;
+    if (!isOpen || !assignment || !reassignDraftKey) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
+    const saved = readFormDraft<{
+      selectedPainterId: string;
+      selectedBooth: string;
+      transferQty: number;
+      reason: string;
+    }>(reassignDraftKey);
+    if (saved) {
+      setSelectedPainterId(saved.selectedPainterId);
+      setSelectedBooth(saved.selectedBooth);
+      setTransferQty(Math.min(remainingQty, Math.max(0, Number(saved.transferQty) || 0)));
+      setReason(saved.reason || '');
+      setErrorMsg(null);
+      hydratedDraftKeyRef.current = reassignDraftKey;
+      return;
+    }
     const altPainter =
       activePainters.find(p => p.id !== assignment.painterId && p.name !== assignment.painterName) ||
       activePainters[0];
@@ -59,7 +80,18 @@ export const ReassignPainterModal: React.FC<ReassignPainterModalProps> = ({
     setTransferQty(remainingQty);
     setReason('Workload rebalance / Painter unavailability');
     setErrorMsg(null);
-  }, [isOpen, assignment?.id]);
+    hydratedDraftKeyRef.current = reassignDraftKey;
+  }, [isOpen, reassignDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || !reassignDraftKey || hydratedDraftKeyRef.current !== reassignDraftKey) return;
+    writeFormDraft(reassignDraftKey, {
+      selectedPainterId,
+      selectedBooth,
+      transferQty,
+      reason
+    });
+  }, [isOpen, reassignDraftKey, selectedPainterId, selectedBooth, transferQty, reason]);
 
   if (!isOpen || !assignment) return null;
 
@@ -95,6 +127,7 @@ export const ReassignPainterModal: React.FC<ReassignPainterModalProps> = ({
       setErrorMsg(res.error || 'Could not transfer task.');
       return;
     }
+    clearFormDraft(reassignDraftKey);
     onClose();
   };
 

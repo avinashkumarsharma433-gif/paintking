@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, UserPlus, Save, User, Sparkles, Phone, Layers, ChevronDown, Check, MapPin, Clock } from 'lucide-react';
 import { PainterProfile, PaintingBooth, PlantLocation, ShiftType } from '../types/portalTypes';
 import { formatPainterName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface PainterConfigModalProps {
   isOpen: boolean;
@@ -33,8 +34,15 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
   // Custom Booth Dropdown state
   const [isBoothDropdownOpen, setIsBoothDropdownOpen] = useState<boolean>(false);
   const boothDropdownRef = useRef<HTMLDivElement>(null);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const draftKey = `painter_config::${editingPainter?.id || 'new'}`;
 
   useEffect(() => {
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
+
     const effectivePlant: PlantLocation = editingPainter?.plant || (currentPlant === 'ALL' ? 'Haridwar' : currentPlant);
     setPlant(effectivePlant);
 
@@ -55,7 +63,40 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
       setPhone('');
     }
     setIsBoothDropdownOpen(false);
-  }, [editingPainter, availableBooths, isOpen, currentPlant]);
+
+    const saved = readFormDraft<{
+      name?: string;
+      code?: string;
+      boothNo?: string;
+      shift?: ShiftType;
+      specialization?: string;
+      phone?: string;
+      plant?: PlantLocation;
+    }>(draftKey);
+    if (saved) {
+      if (typeof saved.name === 'string') setName(saved.name);
+      if (typeof saved.code === 'string') setCode(saved.code);
+      if (typeof saved.boothNo === 'string') setBoothNo(saved.boothNo);
+      if (saved.shift) setShift(saved.shift);
+      if (typeof saved.specialization === 'string') setSpecialization(saved.specialization);
+      if (typeof saved.phone === 'string') setPhone(saved.phone);
+      if (saved.plant) setPlant(saved.plant);
+    }
+    hydratedDraftKeyRef.current = draftKey;
+  }, [editingPainter, availableBooths, isOpen, currentPlant, draftKey]);
+
+  useEffect(() => {
+    if (!isOpen || hydratedDraftKeyRef.current !== draftKey) return;
+    writeFormDraft(draftKey, {
+      name,
+      code,
+      boothNo,
+      shift,
+      specialization,
+      phone,
+      plant,
+    });
+  }, [isOpen, draftKey, name, code, boothNo, shift, specialization, phone, plant]);
 
   // Click outside listener for booth dropdown
   useEffect(() => {
@@ -106,6 +147,7 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
         status: 'Active'
       });
     }
+    clearFormDraft(draftKey);
     onClose();
   };
 

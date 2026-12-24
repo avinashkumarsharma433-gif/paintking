@@ -60,6 +60,7 @@ import {
 } from '../components/ListFilterBar';
 import { UnreadRecordDot, useSeenRecords } from '../components/UnreadRecordDot';
 import { RecordDetailsModal, RecordDetailFooterRow, RecordDetailTableColumn, RecordDetailTableRow } from '../components/RecordDetailsModal';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 export const JobCardsView: React.FC = () => {
   const {
@@ -323,11 +324,29 @@ export const JobCardsView: React.FC = () => {
       expected = jc.stageProcessSecond?.okQty || jc.stageProcessFirst?.okQty || jc.goodQty || jc.targetQty;
     }
     setStageExpectedCount(expected);
-    setStageVerifiedCount(expected);
-    setStageReceiptOperator(currentUser?.name || 'Floor Operator');
-    setStageHandshakeNotes(`Physically verified and accepted from prior stage at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`);
+    const saved = readFormDraft<{
+      stageReceiptOperator?: string;
+      stageVerifiedCount?: number;
+      stageHandshakeNotes?: string;
+    }>(`jcview_stage::${jc.jobCardNo}::${stage}`);
+    setStageVerifiedCount(typeof saved?.stageVerifiedCount === 'number' ? saved.stageVerifiedCount : expected);
+    setStageReceiptOperator(typeof saved?.stageReceiptOperator === 'string' ? saved.stageReceiptOperator : (currentUser?.name || 'Floor Operator'));
+    setStageHandshakeNotes(
+      typeof saved?.stageHandshakeNotes === 'string'
+        ? saved.stageHandshakeNotes
+        : `Physically verified and accepted from prior stage at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}.`
+    );
     setShowStageReceiptModal(true);
   };
+
+  useEffect(() => {
+    if (!showStageReceiptModal || !selectedJcForStageReceipt) return;
+    writeFormDraft(`jcview_stage::${selectedJcForStageReceipt.jobCardNo}::${targetStageKey}`, {
+      stageReceiptOperator,
+      stageVerifiedCount,
+      stageHandshakeNotes,
+    });
+  }, [showStageReceiptModal, selectedJcForStageReceipt, targetStageKey, stageReceiptOperator, stageVerifiedCount, stageHandshakeNotes]);
 
   const handleStageReceiptSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -342,6 +361,7 @@ export const JobCardsView: React.FC = () => {
     );
 
     const diff = Number(stageVerifiedCount) - stageExpectedCount;
+    clearFormDraft(`jcview_stage::${selectedJcForStageReceipt.jobCardNo}::${targetStageKey}`);
     setShowStageReceiptModal(false);
     setSelectedJcForStageReceipt(null);
     setToastMessage(
@@ -361,14 +381,47 @@ export const JobCardsView: React.FC = () => {
     }
     setSelectedJobCardForProgress(jc);
     const defSprayed = Math.min(250, Math.max(50, jc.targetQty - jc.sprayedQty));
-    setAddedSprayed(defSprayed);
-    setAddedReject(0);
-    setPaintConsumedInput(Number(((defSprayed / 500) * 8).toFixed(1)));
-    setThinnerConsumedInput(Number(((defSprayed / 500) * 3.2).toFixed(1)));
-    setHardenerConsumedInput(Number(((defSprayed / 500) * 2.0).toFixed(1)));
-    setClearConsumedInput(Number(((defSprayed / 200) * 1.0).toFixed(1)));
+    const saved = readFormDraft<{
+      addedSprayed?: number;
+      addedReject?: number;
+      selectedDefectCategory?: string;
+      paintConsumedInput?: number;
+      thinnerConsumedInput?: number;
+      hardenerConsumedInput?: number;
+      clearConsumedInput?: number;
+    }>(`jcview_batch::${jc.jobCardNo}`);
+    setAddedSprayed(typeof saved?.addedSprayed === 'number' ? saved.addedSprayed : defSprayed);
+    setAddedReject(typeof saved?.addedReject === 'number' ? saved.addedReject : 0);
+    if (typeof saved?.selectedDefectCategory === 'string') setSelectedDefectCategory(saved.selectedDefectCategory);
+    setPaintConsumedInput(typeof saved?.paintConsumedInput === 'number' ? saved.paintConsumedInput : Number(((defSprayed / 500) * 8).toFixed(1)));
+    setThinnerConsumedInput(typeof saved?.thinnerConsumedInput === 'number' ? saved.thinnerConsumedInput : Number(((defSprayed / 500) * 3.2).toFixed(1)));
+    setHardenerConsumedInput(typeof saved?.hardenerConsumedInput === 'number' ? saved.hardenerConsumedInput : Number(((defSprayed / 500) * 2.0).toFixed(1)));
+    setClearConsumedInput(typeof saved?.clearConsumedInput === 'number' ? saved.clearConsumedInput : Number(((defSprayed / 200) * 1.0).toFixed(1)));
     setShowBatchModal(true);
   };
+
+  useEffect(() => {
+    if (!showBatchModal || !selectedJobCardForProgress) return;
+    writeFormDraft(`jcview_batch::${selectedJobCardForProgress.jobCardNo}`, {
+      addedSprayed,
+      addedReject,
+      selectedDefectCategory,
+      paintConsumedInput,
+      thinnerConsumedInput,
+      hardenerConsumedInput,
+      clearConsumedInput,
+    });
+  }, [
+    showBatchModal,
+    selectedJobCardForProgress,
+    addedSprayed,
+    addedReject,
+    selectedDefectCategory,
+    paintConsumedInput,
+    thinnerConsumedInput,
+    hardenerConsumedInput,
+    clearConsumedInput,
+  ]);
 
   const handleCloseBatchModal = () => {
     setShowBatchModal(false);
@@ -390,15 +443,22 @@ export const JobCardsView: React.FC = () => {
         clear: Number(clearConsumedInput) || 0
       }
     );
+    clearFormDraft(`jcview_batch::${selectedJobCardForProgress.jobCardNo}`);
     handleCloseBatchModal();
   };
 
   const handleOpenNextQuotaModal = (jc: JobCard) => {
     setSelectedJcForQuota(jc);
     const remaining = Math.max(0, jc.targetQty - (jc.goodQty || 0));
-    setNextQuotaInput(Math.min(remaining, jc.dailyTargetQty || 2000));
+    const saved = readFormDraft<{ nextQuotaInput?: number }>(`jcview_quota::${jc.jobCardNo}`);
+    setNextQuotaInput(typeof saved?.nextQuotaInput === 'number' ? saved.nextQuotaInput : Math.min(remaining, jc.dailyTargetQty || 2000));
     setShowNextQuotaModal(true);
   };
+
+  useEffect(() => {
+    if (!showNextQuotaModal || !selectedJcForQuota) return;
+    writeFormDraft(`jcview_quota::${selectedJcForQuota.jobCardNo}`, { nextQuotaInput });
+  }, [showNextQuotaModal, selectedJcForQuota, nextQuotaInput]);
 
   const handleNextQuotaSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -409,6 +469,7 @@ export const JobCardsView: React.FC = () => {
       requestedBy: currentUser?.name || 'Production Supervisor'
     });
     if (res.success) {
+      clearFormDraft(`jcview_quota::${selectedJcForQuota.jobCardNo}`);
       setToastMessage(`✓ Shift Quota of ${nextQuotaInput} Pcs requested from Store! Generated ${res.mrnNo}.`);
       setShowNextQuotaModal(false);
       setSelectedJcForQuota(null);
@@ -424,11 +485,34 @@ export const JobCardsView: React.FC = () => {
     // Default equal 3-way split
     const splitEach = Math.floor(total / 3);
     const remainder = total - (splitEach * 2);
-    setP1Qty(splitEach);
-    setP2Qty(splitEach);
-    setP3Qty(remainder);
+    const saved = readFormDraft<{
+      p1Painter?: string;
+      p2Painter?: string;
+      p3Painter?: string;
+      p1Qty?: number;
+      p2Qty?: number;
+      p3Qty?: number;
+    }>(`jcview_split::${masterJc.jobCardNo}`);
+    if (typeof saved?.p1Painter === 'string') setP1Painter(saved.p1Painter);
+    if (typeof saved?.p2Painter === 'string') setP2Painter(saved.p2Painter);
+    if (typeof saved?.p3Painter === 'string') setP3Painter(saved.p3Painter);
+    setP1Qty(typeof saved?.p1Qty === 'number' ? saved.p1Qty : splitEach);
+    setP2Qty(typeof saved?.p2Qty === 'number' ? saved.p2Qty : splitEach);
+    setP3Qty(typeof saved?.p3Qty === 'number' ? saved.p3Qty : remainder);
     setShowSplitModal(true);
   };
+
+  useEffect(() => {
+    if (!showSplitModal || !selectedMasterForSplit) return;
+    writeFormDraft(`jcview_split::${selectedMasterForSplit.jobCardNo}`, {
+      p1Painter,
+      p2Painter,
+      p3Painter,
+      p1Qty,
+      p2Qty,
+      p3Qty,
+    });
+  }, [showSplitModal, selectedMasterForSplit, p1Painter, p2Painter, p3Painter, p1Qty, p2Qty, p3Qty]);
 
   const handleSplitSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -443,20 +527,38 @@ export const JobCardsView: React.FC = () => {
       { painterName: p2Painter, allocatedQty: Number(p2Qty) },
       { painterName: p3Painter, allocatedQty: Number(p3Qty) }
     ]);
+    clearFormDraft(`jcview_split::${selectedMasterForSplit.jobCardNo}`);
     setShowSplitModal(false);
     setSelectedMasterForSplit(null);
   };
 
   const handleOpenReworkModal = (card: JobCard) => {
     setSelectedCardForRework(card);
-    setReworkQty(Math.max(1, card.rejectQty || 5));
+    const saved = readFormDraft<{
+      reworkQty?: number;
+      reworkDefect?: DefectCategory;
+      reworkInstruction?: string;
+    }>(`jcview_rework::${card.jobCardNo}`);
+    setReworkQty(typeof saved?.reworkQty === 'number' ? saved.reworkQty : Math.max(1, card.rejectQty || 5));
+    if (saved?.reworkDefect) setReworkDefect(saved.reworkDefect);
+    if (typeof saved?.reworkInstruction === 'string') setReworkInstruction(saved.reworkInstruction);
     setShowReworkModal(true);
   };
+
+  useEffect(() => {
+    if (!showReworkModal || !selectedCardForRework) return;
+    writeFormDraft(`jcview_rework::${selectedCardForRework.jobCardNo}`, {
+      reworkQty,
+      reworkDefect,
+      reworkInstruction,
+    });
+  }, [showReworkModal, selectedCardForRework, reworkQty, reworkDefect, reworkInstruction]);
 
   const handleReworkSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCardForRework) return;
     routeToRework(selectedCardForRework.jobCardNo, reworkQty, reworkDefect, reworkInstruction);
+    clearFormDraft(`jcview_rework::${selectedCardForRework.jobCardNo}`);
     setShowReworkModal(false);
     setSelectedCardForRework(null);
   };
@@ -468,10 +570,16 @@ export const JobCardsView: React.FC = () => {
 
   const handleOpenAssignPainterModal = (jc: JobCard) => {
     setSelectedJcForAssign(jc);
-    setSelectedPainterToAssign(jc.assignedPainterName || 'Ramesh Kumar (P1)');
+    const saved = readFormDraft<{ selectedPainterToAssign?: string }>(`jcview_assign::${jc.jobCardNo}`);
+    setSelectedPainterToAssign(typeof saved?.selectedPainterToAssign === 'string' ? saved.selectedPainterToAssign : (jc.assignedPainterName || 'Ramesh Kumar (P1)'));
     setAssignPainterError(null);
     setShowAssignPainterModal(true);
   };
+
+  useEffect(() => {
+    if (!showAssignPainterModal || !selectedJcForAssign) return;
+    writeFormDraft(`jcview_assign::${selectedJcForAssign.jobCardNo}`, { selectedPainterToAssign });
+  }, [showAssignPainterModal, selectedJcForAssign, selectedPainterToAssign]);
 
   const handleAssignPainterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -483,6 +591,7 @@ export const JobCardsView: React.FC = () => {
       return;
     }
 
+    clearFormDraft(`jcview_assign::${selectedJcForAssign.jobCardNo}`);
     setShowAssignPainterModal(false);
     setSelectedJcForAssign(null);
     setToastMessage(`✓ Job Card ${selectedJcForAssign.jobCardNo} successfully assigned to ${selectedPainterToAssign}!`);
@@ -491,13 +600,34 @@ export const JobCardsView: React.FC = () => {
 
   const handleOpenVerificationModal = (jc: JobCard) => {
     setSelectedJcForVerification(jc);
-    setVerificationRemarksInput(`Physical inspection passed on shop floor. Verified by ${currentUser.name}.`);
-    setReworkRemarksInput('Rejection observed: Need de-nibbing and clear coat respray.');
+    const saved = readFormDraft<{
+      verificationRemarksInput?: string;
+      reworkRemarksInput?: string;
+    }>(`jcview_verify::${jc.jobCardNo}`);
+    setVerificationRemarksInput(
+      typeof saved?.verificationRemarksInput === 'string'
+        ? saved.verificationRemarksInput
+        : `Physical inspection passed on shop floor. Verified by ${currentUser.name}.`
+    );
+    setReworkRemarksInput(
+      typeof saved?.reworkRemarksInput === 'string'
+        ? saved.reworkRemarksInput
+        : 'Rejection observed: Need de-nibbing and clear coat respray.'
+    );
     setShowVerificationModal(true);
   };
 
+  useEffect(() => {
+    if (!showVerificationModal || !selectedJcForVerification) return;
+    writeFormDraft(`jcview_verify::${selectedJcForVerification.jobCardNo}`, {
+      verificationRemarksInput,
+      reworkRemarksInput,
+    });
+  }, [showVerificationModal, selectedJcForVerification, verificationRemarksInput, reworkRemarksInput]);
+
   const handleDirectVerifyAccept = (jc: JobCard) => {
     verifyAndAcceptJob(jc.jobCardNo, jc.goodQty || jc.targetQty || 0, jc.rejectQty || 0, `Approved & Verified on Shop Floor by ${currentUser.name}`);
+    clearFormDraft(`jcview_verify::${jc.jobCardNo}`);
     setShowVerificationModal(false);
     setSelectedJcForVerification(null);
     setToastMessage(`✓ Job Card ${jc.jobCardNo} verified & accepted! Painter slot freed.`);
@@ -506,6 +636,7 @@ export const JobCardsView: React.FC = () => {
 
   const handleDirectRequestRework = (jc: JobCard) => {
     rejectAndRequestRework(jc.jobCardNo, reworkRemarksInput || 'Rework required after PM inspection', 'Coating Defect');
+    clearFormDraft(`jcview_verify::${jc.jobCardNo}`);
     setShowVerificationModal(false);
     setSelectedJcForVerification(null);
     setToastMessage(`⚠️ Job Card ${jc.jobCardNo} routed back for floor rework.`);
@@ -544,8 +675,69 @@ export const JobCardsView: React.FC = () => {
       setReqPlant(undefined);
     }
     setReqUrgency('Normal');
+    const savedReq = readFormDraft<{
+      targetLineForReq?: string;
+      reqAllocationMode?: 'new_batch' | 'existing_jc';
+      reqJobCardNo?: string;
+      reqPartCode?: string;
+      reqPartDesc?: string;
+      reqCustomer?: string;
+      reqColor?: string;
+      reqWoNo?: string;
+      reqQty?: number;
+      reqUom?: string;
+      reqUrgency?: 'Normal' | 'High (Line Stoppage Risk)' | 'Urgent Batch Run';
+      reqRequestedBy?: string;
+    }>(`jcview_req::${targetJc?.jobCardNo || 'new'}`);
+    if (savedReq) {
+      if (typeof savedReq.targetLineForReq === 'string') setTargetLineForReq(savedReq.targetLineForReq);
+      if (savedReq.reqAllocationMode) setReqAllocationMode(savedReq.reqAllocationMode);
+      if (typeof savedReq.reqJobCardNo === 'string') setReqJobCardNo(savedReq.reqJobCardNo);
+      if (typeof savedReq.reqPartCode === 'string') setReqPartCode(savedReq.reqPartCode);
+      if (typeof savedReq.reqPartDesc === 'string') setReqPartDesc(savedReq.reqPartDesc);
+      if (typeof savedReq.reqCustomer === 'string') setReqCustomer(savedReq.reqCustomer);
+      if (typeof savedReq.reqColor === 'string') setReqColor(savedReq.reqColor);
+      if (typeof savedReq.reqWoNo === 'string') setReqWoNo(savedReq.reqWoNo);
+      if (typeof savedReq.reqQty === 'number') setReqQty(savedReq.reqQty);
+      if (typeof savedReq.reqUom === 'string') setReqUom(savedReq.reqUom);
+      if (savedReq.reqUrgency) setReqUrgency(savedReq.reqUrgency);
+      if (typeof savedReq.reqRequestedBy === 'string') setReqRequestedBy(savedReq.reqRequestedBy);
+    }
     setShowRequisitionModal(true);
   };
+
+  useEffect(() => {
+    if (!showRequisitionModal) return;
+    const key = `jcview_req::${reqAllocationMode === 'existing_jc' && reqJobCardNo !== 'Pending Job Card Creation' ? reqJobCardNo : 'new'}`;
+    writeFormDraft(key, {
+      targetLineForReq,
+      reqAllocationMode,
+      reqJobCardNo,
+      reqPartCode,
+      reqPartDesc,
+      reqCustomer,
+      reqColor,
+      reqWoNo,
+      reqQty,
+      reqUom,
+      reqUrgency,
+      reqRequestedBy,
+    });
+  }, [
+    showRequisitionModal,
+    targetLineForReq,
+    reqAllocationMode,
+    reqJobCardNo,
+    reqPartCode,
+    reqPartDesc,
+    reqCustomer,
+    reqColor,
+    reqWoNo,
+    reqQty,
+    reqUom,
+    reqUrgency,
+    reqRequestedBy,
+  ]);
 
   const handleSelectJobCardInModal = (jcNo: string) => {
     if (jcNo === 'NEW_BATCH') {
@@ -596,6 +788,9 @@ export const JobCardsView: React.FC = () => {
       urgency: reqUrgency
     });
 
+    clearFormDraft(
+      `jcview_req::${reqAllocationMode === 'existing_jc' && reqJobCardNo !== 'Pending Job Card Creation' ? reqJobCardNo : 'new'}`
+    );
     setShowRequisitionModal(false);
     setToastMessage(`✓ Material Requisition sent to Store! Demanded ${reqQty} ${reqUom} for ${targetLineForReq}.`);
     setTimeout(() => setToastMessage(null), 5000);
@@ -611,12 +806,32 @@ export const JobCardsView: React.FC = () => {
   const handleOpenAcceptModal = (req: MaterialRequisitionNote) => {
     setSelectedReqForAccept(req);
     const expected = req.issuedQty || req.requestedQty;
-    setActualReceivedCount(expected);
-    setAcceptingPerson(currentUser?.name || '');
-    setDiscrepancyReasonChoice('Count Shortage from Store');
-    setAcceptRemarks(`Material received and verified on floor against Store Issue Slip ${req.issuedSlipNo || 'MIN-DIRECT'}.`);
+    const saved = readFormDraft<{
+      actualReceivedCount?: number;
+      acceptingPerson?: string;
+      discrepancyReasonChoice?: MaterialRequisitionNote['discrepancyReason'];
+      acceptRemarks?: string;
+    }>(`jcview_accept::${req.mrnNo}`);
+    setActualReceivedCount(typeof saved?.actualReceivedCount === 'number' ? saved.actualReceivedCount : expected);
+    setAcceptingPerson(typeof saved?.acceptingPerson === 'string' ? saved.acceptingPerson : (currentUser?.name || ''));
+    setDiscrepancyReasonChoice(saved?.discrepancyReasonChoice || 'Count Shortage from Store');
+    setAcceptRemarks(
+      typeof saved?.acceptRemarks === 'string'
+        ? saved.acceptRemarks
+        : `Material received and verified on floor against Store Issue Slip ${req.issuedSlipNo || 'MIN-DIRECT'}.`
+    );
     setShowAcceptModal(true);
   };
+
+  useEffect(() => {
+    if (!showAcceptModal || !selectedReqForAccept) return;
+    writeFormDraft(`jcview_accept::${selectedReqForAccept.mrnNo}`, {
+      actualReceivedCount,
+      acceptingPerson,
+      discrepancyReasonChoice,
+      acceptRemarks,
+    });
+  }, [showAcceptModal, selectedReqForAccept, actualReceivedCount, acceptingPerson, discrepancyReasonChoice, acceptRemarks]);
 
   const handleAcceptSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -633,6 +848,7 @@ export const JobCardsView: React.FC = () => {
       acceptRemarks
     );
 
+    clearFormDraft(`jcview_accept::${selectedReqForAccept.mrnNo}`);
     setShowAcceptModal(false);
     setToastMessage(`✓ Floor Custody Accepted: ${actualReceivedCount} ${selectedReqForAccept.uom} taken into WIP!`);
     setTimeout(() => setToastMessage(null), 5000);

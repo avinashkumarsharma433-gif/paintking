@@ -20,6 +20,7 @@ import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusin
 import { uploadCompressedProofToCloudinary } from '../utils/imageCompression';
 import { ProofPhotoUploadSlot } from './ProofPhotoUploadSlot';
 import { DefectPhotoReasonRow } from './DefectPhotoReasonRow';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface IPQCModalProps {
   isOpen: boolean;
@@ -210,13 +211,8 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (isOpen) {
-      setDefectPhotos({});
-      setUploadingDefectKeys({});
-    }
-  }, [isOpen, jobCard?.jobCardNo]);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const ipqcDraftKey = isOpen ? `ipqc_modal::${jobCard?.jobCardNo || 'default'}` : null;
 
   useEffect(() => {
     scrollBodyRef.current?.scrollTo({ top: 0 });
@@ -271,9 +267,16 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
   const deltaTolerance = activeFpa?.deltaToleranceLimit ?? 0.70;
 
   useEffect(() => {
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
+
     const defaultSlotKey = getDefaultActiveSlotKey();
     setActiveSlotKey(defaultSlotKey);
     setTimeSlots(createEmptyTimeSlots(defaultSlotKey));
+    setDefectPhotos({});
+    setUploadingDefectKeys({});
 
     if (jobCard) {
       setWoNo(jobCard.woNo || jobCard.wNo || '');
@@ -319,7 +322,122 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       setCurrentStep(1);
       setCreatedIpqc(null);
     }
+
+    const key = `ipqc_modal::${jobCard?.jobCardNo || 'default'}`;
+    const saved = readFormDraft<{
+      currentStep?: 1 | 2;
+      date?: string;
+      partDescription?: string;
+      partCode?: string;
+      family?: string;
+      customer?: string;
+      woNo?: string;
+      color?: string;
+      paintDescription?: string;
+      paintBatchNumber?: string;
+      thinnerBatchNumber?: string;
+      paintViscosity?: string | number;
+      paintingBooth?: string;
+      painter?: string;
+      supervisorShiftA?: string;
+      activeSlotKey?: IPQCTimeSlotKey;
+      timeSlots?: Record<IPQCTimeSlotKey, IPQCSlotObservation>;
+      commentOfQualityEngineer?: string;
+      inspectedByShiftA?: string;
+      verifiedBy?: string;
+      ipqcPhotoUrl?: string;
+      defectPhotos?: Record<string, { reason?: string; photoUrl?: string }>;
+      manualIpqcResult?: 'Pass' | 'Hold';
+      manualSlotLabel?: string;
+    }>(key);
+
+    if (saved) {
+      if (saved.currentStep === 1 || saved.currentStep === 2) setCurrentStep(saved.currentStep);
+      if (typeof saved.date === 'string') setDate(saved.date);
+      if (typeof saved.partDescription === 'string') setPartDescription(saved.partDescription);
+      if (typeof saved.partCode === 'string') setPartCode(saved.partCode);
+      if (typeof saved.family === 'string') setFamily(saved.family);
+      if (typeof saved.customer === 'string') setCustomer(saved.customer);
+      if (typeof saved.woNo === 'string') setWoNo(saved.woNo);
+      if (typeof saved.color === 'string') setColor(saved.color);
+      if (typeof saved.paintDescription === 'string') setPaintDescription(saved.paintDescription);
+      if (typeof saved.paintBatchNumber === 'string') setPaintBatchNumber(saved.paintBatchNumber);
+      if (typeof saved.thinnerBatchNumber === 'string') setThinnerBatchNumber(saved.thinnerBatchNumber);
+      if (saved.paintViscosity !== undefined) setPaintViscosity(saved.paintViscosity);
+      if (typeof saved.paintingBooth === 'string') setPaintingBooth(saved.paintingBooth);
+      if (typeof saved.painter === 'string') setPainter(saved.painter);
+      if (typeof saved.supervisorShiftA === 'string') setSupervisorShiftA(saved.supervisorShiftA);
+      if (saved.activeSlotKey) setActiveSlotKey(saved.activeSlotKey);
+      if (saved.timeSlots) setTimeSlots(saved.timeSlots);
+      if (typeof saved.commentOfQualityEngineer === 'string') setCommentOfQualityEngineer(saved.commentOfQualityEngineer);
+      if (typeof saved.inspectedByShiftA === 'string') setInspectedByShiftA(saved.inspectedByShiftA);
+      if (typeof saved.verifiedBy === 'string') setVerifiedBy(saved.verifiedBy);
+      if (typeof saved.ipqcPhotoUrl === 'string') setIpqcPhotoUrl(saved.ipqcPhotoUrl);
+      if (saved.defectPhotos) setDefectPhotos(saved.defectPhotos);
+      if (saved.manualIpqcResult === 'Pass' || saved.manualIpqcResult === 'Hold') setManualIpqcResult(saved.manualIpqcResult);
+      if (typeof saved.manualSlotLabel === 'string') setManualSlotLabel(saved.manualSlotLabel);
+    }
+
+    hydratedDraftKeyRef.current = key;
   }, [jobCard, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || createdIpqc || !ipqcDraftKey || hydratedDraftKeyRef.current !== ipqcDraftKey) return;
+    writeFormDraft(ipqcDraftKey, {
+      currentStep,
+      date,
+      partDescription,
+      partCode,
+      family,
+      customer,
+      woNo,
+      color,
+      paintDescription,
+      paintBatchNumber,
+      thinnerBatchNumber,
+      paintViscosity,
+      paintingBooth,
+      painter,
+      supervisorShiftA,
+      activeSlotKey,
+      timeSlots,
+      commentOfQualityEngineer,
+      inspectedByShiftA,
+      verifiedBy,
+      ipqcPhotoUrl,
+      defectPhotos,
+      manualIpqcResult,
+      manualSlotLabel,
+    });
+  }, [
+    isOpen,
+    createdIpqc,
+    ipqcDraftKey,
+    currentStep,
+    date,
+    partDescription,
+    partCode,
+    family,
+    customer,
+    woNo,
+    color,
+    paintDescription,
+    paintBatchNumber,
+    thinnerBatchNumber,
+    paintViscosity,
+    paintingBooth,
+    painter,
+    supervisorShiftA,
+    activeSlotKey,
+    timeSlots,
+    commentOfQualityEngineer,
+    inspectedByShiftA,
+    verifiedBy,
+    ipqcPhotoUrl,
+    defectPhotos,
+    manualIpqcResult,
+    manualSlotLabel,
+  ]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -458,6 +576,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
       };
 
       addIPQCRecord(manualRecord);
+      clearFormDraft(`ipqc_modal::${jobCard?.jobCardNo || 'default'}`);
       setCreatedIpqc(manualRecord);
       if (onSuccess) onSuccess();
       return;
@@ -581,6 +700,7 @@ export const IPQCModal: React.FC<IPQCModalProps> = ({
     };
 
     addIPQCRecord(newRecord);
+    clearFormDraft(`ipqc_modal::${jobCard?.jobCardNo || 'default'}`);
     setCreatedIpqc(newRecord);
 
     if (onSuccess) {

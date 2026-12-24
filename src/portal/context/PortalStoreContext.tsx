@@ -258,7 +258,7 @@ interface PortalContextType {
       issuedQty: number;
       goodReturnedQty: number;
       floorWastageExpiredQty: number;
-      uom: 'Litres' | 'Kg' | 'Pcs';
+      uom: 'Litres' | 'Kg' | 'Pcs' | 'Meter';
       standardNormPerPiece?: number;
     }>
   ) => { success: boolean; error?: string };
@@ -269,7 +269,7 @@ interface PortalContextType {
       materialType: 'Base Paint' | 'Topcoat' | 'Hardener' | 'Thinner' | 'Cleaning Solvent';
       batchNumber?: string;
       issuedQty: number;
-      uom: 'Litres' | 'Kg' | 'Pcs';
+      uom: 'Litres' | 'Kg' | 'Pcs' | 'Meter';
       standardNormPerPiece?: number;
     }>,
     targetAssignmentOverride?: PainterAssignment
@@ -1875,7 +1875,7 @@ export const PortalProvider: React.FC<{
               goodReturnedQty: 0,
               floorWastageExpiredQty: 0,
               netConsumedQty: painterIssued,
-              uom: (matchedReqLine?.uom as 'Litres' | 'Kg' | 'Pcs') || matchingCm?.uom || 'Litres',
+              uom: (matchedReqLine?.uom as 'Litres' | 'Kg' | 'Pcs' | 'Meter') || matchingCm?.uom || 'Litres',
               standardNormPerPiece: 0.04,
               transferStatus: 'Transferred to Floor',
               mrnNo: targetMrn.mrnNo,
@@ -1904,7 +1904,7 @@ export const PortalProvider: React.FC<{
               goodReturnedQty: 0,
               floorWastageExpiredQty: 0,
               netConsumedQty: lineIssuedQty,
-              uom: (matchedReqLine?.uom as 'Litres' | 'Kg' | 'Pcs') || 'Litres',
+              uom: (matchedReqLine?.uom as 'Litres' | 'Kg' | 'Pcs' | 'Meter') || 'Litres',
               standardNormPerPiece: 0.04,
               transferStatus: 'Transferred to Floor',
               mrnNo: targetMrn.mrnNo,
@@ -6966,7 +6966,7 @@ export const PortalProvider: React.FC<{
       materialType: PainterDailyMaterialAllocation['materialType'];
       batchNumber?: string;
       issuedQty: number;
-      uom: 'Litres' | 'Kg' | 'Pcs';
+      uom: 'Litres' | 'Kg' | 'Pcs' | 'Meter';
       standardNormPerPiece?: number;
     }>,
     targetAssignmentOverride?: PainterAssignment
@@ -7232,7 +7232,7 @@ export const PortalProvider: React.FC<{
       issuedQty: number;
       goodReturnedQty: number;
       floorWastageExpiredQty: number;
-      uom: 'Litres' | 'Kg' | 'Pcs';
+      uom: 'Litres' | 'Kg' | 'Pcs' | 'Meter';
       standardNormPerPiece?: number;
     }>
   ): { success: boolean; error?: string } => {

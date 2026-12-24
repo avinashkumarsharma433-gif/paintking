@@ -858,6 +858,15 @@ export const buildColorShadeOptions = (
   return result;
 };
 
+export type PainterChemicalUom = 'Litres' | 'Kg' | 'Pcs' | 'Meter';
+
+export const PAINTER_CHEMICAL_UOM_OPTIONS: Array<{ value: PainterChemicalUom; label: string }> = [
+  { value: 'Litres', label: 'Ltr' },
+  { value: 'Kg', label: 'Kg' },
+  { value: 'Pcs', label: 'Pcs' },
+  { value: 'Meter', label: 'Mtr' }
+];
+
 export interface PainterChemicalCatalogMeta {
   kind: 'GRN_FIFO' | 'DIRECT_FLOOR';
   batchId?: string;
@@ -865,7 +874,7 @@ export interface PainterChemicalCatalogMeta {
   supplierBatchNo?: string;
   receivedDate?: string;
   balanceQty?: number;
-  uom: 'Litres' | 'Kg' | 'Pcs';
+  uom: PainterChemicalUom;
   itemCode?: string;
 }
 
@@ -885,9 +894,10 @@ const formatIsoToDDMM = (iso?: string): string => {
   return `${d}-${m}-${y}`;
 };
 
-const normalizePainterUom = (unit?: string): 'Litres' | 'Kg' | 'Pcs' => {
+export const normalizePainterUom = (unit?: string): PainterChemicalUom => {
   const lower = (unit || '').trim().toLowerCase();
   if (lower === 'kg' || lower === 'kgs') return 'Kg';
+  if (lower === 'meter' || lower === 'meters' || lower === 'mtr' || lower === 'mtrs') return 'Meter';
   if (
     lower === 'pcs' ||
     lower === 'pc' ||
@@ -1021,7 +1031,7 @@ export interface PainterDailyMaterialAllocation {
   materialName: string;
   materialType: PainterMaterialTypeValue;
   qty: number;
-  uom: 'Litres' | 'Kg' | 'Pcs';
+  uom: PainterChemicalUom;
   batchNumber?: string;
   colour?: string;
   stockBatchId?: string;
@@ -1063,9 +1073,9 @@ export interface AssignmentMaterialLog {
   floorWastageExpiredQty: number;      // Mixed/pot-life expired loss (Litres / Kg)
   netConsumedQty: number;              // Auto-calculated: issuedQty - goodReturnedQty
   perPieceConsumption?: number;        // Auto-calculated: netConsumedQty / actualCompletedQty
-  uom: 'Litres' | 'Kg' | 'Pcs';
   highWastageFlag?: boolean;           // True if exceeding standard norm
   standardNormPerPiece?: number;       // BOM standard norm
+  uom: PainterChemicalUom;
   transferStatus?: 'Pending Store Transfer' | 'Transferred to Floor';
   mrnNo?: string;
   minNo?: string;

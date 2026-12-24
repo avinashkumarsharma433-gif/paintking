@@ -1,5 +1,18 @@
 # WORKING SET
 
+- 2026-12-24: Enforce Explicit Close-Only Modals (`X`/Cancel) & Persist Unsaved Form/Popup Drafts (`formDraftMemory.ts`, ERP Portals & Public Forms)
+  - Files touched:
+    - `src/portal/utils/formDraftMemory.ts` (`readFormDraft`, `writeFormDraft`, `clearFormDraft`): Added dual in-memory `Map` + `sessionStorage` draft store so reopened popups/forms restore unsaved field values and clear only on submit.
+    - Modal overlays (close via `X`/Cancel only, outside backdrop clicks disabled): `DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `ListFilterBar.tsx`, `CenteredSelectModal.tsx`, `PaintkingDateTimePicker.tsx`, `PaintkingDatePicker.tsx` (mobile modal), `DashboardView.tsx`, `HRLeaveView.tsx`, `HREmployeeDirectory.tsx`, `Careers.tsx`, `Gallery.tsx`.
+    - Form/popup draft persistence wired: `DailyAssignmentModal.tsx`, `ReassignPainterModal.tsx`, `ShiftCloseModal.tsx`, `BalanceReturnModal.tsx`, `UniversalJobModal.tsx`, `GatePassView.tsx`, `CreateGRNModal.tsx`, `QuickInwardModal.tsx`, `IssueWizardModal.tsx`, `StoresView.tsx`, `FPAModal.tsx`, `OQCModal.tsx`, `PDIModal.tsx`, `IPQCModal.tsx`, `PackingView.tsx`, `BoothConfigModal.tsx`, `PainterConfigModal.tsx`, `FinalPartyCatalogModal.tsx`, `UniversalEmailModal.tsx`, `UserManagementView.tsx`, `DashboardView.tsx`, `HRLeaveView.tsx`, `HREmployeeDirectory.tsx`, `QAView.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`, `Capa8DView.tsx`, `Careers.tsx`, `ContactUs.tsx`, `DownloadCatalogue.tsx`.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
+- 2026-12-24: Add `Meter` (`Mtr`) Chemical Unit for Hydrographic Film Rolls (`portalTypes.ts`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `ShiftCloseModal.tsx`, `PortalStoreContext.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`PainterChemicalUom`, `PAINTER_CHEMICAL_UOM_OPTIONS`, `normalizePainterUom`): Added `'Meter'` (`label: 'Mtr'`) to painter material units and mapped `meter`/`mtr` strings cleanly.
+    - `src/portal/components/DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `ShiftCloseModal.tsx`, `PortalStoreContext.tsx`: Added `Meter` (`Mtr`) across Step 2 Chemicals table/cards, `Add Target`, and `Add Chemical`, auto-defaulting `CUBIC FILM ROLE` preset & type selection to `Meter`.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
 - 2026-12-24: Restore Step 2 Store Chemicals Inline Table Layout (`DailyAssignmentModal.tsx`)
   - Files touched:
     - `src/portal/components/DailyAssignmentModal.tsx` (`DailyMaterialDraftRow`, `resolveDefaultProcessForChemType`, search `CHEMICAL / PAINT NAME *`): Reverted the 12-column horizontal matrix layout (`a65b001`) back to the prior `a0d267c` / `6e2247d` Step 2 inline table (`SR`, `TYPE`, `CHEMICAL / PAINT NAME *`, `PROCESS *`, `QTY *`, `UNIT`, `DEL`) while preserving plant-scoped Painters/Helpers/Booths and GRN FIFO routing.

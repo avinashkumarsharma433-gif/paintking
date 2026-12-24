@@ -13,6 +13,7 @@ import {
 import { downloadStandardPdiPdf, formatDateDDMMYYYY, resolveJobCardTraceability } from '../utils/pdfStandardHeader';
 import { QCBusinessDetailsCard, buildProductionQcBusinessProps } from './QCBusinessDetailsCard';
 import { DefectPhotoReasonRow } from './DefectPhotoReasonRow';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface PDIModalProps {
   isOpen: boolean;
@@ -101,6 +102,8 @@ export const PDIModal: React.FC<PDIModalProps> = ({
 
   // Lock background scroll while modal is open
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const pdiDraftKey = `pdi_modal::${release?.releaseId || release?.jobCardNo || 'default'}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     scrollBodyRef.current?.scrollTo({ top: 0 });
@@ -124,22 +127,15 @@ export const PDIModal: React.FC<PDIModalProps> = ({
     };
   }, [isOpen]);
 
-  // Auto populate on release prop or initial open
+  // Auto populate on release prop or initial open (preserving any unsaved draft)
   useEffect(() => {
-    if (!isOpen) return;
-    setCurrentStep(1);
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
     setPdiReportNo(`PK-PDI-2026-${Math.floor(1000 + Math.random() * 9000)}`);
     setDate(new Date().toISOString().split('T')[0]);
-    setBoxBinCondition('Pass');
-    setPolybagCondition('Pass');
-    setIdentificationSlip('Pass');
-    setShortExcess('Perfect');
-    setPaintingDefects('Pass');
-    setCrossCutTapeTest('OK');
-    setRejectedNos(0);
-    setLotAcceptance('Accepted');
     setCreatedPdiRelease(null);
-    setPdiDefectPhotos({});
     setUploadingDefectKeys({});
 
     if (release) {
@@ -170,44 +166,6 @@ export const PDIModal: React.FC<PDIModalProps> = ({
       );
       const matchFpa = fpaRecords.find(
         f => (release.jobCardNo && f.jobCardNo === release.jobCardNo) || f.woNo === release.woNo || f.partCode === release.partCode
-      );
-
-      const upstreamHasDelta = Boolean(
-        (release.deltaSource === 'IPQC' || release.deltaSource === 'Manual' || (release.deltaE !== undefined && Number(release.deltaE) > 0)) ||
-        matchIpqc?.requiresDeltaE ||
-        (matchIpqc?.deltaE !== undefined && Number(matchIpqc.deltaE) > 0) ||
-        matchFpa?.requiresDeltaE
-      );
-      setIncludeDeltaE(upstreamHasDelta);
-
-      setMasterL(
-        (release.masterL && release.masterL !== '-' ? release.masterL : '') ||
-        matchIpqc?.masterL ||
-        matchFpa?.masterLab?.masterL ||
-        matchFpa?.masterL ||
-        ''
-      );
-      setMasterA(
-        (release.masterA && release.masterA !== '-' ? release.masterA : '') ||
-        matchIpqc?.masterA ||
-        matchFpa?.masterLab?.masterA ||
-        matchFpa?.masterA ||
-        ''
-      );
-      setMasterB(
-        (release.masterB && release.masterB !== '-' ? release.masterB : '') ||
-        matchIpqc?.masterB ||
-        matchFpa?.masterLab?.masterB ||
-        matchFpa?.masterB ||
-        ''
-      );
-      setL(release.L ?? matchIpqc?.L ?? '');
-      setA(release.a ?? matchIpqc?.a ?? '');
-      setB(release.b ?? matchIpqc?.b ?? '');
-      setDeltaE(
-        (release.deltaE !== undefined && Number(release.deltaE) > 0 ? release.deltaE : '') ||
-        (matchIpqc?.deltaE !== undefined && Number(matchIpqc.deltaE) > 0 ? matchIpqc.deltaE : '') ||
-        ''
       );
 
       const matchJc = jobCards.find(
@@ -260,8 +218,143 @@ export const PDIModal: React.FC<PDIModalProps> = ({
       } else {
         setPaintViscosity('');
       }
+
+      const saved = readFormDraft<{
+        currentStep: 1 | 2;
+        boxBinCondition: 'Pass' | 'Fail';
+        polybagCondition: 'Pass' | 'Fail';
+        identificationSlip: 'Pass' | 'Fail';
+        shortExcess: 'Perfect' | 'Discrepancy';
+        paintingDefects: 'Pass' | 'Fail';
+        crossCutTapeTest: 'OK' | 'NOT OK';
+        includeDeltaE: boolean;
+        masterL: number | string;
+        masterA: number | string;
+        masterB: number | string;
+        L: number | string;
+        a: number | string;
+        b: number | string;
+        deltaE: number | string;
+        checkedSamplePdi: number;
+        rejectedNos: number;
+        defectDetails: string;
+        lotAcceptance: 'Accepted' | 'Rejected' | 'Hold';
+        qualityEngineerSign: string;
+        managerQASign: string;
+        pdiDefectPhotos: Record<string, { reason?: string; photoUrl?: string }>;
+      }>(pdiDraftKey);
+
+      if (saved) {
+        setCurrentStep(saved.currentStep === 2 ? 2 : 1);
+        setBoxBinCondition(saved.boxBinCondition || 'Pass');
+        setPolybagCondition(saved.polybagCondition || 'Pass');
+        setIdentificationSlip(saved.identificationSlip || 'Pass');
+        setShortExcess(saved.shortExcess || 'Perfect');
+        setPaintingDefects(saved.paintingDefects || 'Pass');
+        setCrossCutTapeTest(saved.crossCutTapeTest || 'OK');
+        setIncludeDeltaE(Boolean(saved.includeDeltaE));
+        setMasterL(saved.masterL);
+        setMasterA(saved.masterA);
+        setMasterB(saved.masterB);
+        setL(saved.L);
+        setA(saved.a);
+        setB(saved.b);
+        setDeltaE(saved.deltaE);
+        setCheckedSamplePdi(saved.checkedSamplePdi);
+        setRejectedNos(saved.rejectedNos);
+        setDefectDetails(saved.defectDetails || '');
+        setLotAcceptance(saved.lotAcceptance || 'Accepted');
+        setQualityEngineerSign(saved.qualityEngineerSign || currentUser?.name || '');
+        setManagerQASign(saved.managerQASign || currentUser?.name || '');
+        setPdiDefectPhotos(saved.pdiDefectPhotos || {});
+        hydratedDraftKeyRef.current = pdiDraftKey;
+        return;
+      }
+
+      const upstreamHasDelta = Boolean(
+        (release.deltaSource === 'IPQC' || release.deltaSource === 'Manual' || (release.deltaE !== undefined && Number(release.deltaE) > 0)) ||
+        matchIpqc?.requiresDeltaE ||
+        (matchIpqc?.deltaE !== undefined && Number(matchIpqc.deltaE) > 0) ||
+        matchFpa?.requiresDeltaE
+      );
+      setIncludeDeltaE(upstreamHasDelta);
+
+      setMasterL(
+        (release.masterL && release.masterL !== '-' ? release.masterL : '') ||
+        matchIpqc?.masterL ||
+        matchFpa?.masterLab?.masterL ||
+        matchFpa?.masterL ||
+        ''
+      );
+      setMasterA(
+        (release.masterA && release.masterA !== '-' ? release.masterA : '') ||
+        matchIpqc?.masterA ||
+        matchFpa?.masterLab?.masterA ||
+        matchFpa?.masterA ||
+        ''
+      );
+      setMasterB(
+        (release.masterB && release.masterB !== '-' ? release.masterB : '') ||
+        matchIpqc?.masterB ||
+        matchFpa?.masterLab?.masterB ||
+        matchFpa?.masterB ||
+        ''
+      );
+      setL(release.L ?? matchIpqc?.L ?? '');
+      setA(release.a ?? matchIpqc?.a ?? '');
+      setB(release.b ?? matchIpqc?.b ?? '');
+      setDeltaE(
+        (release.deltaE !== undefined && Number(release.deltaE) > 0 ? release.deltaE : '') ||
+        (matchIpqc?.deltaE !== undefined && Number(matchIpqc.deltaE) > 0 ? matchIpqc.deltaE : '') ||
+        ''
+      );
     }
-  }, [release, fpaRecords, ipqcRecords, billingInvoices, isOpen]);
+
+    setCurrentStep(1);
+    setBoxBinCondition('Pass');
+    setPolybagCondition('Pass');
+    setIdentificationSlip('Pass');
+    setShortExcess('Perfect');
+    setPaintingDefects('Pass');
+    setCrossCutTapeTest('OK');
+    setRejectedNos(0);
+    setLotAcceptance('Accepted');
+    setPdiDefectPhotos({});
+    hydratedDraftKeyRef.current = pdiDraftKey;
+  }, [release, fpaRecords, ipqcRecords, billingInvoices, isOpen, pdiDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || createdPdiRelease || hydratedDraftKeyRef.current !== pdiDraftKey) return;
+    writeFormDraft(pdiDraftKey, {
+      currentStep,
+      boxBinCondition,
+      polybagCondition,
+      identificationSlip,
+      shortExcess,
+      paintingDefects,
+      crossCutTapeTest,
+      includeDeltaE,
+      masterL,
+      masterA,
+      masterB,
+      L,
+      a,
+      b,
+      deltaE,
+      checkedSamplePdi,
+      rejectedNos,
+      defectDetails,
+      lotAcceptance,
+      qualityEngineerSign,
+      managerQASign,
+      pdiDefectPhotos
+    });
+  }, [
+    isOpen, createdPdiRelease, pdiDraftKey, currentStep, boxBinCondition, polybagCondition,
+    identificationSlip, shortExcess, paintingDefects, crossCutTapeTest, includeDeltaE,
+    masterL, masterA, masterB, L, a, b, deltaE, checkedSamplePdi, rejectedNos,
+    defectDetails, lotAcceptance, qualityEngineerSign, managerQASign, pdiDefectPhotos
+  ]);
 
   if (!isOpen) return null;
 
@@ -334,6 +427,7 @@ export const PDIModal: React.FC<PDIModalProps> = ({
 
     const targetReleaseId = release?.releaseId || pdiReportNo;
     submitPdiClearance(targetReleaseId, pdiPayload);
+    clearFormDraft(pdiDraftKey);
 
     const baseRelease: FinalQualityRelease = release ?? {
       releaseId: targetReleaseId,

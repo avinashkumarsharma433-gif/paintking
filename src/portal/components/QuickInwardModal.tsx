@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { GoodsReceiptNote, OrderColorSplit, GRNLineItem, MATERIAL_TYPE_OPTIONS, StockMaterialType } from '../types/portalTypes';
 import { Boxes, Plus, Trash2, CheckCircle2, ArrowRight, ShieldCheck } from 'lucide-react';
 import { isChemicalConsumable } from '../utils/stockEngine';
 import { PaintkingDatePicker } from './PaintkingDatePicker';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface QuickInwardModalProps {
   isOpen: boolean;
@@ -41,6 +42,59 @@ export const QuickInwardModal: React.FC<QuickInwardModalProps> = ({
     grnNo: string;
     totalColors: number;
   } | null>(null);
+  const quickDraftKey = 'quick_inward::new';
+  const hydratedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      hydratedRef.current = false;
+      return;
+    }
+    const saved = readFormDraft<{
+      customer: string;
+      challanNo: string;
+      vehicleNo: string;
+      partName: string;
+      partCode: string;
+      totalQty: number;
+      batchNo: string;
+      materialType: StockMaterialType;
+      mfgDate: string;
+      expiryDate: string;
+      colorRows: Array<{ name: string; code: string; qty: number; rate: number }>;
+    }>(quickDraftKey);
+    if (saved) {
+      setCustomer(saved.customer);
+      setChallanNo(saved.challanNo);
+      setVehicleNo(saved.vehicleNo);
+      setPartName(saved.partName);
+      setPartCode(saved.partCode);
+      setTotalQty(saved.totalQty);
+      setBatchNo(saved.batchNo);
+      setMaterialType(saved.materialType);
+      setMfgDate(saved.mfgDate);
+      setExpiryDate(saved.expiryDate);
+      setColorRows(saved.colorRows || []);
+    }
+    hydratedRef.current = true;
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !hydratedRef.current || submittedResult) return;
+    writeFormDraft(quickDraftKey, {
+      customer,
+      challanNo,
+      vehicleNo,
+      partName,
+      partCode,
+      totalQty,
+      batchNo,
+      materialType,
+      mfgDate,
+      expiryDate,
+      colorRows
+    });
+  }, [isOpen, submittedResult, customer, challanNo, vehicleNo, partName, partCode, totalQty, batchNo, materialType, mfgDate, expiryDate, colorRows]);
 
   if (!isOpen) return null;
 
@@ -118,6 +172,7 @@ export const QuickInwardModal: React.FC<QuickInwardModalProps> = ({
     };
 
     addGRN(newGRN);
+    clearFormDraft(quickDraftKey);
 
     setSubmittedResult({
       inwardNo: grnNo,

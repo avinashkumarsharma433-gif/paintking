@@ -109,7 +109,6 @@ export const Gallery: React.FC<GalleryProps> = ({ navigateTo }) => {
       {/* LIGHTBOX MODAL */}
       {lightboxItem && (
         <div 
-          onClick={() => setLightboxItem(null)}
           className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-in fade-in duration-200"
         >
           <button 
@@ -121,7 +120,6 @@ export const Gallery: React.FC<GalleryProps> = ({ navigateTo }) => {
           </button>
 
           <div 
-            onClick={(e) => e.stopPropagation()}
             className="max-w-3xl w-full rounded-[24px] overflow-hidden bg-white border border-[#ececec] shadow-2xl p-6 flex flex-col gap-4"
           >
             <div className="relative aspect-video rounded-[16px] overflow-hidden bg-[#17191c]">

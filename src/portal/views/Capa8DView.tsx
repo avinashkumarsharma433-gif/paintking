@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import { Capa8DRecord, FourMChangeRecord } from '../types/portalTypes';
 import { 
   ShieldAlert, 
@@ -43,6 +44,33 @@ export const Capa8DView: React.FC = () => {
   const [activeDStep, setActiveDStep] = useState<number>(4); // Default to D4 Root Cause
   const [showNew4MModal, setShowNew4MModal] = useState<boolean>(false);
   const [showPrintModal, setShowPrintModal] = useState<boolean>(false);
+
+  const initial4MDraft = readFormDraft<{
+    changeType?: string;
+    description?: string;
+    reason?: string;
+    impact?: string;
+    fpaNo?: string;
+    custRequired?: boolean;
+  }>('capa_4m::new');
+  const [fourMChangeType, setFourMChangeType] = useState<string>(initial4MDraft?.changeType || 'Man (Operator/Painter)');
+  const [fourMDescription, setFourMDescription] = useState<string>(initial4MDraft?.description || '');
+  const [fourMReason, setFourMReason] = useState<string>(initial4MDraft?.reason || '');
+  const [fourMImpact, setFourMImpact] = useState<string>(initial4MDraft?.impact || '');
+  const [fourMFpaNo, setFourMFpaNo] = useState<string>(initial4MDraft?.fpaNo || '');
+  const [fourMCustRequired, setFourMCustRequired] = useState<boolean>(Boolean(initial4MDraft?.custRequired));
+
+  useEffect(() => {
+    if (!showNew4MModal) return;
+    writeFormDraft('capa_4m::new', {
+      changeType: fourMChangeType,
+      description: fourMDescription,
+      reason: fourMReason,
+      impact: fourMImpact,
+      fpaNo: fourMFpaNo,
+      custRequired: fourMCustRequired,
+    });
+  }, [showNew4MModal, fourMChangeType, fourMDescription, fourMReason, fourMImpact, fourMFpaNo, fourMCustRequired]);
 
   const selectedCapa = capa8DList.find(c => c.id === selectedCapaId) || capa8DList[0];
 
@@ -602,17 +630,16 @@ export const Capa8DView: React.FC = () => {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const form = e.currentTarget;
                   const newRec: FourMChangeRecord = {
                     id: `4M-2026-${Math.floor(100 + Math.random() * 900)}`,
                     date: new Date().toISOString().split('T')[0],
-                    changeType: (form.elements.namedItem('changeType') as HTMLSelectElement).value as any,
-                    description: (form.elements.namedItem('description') as HTMLInputElement).value,
-                    reasonForChange: (form.elements.namedItem('reason') as HTMLInputElement).value,
-                    impactAssessment: (form.elements.namedItem('impact') as HTMLTextAreaElement).value,
+                    changeType: fourMChangeType as any,
+                    description: fourMDescription,
+                    reasonForChange: fourMReason,
+                    impactAssessment: fourMImpact,
                     trialRunApproved: true,
-                    trialFpaReportNo: (form.elements.namedItem('fpaNo') as HTMLInputElement).value || 'PK-FPA-2026-043',
-                    customerIntimationRequired: (form.elements.namedItem('custRequired') as HTMLInputElement).checked,
+                    trialFpaReportNo: fourMFpaNo || 'PK-FPA-2026-043',
+                    customerIntimationRequired: fourMCustRequired,
                     customerApprovalReceived: true,
                     plant: activePlant === 'ALL' ? 'Haridwar' : activePlant,
                     proposedBy: currentUser.name,
@@ -620,13 +647,25 @@ export const Capa8DView: React.FC = () => {
                     status: 'Approved'
                   };
                   addFourMChange(newRec);
+                  clearFormDraft('capa_4m::new');
+                  setFourMChangeType('Man (Operator/Painter)');
+                  setFourMDescription('');
+                  setFourMReason('');
+                  setFourMImpact('');
+                  setFourMFpaNo('');
+                  setFourMCustRequired(false);
                   setShowNew4MModal(false);
                 }}
                 className="space-y-3 text-xs"
               >
                 <div>
                   <label className="font-medium text-slate-700 block mb-1">4M Category:</label>
-                  <select name="changeType" className="w-full p-2.5 rounded-[12px] border border-slate-300 bg-white">
+                  <select
+                    name="changeType"
+                    value={fourMChangeType}
+                    onChange={e => setFourMChangeType(e.target.value)}
+                    className="w-full p-2.5 rounded-[12px] border border-slate-300 bg-white"
+                  >
                     <option value="Man (Operator/Painter)">Man (Operator / Painter switch)</option>
                     <option value="Machine (Gun/Booth/Oven)">Machine (Gun / Booth / Oven parameter)</option>
                     <option value="Material (Paint/Thinner/Substrate)">Material (Paint batch / Thinner formula)</option>
@@ -636,26 +675,60 @@ export const Capa8DView: React.FC = () => {
 
                 <div>
                   <label className="font-medium text-slate-700 block mb-1">Description of Change:</label>
-                  <input name="description" required placeholder="e.g. New spray nozzle or thinner adjustment" className="w-full p-2.5 rounded-[12px] border border-slate-300" />
+                  <input
+                    name="description"
+                    required
+                    value={fourMDescription}
+                    onChange={e => setFourMDescription(e.target.value)}
+                    placeholder="e.g. New spray nozzle or thinner adjustment"
+                    className="w-full p-2.5 rounded-[12px] border border-slate-300"
+                  />
                 </div>
 
                 <div>
                   <label className="font-medium text-slate-700 block mb-1">Reason for Change:</label>
-                  <input name="reason" required placeholder="e.g. Routine maintenance or temperature shift" className="w-full p-2.5 rounded-[12px] border border-slate-300" />
+                  <input
+                    name="reason"
+                    required
+                    value={fourMReason}
+                    onChange={e => setFourMReason(e.target.value)}
+                    placeholder="e.g. Routine maintenance or temperature shift"
+                    className="w-full p-2.5 rounded-[12px] border border-slate-300"
+                  />
                 </div>
 
                 <div>
                   <label className="font-medium text-slate-700 block mb-1">Impact Assessment:</label>
-                  <textarea name="impact" rows={2} placeholder="Zero shade deviation, verified tape adhesion..." className="w-full p-2.5 rounded-[12px] border border-slate-300" />
+                  <textarea
+                    name="impact"
+                    rows={2}
+                    value={fourMImpact}
+                    onChange={e => setFourMImpact(e.target.value)}
+                    placeholder="Zero shade deviation, verified tape adhesion..."
+                    className="w-full p-2.5 rounded-[12px] border border-slate-300"
+                  />
                 </div>
 
                 <div>
                   <label className="font-medium text-slate-700 block mb-1">Trial FPA Report Reference:</label>
-                  <input name="fpaNo" placeholder="PK-FPA-2026-043" className="w-full p-2.5 rounded-[12px] border border-slate-300 font-mono" />
+                  <input
+                    name="fpaNo"
+                    value={fourMFpaNo}
+                    onChange={e => setFourMFpaNo(e.target.value)}
+                    placeholder="PK-FPA-2026-043"
+                    className="w-full p-2.5 rounded-[12px] border border-slate-300 font-mono"
+                  />
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
-                  <input type="checkbox" id="custRequired" name="custRequired" className="rounded" />
+                  <input
+                    type="checkbox"
+                    id="custRequired"
+                    name="custRequired"
+                    checked={fourMCustRequired}
+                    onChange={e => setFourMCustRequired(e.target.checked)}
+                    className="rounded"
+                  />
                   <label htmlFor="custRequired" className="text-slate-700 cursor-pointer">Customer formal approval required</label>
                 </div>
 

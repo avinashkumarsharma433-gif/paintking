@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { FinalQualityRelease, PackingSlipRecord, PlantLocation } from '../types/portalTypes';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 import {
   Printer,
   FileDown,
@@ -204,9 +205,22 @@ export const PackingView: React.FC = () => {
   // Pack & Box QR Modal state (Tab 1)
   const [activePackGroupId, setActivePackGroupId] = useState<string | null>(null);
   const [packModalStep, setPackModalStep] = useState<1 | 2>(1);
-  const [selectedPackRowKeys, setSelectedPackRowKeys] = useState<Record<string, boolean>>({});
-  const [packQtyEdits, setPackQtyEdits] = useState<Record<string, number>>({});
-  const [pcsPerBoxEdits, setPcsPerBoxEdits] = useState<Record<string, number>>({});
+  const [selectedPackRowKeys, setSelectedPackRowKeys] = useState<Record<string, boolean>>(() => {
+    const saved = readFormDraft<{ selectedPackRowKeys?: Record<string, boolean> }>('packing::edits');
+    return saved?.selectedPackRowKeys || {};
+  });
+  const [packQtyEdits, setPackQtyEdits] = useState<Record<string, number>>(() => {
+    const saved = readFormDraft<{ packQtyEdits?: Record<string, number> }>('packing::edits');
+    return saved?.packQtyEdits || {};
+  });
+  const [pcsPerBoxEdits, setPcsPerBoxEdits] = useState<Record<string, number>>(() => {
+    const saved = readFormDraft<{ pcsPerBoxEdits?: Record<string, number> }>('packing::edits');
+    return saved?.pcsPerBoxEdits || {};
+  });
+
+  useEffect(() => {
+    writeFormDraft('packing::edits', { selectedPackRowKeys, packQtyEdits, pcsPerBoxEdits });
+  }, [selectedPackRowKeys, packQtyEdits, pcsPerBoxEdits]);
   const [generatedPayloads, setGeneratedPayloads] = useState<BoxLabelItem[]>([]);
   const [previewBoxIdx, setPreviewBoxIdx] = useState<number>(0);
 
@@ -1181,6 +1195,7 @@ export const PackingView: React.FC = () => {
             });
           });
 
+          clearFormDraft('packing::edits');
           setGeneratedPayloads(allPayloads);
           setPreviewBoxIdx(0);
           setPackModalStep(2);

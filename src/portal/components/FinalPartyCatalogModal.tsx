@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CHEMICAL_TYPE_OPTIONS,
   FinalisedPartyKind,
@@ -9,6 +9,7 @@ import {
 } from '../types/portalTypes';
 import { usePortalStore } from '../context/PortalStoreContext';
 import { AlertCircle, Plus, Save, Trash2, X } from 'lucide-react';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 export interface EditablePartyCatalogEntry {
   id: string;
@@ -55,9 +56,14 @@ export const FinalPartyCatalogModal: React.FC<FinalPartyCatalogModalProps> = ({
     createDefaultMaterialRow(kind)
   ]);
   const [partyFormError, setPartyFormError] = useState<string | null>(null);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+  const draftKey = `final_party::${kind}::${editingEntry?.id || 'new'}`;
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
     if (editingEntry) {
       setPartyFormName(editingEntry.name);
       setPartyFormContact(editingEntry.contactPerson || '');
@@ -82,7 +88,44 @@ export const FinalPartyCatalogModal: React.FC<FinalPartyCatalogModalProps> = ({
       setPartyFormMaterials([createDefaultMaterialRow(kind)]);
     }
     setPartyFormError(null);
-  }, [isOpen, kind, editingEntry]);
+
+    const saved = readFormDraft<{
+      partyFormName?: string;
+      partyFormContact?: string;
+      partyFormPhone?: string;
+      partyFormGst?: string;
+      partyFormMaterials?: FinalisedVendorMaterial[];
+    }>(draftKey);
+    if (saved) {
+      if (typeof saved.partyFormName === 'string') setPartyFormName(saved.partyFormName);
+      if (typeof saved.partyFormContact === 'string') setPartyFormContact(saved.partyFormContact);
+      if (typeof saved.partyFormPhone === 'string') setPartyFormPhone(saved.partyFormPhone);
+      if (typeof saved.partyFormGst === 'string') setPartyFormGst(saved.partyFormGst);
+      if (Array.isArray(saved.partyFormMaterials) && saved.partyFormMaterials.length > 0) {
+        setPartyFormMaterials(saved.partyFormMaterials);
+      }
+    }
+    hydratedDraftKeyRef.current = draftKey;
+  }, [isOpen, kind, editingEntry, draftKey]);
+
+  useEffect(() => {
+    if (!isOpen || hydratedDraftKeyRef.current !== draftKey) return;
+    writeFormDraft(draftKey, {
+      partyFormName,
+      partyFormContact,
+      partyFormPhone,
+      partyFormGst,
+      partyFormMaterials,
+    });
+  }, [
+    isOpen,
+    draftKey,
+    partyFormName,
+    partyFormContact,
+    partyFormPhone,
+    partyFormGst,
+    partyFormMaterials,
+  ]);
 
   if (!isOpen) return null;
 
@@ -120,6 +163,7 @@ export const FinalPartyCatalogModal: React.FC<FinalPartyCatalogModalProps> = ({
         isEdit: true,
         message: `✓ Finalised ${label} "${trimmedName}" aur ${validMats.length} materials update ho gaye!`
       });
+      clearFormDraft(draftKey);
       onClose();
       return;
     }
@@ -150,6 +194,7 @@ export const FinalPartyCatalogModal: React.FC<FinalPartyCatalogModalProps> = ({
         message: `✓ Finalised ${label} "${res.customer.customerName}" catalog save ho gaya!`
       });
     }
+    clearFormDraft(draftKey);
     onClose();
   };
 

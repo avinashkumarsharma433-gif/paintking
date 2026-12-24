@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, CheckCircle2, AlertTriangle, Layers, FlaskConical, Scale, ArrowRight, Save } from 'lucide-react';
 import { PainterAssignment, DefectCategory } from '../types/portalTypes';
 import { formatPainterName } from '../utils/portalAuth';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface ShiftCloseModalProps {
   isOpen: boolean;
@@ -26,7 +27,7 @@ interface ShiftCloseModalProps {
       issuedQty: number;
       goodReturnedQty: number;
       floorWastageExpiredQty: number;
-      uom: 'Litres' | 'Kg' | 'Pcs';
+      uom: 'Litres' | 'Kg' | 'Pcs' | 'Meter';
       standardNormPerPiece?: number;
     }>
   ) => { success: boolean; error?: string };
@@ -49,7 +50,7 @@ interface ShiftCloseModalProps {
       issuedQty: number;
       goodReturnedQty: number;
       floorWastageExpiredQty: number;
-      uom: 'Litres' | 'Kg' | 'Pcs';
+      uom: 'Litres' | 'Kg' | 'Pcs' | 'Meter';
       standardNormPerPiece?: number;
     }>
   ) => { success: boolean; error?: string };
@@ -86,6 +87,104 @@ export const ShiftCloseModal: React.FC<ShiftCloseModalProps> = ({
   const [cleanerWastage, setCleanerWastage] = useState<number>(0);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const shiftDraftKey = `shift_close::${assignment.id}`;
+  const hydratedDraftKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      hydratedDraftKeyRef.current = null;
+      return;
+    }
+    const saved = readFormDraft<{
+      actualCompleted: number;
+      rejectRework: number;
+      scrap: number;
+      defectCat: string;
+      remarks: string;
+      paintIssued: number;
+      paintGoodReturn: number;
+      paintWastage: number;
+      hardenerIssued: number;
+      hardenerGoodReturn: number;
+      hardenerWastage: number;
+      thinnerIssued: number;
+      thinnerGoodReturn: number;
+      thinnerWastage: number;
+      cleanerIssued: number;
+      cleanerGoodReturn: number;
+      cleanerWastage: number;
+    }>(shiftDraftKey);
+    if (saved) {
+      setActualCompleted(saved.actualCompleted);
+      setRejectRework(saved.rejectRework);
+      setScrap(saved.scrap);
+      setDefectCat(saved.defectCat);
+      setRemarks(saved.remarks);
+      setPaintIssued(saved.paintIssued);
+      setPaintGoodReturn(saved.paintGoodReturn);
+      setPaintWastage(saved.paintWastage);
+      setHardenerIssued(saved.hardenerIssued);
+      setHardenerGoodReturn(saved.hardenerGoodReturn);
+      setHardenerWastage(saved.hardenerWastage);
+      setThinnerIssued(saved.thinnerIssued);
+      setThinnerGoodReturn(saved.thinnerGoodReturn);
+      setThinnerWastage(saved.thinnerWastage);
+      setCleanerIssued(saved.cleanerIssued);
+      setCleanerGoodReturn(saved.cleanerGoodReturn);
+      setCleanerWastage(saved.cleanerWastage);
+      setErrorMsg(null);
+      hydratedDraftKeyRef.current = shiftDraftKey;
+      return;
+    }
+    setActualCompleted(assignment.dailyTargetQty);
+    setRejectRework(0);
+    setScrap(0);
+    setDefectCat('D02');
+    setRemarks('');
+    setPaintIssued(10);
+    setPaintGoodReturn(2);
+    setPaintWastage(0.5);
+    setHardenerIssued(2.5);
+    setHardenerGoodReturn(0.5);
+    setHardenerWastage(0.1);
+    setThinnerIssued(5);
+    setThinnerGoodReturn(1);
+    setThinnerWastage(0.2);
+    setCleanerIssued(2);
+    setCleanerGoodReturn(0);
+    setCleanerWastage(0);
+    setErrorMsg(null);
+    hydratedDraftKeyRef.current = shiftDraftKey;
+  }, [isOpen, shiftDraftKey]);
+
+  useEffect(() => {
+    if (!isOpen || hydratedDraftKeyRef.current !== shiftDraftKey) return;
+    writeFormDraft(shiftDraftKey, {
+      actualCompleted,
+      rejectRework,
+      scrap,
+      defectCat,
+      remarks,
+      paintIssued,
+      paintGoodReturn,
+      paintWastage,
+      hardenerIssued,
+      hardenerGoodReturn,
+      hardenerWastage,
+      thinnerIssued,
+      thinnerGoodReturn,
+      thinnerWastage,
+      cleanerIssued,
+      cleanerGoodReturn,
+      cleanerWastage
+    });
+  }, [
+    isOpen, shiftDraftKey, actualCompleted, rejectRework, scrap, defectCat, remarks,
+    paintIssued, paintGoodReturn, paintWastage,
+    hardenerIssued, hardenerGoodReturn, hardenerWastage,
+    thinnerIssued, thinnerGoodReturn, thinnerWastage,
+    cleanerIssued, cleanerGoodReturn, cleanerWastage
+  ]);
 
   if (!isOpen) return null;
 
@@ -165,6 +264,7 @@ export const ShiftCloseModal: React.FC<ShiftCloseModalProps> = ({
     );
 
     if (res.success) {
+      clearFormDraft(shiftDraftKey);
       onClose();
     } else {
       setErrorMsg(res.error || 'Failed to close assignment.');

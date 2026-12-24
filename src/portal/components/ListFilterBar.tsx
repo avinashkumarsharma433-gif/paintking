@@ -539,7 +539,6 @@ export const ListFilterModal: React.FC<ListFilterModalProps> = ({
     <div className="fixed inset-0 z-[90000] flex items-center justify-center p-3 sm:p-4">
       <div
         className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity animate-in fade-in duration-150"
-        onClick={onClose}
       />
 
       <div className="relative z-10 bg-white rounded-[24px] border border-[#dcdfe4] shadow-2xl w-full max-w-lg max-h-[88vh] flex flex-col overflow-visible animate-in zoom-in-95 duration-150">

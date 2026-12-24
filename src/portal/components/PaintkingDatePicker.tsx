@@ -465,7 +465,9 @@ export const PaintkingDatePicker: React.FC<PaintkingDatePickerProps> = ({
           {/* Backdrop on mobile (dimmed) or transparent capture on desktop */}
           <div 
             className="fixed inset-0 bg-black/45 sm:bg-transparent backdrop-blur-xs sm:backdrop-blur-none transition-opacity"
-            onClick={() => setIsOpen(false)}
+            onClick={() => {
+              if (!isMobile) setIsOpen(false);
+            }}
           />
 
           {/* Calendar Card: Fixed at exact top/left on desktop, centered modal on mobile */}

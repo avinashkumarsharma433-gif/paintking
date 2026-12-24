@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   UserPlus,
   Search,
@@ -26,6 +26,7 @@ import { generateEmployeeIdCardPDF } from '../../services/employeeIdCardPdfServi
 import { resolveLocationIdForPlant } from '../../services/geofenceService';
 import { PaintkingDatePicker } from '../../components/PaintkingDatePicker';
 import { formatDateDDMMYYYY } from '../../utils/pdfStandardHeader';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../../utils/formDraftMemory';
 
 interface HREmployeeDirectoryProps {
   employees: Employee[];
@@ -107,6 +108,121 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
   const [portalUserId, setPortalUserId] = useState<string>('');
   const [joinDate, setJoinDate] = useState(() => new Date().toISOString().split('T')[0]);
 
+  const applyEmpDraft = (draftKey: string) => {
+    const saved = readFormDraft<{
+      name?: string;
+      designation?: string;
+      department?: Employee['department'];
+      plant?: string;
+      phone?: string;
+      email?: string;
+      dailyRate?: number;
+      payType?: EmployeePayType;
+      monthlySalary?: number;
+      otMultiplier?: number;
+      isOtEligible?: boolean;
+      pfEnabled?: boolean;
+      pfMode?: EmployeePfMode;
+      pfFixedAmount?: number;
+      uanNumber?: string;
+      esicEnabled?: boolean;
+      esicNumber?: string;
+      ptAmount?: number;
+      bankName?: string;
+      bankAccountNo?: string;
+      bankIfsc?: string;
+      upiId?: string;
+      status?: Employee['status'];
+      portalUserId?: string;
+      joinDate?: string;
+    }>(draftKey);
+    if (!saved) return;
+    if (typeof saved.name === 'string') setName(saved.name);
+    if (typeof saved.designation === 'string') setDesignation(saved.designation);
+    if (saved.department) setDepartment(saved.department);
+    if (typeof saved.plant === 'string') setPlant(saved.plant);
+    if (typeof saved.phone === 'string') setPhone(saved.phone);
+    if (typeof saved.email === 'string') setEmail(saved.email);
+    if (typeof saved.dailyRate === 'number') setDailyRate(saved.dailyRate);
+    if (saved.payType) setPayType(saved.payType);
+    if (typeof saved.monthlySalary === 'number') setMonthlySalary(saved.monthlySalary);
+    if (typeof saved.otMultiplier === 'number') setOtMultiplier(saved.otMultiplier);
+    if (typeof saved.isOtEligible === 'boolean') setIsOtEligible(saved.isOtEligible);
+    if (typeof saved.pfEnabled === 'boolean') setPfEnabled(saved.pfEnabled);
+    if (saved.pfMode) setPfMode(saved.pfMode);
+    if (typeof saved.pfFixedAmount === 'number') setPfFixedAmount(saved.pfFixedAmount);
+    if (typeof saved.uanNumber === 'string') setUanNumber(saved.uanNumber);
+    if (typeof saved.esicEnabled === 'boolean') setEsicEnabled(saved.esicEnabled);
+    if (typeof saved.esicNumber === 'string') setEsicNumber(saved.esicNumber);
+    if (typeof saved.ptAmount === 'number') setPtAmount(saved.ptAmount);
+    if (typeof saved.bankName === 'string') setBankName(saved.bankName);
+    if (typeof saved.bankAccountNo === 'string') setBankAccountNo(saved.bankAccountNo);
+    if (typeof saved.bankIfsc === 'string') setBankIfsc(saved.bankIfsc);
+    if (typeof saved.upiId === 'string') setUpiId(saved.upiId);
+    if (saved.status) setStatus(saved.status);
+    if (typeof saved.portalUserId === 'string') setPortalUserId(saved.portalUserId);
+    if (typeof saved.joinDate === 'string') setJoinDate(saved.joinDate);
+  };
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    writeFormDraft(`hr_employee::${editingEmployee?.id || 'new'}`, {
+      name,
+      designation,
+      department,
+      plant,
+      phone,
+      email,
+      dailyRate,
+      payType,
+      monthlySalary,
+      otMultiplier,
+      isOtEligible,
+      pfEnabled,
+      pfMode,
+      pfFixedAmount,
+      uanNumber,
+      esicEnabled,
+      esicNumber,
+      ptAmount,
+      bankName,
+      bankAccountNo,
+      bankIfsc,
+      upiId,
+      status,
+      portalUserId,
+      joinDate,
+    });
+  }, [
+    isModalOpen,
+    editingEmployee,
+    name,
+    designation,
+    department,
+    plant,
+    phone,
+    email,
+    dailyRate,
+    payType,
+    monthlySalary,
+    otMultiplier,
+    isOtEligible,
+    pfEnabled,
+    pfMode,
+    pfFixedAmount,
+    uanNumber,
+    esicEnabled,
+    esicNumber,
+    ptAmount,
+    bankName,
+    bankAccountNo,
+    bankIfsc,
+    upiId,
+    status,
+    portalUserId,
+    joinDate,
+  ]);
+
   const openAddModal = () => {
     setEditingEmployee(null);
     setName('');
@@ -134,6 +250,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setStatus('ACTIVE');
     setPortalUserId('');
     setJoinDate(new Date().toISOString().split('T')[0]);
+    applyEmpDraft('hr_employee::new');
     setIsModalOpen(true);
   };
 
@@ -166,6 +283,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
     setStatus(emp.status || 'ACTIVE');
     setPortalUserId(emp.portalUserId || '');
     setJoinDate(emp.joinDate || new Date().toISOString().split('T')[0]);
+    applyEmpDraft(`hr_employee::${emp.id}`);
     setIsModalOpen(true);
   };
 
@@ -263,6 +381,7 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
       onAddEmployee(payload);
     }
 
+    clearFormDraft(`hr_employee::${editingEmployee?.id || 'new'}`);
     setIsModalOpen(false);
     setEditingEmployee(null);
   };
@@ -592,11 +711,9 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
       {viewingEmployee && (
         <div
           className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-          onClick={() => setViewingEmployee(null)}
         >
           <div
             className="bg-white rounded-[24px] border border-[#ececec] shadow-xl w-full max-w-lg overflow-hidden"
-            onClick={e => e.stopPropagation()}
           >
             <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between">
               <div className="flex items-center gap-3 min-w-0">
@@ -735,11 +852,9 @@ export const HREmployeeDirectory: React.FC<HREmployeeDirectoryProps> = ({
       {showImportModal && (
         <div
           className="fixed inset-0 z-50 bg-[#17191c]/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-          onClick={() => setShowImportModal(false)}
         >
           <div
             className="bg-white rounded-[24px] border border-[#ececec] shadow-xl w-full max-w-lg overflow-hidden"
-            onClick={e => e.stopPropagation()}
           >
             <div className="p-4 border-b border-[#ececec] bg-[#fafafb] flex items-center justify-between">
               <div>

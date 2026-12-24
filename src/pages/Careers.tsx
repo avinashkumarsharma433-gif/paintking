@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { jobOpenings } from '../data';
 import { PageBanner } from '../components/PageBanner';
 import { Briefcase, MapPin, CheckCircle2, ChevronRight, X, Send } from 'lucide-react';
+import { clearFormDraft, readFormDraft, writeFormDraft } from '../portal/utils/formDraftMemory';
 
 interface CareersProps {
   navigateTo: (page: string) => void;
@@ -16,15 +17,34 @@ export const Careers: React.FC<CareersProps> = ({ navigateTo }) => {
   const [submitting, setSubmitting] = useState(false);
 
   const handleApply = (job: typeof jobOpenings[0]) => {
+    const saved = readFormDraft<{
+      applicantName?: string;
+      applicantEmail?: string;
+      experienceMonths?: string;
+    }>(`public_careers::${job.title}`);
+    setApplicantName(typeof saved?.applicantName === 'string' ? saved.applicantName : '');
+    setApplicantEmail(typeof saved?.applicantEmail === 'string' ? saved.applicantEmail : '');
+    setExperienceMonths(typeof saved?.experienceMonths === 'string' ? saved.experienceMonths : '');
     setSelectedJob(job);
     setSubmitted(false);
   };
 
+  useEffect(() => {
+    if (!selectedJob || submitted || submitting) return;
+    writeFormDraft(`public_careers::${selectedJob.title}`, {
+      applicantName,
+      applicantEmail,
+      experienceMonths,
+    });
+  }, [selectedJob, submitted, submitting, applicantName, applicantEmail, experienceMonths]);
+
   const handleFormSubmission = (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+    const activeTitle = selectedJob?.title;
 
     setTimeout(() => {
+      if (activeTitle) clearFormDraft(`public_careers::${activeTitle}`);
       setSubmitting(false);
       setSubmitted(true);
       setApplicantName('');
@@ -139,11 +159,9 @@ export const Careers: React.FC<CareersProps> = ({ navigateTo }) => {
       {/* JOBS DETAILS APPLICATION DIALOG */}
       {selectedJob && (
         <div 
-          onClick={() => setSelectedJob(null)}
           className="fixed inset-0 z-[200] flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200"
         >
           <div 
-            onClick={(e) => e.stopPropagation()}
             className="max-w-xl w-full rounded-[24px] overflow-hidden bg-white border border-[#ececec] shadow-2xl p-6 sm:p-8 flex flex-col gap-5 my-8"
           >
             <div className="flex items-start justify-between border-b border-[#ececec] pb-4">
