@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-25: Dynamic Content-Fit Width Dropdowns & Step 2 Simplification in Assign Painter Target (`PKDropdown.tsx`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`, `portalTypes.ts`, `hrSupabaseService.ts`)
+  - Files touched:
+    - `src/portal/components/PKDropdown.tsx` & `src/portal/components/TypeableDropdown.tsx` (`DropdownMenuCoords`, `computeDropdownMenuCoords`, `clampDropdownMenuLeft`): Shared dynamic `max-content` menu sizing bounded by viewport/modal edges, direct in-field Painter/Helper combobox filtering without inner `:focus-visible` outline (`style={{ outline: 'none', boxShadow: 'none' }}`), and `"Select Painter"` / `"Select Helper"` / `"Select Booth"` / `"Select Process"` placeholders.
+    - `src/portal/services/hrSupabaseService.ts` (`getCachedHrEmployees`, `isHrPainterDesignation`, `isHrHelperDesignation`): Designation matchers for HR Painters vs Helpers and local HR employee cache reader.
+    - `src/portal/types/portalTypes.ts` (`AssignmentProcessStage`, `ASSIGNMENT_PROCESS_STAGE_OPTIONS`): Restricted process stages to `Primer`, `Basecoat`, `Hydrographic`, and `Top Coat`.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`painterDropdownOptions`, `helperDropdownOptions`, `boothDropdownOptions`, `processDropdownOptions`): Simplified labels to full names only, Booth `#1`–`#5` only, 4 Coating Processes only, removed Step 1 review card and quick chemical presets from Step 2, matched Step 2 button sizing to Step 1, and enabled `expandToScope` content-fit width across all form dropdowns.
+  - Status: Verified with `npx.cmd tsc --noEmit`, `--noUnusedLocals`, and `npm.cmd run build`.
+
 - 2026-12-24: Enforce Explicit Close-Only Modals (`X`/Cancel) & Persist Unsaved Form/Popup Drafts (`formDraftMemory.ts`, ERP Portals & Public Forms)
   - Files touched:
     - `src/portal/utils/formDraftMemory.ts` (`readFormDraft`, `writeFormDraft`, `clearFormDraft`): Added dual in-memory `Map` + `sessionStorage` draft store so reopened popups/forms restore unsaved field values and clear only on submit.

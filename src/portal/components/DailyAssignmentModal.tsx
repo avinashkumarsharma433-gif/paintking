@@ -13,11 +13,19 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { usePortalStore } from '../context/PortalStoreContext';
+import {
+  getCachedHrEmployees,
+  isHrHelperDesignation,
+  isHrPainterDesignation,
+  loadHrEmployeesFromSupabase,
+  subscribeHrRealtime
+} from '../services/hrSupabaseService';
+import { Employee } from '../types/hrAttendanceTypes';
 import { formatPainterName, matchesPlant } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
-import { PKDropdown } from './PKDropdown';
+import { PKDropdown, PKDropdownOption } from './PKDropdown';
 import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
-import { TypeableDropdown, TypeableDropdownOption } from './TypeableDropdown';
+import { TypeableDropdown } from './TypeableDropdown';
 import {
   JobCard,
   JobCardOrderLineItem,
@@ -26,7 +34,6 @@ import {
   AssignmentProcessStage,
   AssignmentShiftType,
   PainterAssignment,
-  PainterChemicalType,
   PainterDailyMaterialAllocation,
   PainterBatchTaskLine,
   PainterBatchTeamEntry,
@@ -35,10 +42,8 @@ import {
   PAINTER_CHEMICAL_UOM_OPTIONS,
   PainterChemicalUom,
   PainterChemicalCatalogMeta,
-  normalizePainterUom,
   buildPainterChemicalOptions,
   buildColorShadeOptions,
-  mergeLearnedOptions,
   resolveJobCardInwardParts,
   computeAssignmentBalance
 } from '../types/portalTypes';
@@ -106,6 +111,33 @@ interface DailyAssignmentModalProps {
   }) => { success: boolean; error?: string } | void;
 }
 
+const STANDARD_BOOTH_NAMES = [
+  'Booth #1',
+  'Booth #2',
+  'Booth #3',
+  'Booth #4',
+  'Booth #5',
+] as const;
+
+const VALID_PROCESS_SET = new Set<string>(ASSIGNMENT_PROCESS_STAGE_OPTIONS.map(o => o.value));
+
+const normalizeProcessStageValue = (raw?: string | null): AssignmentProcessStage => {
+  const clean = (raw || '').trim();
+  if (VALID_PROCESS_SET.has(clean)) return clean as AssignmentProcessStage;
+  const lower = clean.toLowerCase();
+  if (lower.includes('top') || lower.includes('clear')) return 'Top Coat';
+  if (lower.includes('hydro')) return 'Hydrographic';
+  if (lower.includes('base')) return 'Basecoat';
+  return 'Primer';
+};
+
+const normalizeBoothValue = (raw?: string | null): string => {
+  const clean = (raw || '').trim();
+  const m = clean.match(/\bbooth\s*#?\s*([1-5])\b/i);
+  if (m) return `Booth #${m[1]}`;
+  return STANDARD_BOOTH_NAMES[0];
+};
+
 /**
  * Compact 2-Step Daily Painter Allocation Modal.
  * Full-screen on mobile (<640px) and centered editorial popup on tablet/desktop.
@@ -116,10 +148,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   masterJobCard,
   inwardParts,
   existingAssignments,
-  availablePainters,
-  painters,
-  availableBooths,
-  booths,
   onAssignBatch,
   onAssign
 }) => {
@@ -130,46 +158,37 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     painterAssignments: allStoreAssignments,
     learnedColors,
     learnColorShades,
-    learnedPainters,
-    learnPainters,
-    learnedHelpers,
-    learnHelpers,
-    learnedBooths,
-    learnBooths,
-    learnedProcesses,
-    learnProcesses,
-    activePlant,
-    painters: allStorePainters,
-    paintingBooths: allStoreBooths
+    activePlant
   } = usePortalStore();
 
   const targetPlant = masterJobCard?.plant || activePlant;
 
-  const isOtherPlantLabel = (text?: string): boolean => {
-    if (!text || !targetPlant || targetPlant === 'ALL') return false;
-    const lower = text.toLowerCase();
-    const activeNorm = targetPlant.trim().toLowerCase();
-    const allUnits = ['haridwar', 'vasai', 'vapi', 'mumbai'];
-    return allUnits.some(unit => unit !== activeNorm && new RegExp(`\\b${unit}\\b`, 'i').test(lower));
-  };
+  const [hrEmployees, setHrEmployees] = useState<Employee[]>(() => getCachedHrEmployees());
+  const [hrSynced, setHrSynced] = useState<boolean>(false);
 
-  const jcPlantMap = useMemo(() => {
-    const map = new Map<string, string>();
-    jobCards.forEach(jc => {
-      if (jc.jobCardNo && jc.plant) map.set(jc.jobCardNo, jc.plant);
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void loadHrEmployeesFromSupabase().then(res => {
+      if (!active) return;
+      setHrEmployees(res.employees || []);
+      setHrSynced(true);
     });
-    return map;
-  }, [jobCards]);
-
-  const plantScopedAssignments = useMemo(
-    () =>
-      allStoreAssignments.filter(a => {
-        const jcPlant = jcPlantMap.get(a.masterJobCardNo || a.masterJobCardId || '');
-        if (jcPlant) return matchesPlant(jcPlant, targetPlant);
-        return !targetPlant || targetPlant === 'ALL';
-      }),
-    [allStoreAssignments, jcPlantMap, targetPlant]
-  );
+    const unsub = subscribeHrRealtime({
+      onEmployeeChange: () => {
+        void loadHrEmployeesFromSupabase().then(res => {
+          if (!active) return;
+          setHrEmployees(res.employees || []);
+        });
+      },
+      onAttendanceChange: () => {},
+      onSettingsChange: () => {}
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isOpen]);
 
   const chemicalCatalogOptions = useMemo(
     () =>
@@ -178,18 +197,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       ),
     [finalisedVendors, stockBatches, targetPlant]
   );
-
-  const safePainters = useMemo(() => {
-    const passed = (availablePainters || painters || []).filter(p => matchesPlant(p.plant, targetPlant));
-    if (passed.length > 0) return passed;
-    return allStorePainters.filter(p => matchesPlant(p.plant, targetPlant));
-  }, [availablePainters, painters, allStorePainters, targetPlant]);
-
-  const safeBooths = useMemo(() => {
-    const passed = (availableBooths || booths || []).filter(b => matchesPlant(b.plant, targetPlant));
-    if (passed.length > 0) return passed;
-    return allStoreBooths.filter(b => matchesPlant(b.plant, targetPlant));
-  }, [availableBooths, booths, allStoreBooths, targetPlant]);
 
   const availableCompanyBatches = useMemo(
     () =>
@@ -233,7 +240,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
   const todayDateStr = new Date().toISOString().slice(0, 10);
   const defaultShift: AssignmentShiftType = 'General Day Shift (08:30 - 18:30)';
-  const defaultProcessStage: AssignmentProcessStage = 'Full Coating System';
+  const defaultProcessStage: AssignmentProcessStage = 'Primer';
   const defaultCardColor =
     masterJobCard?.color && masterJobCard.color !== 'Multi-Colour / Painter-Wise'
       ? masterJobCard.color
@@ -248,95 +255,66 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const assignDraftKey = `daily_assign::${masterJobCard.jobCardNo}`;
   const hydratedDraftKeyRef = useRef<string | null>(null);
 
-  const helperOptions = useMemo(
+  const { hrPainters, hrHelpers } = useMemo(() => {
+    const activeEmps = hrEmployees.filter(e => Boolean(e && e.id && e.name?.trim() && e.status !== 'INACTIVE'));
+    const sortPlantFirst = (list: Employee[]) =>
+      list.slice().sort((a, b) => {
+        const aMatch = matchesPlant(a.plant, targetPlant) ? 0 : 1;
+        const bMatch = matchesPlant(b.plant, targetPlant) ? 0 : 1;
+        if (aMatch !== bMatch) return aMatch - bMatch;
+        return a.name.localeCompare(b.name);
+      });
+
+    const allPainters = sortPlantFirst(activeEmps.filter(e => isHrPainterDesignation(e.designation)));
+    const plantPainters = allPainters.filter(e => matchesPlant(e.plant, targetPlant));
+    const scopedPainters = plantPainters.length > 0 ? plantPainters : allPainters;
+
+    const allHelpers = sortPlantFirst(activeEmps.filter(e => isHrHelperDesignation(e.designation)));
+    const plantHelpers = allHelpers.filter(e => matchesPlant(e.plant, targetPlant));
+    const scopedHelpers = plantHelpers.length > 0 ? plantHelpers : allHelpers;
+
+    return { hrPainters: scopedPainters, hrHelpers: scopedHelpers };
+  }, [hrEmployees, targetPlant]);
+
+  const painterDropdownOptions = useMemo<PKDropdownOption[]>(
     () =>
-      mergeLearnedOptions(
-        learnedHelpers.filter(h => !isOtherPlantLabel(h)),
-        plantScopedAssignments.map(a => a.helperName),
-        safePainters.map(p => formatPainterName(p.name))
-      ),
-    [learnedHelpers, plantScopedAssignments, safePainters, targetPlant]
+      hrPainters.map(emp => ({
+        value: emp.id,
+        label: formatPainterName(emp.name, emp.name.trim())
+      })),
+    [hrPainters]
   );
 
-  const painterRichOptions = useMemo<TypeableDropdownOption<{ painterId: string; boothNo?: string }>[]>(() => {
-    const seen = new Set<string>();
-    const list: TypeableDropdownOption<{ painterId: string; boothNo?: string }>[] = [];
-    const otherPlantPainterNames = new Set(
-      allStorePainters
-        .filter(p => !matchesPlant(p.plant, targetPlant))
-        .map(p => formatPainterName(p.name).toLowerCase())
-    );
-    const pushRegistered = (p: PainterProfile) => {
-      const displayName = formatPainterName(p.name);
-      const key = displayName.toLowerCase();
-      if (!displayName || key === '-' || seen.has(key)) return;
-      seen.add(key);
-      list.push({
-        id: p.id,
-        value: displayName,
-        label: displayName,
-        sublabel: p.boothNo?.split('(')[0]?.trim() || 'Floor Line',
-        meta: { painterId: p.id, boothNo: p.boothNo }
-      });
-    };
-    const pushLearned = (raw?: string) => {
-      const displayName = formatPainterName(raw, '');
-      const key = displayName.toLowerCase();
-      if (!displayName || seen.has(key) || isOtherPlantLabel(displayName)) return;
-      if (otherPlantPainterNames.has(key) && !safePainters.some(p => formatPainterName(p.name).toLowerCase() === key)) {
-        return;
-      }
-      seen.add(key);
-      list.push({
-        value: displayName,
-        label: displayName,
-        sublabel: 'Saved Painter',
-        meta: { painterId: `custom_${key.replace(/[^a-z0-9]+/g, '_')}` }
-      });
-    };
+  const helperDropdownOptions = useMemo<PKDropdownOption[]>(
+    () => [
+      { value: '', label: 'No Helper' },
+      ...hrHelpers.map(emp => {
+        const displayName = formatPainterName(emp.name, emp.name.trim());
+        return {
+          value: displayName,
+          label: displayName
+        };
+      })
+    ],
+    [hrHelpers]
+  );
 
-    safePainters.forEach(pushRegistered);
-    learnedPainters.forEach(pushLearned);
-    plantScopedAssignments.forEach(a => pushLearned(a.painterName));
-    return list;
-  }, [safePainters, learnedPainters, plantScopedAssignments, allStorePainters, targetPlant]);
-
-  const boothRichOptions = useMemo<TypeableDropdownOption[]>(() => {
-    const seen = new Set<string>();
-    const list: TypeableDropdownOption[] = [];
-    const otherPlantBoothNames = new Set(
-      allStoreBooths
-        .filter(b => !matchesPlant(b.plant, targetPlant))
-        .map(b => b.name.trim().toLowerCase())
-    );
-    const pushBooth = (name?: string, sublabel?: string, isFleet?: boolean) => {
-      const clean = (name || '').trim();
-      const key = clean.toLowerCase();
-      if (!clean || key === '-' || seen.has(key)) return;
-      if (!isFleet && (isOtherPlantLabel(clean) || (otherPlantBoothNames.has(key) && !safeBooths.some(b => b.name.trim().toLowerCase() === key)))) {
-        return;
-      }
-      seen.add(key);
-      list.push({ value: clean, label: clean, sublabel });
-    };
-    safeBooths.forEach(b => pushBooth(b.name, b.type, true));
-    learnedBooths.forEach(b => pushBooth(b, 'Saved Booth'));
-    plantScopedAssignments.forEach(a => pushBooth(a.boothNumber, 'Recent Booth'));
-    if (list.length === 0) {
-      const plantTag = targetPlant && targetPlant !== 'ALL' ? `${targetPlant} Coating Line` : 'Conveyor Line';
-      pushBooth(`Booth #1 (${plantTag})`, 'Floor Line', true);
-    }
-    return list;
-  }, [safeBooths, learnedBooths, plantScopedAssignments, allStoreBooths, targetPlant]);
-
-  const processOptions = useMemo(
+  const boothDropdownOptions = useMemo<PKDropdownOption[]>(
     () =>
-      mergeLearnedOptions(
-        learnedProcesses,
-        ASSIGNMENT_PROCESS_STAGE_OPTIONS.map(o => o.value),
-        allStoreAssignments.map(a => a.processStage)
-      ),
-    [learnedProcesses, allStoreAssignments]
+      STANDARD_BOOTH_NAMES.map(bName => ({
+        value: bName,
+        label: bName
+      })),
+    []
+  );
+
+  const processDropdownOptions = useMemo<PKDropdownOption[]>(
+    () =>
+      ASSIGNMENT_PROCESS_STAGE_OPTIONS.map(opt => ({
+        value: opt.value,
+        label: opt.label
+      })),
+    []
   );
 
   const colorShadeOptions = useMemo(
@@ -365,13 +343,24 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       if (savedDraft && (savedDraft.painterRows?.length > 0 || savedDraft.taskRows?.length > 0)) {
         setCurrentStep(savedDraft.currentStep === 2 ? 2 : 1);
         if (Array.isArray(savedDraft.painterRows) && savedDraft.painterRows.length > 0) {
-          setPainterRows(savedDraft.painterRows);
+          setPainterRows(
+            savedDraft.painterRows.map(r => ({
+              ...r,
+              boothNumber: normalizeBoothValue(r.boothNumber),
+              processStage: normalizeProcessStageValue(r.processStage)
+            }))
+          );
         }
         if (Array.isArray(savedDraft.taskRows) && savedDraft.taskRows.length > 0) {
           setTaskRows(savedDraft.taskRows);
         }
         if (Array.isArray(savedDraft.plannedMaterials)) {
-          setPlannedMaterials(savedDraft.plannedMaterials);
+          setPlannedMaterials(
+            savedDraft.plannedMaterials.map(m => ({
+              ...m,
+              processStage: normalizeProcessStageValue(m.processStage)
+            }))
+          );
         }
         setRemarks(savedDraft.remarks || '');
         setErrorMsg(null);
@@ -380,18 +369,14 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       }
 
       setCurrentStep(1);
-      const initialPainter = safePainters[0];
-      const initialBooth =
-        initialPainter?.boothNo && safeBooths.some(b => b.name === initialPainter.boothNo)
-          ? initialPainter.boothNo
-          : (safeBooths[0]?.name || 'Booth #1 (Continuous Conveyor Line)');
+      const initialEmp = hrPainters[0];
       setPainterRows([
         {
           id: `prow_${Date.now()}`,
-          painterId: initialPainter?.id || 'floor_painter',
-          painterName: initialPainter ? formatPainterName(initialPainter.name) : (painterRichOptions[0]?.value || ''),
+          painterId: initialEmp?.id || '',
+          painterName: initialEmp ? formatPainterName(initialEmp.name, initialEmp.name.trim()) : '',
           helperName: '',
-          boothNumber: initialBooth,
+          boothNumber: STANDARD_BOOTH_NAMES[0],
           processStage: defaultProcessStage
         }
       ]);
@@ -434,14 +419,73 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     });
   }, [isOpen, assignDraftKey, currentStep, painterRows, taskRows, plannedMaterials, remarks]);
 
+  // Keep painter & helper rows strictly synced with HR enrolled Painters & Helpers
+  useEffect(() => {
+    if (!isOpen || (!hrSynced && hrEmployees.length === 0)) return;
+    const validPainterIds = new Set(hrPainters.map(e => e.id));
+    const painterByName = new Map<string, Employee>(
+      hrPainters.map(e => [formatPainterName(e.name, e.name.trim()).toLowerCase(), e] as const)
+    );
+    const validHelperNames = new Set(
+      hrHelpers.map(e => formatPainterName(e.name, e.name.trim()).toLowerCase())
+    );
+
+    setPainterRows(prev => {
+      let changed = false;
+      const next = prev.map(row => {
+        let nextId = row.painterId;
+        let nextName = row.painterName;
+        if (!validPainterIds.has(nextId)) {
+          const matchedByName = painterByName.get((row.painterName || '').trim().toLowerCase());
+          if (matchedByName) {
+            nextId = matchedByName.id;
+            nextName = formatPainterName(matchedByName.name, matchedByName.name.trim());
+          } else if (hrPainters.length > 0) {
+            nextId = hrPainters[0].id;
+            nextName = formatPainterName(hrPainters[0].name, hrPainters[0].name.trim());
+          } else {
+            nextId = '';
+            nextName = '';
+          }
+        }
+        const nextHelper =
+          row.helperName && validHelperNames.has(row.helperName.trim().toLowerCase())
+            ? row.helperName
+            : '';
+        const nextBooth = normalizeBoothValue(row.boothNumber);
+        const nextProcess = normalizeProcessStageValue(row.processStage);
+
+        if (
+          nextId !== row.painterId ||
+          nextName !== row.painterName ||
+          nextHelper !== row.helperName ||
+          nextBooth !== row.boothNumber ||
+          nextProcess !== row.processStage
+        ) {
+          changed = true;
+          return {
+            ...row,
+            painterId: nextId,
+            painterName: nextName,
+            helperName: nextHelper,
+            boothNumber: nextBooth,
+            processStage: nextProcess
+          };
+        }
+        return row;
+      });
+      return changed ? next : prev;
+    });
+  }, [isOpen, hrSynced, hrEmployees.length, hrPainters, hrHelpers]);
+
   if (!isOpen) return null;
 
   const primaryPainterRow: PainterDraftRow = painterRows[0] || {
     id: 'prow_default',
-    painterId: safePainters[0]?.id || 'floor_painter',
-    painterName: safePainters[0]?.name || 'Floor Painter',
+    painterId: hrPainters[0]?.id || '',
+    painterName: hrPainters[0] ? formatPainterName(hrPainters[0].name, hrPainters[0].name.trim()) : '',
     helperName: '',
-    boothNumber: safeBooths[0]?.name || 'Booth #1 (Continuous Conveyor Line)',
+    boothNumber: STANDARD_BOOTH_NAMES[0],
     processStage: defaultProcessStage
   };
 
@@ -530,52 +574,20 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       };
     });
 
-  const handlePainterRowPainterInput = (rowId: string, typedName: string) => {
-    const norm = typedName.trim().toLowerCase();
-    const matched = safePainters.find(
-      p => formatPainterName(p.name).toLowerCase() === norm || p.name.trim().toLowerCase() === norm
-    );
-    const resolvedId = matched
-      ? matched.id
-      : norm
-        ? `custom_${norm.replace(/[^a-z0-9]+/g, '_')}`
-        : 'floor_painter';
+  const handleSelectHrPainter = (rowId: string, empId: string) => {
+    const matched = hrPainters.find(e => e.id === empId);
+    if (!matched) return;
+    const displayName = formatPainterName(matched.name, matched.name.trim());
     setPainterRows(prev =>
-      prev.map(r => {
-        if (r.id !== rowId) return r;
-        const nextBooth =
-          matched?.boothNo && safeBooths.some(b => b.name === matched.boothNo)
-            ? matched.boothNo
-            : r.boothNumber;
-        return {
-          ...r,
-          painterId: resolvedId,
-          painterName: typedName,
-          boothNumber: nextBooth
-        };
-      })
-    );
-  };
-
-  const handlePainterRowSelectOption = (
-    rowId: string,
-    opt: TypeableDropdownOption<{ painterId: string; boothNo?: string }>
-  ) => {
-    const metaBooth = opt.meta?.boothNo;
-    setPainterRows(prev =>
-      prev.map(r => {
-        if (r.id !== rowId) return r;
-        const matchedBooth =
-          metaBooth && safeBooths.some(b => b.name === metaBooth)
-            ? metaBooth
-            : r.boothNumber;
-        return {
-          ...r,
-          painterId: opt.meta?.painterId || r.painterId,
-          painterName: opt.value,
-          boothNumber: matchedBooth
-        };
-      })
+      prev.map(r =>
+        r.id === rowId
+          ? {
+              ...r,
+              painterId: matched.id,
+              painterName: displayName
+            }
+          : r
+      )
     );
   };
 
@@ -588,20 +600,15 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   };
 
   const handleAddPainterRow = () => {
-    const usedNames = new Set(painterRows.map(r => r.painterName.trim().toLowerCase()));
-    const nextPainter = safePainters.find(p => !usedNames.has(formatPainterName(p.name).toLowerCase())) || safePainters[0];
-    const nextBooth =
-      nextPainter?.boothNo && safeBooths.some(b => b.name === nextPainter.boothNo)
-        ? nextPainter.boothNo
-        : (safeBooths[painterRows.length % Math.max(1, safeBooths.length)]?.name ||
-            primaryPainterRow.boothNumber ||
-            'Booth #1 (Continuous Conveyor Line)');
+    const usedIds = new Set(painterRows.map(r => r.painterId));
+    const nextEmp = hrPainters.find(e => !usedIds.has(e.id)) || hrPainters[0];
+    const nextBooth = STANDARD_BOOTH_NAMES[painterRows.length % STANDARD_BOOTH_NAMES.length];
     setPainterRows(prev => [
       ...prev,
       {
         id: `prow_${Date.now()}_${prev.length}`,
-        painterId: nextPainter?.id || 'floor_painter',
-        painterName: nextPainter ? formatPainterName(nextPainter.name) : '',
+        painterId: nextEmp?.id || '',
+        painterName: nextEmp ? formatPainterName(nextEmp.name, nextEmp.name.trim()) : '',
         helperName: '',
         boothNumber: nextBooth,
         processStage: defaultProcessStage
@@ -743,8 +750,9 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     const findActive = (needle: string) =>
       activeProcs.find(p => p.toLowerCase().includes(needle));
     if (mType === 'PRIMER') return findActive('primer') || 'Primer';
-    if (mType === 'LEQUER') return findActive('topcoat') || findActive('clear') || 'Topcoat / Clear Coat';
-    if (mType === 'PAINT') return findActive('basecoat') || activeProcs[0] || defaultProcessStage;
+    if (mType === 'LEQUER') return findActive('top') || findActive('clear') || 'Top Coat';
+    if (mType === 'CUBIC FILM ROLE') return findActive('hydro') || 'Hydrographic';
+    if (mType === 'PAINT') return findActive('basecoat') || activeProcs[0] || 'Basecoat';
     return activeProcs[0] || defaultProcessStage;
   };
 
@@ -865,16 +873,21 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       setErrorMsg('Is Master Job Card me koi pending balance nahi bacha hai.');
       return false;
     }
-    if (painterRows.length === 0 || painterRows.some(r => !r.painterName.trim())) {
-      setErrorMsg('Kam se kam ek active Floor Painter select karein.');
+    if (hrPainters.length === 0) {
+      setErrorMsg('HR Directory me koi Painter designation wala active employee enrolled nahi hai. Pehle HR me Painter add karein.');
       return false;
     }
-    if (painterRows.some(r => !r.boothNumber.trim())) {
-      setErrorMsg('Har painter row ke liye Spray Booth / Line select karein.');
+    const validPainterIds = new Set(hrPainters.map(e => e.id));
+    if (painterRows.length === 0 || painterRows.some(r => !r.painterId || !validPainterIds.has(r.painterId) || !r.painterName.trim())) {
+      setErrorMsg('Kam se kam ek HR enrolled Painter dropdown se select karein.');
       return false;
     }
-    if (painterRows.some(r => !r.processStage)) {
-      setErrorMsg('Har painter row ke liye Process stage select karein.');
+    if (painterRows.some(r => !STANDARD_BOOTH_NAMES.includes(r.boothNumber as (typeof STANDARD_BOOTH_NAMES)[number]))) {
+      setErrorMsg('Har painter row ke liye Booth #1 se #5 me se ek booth select karein.');
+      return false;
+    }
+    if (painterRows.some(r => !VALID_PROCESS_SET.has(r.processStage))) {
+      setErrorMsg('Har painter row ke liye Primer, Basecoat, Hydrographic ya Top Coat process select karein.');
       return false;
     }
     const activeRows = taskRows.filter(r => Number(r.dailyTargetQty) > 0);
@@ -958,14 +971,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       processStage: r.processStage.trim()
     }));
 
-    learnPainters(painterEntries.map(e => e.painterName));
-    learnHelpers(painterEntries.map(e => e.helperName));
-    learnBooths(painterEntries.map(e => e.boothNumber));
-    learnProcesses([
-      ...painterEntries.map(e => e.processStage),
-      ...validMaterials.map(m => m.processStage)
-    ]);
-
     if (onAssignBatch) {
       const res = onAssignBatch({
         masterJobCardNo: masterJobCard.jobCardNo,
@@ -1022,7 +1027,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     masterBalance.totalOrder > 0
       ? Math.min(100, Math.round(((masterBalance.completedOk + totalBatchQty) / masterBalance.totalOrder) * 100))
       : 0;
-  const boothShortLabel = primaryPainterRow.boothNumber.split('(')[0]?.trim() || primaryPainterRow.boothNumber;
 
   return (
     <div
@@ -1150,59 +1154,47 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                               {idx + 1}
                             </td>
                             <td className="p-0 min-w-0">
-                              <TypeableDropdown<{ painterId: string; boothNo?: string }>
+                              <PKDropdown
                                 inlineCell
                                 expandToScope
-                                required
-                                value={pRow.painterName}
-                                richOptions={painterRichOptions}
-                                selectedOptionId={pRow.painterId}
-                                onChange={val => handlePainterRowPainterInput(pRow.id, val)}
-                                onSelectOption={opt => handlePainterRowSelectOption(pRow.id, opt)}
-                                headerLabel="Painters (Saved & Fleet)"
-                                emptyText="Type new painter name & save"
-                                placeholder="Type or select painter..."
+                                searchable
+                                value={pRow.painterId}
+                                options={painterDropdownOptions}
+                                onChange={val => handleSelectHrPainter(pRow.id, val)}
+                                placeholder={hrPainters.length > 0 ? 'Select Painter' : 'No HR Painter enrolled'}
                               />
                             </td>
                             <td className="p-0 min-w-0">
-                              <TypeableDropdown
+                              <PKDropdown
                                 inlineCell
                                 expandToScope
+                                searchable
                                 value={pRow.helperName}
-                                options={helperOptions}
+                                options={helperDropdownOptions}
                                 onChange={val => handlePainterRowFieldChange(pRow.id, 'helperName', val)}
-                                headerLabel="Helpers (Saved & Floor Staff)"
-                                emptyText="Type new helper name & save"
-                                placeholder="Type or select helper..."
+                                placeholder="Select Helper"
                               />
                             </td>
                             <td className="p-0 min-w-0">
-                              <TypeableDropdown
+                              <PKDropdown
                                 inlineCell
                                 expandToScope
-                                required
                                 value={pRow.boothNumber}
-                                richOptions={boothRichOptions}
+                                options={boothDropdownOptions}
                                 onChange={val => handlePainterRowFieldChange(pRow.id, 'boothNumber', val)}
-                                onSelectOption={opt => handlePainterRowFieldChange(pRow.id, 'boothNumber', opt.value)}
-                                headerLabel="Spray Booths / Lines (Saved & Fleet)"
-                                emptyText="Type new booth / line & save"
-                                placeholder="Type or select booth..."
+                                placeholder="Select Booth"
                               />
                             </td>
                             <td className="p-0 min-w-0">
-                              <TypeableDropdown
+                              <PKDropdown
                                 inlineCell
                                 expandToScope
-                                required
                                 value={pRow.processStage}
-                                options={processOptions}
+                                options={processDropdownOptions}
                                 onChange={val =>
                                   handlePainterRowFieldChange(pRow.id, 'processStage', val as AssignmentProcessStage)
                                 }
-                                headerLabel="Coating Processes (Saved & Standard)"
-                                emptyText="Type new process & save"
-                                placeholder="Type or select process..."
+                                placeholder="Select Process"
                               />
                             </td>
                             <td className="py-1.5 px-1">
@@ -1250,58 +1242,50 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Painter *</label>
-                            <TypeableDropdown<{ painterId: string; boothNo?: string }>
-                              required
-                              value={pRow.painterName}
-                              richOptions={painterRichOptions}
-                              selectedOptionId={pRow.painterId}
-                              onChange={val => handlePainterRowPainterInput(pRow.id, val)}
-                              onSelectOption={opt => handlePainterRowSelectOption(pRow.id, opt)}
-                              headerLabel="Painters (Saved & Fleet)"
-                              emptyText="Type new painter name & save"
-                              placeholder="Type or select painter..."
-                              inputClassName="h-9 rounded-[10px] font-medium"
+                            <PKDropdown
+                              expandToScope
+                              searchable
+                              value={pRow.painterId}
+                              options={painterDropdownOptions}
+                              onChange={val => handleSelectHrPainter(pRow.id, val)}
+                              placeholder={hrPainters.length > 0 ? 'Select Painter' : 'No HR Painter enrolled'}
+                              triggerClassName="bg-white rounded-[10px]"
                             />
                           </div>
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Helper</label>
-                            <TypeableDropdown
+                            <PKDropdown
+                              expandToScope
+                              searchable
                               value={pRow.helperName}
-                              options={helperOptions}
+                              options={helperDropdownOptions}
                               onChange={val => handlePainterRowFieldChange(pRow.id, 'helperName', val)}
-                              headerLabel="Helpers (Saved & Floor Staff)"
-                              emptyText="Type new helper name & save"
-                              placeholder="Type or select helper..."
-                              inputClassName="h-9 rounded-[10px] font-medium"
+                              placeholder="Select Helper"
+                              triggerClassName="bg-white rounded-[10px]"
                             />
                           </div>
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Booth No. *</label>
-                            <TypeableDropdown
-                              required
+                            <PKDropdown
+                              expandToScope
                               value={pRow.boothNumber}
-                              richOptions={boothRichOptions}
+                              options={boothDropdownOptions}
                               onChange={val => handlePainterRowFieldChange(pRow.id, 'boothNumber', val)}
-                              onSelectOption={opt => handlePainterRowFieldChange(pRow.id, 'boothNumber', opt.value)}
-                              headerLabel="Spray Booths / Lines (Saved & Fleet)"
-                              emptyText="Type new booth / line & save"
-                              placeholder="Type or select booth..."
-                              inputClassName="h-9 rounded-[10px] font-medium"
+                              placeholder="Select Booth"
+                              triggerClassName="bg-white rounded-[10px]"
                             />
                           </div>
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Process *</label>
-                            <TypeableDropdown
-                              required
+                            <PKDropdown
+                              expandToScope
                               value={pRow.processStage}
-                              options={processOptions}
+                              options={processDropdownOptions}
                               onChange={val =>
                                 handlePainterRowFieldChange(pRow.id, 'processStage', val as AssignmentProcessStage)
                               }
-                              headerLabel="Coating Processes (Saved & Standard)"
-                              emptyText="Type new process & save"
-                              placeholder="Type or select process..."
-                              inputClassName="h-9 rounded-[10px] font-medium"
+                              placeholder="Select Process"
+                              triggerClassName="bg-white rounded-[10px]"
                             />
                           </div>
                         </div>
@@ -1414,6 +1398,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                               <td className="p-0">
                                 <TypeableDropdown
                                   inlineCell
+                                  expandToScope
                                   required
                                   value={row.colorShade}
                                   options={colorShadeOptions}
@@ -1509,12 +1494,13 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                 required
                                 value={row.dailyTargetQty === 0 ? '' : String(row.dailyTargetQty)}
                                 onChange={e => handleModelRowQtyChange(row.id, e.target.value, maxForRow)}
-                                className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                                className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none focus-visible:outline-none"
                               />
                             </div>
                             <div className="space-y-1">
                               <label className="text-[10.5px] font-semibold text-[#777b86] block">Colour *</label>
                               <TypeableDropdown
+                                expandToScope
                                 required
                                 value={row.colorShade}
                                 options={colorShadeOptions}
@@ -1555,37 +1541,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
             {/* ============================================================ */}
             {currentStep === 2 && (
               <div className="space-y-4 animate-in fade-in duration-150">
-                {/* Compact Step 1 Summary Strip */}
-                <div className="rounded-[16px] bg-[#faf7ed] border border-[#f4e5be] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs text-[#17191c] min-w-0">
-                    <strong className="font-semibold">
-                      {painterRows.length > 1
-                        ? `${painterRows.length} Painters (${painterRows.map(r => formatPainterName(r.painterName)).join(', ')})`
-                        : formatPainterName(primaryPainterRow.painterName)}
-                    </strong>
-                    <span className="text-[#777b86]">
-                      {painterRows.length === 1 && primaryPainterRow.helperName.trim()
-                        ? ` (Helper: ${primaryPainterRow.helperName.trim()})`
-                        : ''}
-                      {' • '}
-                      {painterRows.length > 1
-                        ? Array.from(new Set(painterRows.map(r => r.boothNumber.split('(')[0]?.trim() || r.boothNumber))).join(', ')
-                        : `${boothShortLabel} • ${primaryPainterRow.processStage}`}
-                      {' • '}
-                    </span>
-                    <span className="font-mono font-bold text-[#8a6521]">
-                      {activeTaskRows.length} Model{activeTaskRows.length === 1 ? '' : 's'} ({totalBatchQty.toLocaleString('en-IN')} Pcs)
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => goToStep(1)}
-                    className="text-[11px] font-bold text-[#8a6521] hover:underline cursor-pointer shrink-0"
-                  >
-                    Edit Allocation
-                  </button>
-                </div>
-
                 {/* Chemicals Header & Controls */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1599,7 +1554,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                       <button
                         type="button"
                         onClick={handleAutoEstimateMaterials}
-                        className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95"
+                        className="py-1 px-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-bold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95 leading-none"
                       >
                         <Sparkles className="w-3 h-3 text-[#c09748]" />
                         <span>Auto-Estimate ({totalBatchQty} Pcs)</span>
@@ -1607,7 +1562,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleAddDailyMaterial()}
-                        className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95"
+                        className="py-1 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[10.5px] font-semibold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95 leading-none"
                       >
                         <Plus className="w-3 h-3 text-[#c09748]" />
                         <span>Add Item</span>
@@ -1615,103 +1570,8 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Quick Chemical Presets */}
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {[
-                      {
-                        label: '+ PAINT',
-                        materialName: distinctEnteredColors[0] ? `2K PU Paint (${distinctEnteredColors[0]})` : '2K PU Paint',
-                        materialType: 'PAINT' as PainterChemicalType,
-                        qty: Math.max(0.5, Number(((totalBatchQty || 100) * 0.012).toFixed(2))),
-                        uom: 'Litres' as const,
-                        colour: distinctEnteredColors[0]
-                      },
-                      {
-                        label: '+ THINNER',
-                        materialName: 'PU Thinner 400',
-                        materialType: 'THINNER' as PainterChemicalType,
-                        qty: Math.max(0.25, Number(((totalBatchQty || 100) * 0.004).toFixed(2))),
-                        uom: 'Litres' as const
-                      },
-                      {
-                        label: '+ HARDNER',
-                        materialName: '2K PU Hardner',
-                        materialType: 'HARDNER' as PainterChemicalType,
-                        qty: Math.max(0.25, Number(((totalBatchQty || 100) * 0.003).toFixed(2))),
-                        uom: 'Litres' as const
-                      },
-                      {
-                        label: '+ PRIMER',
-                        materialName: 'PU Primer',
-                        materialType: 'PRIMER' as PainterChemicalType,
-                        qty: Math.max(0.5, Number(((totalBatchQty || 100) * 0.01).toFixed(2))),
-                        uom: 'Litres' as const
-                      },
-                      {
-                        label: '+ LEQUER',
-                        materialName: '2K Clear Lacquer',
-                        materialType: 'LEQUER' as PainterChemicalType,
-                        qty: Math.max(0.5, Number(((totalBatchQty || 100) * 0.01).toFixed(2))),
-                        uom: 'Litres' as const
-                      },
-                      {
-                        label: '+ CUBIC FILM ROLE',
-                        materialName: 'Hydrographic Cubic Film Roll',
-                        materialType: 'CUBIC FILM ROLE' as PainterChemicalType,
-                        qty: 1,
-                        uom: 'Meter' as const
-                      }
-                    ].map(preset => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => handleAddDailyMaterial(preset)}
-                        className="px-2.5 py-1 rounded-full bg-[#fafafb] hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold cursor-pointer transition"
-                      >
-                        {preset.label}
-                      </button>
-                    ))}
-                    {availableCompanyBatches.slice(0, 4).map(batch => (
-                      <button
-                        key={batch.batchId}
-                        type="button"
-                        onClick={() =>
-                          handleAddDailyMaterial({
-                            materialName: batch.itemName,
-                            materialType:
-                              batch.materialType === 'hardener'
-                                ? 'HARDNER'
-                                : batch.materialType === 'thinner'
-                                  ? 'THINNER'
-                                  : batch.materialType === 'primer'
-                                    ? 'PRIMER'
-                                    : batch.materialType === 'clear_coat'
-                                      ? 'LEQUER'
-                                      : batch.materialType === 'cubic_film_roll'
-                                        ? 'CUBIC FILM ROLE'
-                                        : 'PAINT',
-                            qty: Math.min(batch.balanceQty, Math.max(0.5, Number(((totalBatchQty || 100) * 0.01).toFixed(2)))),
-                            uom: normalizePainterUom(batch.uom),
-                            stockBatchId: batch.batchId,
-                            sourceGrnNo: batch.grnNo,
-                            batchNumber: batch.supplierBatchNo,
-                            isDirectFloorAssign: false
-                          })
-                        }
-                        className="px-2.5 py-1 rounded-full bg-[#faf7ed] hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-semibold cursor-pointer transition"
-                        title={`FIFO Lot • ${batch.grnNo} • Avail: ${batch.balanceQty} ${batch.uom} (${batch.supplierBatchNo})`}
-                      >
-                        + {batch.itemName} ({batch.grnNo} • {batch.balanceQty} {batch.uom})
-                      </button>
-                    ))}
-                  </div>
-
                   {/* Chemical Rows — Table Format Matching Step 1 */}
                   {(() => {
-                    const chemProcessOptions = mergeLearnedOptions(
-                      painterRows.map(r => r.processStage),
-                      processOptions
-                    );
                     const totalChemQty = Number(
                       plannedMaterials.reduce((s, m) => s + Number(m.qty || 0), 0).toFixed(2)
                     );
@@ -1736,7 +1596,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                               {plannedMaterials.length === 0 ? (
                                 <tr>
                                   <td colSpan={7} className="py-5 px-4 text-center text-xs text-[#777b86]">
-                                    Click <strong>+ Add Item</strong>, <strong>Auto-Estimate</strong>, or a preset chip above to add chemicals for a process.
+                                    Click <strong>+ Add Item</strong> or <strong>Auto-Estimate</strong> above to add chemicals for a process.
                                   </td>
                                 </tr>
                               ) : (
@@ -1873,12 +1733,11 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                           )}
                                       </td>
                                       <td className="p-0 min-w-0">
-                                        <TypeableDropdown
+                                        <PKDropdown
                                           inlineCell
                                           expandToScope
-                                          required
-                                          value={mat.processStage || ''}
-                                          options={chemProcessOptions}
+                                          value={mat.processStage || defaultProcessStage}
+                                          options={processDropdownOptions}
                                           onChange={val =>
                                             setPlannedMaterials(prev =>
                                               prev.map((r, rIdx) =>
@@ -1888,9 +1747,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                               )
                                             )
                                           }
-                                          headerLabel="For Process Stage"
-                                          emptyText="Type process stage & save"
-                                          placeholder="Select process..."
+                                          placeholder="Select Process"
                                         />
                                       </td>
                                       <td className="p-0">
@@ -1907,7 +1764,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                               )
                                             )
                                           }
-                                          className="w-full h-10 px-2.5 bg-transparent border-0 rounded-none text-right text-xs font-mono font-bold text-[#17191c] focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                          className="w-full h-10 px-2.5 bg-transparent border-0 rounded-none text-right text-xs font-mono font-bold text-[#17191c] focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none focus-visible:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                         />
                                       </td>
                                       <td className="p-0 min-w-0">
@@ -2044,6 +1901,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                   <div className="space-y-1">
                                     <label className="text-[10.5px] font-semibold text-[#777b86] block">Type</label>
                                     <PKDropdown
+                                      expandToScope
                                       value={mat.materialType}
                                       onChange={val => {
                                         const nextType = val as PainterDailyMaterialAllocation['materialType'];
@@ -2068,10 +1926,10 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                   </div>
                                   <div className="space-y-1">
                                     <label className="text-[10.5px] font-semibold text-[#777b86] block">For Process *</label>
-                                    <TypeableDropdown
-                                      required
-                                      value={mat.processStage || ''}
-                                      options={chemProcessOptions}
+                                    <PKDropdown
+                                      expandToScope
+                                      value={mat.processStage || defaultProcessStage}
+                                      options={processDropdownOptions}
                                       onChange={val =>
                                         setPlannedMaterials(prev =>
                                           prev.map((r, rIdx) =>
@@ -2081,10 +1939,8 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                           )
                                         )
                                       }
-                                      headerLabel="For Process Stage"
-                                      emptyText="Type process stage & save"
-                                      placeholder="Process..."
-                                      inputClassName="h-9 rounded-[10px] font-medium"
+                                      placeholder="Select Process"
+                                      triggerClassName="bg-white rounded-[10px]"
                                     />
                                   </div>
                                   <div className="space-y-1">
@@ -2102,12 +1958,13 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                           )
                                         )
                                       }
-                                      className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                      className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none focus-visible:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                     />
                                   </div>
                                   <div className="space-y-1">
                                     <label className="text-[10.5px] font-semibold text-[#777b86] block">Unit</label>
                                     <PKDropdown
+                                      expandToScope
                                       value={mat.uom}
                                       onChange={val =>
                                         setPlannedMaterials(prev =>
@@ -2140,7 +1997,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                     value={remarks}
                     onChange={e => setRemarks(e.target.value)}
                     placeholder="e.g. Maintain 25 microns DFT, double coat on edges"
-                    className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none shadow-2xs"
+                    className="w-full h-10 px-3.5 rounded-[14px] border border-[#dcdfe4] bg-[#fafafb] hover:bg-white focus:bg-white text-xs text-[#17191c] focus:border-[#c09748] focus:outline-none focus-visible:outline-none shadow-2xs"
                   />
                 </div>
               </div>

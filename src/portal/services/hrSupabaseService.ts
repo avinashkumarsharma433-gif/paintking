@@ -59,6 +59,20 @@ function writeLocalJson(key: string, value: unknown): void {
   }
 }
 
+export function getCachedHrEmployees(): Employee[] {
+  return readLocalJson<Employee[]>(HR_EMP_LOCAL_KEY, []).filter(e => Boolean(e && e.id && e.name));
+}
+
+export function isHrHelperDesignation(designation?: string | null): boolean {
+  const clean = (designation || '').trim();
+  return /\bhelpers?\b/i.test(clean);
+}
+
+export function isHrPainterDesignation(designation?: string | null): boolean {
+  const clean = (designation || '').trim();
+  return /\bpainters?\b/i.test(clean) && !isHrHelperDesignation(clean);
+}
+
 function mapRowToEmployee(row: Record<string, unknown>): Employee {
   const rawShift = String(row.shift || 'General (09:00 - 18:00)');
   const validShifts: Employee['shift'][] = [

@@ -679,15 +679,15 @@ export type AssignmentShiftType = 'General Day Shift (08:30 - 18:30)' | 'Day 12H
 export type AssignmentProcessStage =
   | 'Primer'
   | 'Basecoat'
-  | 'Topcoat / Clear Coat'
-  | 'Full Coating System'
+  | 'Hydrographic'
+  | 'Top Coat'
   | (string & {});
 
 export const ASSIGNMENT_PROCESS_STAGE_OPTIONS: Array<{ value: AssignmentProcessStage; label: string }> = [
   { value: 'Primer', label: 'Primer' },
   { value: 'Basecoat', label: 'Basecoat' },
-  { value: 'Topcoat / Clear Coat', label: 'Topcoat / Clear Coat' },
-  { value: 'Full Coating System', label: 'Full Coating System' }
+  { value: 'Hydrographic', label: 'Hydrographic' },
+  { value: 'Top Coat', label: 'Top Coat' }
 ];
 export type AssignmentStatus = 'Active' | 'Closed - Target Met' | 'Closed - Partial/Incomplete' | 'Expired';
 

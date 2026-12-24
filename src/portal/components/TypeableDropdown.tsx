@@ -1,6 +1,11 @@
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Edit3 } from 'lucide-react';
+import {
+  DropdownMenuCoords,
+  computeDropdownMenuCoords,
+  clampDropdownMenuLeft
+} from './PKDropdown';
 
 export interface TypeableDropdownOption<TMeta = unknown> {
   id?: string;
@@ -31,14 +36,6 @@ export interface TypeableDropdownProps<TMeta = unknown> {
   emptyText?: string;
 }
 
-interface FloatingMenuStyle {
-  top?: number;
-  bottom?: number;
-  left: number;
-  width: number;
-  maxHeight: number;
-}
-
 export function TypeableDropdown<TMeta = unknown>({
   value,
   onChange,
@@ -58,7 +55,7 @@ export function TypeableDropdown<TMeta = unknown>({
 }: TypeableDropdownProps<TMeta>): React.ReactElement {
   const [isOpen, setIsOpen] = useState(false);
   const [isFiltering, setIsFiltering] = useState(false);
-  const [menuStyle, setMenuStyle] = useState<FloatingMenuStyle | null>(null);
+  const [menuStyle, setMenuStyle] = useState<DropdownMenuCoords | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -69,27 +66,8 @@ export function TypeableDropdown<TMeta = unknown>({
   }, [richOptions, options]);
 
   const updateMenuPosition = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const scopeEl = expandToScope ? (el.closest('[data-pk-dropdown-scope]') as HTMLElement | null) : null;
-    const anchorRect = scopeEl ? scopeEl.getBoundingClientRect() : rect;
-    const viewportW = window.innerWidth;
-    const viewportH = window.innerHeight;
-    const width = Math.min(Math.max(anchorRect.width, rect.width, 220), viewportW - 16);
-    const left = Math.max(8, Math.min(anchorRect.left, viewportW - width - 8));
-    const spaceBelow = viewportH - rect.bottom - 12;
-    const spaceAbove = rect.top - 12;
-    const openUpward = spaceBelow < 210 && spaceAbove > spaceBelow;
-
-    setMenuStyle({
-      left,
-      width,
-      maxHeight: Math.min(280, Math.max(140, openUpward ? spaceAbove : spaceBelow)),
-      ...(openUpward
-        ? { bottom: viewportH - rect.top + 6 }
-        : { top: rect.bottom + 6 })
-    });
+    const nextCoords = computeDropdownMenuCoords(containerRef.current, expandToScope, 200);
+    if (nextCoords) setMenuStyle(nextCoords);
   }, [expandToScope]);
 
   useEffect(() => {
@@ -147,6 +125,14 @@ export function TypeableDropdown<TMeta = unknown>({
   }, [normalizedOptions, isFiltering, trimmedVal]);
   const isCustomValue = trimmedVal.length > 0 && !isExactMatch;
 
+  useLayoutEffect(() => {
+    if (!isOpen || !menuStyle) return;
+    const adjustedLeft = clampDropdownMenuLeft(containerRef.current, menuRef.current, menuStyle, expandToScope);
+    if (adjustedLeft !== null) {
+      setMenuStyle(prev => (prev ? { ...prev, left: adjustedLeft } : prev));
+    }
+  }, [isOpen, menuStyle, filtered.length, expandToScope]);
+
   return (
     <div ref={containerRef} className={`relative ${className}`}>
       <div className="relative flex items-center">
@@ -194,8 +180,8 @@ export function TypeableDropdown<TMeta = unknown>({
                   disabled
                     ? 'bg-[#f8f9fa] border-[#ececec] text-[#979799] cursor-not-allowed opacity-60'
                     : isOpen
-                    ? 'bg-white border-[#c09748] ring-2 ring-[#c09748]/15 text-[#17191c] focus:outline-none'
-                    : 'bg-white border-[#dcdfe4] hover:border-[#c09748]/60 text-[#17191c] focus:border-[#c09748] focus:outline-none'
+                    ? 'bg-white border-[#c09748] ring-2 ring-[#c09748]/15 text-[#17191c] focus:outline-none focus-visible:outline-none'
+                    : 'bg-white border-[#dcdfe4] hover:border-[#c09748]/60 text-[#17191c] focus:border-[#c09748] focus:outline-none focus-visible:outline-none'
                 } ${inputClassName}`
           }
         />
@@ -229,7 +215,9 @@ export function TypeableDropdown<TMeta = unknown>({
             top: menuStyle.top,
             bottom: menuStyle.bottom,
             left: menuStyle.left,
-            width: menuStyle.width,
+            width: menuStyle.fitContent ? 'max-content' : menuStyle.minWidth,
+            minWidth: menuStyle.minWidth,
+            maxWidth: menuStyle.maxWidth,
             maxHeight: menuStyle.maxHeight
           }}
           onMouseDown={e => e.stopPropagation()}
@@ -276,9 +264,9 @@ export function TypeableDropdown<TMeta = unknown>({
                     }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold truncate">{opt.label}</div>
+                      <div className={`text-xs font-semibold ${expandToScope ? 'whitespace-normal break-words leading-snug' : 'truncate'}`}>{opt.label}</div>
                       {opt.sublabel && (
-                        <div className="text-[10px] text-[#777b86] truncate mt-0.5">{opt.sublabel}</div>
+                        <div className={`text-[10px] text-[#777b86] mt-0.5 ${expandToScope ? 'whitespace-normal break-words' : 'truncate'}`}>{opt.sublabel}</div>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
