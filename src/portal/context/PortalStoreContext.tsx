@@ -593,6 +593,14 @@ interface PortalContextType {
   learnedParties: LearnedPartyDirectoryEntry[];
   learnedColors: string[];
   learnColorShades: (shades: Array<string | undefined | null>) => void;
+  learnedPainters: string[];
+  learnPainters: (names: Array<string | undefined | null>) => void;
+  learnedHelpers: string[];
+  learnHelpers: (names: Array<string | undefined | null>) => void;
+  learnedBooths: string[];
+  learnBooths: (names: Array<string | undefined | null>) => void;
+  learnedProcesses: string[];
+  learnProcesses: (names: Array<string | undefined | null>) => void;
   addFinalisedVendor: (vendor: Omit<FinalisedVendor, 'id' | 'updatedAt'>) => { success: boolean; vendor?: FinalisedVendor; error?: string };
   updateFinalisedVendor: (id: string, updates: Partial<Omit<FinalisedVendor, 'id'>>) => void;
   deleteFinalisedVendor: (id: string) => void;
@@ -2953,9 +2961,9 @@ export const PortalProvider: React.FC<{
     }
   });
 
-  const [learnedColors, setLearnedColors] = useState<string[]>(() => {
+  const readLearnedStringList = (storageKey: string): string[] => {
     try {
-      const s = localStorage.getItem('pk_learned_colors');
+      const s = localStorage.getItem(storageKey);
       const parsed = s ? JSON.parse(s) : [];
       return Array.isArray(parsed)
         ? parsed.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
@@ -2963,7 +2971,13 @@ export const PortalProvider: React.FC<{
     } catch {
       return [];
     }
-  });
+  };
+
+  const [learnedColors, setLearnedColors] = useState<string[]>(() => readLearnedStringList('pk_learned_colors'));
+  const [learnedPainters, setLearnedPainters] = useState<string[]>(() => readLearnedStringList('pk_learned_painters'));
+  const [learnedHelpers, setLearnedHelpers] = useState<string[]>(() => readLearnedStringList('pk_learned_helpers'));
+  const [learnedBooths, setLearnedBooths] = useState<string[]>(() => readLearnedStringList('pk_learned_booths'));
+  const [learnedProcesses, setLearnedProcesses] = useState<string[]>(() => readLearnedStringList('pk_learned_processes'));
 
   const [finalisedCustomers, setFinalisedCustomers] = useState<FinalisedCustomer[]>(() => {
     try {
@@ -3002,18 +3016,38 @@ export const PortalProvider: React.FC<{
     syncState('pk_learned_colors', learnedColors);
   }, [learnedColors]);
 
-  const learnColorShades = (shades: Array<string | undefined | null>) => {
-    const candidates = shades
+  useEffect(() => {
+    syncState('pk_learned_painters', learnedPainters);
+  }, [learnedPainters]);
+
+  useEffect(() => {
+    syncState('pk_learned_helpers', learnedHelpers);
+  }, [learnedHelpers]);
+
+  useEffect(() => {
+    syncState('pk_learned_booths', learnedBooths);
+  }, [learnedBooths]);
+
+  useEffect(() => {
+    syncState('pk_learned_processes', learnedProcesses);
+  }, [learnedProcesses]);
+
+  const appendUniqueLearnedEntries = (
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+    entries: Array<string | undefined | null>,
+    extraExclude?: (val: string) => boolean
+  ) => {
+    const candidates = entries
       .map(s => (s || '').trim())
       .filter(
         s =>
           s.length >= 2 &&
-          s !== 'Multi-Colour / Painter-Wise' &&
           s.toLowerCase() !== 'n/a' &&
-          s !== '-'
+          s !== '-' &&
+          (!extraExclude || !extraExclude(s))
       );
     if (candidates.length === 0) return;
-    setLearnedColors(prev => {
+    setter(prev => {
       const existing = new Set(prev.map(c => c.trim().toLowerCase()));
       const newlyAdded: string[] = [];
       candidates.forEach(raw => {
@@ -3025,6 +3059,30 @@ export const PortalProvider: React.FC<{
       });
       return newlyAdded.length > 0 ? [...newlyAdded, ...prev] : prev;
     });
+  };
+
+  const learnColorShades = (shades: Array<string | undefined | null>) => {
+    appendUniqueLearnedEntries(
+      setLearnedColors,
+      shades,
+      s => s === 'Multi-Colour / Painter-Wise'
+    );
+  };
+
+  const learnPainters = (names: Array<string | undefined | null>) => {
+    appendUniqueLearnedEntries(setLearnedPainters, names);
+  };
+
+  const learnHelpers = (names: Array<string | undefined | null>) => {
+    appendUniqueLearnedEntries(setLearnedHelpers, names);
+  };
+
+  const learnBooths = (names: Array<string | undefined | null>) => {
+    appendUniqueLearnedEntries(setLearnedBooths, names);
+  };
+
+  const learnProcesses = (names: Array<string | undefined | null>) => {
+    appendUniqueLearnedEntries(setLearnedProcesses, names);
   };
 
   const [defects, setDefects] = useState<DefectItem[]>(MASTER_DEFECTS);
@@ -3362,6 +3420,18 @@ export const PortalProvider: React.FC<{
     }
     if (Array.isArray(remoteData.pk_learned_colors)) {
       commitRemoteKey('pk_learned_colors', remoteData.pk_learned_colors, setLearnedColors);
+    }
+    if (Array.isArray(remoteData.pk_learned_painters)) {
+      commitRemoteKey('pk_learned_painters', remoteData.pk_learned_painters, setLearnedPainters);
+    }
+    if (Array.isArray(remoteData.pk_learned_helpers)) {
+      commitRemoteKey('pk_learned_helpers', remoteData.pk_learned_helpers, setLearnedHelpers);
+    }
+    if (Array.isArray(remoteData.pk_learned_booths)) {
+      commitRemoteKey('pk_learned_booths', remoteData.pk_learned_booths, setLearnedBooths);
+    }
+    if (Array.isArray(remoteData.pk_learned_processes)) {
+      commitRemoteKey('pk_learned_processes', remoteData.pk_learned_processes, setLearnedProcesses);
     }
     if (Array.isArray(remoteData.pk_calibration_list)) {
       commitRemoteKey('pk_calibration_list', remoteData.pk_calibration_list, setCalibrationList);
@@ -6555,6 +6625,10 @@ export const PortalProvider: React.FC<{
     }));
 
     learnColorShades(validLines.map(l => l.colorShade));
+    learnPainters(entries.map(e => e.painterName));
+    learnHelpers(entries.map(e => e.helperName));
+    learnBooths(entries.map(e => e.boothNumber));
+    learnProcesses(entries.map(e => e.processStage));
 
     return { success: true, assignments: createdAssignments, mrnNo };
   };
@@ -9158,6 +9232,14 @@ export const PortalProvider: React.FC<{
         learnedParties,
         learnedColors,
         learnColorShades,
+        learnedPainters,
+        learnPainters,
+        learnedHelpers,
+        learnHelpers,
+        learnedBooths,
+        learnBooths,
+        learnedProcesses,
+        learnProcesses,
         addFinalisedVendor,
         updateFinalisedVendor,
         deleteFinalisedVendor,

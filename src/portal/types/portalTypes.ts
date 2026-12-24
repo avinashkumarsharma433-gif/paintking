@@ -676,7 +676,12 @@ export interface JobCardDailyTargetRecord {
 // ======================================================================
 
 export type AssignmentShiftType = 'General Day Shift (08:30 - 18:30)' | 'Day 12H' | 'Night 12H' | 'Rotational Shift';
-export type AssignmentProcessStage = 'Primer' | 'Basecoat' | 'Topcoat / Clear Coat' | 'Full Coating System';
+export type AssignmentProcessStage =
+  | 'Primer'
+  | 'Basecoat'
+  | 'Topcoat / Clear Coat'
+  | 'Full Coating System'
+  | (string & {});
 
 export const ASSIGNMENT_PROCESS_STAGE_OPTIONS: Array<{ value: AssignmentProcessStage; label: string }> = [
   { value: 'Primer', label: 'Primer' },
@@ -816,6 +821,24 @@ export const COMMON_COATING_COLOR_SHADES: readonly string[] = [
   'Matt Lacquer',
   'Satin Clear'
 ];
+
+export const mergeLearnedOptions = (
+  ...groups: Array<Array<string | undefined | null>>
+): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  groups.forEach(group => {
+    group.forEach(raw => {
+      const clean = (raw || '').trim();
+      if (!clean || clean === '-' || clean.toLowerCase() === 'n/a') return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push(clean);
+    });
+  });
+  return result;
+};
 
 export const buildColorShadeOptions = (
   extraShades: Array<string | undefined | null> = []

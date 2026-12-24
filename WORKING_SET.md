@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-24: Self-Learning Typeable Dropdowns for Painter, Helper, Booth No. & Process (`portalTypes.ts`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`AssignmentProcessStage`, `mergeLearnedOptions`): Widened `AssignmentProcessStage` with `(string & {})` for custom typed processes and added `mergeLearnedOptions`.
+    - `src/portal/context/PortalStoreContext.tsx` (`learnedPainters`, `learnedHelpers`, `learnedBooths`, `learnedProcesses`, `learn*`, `pk_learned_*`): Added persistent `localStorage` + Supabase-synced self-learning directories fed automatically from `createPainterAssignmentsBatch`.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`painterRichOptions`, `helperOptions`, `boothRichOptions`, `processOptions`, `handlePainterRowPainterInput`): Replaced read-only dropdowns in **Painters & Process** (`PAINTER *`, `HELPER`, `BOOTH NO. *`, `PROCESS *`, desktop & mobile) with `<TypeableDropdown>` so users can type new entries and pick previously saved ones next time.
+  - Status: Done (verified `npm run lint`, diff check, and `npm run build` in `21.55s`).
+
 - 2026-12-24: 4-Column Painters & Process Table (`Painter`, `Helper`, `Booth No.`, `Process`) + `Add Painter` in Assign Painter Modal (`portalTypes.ts`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`PainterAssignment.helperName`, `PainterBatchTeamEntry`, `ASSIGNMENT_PROCESS_STAGE_OPTIONS`): Added optional `helperName`, team entry interface, and shared 4 process options (`Primer`, `Basecoat`, `Topcoat / Clear Coat`, `Full Coating System`).

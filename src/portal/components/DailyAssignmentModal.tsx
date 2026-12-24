@@ -16,7 +16,7 @@ import { usePortalStore } from '../context/PortalStoreContext';
 import { formatPainterName, matchesPlant } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { PKDropdown } from './PKDropdown';
-import { TypeableDropdown } from './TypeableDropdown';
+import { TypeableDropdown, TypeableDropdownOption } from './TypeableDropdown';
 import {
   JobCard,
   JobCardOrderLineItem,
@@ -34,6 +34,7 @@ import {
   PainterChemicalCatalogMeta,
   buildPainterChemicalOptions,
   buildColorShadeOptions,
+  mergeLearnedOptions,
   resolveJobCardInwardParts,
   computeAssignmentBalance
 } from '../types/portalTypes';
@@ -125,6 +126,14 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     painterAssignments: allStoreAssignments,
     learnedColors,
     learnColorShades,
+    learnedPainters,
+    learnPainters,
+    learnedHelpers,
+    learnHelpers,
+    learnedBooths,
+    learnBooths,
+    learnedProcesses,
+    learnProcesses,
     activePlant,
     painters: allStorePainters,
     paintingBooths: allStoreBooths
@@ -207,57 +216,81 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const [remarks, setRemarks] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const helperOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    const addName = (raw?: string) => {
-      const clean = (raw || '').trim();
-      if (!clean) return;
-      const key = clean.toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-      list.push(clean);
-    };
-    allStoreAssignments.forEach(a => addName(a.helperName));
-    safePainters.forEach(p => addName(formatPainterName(p.name)));
-    allStorePainters.forEach(p => addName(formatPainterName(p.name)));
-    return list;
-  }, [allStoreAssignments, safePainters, allStorePainters]);
-
-  const painterDropdownOptions = useMemo(
+  const helperOptions = useMemo(
     () =>
-      safePainters.length > 0
-        ? safePainters.map(p => ({
-            value: p.id,
-            label: formatPainterName(p.name),
-            sublabel: p.boothNo?.split('(')[0] || 'Floor Line'
-          }))
-        : [
-            {
-              value: 'floor_painter',
-              label: 'Floor Painter',
-              sublabel: 'Floor Line'
-            }
-          ],
-    [safePainters]
+      mergeLearnedOptions(
+        learnedHelpers,
+        allStoreAssignments.map(a => a.helperName),
+        safePainters.map(p => formatPainterName(p.name)),
+        allStorePainters.map(p => formatPainterName(p.name))
+      ),
+    [learnedHelpers, allStoreAssignments, safePainters, allStorePainters]
   );
 
-  const boothDropdownOptions = useMemo(
+  const painterRichOptions = useMemo<TypeableDropdownOption<{ painterId: string; boothNo?: string }>[]>(() => {
+    const seen = new Set<string>();
+    const list: TypeableDropdownOption<{ painterId: string; boothNo?: string }>[] = [];
+    const pushRegistered = (p: PainterProfile) => {
+      const displayName = formatPainterName(p.name);
+      const key = displayName.toLowerCase();
+      if (!displayName || key === '-' || seen.has(key)) return;
+      seen.add(key);
+      list.push({
+        id: p.id,
+        value: displayName,
+        label: displayName,
+        sublabel: p.boothNo?.split('(')[0]?.trim() || 'Floor Line',
+        meta: { painterId: p.id, boothNo: p.boothNo }
+      });
+    };
+    const pushLearned = (raw?: string) => {
+      const displayName = formatPainterName(raw, '');
+      const key = displayName.toLowerCase();
+      if (!displayName || seen.has(key)) return;
+      seen.add(key);
+      list.push({
+        value: displayName,
+        label: displayName,
+        sublabel: 'Saved Painter',
+        meta: { painterId: `custom_${key.replace(/[^a-z0-9]+/g, '_')}` }
+      });
+    };
+
+    safePainters.forEach(pushRegistered);
+    learnedPainters.forEach(pushLearned);
+    allStoreAssignments.forEach(a => pushLearned(a.painterName));
+    allStorePainters.forEach(pushRegistered);
+    return list;
+  }, [safePainters, learnedPainters, allStoreAssignments, allStorePainters]);
+
+  const boothRichOptions = useMemo<TypeableDropdownOption[]>(() => {
+    const seen = new Set<string>();
+    const list: TypeableDropdownOption[] = [];
+    const pushBooth = (name?: string, sublabel?: string) => {
+      const clean = (name || '').trim();
+      const key = clean.toLowerCase();
+      if (!clean || key === '-' || seen.has(key)) return;
+      seen.add(key);
+      list.push({ value: clean, label: clean, sublabel });
+    };
+    safeBooths.forEach(b => pushBooth(b.name, b.type));
+    learnedBooths.forEach(b => pushBooth(b, 'Saved Booth'));
+    allStoreAssignments.forEach(a => pushBooth(a.boothNumber, 'Recent Booth'));
+    allStoreBooths.forEach(b => pushBooth(b.name, b.type));
+    if (list.length === 0) {
+      pushBooth('Booth #1 (Continuous Conveyor Line)', 'Conveyor Line');
+    }
+    return list;
+  }, [safeBooths, learnedBooths, allStoreAssignments, allStoreBooths]);
+
+  const processOptions = useMemo(
     () =>
-      safeBooths.length > 0
-        ? safeBooths.map(b => ({
-            value: b.name,
-            label: b.name,
-            sublabel: b.type
-          }))
-        : [
-            {
-              value: 'Booth #1 (Continuous Conveyor Line)',
-              label: 'Booth #1 (Continuous Conveyor Line)',
-              sublabel: 'Conveyor Line'
-            }
-          ],
-    [safeBooths]
+      mergeLearnedOptions(
+        learnedProcesses,
+        ASSIGNMENT_PROCESS_STAGE_OPTIONS.map(o => o.value),
+        allStoreAssignments.map(a => a.processStage)
+      ),
+    [learnedProcesses, allStoreAssignments]
   );
 
   const colorShadeOptions = useMemo(
@@ -285,7 +318,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         {
           id: `prow_${Date.now()}`,
           painterId: initialPainter?.id || 'floor_painter',
-          painterName: initialPainter?.name || 'Floor Painter',
+          painterName: initialPainter ? formatPainterName(initialPainter.name) : (painterRichOptions[0]?.value || ''),
           helperName: '',
           boothNumber: initialBooth,
           processStage: defaultProcessStage
@@ -416,20 +449,49 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       };
     });
 
-  const handlePainterRowPainterChange = (rowId: string, painterId: string) => {
-    const found = safePainters.find(p => p.id === painterId);
-    const painterName = found?.name || 'Floor Painter';
+  const handlePainterRowPainterInput = (rowId: string, typedName: string) => {
+    const norm = typedName.trim().toLowerCase();
+    const matched = safePainters.find(
+      p => formatPainterName(p.name).toLowerCase() === norm || p.name.trim().toLowerCase() === norm
+    );
+    const resolvedId = matched
+      ? matched.id
+      : norm
+        ? `custom_${norm.replace(/[^a-z0-9]+/g, '_')}`
+        : 'floor_painter';
+    setPainterRows(prev =>
+      prev.map(r => {
+        if (r.id !== rowId) return r;
+        const nextBooth =
+          matched?.boothNo && safeBooths.some(b => b.name === matched.boothNo)
+            ? matched.boothNo
+            : r.boothNumber;
+        return {
+          ...r,
+          painterId: resolvedId,
+          painterName: typedName,
+          boothNumber: nextBooth
+        };
+      })
+    );
+  };
+
+  const handlePainterRowSelectOption = (
+    rowId: string,
+    opt: TypeableDropdownOption<{ painterId: string; boothNo?: string }>
+  ) => {
+    const metaBooth = opt.meta?.boothNo;
     setPainterRows(prev =>
       prev.map(r => {
         if (r.id !== rowId) return r;
         const matchedBooth =
-          found?.boothNo && safeBooths.some(b => b.name === found.boothNo)
-            ? found.boothNo
+          metaBooth && safeBooths.some(b => b.name === metaBooth)
+            ? metaBooth
             : r.boothNumber;
         return {
           ...r,
-          painterId,
-          painterName,
+          painterId: opt.meta?.painterId || r.painterId,
+          painterName: opt.value,
           boothNumber: matchedBooth
         };
       })
@@ -445,8 +507,8 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   };
 
   const handleAddPainterRow = () => {
-    const usedIds = new Set(painterRows.map(r => r.painterId));
-    const nextPainter = safePainters.find(p => !usedIds.has(p.id)) || safePainters[0];
+    const usedNames = new Set(painterRows.map(r => r.painterName.trim().toLowerCase()));
+    const nextPainter = safePainters.find(p => !usedNames.has(formatPainterName(p.name).toLowerCase())) || safePainters[0];
     const nextBooth =
       nextPainter?.boothNo && safeBooths.some(b => b.name === nextPainter.boothNo)
         ? nextPainter.boothNo
@@ -458,7 +520,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       {
         id: `prow_${Date.now()}_${prev.length}`,
         painterId: nextPainter?.id || 'floor_painter',
-        painterName: nextPainter?.name || 'Floor Painter',
+        painterName: nextPainter ? formatPainterName(nextPainter.name) : '',
         helperName: '',
         boothNumber: nextBooth,
         processStage: defaultProcessStage
@@ -793,8 +855,13 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       painterName: r.painterName.trim(),
       helperName: r.helperName.trim() || undefined,
       boothNumber: r.boothNumber.trim(),
-      processStage: r.processStage
+      processStage: r.processStage.trim()
     }));
+
+    learnPainters(painterEntries.map(e => e.painterName));
+    learnHelpers(painterEntries.map(e => e.helperName));
+    learnBooths(painterEntries.map(e => e.boothNumber));
+    learnProcesses(painterEntries.map(e => e.processStage));
 
     if (onAssignBatch) {
       const res = onAssignBatch({
@@ -980,13 +1047,18 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                               {idx + 1}
                             </td>
                             <td className="p-0 min-w-0">
-                              <PKDropdown
+                              <TypeableDropdown<{ painterId: string; boothNo?: string }>
                                 inlineCell
                                 expandToScope
-                                value={pRow.painterId}
-                                onChange={val => handlePainterRowPainterChange(pRow.id, val)}
-                                options={painterDropdownOptions}
-                                placeholder="Select painter..."
+                                required
+                                value={pRow.painterName}
+                                richOptions={painterRichOptions}
+                                selectedOptionId={pRow.painterId}
+                                onChange={val => handlePainterRowPainterInput(pRow.id, val)}
+                                onSelectOption={opt => handlePainterRowSelectOption(pRow.id, opt)}
+                                headerLabel="Painters (Saved & Fleet)"
+                                emptyText="Type new painter name & save"
+                                placeholder="Type or select painter..."
                               />
                             </td>
                             <td className="p-0 min-w-0">
@@ -996,31 +1068,38 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                 value={pRow.helperName}
                                 options={helperOptions}
                                 onChange={val => handlePainterRowFieldChange(pRow.id, 'helperName', val)}
-                                headerLabel="Helpers & Floor Staff"
-                                emptyText="Type helper name"
-                                placeholder="Select or type helper..."
+                                headerLabel="Helpers (Saved & Floor Staff)"
+                                emptyText="Type new helper name & save"
+                                placeholder="Type or select helper..."
                               />
                             </td>
                             <td className="p-0 min-w-0">
-                              <PKDropdown
+                              <TypeableDropdown
                                 inlineCell
                                 expandToScope
+                                required
                                 value={pRow.boothNumber}
+                                richOptions={boothRichOptions}
                                 onChange={val => handlePainterRowFieldChange(pRow.id, 'boothNumber', val)}
-                                options={boothDropdownOptions}
-                                placeholder="Select booth..."
+                                onSelectOption={opt => handlePainterRowFieldChange(pRow.id, 'boothNumber', opt.value)}
+                                headerLabel="Spray Booths / Lines (Saved & Fleet)"
+                                emptyText="Type new booth / line & save"
+                                placeholder="Type or select booth..."
                               />
                             </td>
                             <td className="p-0 min-w-0">
-                              <PKDropdown
+                              <TypeableDropdown
                                 inlineCell
                                 expandToScope
+                                required
                                 value={pRow.processStage}
+                                options={processOptions}
                                 onChange={val =>
                                   handlePainterRowFieldChange(pRow.id, 'processStage', val as AssignmentProcessStage)
                                 }
-                                options={ASSIGNMENT_PROCESS_STAGE_OPTIONS}
-                                placeholder="Select process..."
+                                headerLabel="Coating Processes (Saved & Standard)"
+                                emptyText="Type new process & save"
+                                placeholder="Type or select process..."
                               />
                             </td>
                             <td className="py-1.5 px-1">
@@ -1068,13 +1147,17 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Painter *</label>
-                            <PKDropdown
-                              expandToScope
-                              value={pRow.painterId}
-                              onChange={val => handlePainterRowPainterChange(pRow.id, val)}
-                              options={painterDropdownOptions}
-                              placeholder="Select painter..."
-                              triggerClassName="bg-white rounded-[10px]"
+                            <TypeableDropdown<{ painterId: string; boothNo?: string }>
+                              required
+                              value={pRow.painterName}
+                              richOptions={painterRichOptions}
+                              selectedOptionId={pRow.painterId}
+                              onChange={val => handlePainterRowPainterInput(pRow.id, val)}
+                              onSelectOption={opt => handlePainterRowSelectOption(pRow.id, opt)}
+                              headerLabel="Painters (Saved & Fleet)"
+                              emptyText="Type new painter name & save"
+                              placeholder="Type or select painter..."
+                              inputClassName="h-9 rounded-[10px] font-medium"
                             />
                           </div>
                           <div className="space-y-1">
@@ -1083,34 +1166,39 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                               value={pRow.helperName}
                               options={helperOptions}
                               onChange={val => handlePainterRowFieldChange(pRow.id, 'helperName', val)}
-                              headerLabel="Helpers & Floor Staff"
-                              emptyText="Type helper name"
-                              placeholder="Helper name..."
+                              headerLabel="Helpers (Saved & Floor Staff)"
+                              emptyText="Type new helper name & save"
+                              placeholder="Type or select helper..."
                               inputClassName="h-9 rounded-[10px] font-medium"
                             />
                           </div>
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Booth No. *</label>
-                            <PKDropdown
-                              expandToScope
+                            <TypeableDropdown
+                              required
                               value={pRow.boothNumber}
+                              richOptions={boothRichOptions}
                               onChange={val => handlePainterRowFieldChange(pRow.id, 'boothNumber', val)}
-                              options={boothDropdownOptions}
-                              placeholder="Select booth..."
-                              triggerClassName="bg-white rounded-[10px]"
+                              onSelectOption={opt => handlePainterRowFieldChange(pRow.id, 'boothNumber', opt.value)}
+                              headerLabel="Spray Booths / Lines (Saved & Fleet)"
+                              emptyText="Type new booth / line & save"
+                              placeholder="Type or select booth..."
+                              inputClassName="h-9 rounded-[10px] font-medium"
                             />
                           </div>
                           <div className="space-y-1">
                             <label className="text-[10.5px] font-semibold text-[#777b86] block">Process *</label>
-                            <PKDropdown
-                              expandToScope
+                            <TypeableDropdown
+                              required
                               value={pRow.processStage}
+                              options={processOptions}
                               onChange={val =>
                                 handlePainterRowFieldChange(pRow.id, 'processStage', val as AssignmentProcessStage)
                               }
-                              options={ASSIGNMENT_PROCESS_STAGE_OPTIONS}
-                              placeholder="Select process..."
-                              triggerClassName="bg-white rounded-[10px]"
+                              headerLabel="Coating Processes (Saved & Standard)"
+                              emptyText="Type new process & save"
+                              placeholder="Type or select process..."
+                              inputClassName="h-9 rounded-[10px] font-medium"
                             />
                           </div>
                         </div>
