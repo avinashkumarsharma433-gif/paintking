@@ -223,6 +223,9 @@ export interface RequisitionLineItem {
   assignmentIds?: string[];
   painterNames?: string[];
   assignedByStore?: boolean;
+  sourceBatchId?: string;
+  sourceGrnNo?: string;
+  supplierBatchNo?: string;
 }
 
 export type JobCardType = 'master' | 'painter_child' | 'rework_child';
@@ -693,65 +696,287 @@ export const PAINTER_CHEMICAL_TYPE_OPTIONS: Array<{ value: PainterChemicalType; 
   { value: 'CUBIC FILM ROLE', label: 'CUBIC FILM ROLE' }
 ];
 
+export const COMMON_COATING_COLOR_SHADES: readonly string[] = [
+  'Anthracite',
+  'Anthracite Grey',
+  'Warm Grey',
+  'Charcoal Grey',
+  'Slate Grey',
+  'Graphite',
+  'Graphite Grey',
+  'Dark Grey',
+  'Light Grey',
+  'Smoke Grey',
+  'Ash Grey',
+  'Metallic Grey',
+  'Gunmetal',
+  'Titanium Grey',
+  'Pewter',
+  'Black',
+  'Jet Black',
+  'Matte Black',
+  'Satin Black',
+  'Glossy Black',
+  'Carbon Black',
+  'SP Black',
+  'Zett Black',
+  'White',
+  'Pure White',
+  'Pearl White',
+  'Milk White',
+  'Off White',
+  'Snow White',
+  'Ivory',
+  'Cream',
+  'Beige',
+  'Almond',
+  'Sandstone',
+  'Champagne',
+  'Brown',
+  'Dark Brown',
+  'Light Brown',
+  'Chocolate Brown',
+  'Coffee Brown',
+  'Walnut Brown',
+  'Teak Brown',
+  'Wood Brown',
+  'Saddle Brown',
+  'Chestnut Brown',
+  'Copper Brown',
+  'Cocoa Brown',
+  'Mocha',
+  'Bronze',
+  'Dark Bronze',
+  'Antique Bronze',
+  'Silver',
+  'Metallic Silver',
+  'Satin Silver',
+  'Chrome Silver',
+  'FT Silver',
+  'SF Silver',
+  'Steel Silver',
+  'Champagne Gold',
+  'Gold',
+  'Rose Gold',
+  'Copper',
+  'Brass Gold',
+  'Blue',
+  'Navy Blue',
+  'Royal Blue',
+  'Sky Blue',
+  'Cobalt Blue',
+  'Slate Blue',
+  'Midnight Blue',
+  'Light Blue',
+  'Dark Blue',
+  'Steel Blue',
+  'Teal',
+  'Cyan',
+  'Turquoise',
+  'Green',
+  'Dark Green',
+  'Light Green',
+  'Olive Green',
+  'Forest Green',
+  'Mint Green',
+  'Emerald Green',
+  'Sage Green',
+  'Bottle Green',
+  'Sea Green',
+  'Red',
+  'Dark Red',
+  'Cherry Red',
+  'Crimson Red',
+  'Candy Red',
+  'Signal Red',
+  'Maroon',
+  'Burgundy',
+  'Pink',
+  'Rose Pink',
+  'Coral',
+  'Yellow',
+  'Golden Yellow',
+  'Lemon Yellow',
+  'Mustard Yellow',
+  'Amber',
+  'Orange',
+  'Dark Orange',
+  'Purple',
+  'Violet',
+  'Lavender',
+  'Clear Lacquer',
+  'Glossy Clear',
+  'Matt Lacquer',
+  'Satin Clear'
+];
+
+export const buildColorShadeOptions = (
+  extraShades: Array<string | undefined | null> = []
+): string[] => {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  const push = (raw?: string | null) => {
+    const clean = (raw || '').trim();
+    if (!clean || clean === 'Multi-Colour / Painter-Wise') return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    result.push(clean);
+  };
+  extraShades.forEach(s => push(s));
+  COMMON_COATING_COLOR_SHADES.forEach(s => push(s));
+  return result;
+};
+
+export interface PainterChemicalCatalogMeta {
+  kind: 'GRN_FIFO' | 'DIRECT_FLOOR';
+  batchId?: string;
+  grnNo?: string;
+  supplierBatchNo?: string;
+  receivedDate?: string;
+  balanceQty?: number;
+  uom: 'Litres' | 'Kg' | 'Pcs';
+  itemCode?: string;
+}
+
 export interface PainterChemicalCatalogOption {
+  id: string;
   value: string;
   label: string;
+  sublabel?: string;
   badge?: string;
+  highlight?: boolean;
+  meta: PainterChemicalCatalogMeta;
 }
+
+const formatIsoToDDMM = (iso?: string): string => {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso || '';
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return `${d}-${m}-${y}`;
+};
+
+const normalizePainterUom = (unit?: string): 'Litres' | 'Kg' | 'Pcs' => {
+  const lower = (unit || '').trim().toLowerCase();
+  if (lower === 'kg' || lower === 'kgs') return 'Kg';
+  if (
+    lower === 'pcs' ||
+    lower === 'pc' ||
+    lower === 'pieces' ||
+    lower === 'boxes' ||
+    lower === 'rolls' ||
+    lower === 'roll' ||
+    lower === 'packets'
+  ) {
+    return 'Pcs';
+  }
+  return 'Litres';
+};
 
 export const buildPainterChemicalOptions = (
   finalisedVendors: FinalisedVendor[],
   stockBatches: StockBatch[],
   plantMatches?: (itemPlant?: string | null) => boolean
 ): PainterChemicalCatalogOption[] => {
-  const byKey = new Map<string, PainterChemicalCatalogOption>();
   const matchesTargetPlant = (p?: string | null): boolean =>
     !p || p === 'ALL' || !plantMatches || plantMatches(p);
 
-  const stockQtyByName = new Map<string, number>();
-  const stockUomByName = new Map<string, string>();
-  const stockNames = new Map<string, string>();
-  for (const b of stockBatches) {
-    if (b.category === 'COMPANY_CONSUMABLE' && b.materialType !== 'substrate') {
-      const name = (b.itemName || '').trim();
-      const key = name.toLowerCase();
-      if (!key) continue;
-      if (!stockNames.has(key)) stockNames.set(key, name);
-      if (matchesTargetPlant(b.plant)) {
-        stockQtyByName.set(key, (stockQtyByName.get(key) || 0) + (b.balanceQty || 0));
-        if (!stockUomByName.has(key)) stockUomByName.set(key, b.uom || 'Litres');
+  // 1. In-Stock GRN Lots (FIFO: oldest receivedDate first, then earliest expiry, then GRN/batch)
+  const inStockConsumables = stockBatches
+    .filter(
+      b =>
+        b.category === 'COMPANY_CONSUMABLE' &&
+        b.materialType !== 'substrate' &&
+        b.status !== 'Exhausted' &&
+        Number(b.balanceQty || 0) > 0 &&
+        matchesTargetPlant(b.plant)
+    )
+    .slice()
+    .sort((a, b) => {
+      const da = a.receivedDate || '9999-12-31';
+      const db = b.receivedDate || '9999-12-31';
+      if (da !== db) return da.localeCompare(db);
+      const ea = a.expiryDate || '9999-12-31';
+      const eb = b.expiryDate || '9999-12-31';
+      if (ea !== eb) return ea.localeCompare(eb);
+      const ga = a.grnNo || '';
+      const gb = b.grnNo || '';
+      if (ga !== gb) return ga.localeCompare(gb);
+      return (a.batchId || '').localeCompare(b.batchId || '');
+    });
+
+  const fifoRankByName = new Map<string, number>();
+  const inStockNameKeys = new Set<string>();
+  const grnFifoOptions: PainterChemicalCatalogOption[] = [];
+
+  for (const b of inStockConsumables) {
+    const name = (b.itemName || '').trim();
+    if (!name) continue;
+    const nameKey = name.toLowerCase();
+    inStockNameKeys.add(nameKey);
+    const rank = (fifoRankByName.get(nameKey) || 0) + 1;
+    fifoRankByName.set(nameKey, rank);
+
+    const uom = normalizePainterUom(b.uom);
+    const avail = Number(Number(b.balanceQty || 0).toFixed(2));
+    const recLabel = formatIsoToDDMM(b.receivedDate);
+    const expLabel = formatIsoToDDMM(b.expiryDate);
+    const detailParts = [
+      b.grnNo || 'GRN',
+      recLabel ? `Rec: ${recLabel}` : '',
+      b.supplierBatchNo ? `Lot: ${b.supplierBatchNo}` : '',
+      expLabel ? `Exp: ${expLabel}` : ''
+    ].filter(Boolean);
+
+    grnFifoOptions.push({
+      id: `grn__${b.batchId}`,
+      value: name,
+      label: name,
+      sublabel: detailParts.join(' • '),
+      badge: `FIFO #${rank} • ${avail} ${uom}`,
+      highlight: true,
+      meta: {
+        kind: 'GRN_FIFO',
+        batchId: b.batchId,
+        grnNo: b.grnNo,
+        supplierBatchNo: b.supplierBatchNo,
+        receivedDate: b.receivedDate,
+        balanceQty: avail,
+        uom,
+        itemCode: b.itemCode
       }
-    }
+    });
   }
 
+  // 2. Non-GRN Vendor Catalog Materials (Direct Floor Assign — no Store MRN)
+  const directByKey = new Map<string, PainterChemicalCatalogOption>();
   for (const vendor of finalisedVendors) {
     for (const mat of vendor.materials || []) {
       const name = (mat.materialName || '').trim();
       if (!name) continue;
       const key = name.toLowerCase();
-      if (byKey.has(key)) continue;
-      const avail = stockQtyByName.get(key) || 0;
-      const uom = stockUomByName.get(key) || mat.defaultUnit || 'Litres';
-      byKey.set(key, {
+      if (inStockNameKeys.has(key) || directByKey.has(key)) continue;
+      const uom = normalizePainterUom(mat.defaultUnit);
+      directByKey.set(key, {
+        id: `dir__${key}`,
         value: name,
         label: name,
-        badge: avail > 0 ? `${avail} ${uom} Stock` : undefined
+        sublabel: 'Non-GRN Vendor Item • Direct Floor Assign',
+        badge: 'Direct Floor',
+        highlight: false,
+        meta: {
+          kind: 'DIRECT_FLOOR',
+          uom,
+          itemCode: mat.itemCode
+        }
       });
     }
   }
 
-  for (const [key, name] of stockNames.entries()) {
-    if (byKey.has(key)) continue;
-    const avail = stockQtyByName.get(key) || 0;
-    const uom = stockUomByName.get(key) || 'Litres';
-    byKey.set(key, {
-      value: name,
-      label: name,
-      badge: avail > 0 ? `${avail} ${uom} Stock` : undefined
-    });
-  }
+  const directOptions = Array.from(directByKey.values()).sort((a, b) =>
+    a.label.localeCompare(b.label)
+  );
 
-  return Array.from(byKey.values()).sort((a, b) => a.label.localeCompare(b.label));
+  return [...grnFifoOptions, ...directOptions];
 };
 
 export type PainterMaterialTypeValue =
@@ -770,6 +995,8 @@ export interface PainterDailyMaterialAllocation {
   batchNumber?: string;
   colour?: string;
   stockBatchId?: string;
+  sourceGrnNo?: string;
+  isDirectFloorAssign?: boolean;
 }
 
 export interface PainterFloorDemandEntry {

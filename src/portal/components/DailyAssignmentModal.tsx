@@ -9,7 +9,6 @@ import {
   FlaskConical,
   Trash2,
   Sparkles,
-  Split,
   Palette,
   ArrowLeft,
   ArrowRight,
@@ -32,7 +31,9 @@ import {
   PainterDailyMaterialAllocation,
   PainterBatchTaskLine,
   PAINTER_CHEMICAL_TYPE_OPTIONS,
+  PainterChemicalCatalogMeta,
   buildPainterChemicalOptions,
+  buildColorShadeOptions,
   resolveJobCardInwardParts,
   computeAssignmentBalance
 } from '../types/portalTypes';
@@ -105,7 +106,17 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   onAssignBatch,
   onAssign
 }) => {
-  const { stockBatches, finalisedVendors, activePlant, painters: allStorePainters, paintingBooths: allStoreBooths } = usePortalStore();
+  const {
+    stockBatches,
+    finalisedVendors,
+    jobCards,
+    painterAssignments: allStoreAssignments,
+    learnedColors,
+    learnColorShades,
+    activePlant,
+    painters: allStorePainters,
+    paintingBooths: allStoreBooths
+  } = usePortalStore();
 
   const chemicalCatalogOptions = useMemo(
     () =>
@@ -131,13 +142,22 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
   const availableCompanyBatches = useMemo(
     () =>
-      stockBatches.filter(
-        b =>
-          b.category === 'COMPANY_CONSUMABLE' &&
-          b.status === 'Available' &&
-          Number(b.balanceQty) > 0 &&
-          matchesPlant(b.plant, masterJobCard?.plant || activePlant)
-      ),
+      stockBatches
+        .filter(
+          b =>
+            b.category === 'COMPANY_CONSUMABLE' &&
+            b.materialType !== 'substrate' &&
+            b.status === 'Available' &&
+            Number(b.balanceQty) > 0 &&
+            matchesPlant(b.plant, masterJobCard?.plant || activePlant)
+        )
+        .slice()
+        .sort((a, b) => {
+          const da = a.receivedDate || '9999-12-31';
+          const db = b.receivedDate || '9999-12-31';
+          if (da !== db) return da.localeCompare(db);
+          return (a.grnNo || '').localeCompare(b.grnNo || '');
+        }),
     [stockBatches, masterJobCard, activePlant]
   );
 
@@ -175,6 +195,19 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const [plannedMaterials, setPlannedMaterials] = useState<DailyMaterialDraftRow[]>([]);
   const [remarks, setRemarks] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const colorShadeOptions = useMemo(
+    () =>
+      buildColorShadeOptions([
+        defaultCardColor,
+        masterJobCard?.color,
+        ...(existingAssignments || []).map(a => a.colorShade),
+        ...learnedColors,
+        ...allStoreAssignments.map(a => a.colorShade),
+        ...jobCards.map(j => j.color)
+      ]),
+    [defaultCardColor, masterJobCard?.color, existingAssignments, learnedColors, allStoreAssignments, jobCards]
+  );
 
   useEffect(() => {
     if (isOpen) {
@@ -241,6 +274,44 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     return taskRows.reduce((sum, r) => (r.id === excludeRowId ? sum : sum + Number(r.dailyTargetQty || 0)), 0);
   };
 
+  // Waterfall available balance BEFORE rowIndex (subtracts only prior rows 0 .. rowIndex - 1)
+  const getRemainingBeforeRowIndex = (partCode: string, rowIndex: number): number => {
+    const partPending = getPartOrderPending(partCode);
+    const targetKey = getPartKey(partCode);
+    let priorPartAllocated = 0;
+    let priorMasterAllocated = 0;
+    for (let i = 0; i < rowIndex; i += 1) {
+      const r = taskRows[i];
+      if (!r) continue;
+      const q = Number(r.dailyTargetQty || 0);
+      priorMasterAllocated += q;
+      if (getPartKey(r.partCode) === targetKey) {
+        priorPartAllocated += q;
+      }
+    }
+    const masterRemainingBefore = Math.max(0, masterBalance.masterBalancePending - priorMasterAllocated);
+    return Math.max(0, Math.min(partPending - priorPartAllocated, masterRemainingBefore));
+  };
+
+  const clampRowsWaterfall = (rows: TaskDraftRow[]): TaskDraftRow[] => {
+    const usedByPart = new Map<string, number>();
+    let usedMaster = 0;
+    return rows.map(r => {
+      const key = getPartKey(r.partCode);
+      const avail = Math.max(
+        0,
+        Math.min(
+          getPartOrderPending(r.partCode) - (usedByPart.get(key) || 0),
+          masterBalance.masterBalancePending - usedMaster
+        )
+      );
+      const clampedQty = r.dailyTargetQty === 0 ? 0 : Math.min(Math.max(0, r.dailyTargetQty), avail);
+      usedByPart.set(key, (usedByPart.get(key) || 0) + clampedQty);
+      usedMaster += clampedQty;
+      return clampedQty === r.dailyTargetQty ? r : { ...r, dailyTargetQty: clampedQty };
+    });
+  };
+
   const getRemainingForPartInModal = (partCode: string, excludeRowId?: string): number => {
     const partPending = getPartOrderPending(partCode);
     const otherPartAllocated = getAllocatedInRowsForPart(partCode, excludeRowId);
@@ -251,9 +322,23 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
 
   const totalBatchQty = getTotalAllocatedInRows();
   const remainingMasterAfterBatch = Math.max(0, masterBalance.masterBalancePending - totalBatchQty);
+  const addableParts = partsList.filter(p => getRemainingForPartInModal(p.partCode) > 0);
+  const hasAddableModel = remainingMasterAfterBatch > 0 && addableParts.length > 0;
   const distinctEnteredColors: string[] = Array.from(
     new Set<string>(taskRows.map(r => r.colorShade.trim()).filter(Boolean))
   );
+
+  const getModelOptionsForRow = (rowIdx: number) =>
+    partsList.map(p => {
+      const rem = getRemainingBeforeRowIndex(p.partCode, rowIdx);
+      return {
+        value: p.partCode,
+        label: p.partDescription,
+        sublabel: p.partCode,
+        badge: `${rem.toLocaleString('en-IN')} Bal`,
+        disabled: rem <= 0
+      };
+    });
 
   const handlePainterChange = (painterId: string) => {
     setSelectedPainterId(painterId);
@@ -264,14 +349,17 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   };
 
   const handleAddModelRow = (partOverride?: JobCardOrderLineItem) => {
-    const fallbackPart =
-      partOverride ||
-      partsList.find(p => getRemainingForPartInModal(p.partCode) > 0) ||
-      partsList[0];
+    const candidate =
+      partOverride && getRemainingForPartInModal(partOverride.partCode) > 0
+        ? partOverride
+        : addableParts[0];
 
-    const partCode = fallbackPart?.partCode || masterJobCard?.partCode || 'PART-01';
-    const partDescription = fallbackPart?.partDescription || masterJobCard?.partDescription || 'Raw Substrate';
+    if (!candidate) return;
+
+    const partCode = candidate.partCode;
+    const partDescription = candidate.partDescription || masterJobCard?.partDescription || 'Raw Substrate';
     const avail = getRemainingForPartInModal(partCode);
+    if (avail <= 0) return;
     const reuseColor = distinctEnteredColors.length === 1 ? distinctEnteredColors[0] : defaultCardColor;
 
     setTaskRows(prev => [
@@ -281,7 +369,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         partCode,
         partDescription,
         colorShade: reuseColor,
-        dailyTargetQty: avail > 0 ? Math.min(avail, 2000) : 0
+        dailyTargetQty: Math.min(avail, 2000)
       }
     ]);
   };
@@ -327,48 +415,64 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     }
   };
 
-  const handleSplitRowColour = (row: TaskDraftRow) => {
-    const remaining = getRemainingForPartInModal(row.partCode);
-    if (remaining > 0) {
-      setTaskRows(prev => {
-        const idx = prev.findIndex(r => r.id === row.id);
-        const nextRow: TaskDraftRow = {
-          id: `trow_split_${Date.now()}`,
-          partCode: row.partCode,
-          partDescription: row.partDescription,
-          colorShade: '',
-          dailyTargetQty: remaining
-        };
-        const copy = [...prev];
-        copy.splice(idx + 1, 0, nextRow);
-        return copy;
-      });
-      return;
-    }
-
-    if (row.dailyTargetQty > 1) {
-      const firstHalf = Math.ceil(row.dailyTargetQty / 2);
-      const secondHalf = row.dailyTargetQty - firstHalf;
-      setTaskRows(prev => {
-        const idx = prev.findIndex(r => r.id === row.id);
-        const copy = prev.map(r => (r.id === row.id ? { ...r, dailyTargetQty: firstHalf } : r));
-        copy.splice(idx + 1, 0, {
-          id: `trow_split_${Date.now()}`,
-          partCode: row.partCode,
-          partDescription: row.partDescription,
-          colorShade: '',
-          dailyTargetQty: secondHalf
-        });
-        return copy;
-      });
-    }
-  };
-
   const handleApplyColorToEmptyRows = (colorVal: string) => {
     if (!colorVal.trim()) return;
     setTaskRows(prev =>
       prev.map(r => (!r.colorShade.trim() ? { ...r, colorShade: colorVal.trim() } : r))
     );
+  };
+
+  const handleModelRowPartChange = (rowId: string, pickedPartCode: string) => {
+    const picked = partsList.find(p => p.partCode === pickedPartCode);
+    if (!picked) return;
+    setTaskRows(prev => {
+      const idx = prev.findIndex(r => r.id === rowId);
+      let priorPart = 0;
+      let priorMaster = 0;
+      const targetKey = getPartKey(picked.partCode);
+      for (let i = 0; i < idx; i += 1) {
+        const q = Number(prev[i]?.dailyTargetQty || 0);
+        priorMaster += q;
+        if (getPartKey(prev[i].partCode) === targetKey) priorPart += q;
+      }
+      const nextMax = Math.max(
+        0,
+        Math.min(
+          getPartOrderPending(picked.partCode) - priorPart,
+          masterBalance.masterBalancePending - priorMaster
+        )
+      );
+      if (nextMax <= 0) return prev;
+      const updated = prev.map(r =>
+        r.id === rowId
+          ? {
+              ...r,
+              partCode: picked.partCode,
+              partDescription: picked.partDescription,
+              dailyTargetQty: r.dailyTargetQty > 0 ? Math.min(r.dailyTargetQty, nextMax) : nextMax
+            }
+          : r
+      );
+      return clampRowsWaterfall(updated);
+    });
+  };
+
+  const handleModelRowQtyChange = (rowId: string, rawVal: string, maxForRow: number) => {
+    const digitsOnly = rawVal.replace(/\D/g, '');
+    if (digitsOnly === '') {
+      setTaskRows(prev => prev.map(r => (r.id === rowId ? { ...r, dailyTargetQty: 0 } : r)));
+      return;
+    }
+    const parsed = Math.max(0, Math.floor(Number(digitsOnly) || 0));
+    setTaskRows(prev =>
+      clampRowsWaterfall(
+        prev.map(r => (r.id === rowId ? { ...r, dailyTargetQty: Math.min(maxForRow, parsed) } : r))
+      )
+    );
+  };
+
+  const handleModelRowColorChange = (rowId: string, colorVal: string) => {
+    setTaskRows(prev => prev.map(r => (r.id === rowId ? { ...r, colorShade: colorVal } : r)));
   };
 
   const handleAddDailyMaterial = (preset?: {
@@ -377,11 +481,14 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     qty: number;
     uom: 'Litres' | 'Kg' | 'Pcs';
     stockBatchId?: string;
+    sourceGrnNo?: string;
     batchNumber?: string;
+    isDirectFloorAssign?: boolean;
     colour?: string;
   }) => {
     const baseQty = Math.max(1, totalBatchQty || 100);
     const scaledPaint = Math.max(0.5, Number((baseQty * 0.015).toFixed(2)));
+    const hasGrn = Boolean(preset?.stockBatchId || preset?.sourceGrnNo);
     setPlannedMaterials(prev => [
       ...prev,
       {
@@ -391,7 +498,9 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         qty: preset?.qty ?? scaledPaint,
         uom: preset?.uom ?? 'Litres',
         stockBatchId: preset?.stockBatchId,
+        sourceGrnNo: preset?.sourceGrnNo,
         batchNumber: preset?.batchNumber,
+        isDirectFloorAssign: preset?.isDirectFloorAssign ?? !hasGrn,
         colour: preset?.colour ?? (distinctEnteredColors.length === 1 ? distinctEnteredColors[0] : undefined)
       }
     ]);
@@ -428,6 +537,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
           materialType: 'PAINT',
           qty: paintLtr,
           uom: 'Litres',
+          isDirectFloorAssign: true,
           colour: entry.label
         });
       });
@@ -439,7 +549,8 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         materialName: 'Basecoat 2K PU Paint',
         materialType: 'PAINT',
         qty: paintLtr,
-        uom: 'Litres'
+        uom: 'Litres',
+        isDirectFloorAssign: true
       });
     }
 
@@ -452,14 +563,16 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         materialName: '2K PU Hardener',
         materialType: 'HARDNER',
         qty: hardenerLtr,
-        uom: 'Litres'
+        uom: 'Litres',
+        isDirectFloorAssign: true
       },
       {
         id: `dmat_t_${Date.now()}`,
         materialName: 'PU Thinner 400 Solvent',
         materialType: 'THINNER',
         qty: thinnerLtr,
-        uom: 'Litres'
+        uom: 'Litres',
+        isDirectFloorAssign: true
       }
     );
 
@@ -550,6 +663,8 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       colorShade: r.colorShade.trim(),
       dailyTargetQty: Number(r.dailyTargetQty)
     }));
+
+    learnColorShades(taskLines.map(t => t.colorShade));
 
     if (onAssignBatch) {
       const res = onAssignBatch({
@@ -752,21 +867,21 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                       Models &amp; Colour Splits ({taskRows.length})
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {partsList.length > 1 && remainingMasterAfterBatch > 0 && (
+                      {partsList.length > 1 && addableParts.length > 0 && remainingMasterAfterBatch > 0 && (
                         <button
                           type="button"
                           onClick={handleSelectAllAvailableModels}
-                          className="h-8 px-3 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95"
+                          className="py-1 px-2.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-bold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95 leading-none"
                         >
                           <Sparkles className="w-3 h-3 text-[#c09748]" />
-                          <span>+ Select All Pending ({partsList.length})</span>
+                          <span>+ Select All Pending ({addableParts.length})</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => handleAddModelRow()}
-                        disabled={remainingMasterAfterBatch <= 0}
-                        className="h-8 px-3 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-45 text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95"
+                        disabled={!hasAddableModel}
+                        className="py-1 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] disabled:opacity-45 disabled:cursor-not-allowed text-[#17191c] border border-[#dcdfe4] text-[10.5px] font-semibold cursor-pointer flex items-center gap-1 transition shadow-2xs active:scale-95 leading-none"
                       >
                         <Plus className="w-3 h-3 text-[#c09748]" />
                         <span>Add Model</span>
@@ -794,153 +909,192 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                     </div>
                   )}
 
-                  {/* Dynamic Model Rows */}
-                  <div className="space-y-2 p-1">
-                    {taskRows.map((row, idx) => {
-                      const maxForRow = getRemainingForPartInModal(row.partCode, row.id);
-                      const canSplit =
-                        getRemainingForPartInModal(row.partCode) > 0 || Number(row.dailyTargetQty) > 1;
+                  {/* Desktop Table (>=640px) */}
+                  <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
+                    <table className="w-full table-fixed text-left text-xs border-collapse">
+                      <thead className="bg-[#f2f2f3] text-[#17191c] border-b border-[#ececec] font-bold text-[10.5px] uppercase tracking-wider">
+                        <tr className="divide-x divide-[#ececec]">
+                          <th className="py-2.5 px-2 w-[5%] text-center">SR</th>
+                          <th className="py-2.5 px-3 w-[46%]">MODEL / SUBSTRATE</th>
+                          <th className="py-2.5 px-2.5 w-[11%] text-right">BAL</th>
+                          <th className="py-2.5 px-2.5 w-[13%] text-right">QTY (PCS) *</th>
+                          <th className="py-2.5 px-3 w-[18%]">COLOUR *</th>
+                          <th className="py-2.5 px-2 w-[7%] text-center">DEL</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ececec] text-[#17191c]">
+                        {taskRows.map((row, idx) => {
+                          const maxForRow = getRemainingBeforeRowIndex(row.partCode, idx);
+                          return (
+                            <tr key={row.id} className="divide-x divide-[#ececec] hover:bg-[#fafafb] transition-colors align-middle">
+                              <td className="py-2 px-2 text-center font-mono text-[11px] text-[#777b86]">
+                                {idx + 1}
+                              </td>
+                              <td className="p-0 min-w-0">
+                                {partsList.length > 1 ? (
+                                  <PKDropdown
+                                    inlineCell
+                                    expandToScope
+                                    value={row.partCode}
+                                    onChange={val => handleModelRowPartChange(row.id, val)}
+                                    options={getModelOptionsForRow(idx)}
+                                  />
+                                ) : (
+                                  <div className="px-3 py-2 min-w-0">
+                                    <div className="text-xs font-semibold text-[#17191c] leading-snug break-words">
+                                      {row.partDescription}
+                                    </div>
+                                    <div className="font-mono text-[10px] text-[#777b86] truncate">{row.partCode}</div>
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2 px-2.5 text-right font-mono font-semibold text-xs text-[#8a6521] whitespace-nowrap">
+                                {maxForRow.toLocaleString('en-IN')}
+                              </td>
+                              <td className="p-0">
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  required
+                                  value={row.dailyTargetQty === 0 ? '' : String(row.dailyTargetQty)}
+                                  onChange={e => handleModelRowQtyChange(row.id, e.target.value, maxForRow)}
+                                  className="w-full h-10 px-2.5 bg-transparent border-0 rounded-none text-right text-xs font-mono font-bold text-[#17191c] focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none focus-visible:outline-none"
+                                />
+                              </td>
+                              <td className="p-0">
+                                <TypeableDropdown
+                                  inlineCell
+                                  required
+                                  value={row.colorShade}
+                                  options={colorShadeOptions}
+                                  onChange={val => handleModelRowColorChange(row.id, val)}
+                                  headerLabel="Common Colour Shades"
+                                  emptyText="Type custom shade & continue"
+                                  placeholder="Select colour..."
+                                />
+                              </td>
+                              <td className="py-1.5 px-1">
+                                <div className="flex items-center justify-center">
+                                  {taskRows.length > 1 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTaskRows(prev => prev.filter(r => r.id !== row.id))}
+                                      title="Delete row"
+                                      className="p-1.5 rounded-full hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition shrink-0"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-[#a3a6af] select-none">-</span>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot className="bg-[#fafafb] border-t border-[#ececec] text-xs font-bold text-[#17191c]">
+                        <tr className="divide-x divide-[#ececec]">
+                          <td colSpan={3} className="py-2 px-3 text-[11px] uppercase tracking-wider text-[#777b86]">
+                            Total Allocated ({taskRows.length} Row{taskRows.length === 1 ? '' : 's'})
+                          </td>
+                          <td className="py-2 px-2.5 text-right font-mono text-[#8a6521] whitespace-nowrap">
+                            {totalBatchQty.toLocaleString('en-IN')}
+                          </td>
+                          <td colSpan={2} className="py-2 px-3 text-right font-mono text-[11px] text-[#777b86]">
+                            {distinctEnteredColors.length} Shade{distinctEnteredColors.length === 1 ? '' : 's'}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
 
+                  {/* Mobile Cards (<640px) */}
+                  <div className="sm:hidden space-y-2 p-0.5">
+                    {taskRows.map((row, idx) => {
+                      const maxForRow = getRemainingBeforeRowIndex(row.partCode, idx);
                       return (
                         <div
                           key={row.id}
-                          className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end bg-[#fafafb] p-3 rounded-[16px] border border-[#ececec]"
+                          className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-2"
                         >
-                          {/* Model Picker */}
-                          <div className="col-span-2 sm:col-span-5 space-y-1">
-                            <label className="text-[11px] font-semibold text-[#17191c] flex items-center justify-between">
-                              <span>Model #{idx + 1}</span>
-                              <span className="font-mono text-[10.5px] text-[#8a6521]">Bal: {maxForRow} Pcs</span>
-                            </label>
-                            {partsList.length > 1 ? (
-                              <PKDropdown
-                                expandToScope
-                                value={row.partCode}
-                                onChange={val => {
-                                  const picked = partsList.find(p => p.partCode === val);
-                                  if (!picked) return;
-                                  const nextMax = getRemainingForPartInModal(picked.partCode, row.id);
-                                  setTaskRows(prev =>
-                                    prev.map(r =>
-                                      r.id === row.id
-                                        ? {
-                                            ...r,
-                                            partCode: picked.partCode,
-                                            partDescription: picked.partDescription,
-                                            dailyTargetQty:
-                                              r.dailyTargetQty > 0
-                                                ? Math.min(r.dailyTargetQty, nextMax)
-                                                : nextMax
-                                          }
-                                        : r
-                                    )
-                                  );
-                                }}
-                                options={partsList.map(p => ({
-                                  value: p.partCode,
-                                  label: p.partDescription,
-                                  sublabel: p.partCode,
-                                  badge: `${getPartOrderPending(p.partCode)} Bal`
-                                }))}
-                                triggerClassName="bg-white rounded-[12px]"
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-[#17191c]">Model #{idx + 1}</span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[10.5px] font-semibold text-[#8a6521]">
+                                Bal: {maxForRow.toLocaleString('en-IN')} Pcs
+                              </span>
+                              {taskRows.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTaskRows(prev => prev.filter(r => r.id !== row.id))}
+                                  title="Delete row"
+                                  className="p-1 rounded-full hover:bg-[#f2f2f3] text-[#777b86] hover:text-[#17191c] flex items-center justify-center cursor-pointer transition shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          {partsList.length > 1 ? (
+                            <PKDropdown
+                              expandToScope
+                              value={row.partCode}
+                              onChange={val => handleModelRowPartChange(row.id, val)}
+                              options={getModelOptionsForRow(idx)}
+                              triggerClassName="bg-white rounded-[12px]"
+                            />
+                          ) : (
+                            <div className="w-full px-3 py-2 rounded-[12px] border border-[#ececec] bg-white text-xs font-semibold text-[#17191c] flex items-center justify-between gap-2">
+                              <span className="truncate">{row.partDescription}</span>
+                              <span className="font-mono text-[10.5px] text-[#777b86] shrink-0">{row.partCode}</span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-semibold text-[#777b86] block">Qty (Pcs) *</label>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                required
+                                value={row.dailyTargetQty === 0 ? '' : String(row.dailyTargetQty)}
+                                onChange={e => handleModelRowQtyChange(row.id, e.target.value, maxForRow)}
+                                className="w-full h-9 px-2.5 rounded-[10px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
                               />
-                            ) : (
-                              <div className="w-full h-10 px-3 rounded-[12px] border border-[#ececec] bg-white text-xs font-semibold text-[#17191c] flex items-center justify-between gap-2">
-                                <span className="truncate">{row.partDescription}</span>
-                                <span className="font-mono text-[10.5px] text-[#777b86] shrink-0">{row.partCode}</span>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Qty Input */}
-                          <div className="col-span-1 sm:col-span-2 space-y-1">
-                            <label className="text-[11px] font-semibold text-[#17191c] block">Qty (Pcs) *</label>
-                            <input
-                              type="number"
-                              required
-                              min={1}
-                              max={Math.max(1, maxForRow)}
-                              value={row.dailyTargetQty === 0 ? '' : row.dailyTargetQty}
-                              onChange={e => {
-                                const raw = e.target.value;
-                                if (raw === '') {
-                                  setTaskRows(prev => prev.map(r => (r.id === row.id ? { ...r, dailyTargetQty: 0 } : r)));
-                                  return;
-                                }
-                                const parsed = Math.max(0, Math.floor(Number(raw) || 0));
-                                setTaskRows(prev =>
-                                  prev.map(r =>
-                                    r.id === row.id ? { ...r, dailyTargetQty: Math.min(maxForRow, parsed) } : r
-                                  )
-                                );
-                              }}
-                              className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                            />
-                          </div>
-
-                          {/* Colour / Shade Input */}
-                          <div className="col-span-1 sm:col-span-3 space-y-1">
-                            <label className="text-[11px] font-semibold text-[#17191c] block">Colour / Shade *</label>
-                            <input
-                              type="text"
-                              required
-                              value={row.colorShade}
-                              onChange={e =>
-                                setTaskRows(prev =>
-                                  prev.map(r => (r.id === row.id ? { ...r, colorShade: e.target.value } : r))
-                                )
-                              }
-                              placeholder="e.g. Anthracite"
-                              className="w-full h-10 px-3 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-medium text-[#17191c] focus:border-[#c09748] focus:outline-none"
-                            />
-                          </div>
-
-                          {/* Row Actions */}
-                          <div className="col-span-2 sm:col-span-2 flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              disabled={!canSplit}
-                              onClick={() => handleSplitRowColour(row)}
-                              title="Split this model into another colour row"
-                              className="h-10 px-3 rounded-full bg-[#faf7ed] hover:bg-[#faf3e0] disabled:opacity-40 text-[#8a6521] border border-[#f4e5be] text-[11px] font-bold cursor-pointer flex items-center gap-1 transition"
-                            >
-                              <Split className="w-3 h-3 text-[#c09748]" />
-                              <span>Split</span>
-                            </button>
-
-                            {taskRows.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => setTaskRows(prev => prev.filter(r => r.id !== row.id))}
-                                title="Remove row"
-                                className="w-9 h-10 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#777b86] border border-[#dcdfe4] flex items-center justify-center cursor-pointer transition shrink-0"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-semibold text-[#777b86] block">Colour *</label>
+                              <TypeableDropdown
+                                required
+                                value={row.colorShade}
+                                options={colorShadeOptions}
+                                onChange={val => handleModelRowColorChange(row.id, val)}
+                                headerLabel="Common Colour Shades"
+                                emptyText="Type custom shade & continue"
+                                placeholder="Select colour..."
+                                inputClassName="h-9 rounded-[10px] font-medium"
+                              />
+                            </div>
                           </div>
                         </div>
                       );
                     })}
-                  </div>
-
-                  {/* Clean Allocation Balance Strip */}
-                  <div className="rounded-[14px] border border-[#ececec] bg-[#fafafb] px-3.5 py-2.5 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                    <div className="rounded-[12px] border border-[#ececec] bg-[#fafafb] px-3 py-2 flex items-center justify-between text-[11px] font-mono">
                       <span className="text-[#777b86]">
                         Selected: <strong className="text-[#17191c]">{totalBatchQty.toLocaleString('en-IN')} Pcs</strong>
-                        {distinctEnteredColors.length > 0 && ` • ${distinctEnteredColors.length} Shade${distinctEnteredColors.length === 1 ? '' : 's'}`}
                       </span>
                       <span className="text-[#8a6521] font-bold">
-                        Remaining Balance: {remainingMasterAfterBatch.toLocaleString('en-IN')} Pcs
+                        Rem: {remainingMasterAfterBatch.toLocaleString('en-IN')} Pcs
                       </span>
                     </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#ececec] overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#c09748] transition-all duration-300"
-                        style={{ width: `${allocatedPercent}%` }}
-                      />
-                    </div>
+                  </div>
+
+                  {/* Slim Allocation Progress Bar */}
+                  <div className="h-1.5 w-full rounded-full bg-[#ececec] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#c09748] transition-all duration-300"
+                      style={{ width: `${allocatedPercent}%` }}
+                    />
                   </div>
                 </div>
               </div>
@@ -1076,13 +1230,15 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                             qty: Math.min(batch.balanceQty, Math.max(0.5, Number(((totalBatchQty || 100) * 0.01).toFixed(2)))),
                             uom: batch.uom === 'Kg' || batch.uom === 'Pcs' ? batch.uom : 'Litres',
                             stockBatchId: batch.batchId,
-                            batchNumber: batch.supplierBatchNo
+                            sourceGrnNo: batch.grnNo,
+                            batchNumber: batch.supplierBatchNo,
+                            isDirectFloorAssign: false
                           })
                         }
-                        className="px-2.5 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#faf3e0] text-[#17191c] border border-[#dcdfe4] text-[11px] font-mono font-semibold cursor-pointer transition"
-                        title={`Store Avail: ${batch.balanceQty} ${batch.uom} (${batch.supplierBatchNo})`}
+                        className="px-2.5 py-1 rounded-full bg-[#faf7ed] hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-mono font-semibold cursor-pointer transition"
+                        title={`FIFO Lot • ${batch.grnNo} • Avail: ${batch.balanceQty} ${batch.uom} (${batch.supplierBatchNo})`}
                       >
-                        + {batch.itemName} ({batch.balanceQty} {batch.uom})
+                        + {batch.itemName} ({batch.grnNo} • {batch.balanceQty} {batch.uom})
                       </button>
                     ))}
                   </div>
@@ -1118,18 +1274,82 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                           </div>
                           <div className="col-span-2 sm:col-span-4 space-y-1">
                             <label className="text-[11px] font-semibold text-[#777b86] block">Chemical / Paint Name *</label>
-                            <TypeableDropdown
+                            <TypeableDropdown<PainterChemicalCatalogMeta>
                               value={mat.materialName}
                               required
                               expandToScope
+                              headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
+                              selectedOptionId={
+                                mat.stockBatchId
+                                  ? `grn__${mat.stockBatchId}`
+                                  : mat.materialName.trim()
+                                    ? `dir__${mat.materialName.trim().toLowerCase()}`
+                                    : undefined
+                              }
                               richOptions={chemicalCatalogOptions}
                               onChange={val =>
                                 setPlannedMaterials(prev =>
-                                  prev.map((r, rIdx) => (rIdx === idx ? { ...r, materialName: val } : r))
+                                  prev.map((r, rIdx) =>
+                                    rIdx === idx
+                                      ? {
+                                          ...r,
+                                          materialName: val,
+                                          stockBatchId: undefined,
+                                          sourceGrnNo: undefined,
+                                          batchNumber: undefined,
+                                          isDirectFloorAssign: true
+                                        }
+                                      : r
+                                  )
                                 )
                               }
-                              placeholder="Select material from vendor list or type..."
+                              onSelectOption={opt => {
+                                const meta = opt.meta;
+                                if (!meta) return;
+                                const isGrn = meta.kind === 'GRN_FIFO' && Boolean(meta.batchId);
+                                setPlannedMaterials(prev =>
+                                  prev.map((r, rIdx) =>
+                                    rIdx === idx
+                                      ? {
+                                          ...r,
+                                          materialName: opt.value,
+                                          uom: meta.uom,
+                                          stockBatchId: isGrn ? meta.batchId : undefined,
+                                          sourceGrnNo: isGrn ? meta.grnNo : undefined,
+                                          batchNumber: isGrn ? meta.supplierBatchNo : undefined,
+                                          isDirectFloorAssign: !isGrn
+                                        }
+                                      : r
+                                  )
+                                );
+                              }}
+                              placeholder="Pick GRN (FIFO) or type Direct material..."
                             />
+                            {mat.materialName.trim() && (() => {
+                              const linkedBatch = mat.stockBatchId
+                                ? availableCompanyBatches.find(b => b.batchId === mat.stockBatchId)
+                                : undefined;
+                              const isGrn = !mat.isDirectFloorAssign && Boolean(mat.stockBatchId || mat.sourceGrnNo);
+                              const exceedsLot = Boolean(linkedBatch && Number(mat.qty) > Number(linkedBatch.balanceQty));
+                              return isGrn ? (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be] text-[10px] font-mono font-semibold text-[#8a6521]">
+                                    {mat.sourceGrnNo || 'GRN'}{mat.batchNumber ? ` • ${mat.batchNumber}` : ''} • Store Req
+                                  </span>
+                                  {exceedsLot && linkedBatch && (
+                                    <span className="text-[10px] text-[#8a6521] font-medium">
+                                      Lot bal: {linkedBatch.balanceQty} {linkedBatch.uom}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="pt-0.5">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] text-[10px] font-medium text-[#777b86]">
+                                    Direct Assign • No Store Request
+                                  </span>
+                                </div>
+                              );
+                            })()}
                             {distinctEnteredColors.length > 1 &&
                               (mat.materialType === 'PAINT' ||
                                 mat.materialType === 'PRIMER' ||
@@ -1165,7 +1385,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
                                   prev.map((r, rIdx) => (rIdx === idx ? { ...r, qty: Math.max(0, Number(e.target.value)) } : r))
                                 )
                               }
-                              className="w-full h-10 px-2.5 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none"
+                              className="w-full h-10 px-2.5 rounded-[12px] border border-[#dcdfe4] bg-white text-xs font-mono font-bold text-[#17191c] focus:border-[#c09748] focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                             />
                           </div>
                           <div className="col-span-1 sm:col-span-2 space-y-1">

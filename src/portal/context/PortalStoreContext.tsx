@@ -588,6 +588,8 @@ interface PortalContextType {
   finalisedVendors: FinalisedVendor[];
   finalisedCustomers: FinalisedCustomer[];
   learnedParties: LearnedPartyDirectoryEntry[];
+  learnedColors: string[];
+  learnColorShades: (shades: Array<string | undefined | null>) => void;
   addFinalisedVendor: (vendor: Omit<FinalisedVendor, 'id' | 'updatedAt'>) => { success: boolean; vendor?: FinalisedVendor; error?: string };
   updateFinalisedVendor: (id: string, updates: Partial<Omit<FinalisedVendor, 'id'>>) => void;
   deleteFinalisedVendor: (id: string) => void;
@@ -2948,6 +2950,18 @@ export const PortalProvider: React.FC<{
     }
   });
 
+  const [learnedColors, setLearnedColors] = useState<string[]>(() => {
+    try {
+      const s = localStorage.getItem('pk_learned_colors');
+      const parsed = s ? JSON.parse(s) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+
   const [finalisedCustomers, setFinalisedCustomers] = useState<FinalisedCustomer[]>(() => {
     try {
       const s = localStorage.getItem('pk_finalised_customers');
@@ -2980,6 +2994,35 @@ export const PortalProvider: React.FC<{
   useEffect(() => {
     syncState('pk_learned_parties', learnedParties);
   }, [learnedParties]);
+
+  useEffect(() => {
+    syncState('pk_learned_colors', learnedColors);
+  }, [learnedColors]);
+
+  const learnColorShades = (shades: Array<string | undefined | null>) => {
+    const candidates = shades
+      .map(s => (s || '').trim())
+      .filter(
+        s =>
+          s.length >= 2 &&
+          s !== 'Multi-Colour / Painter-Wise' &&
+          s.toLowerCase() !== 'n/a' &&
+          s !== '-'
+      );
+    if (candidates.length === 0) return;
+    setLearnedColors(prev => {
+      const existing = new Set(prev.map(c => c.trim().toLowerCase()));
+      const newlyAdded: string[] = [];
+      candidates.forEach(raw => {
+        const key = raw.toLowerCase();
+        if (!existing.has(key)) {
+          existing.add(key);
+          newlyAdded.push(raw);
+        }
+      });
+      return newlyAdded.length > 0 ? [...newlyAdded, ...prev] : prev;
+    });
+  };
 
   const [defects, setDefects] = useState<DefectItem[]>(MASTER_DEFECTS);
 
@@ -3313,6 +3356,9 @@ export const PortalProvider: React.FC<{
     }
     if (Array.isArray(remoteData.pk_learned_parties)) {
       commitRemoteKey('pk_learned_parties', remoteData.pk_learned_parties, setLearnedParties);
+    }
+    if (Array.isArray(remoteData.pk_learned_colors)) {
+      commitRemoteKey('pk_learned_colors', remoteData.pk_learned_colors, setLearnedColors);
     }
     if (Array.isArray(remoteData.pk_calibration_list)) {
       commitRemoteKey('pk_calibration_list', remoteData.pk_calibration_list, setCalibrationList);
@@ -4165,11 +4211,14 @@ export const PortalProvider: React.FC<{
       return p;
     }));
 
+    learnColorShades([formattedJc.color]);
+
     // Floor Demands (MRN) are strictly raised when Painter(s) are assigned with daily Party + Company Material allocations.
     return formattedJc;
   };
 
   const updateJobCard = (jc: JobCard) => {
+    learnColorShades([jc.color]);
     latestJobCardsRef.current = latestJobCardsRef.current.map(existing =>
       existing.jobCardNo === jc.jobCardNo ? { ...existing, ...jc } : existing
     );
@@ -6059,7 +6108,12 @@ export const PortalProvider: React.FC<{
 
       (pd.companyMaterials || []).forEach((cm, cIdx) => {
         if (!cm.materialName.trim() || Number(cm.qty) <= 0) return;
-        const cKey = `${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}`;
+        // Direct Floor Assign (non-GRN) chemicals must NEVER raise a Store demand
+        const hasGrnOrigin = !cm.isDirectFloorAssign && Boolean(cm.stockBatchId || cm.sourceGrnNo);
+        if (!hasGrnOrigin) return;
+
+        const lotKey = (cm.stockBatchId || cm.sourceGrnNo || '').trim().toLowerCase();
+        const cKey = `${cm.materialName.trim().toLowerCase()}__${lotKey}__${cm.materialType}__${cm.uom}`;
         const existingChem = chemMap.get(cKey);
         if (existingChem) {
           existingChem.requestedQty = Number((existingChem.requestedQty + Number(cm.qty)).toFixed(2));
@@ -6077,7 +6131,10 @@ export const PortalProvider: React.FC<{
             colour: cm.colour || undefined,
             status: 'Pending',
             assignmentIds: [pd.assignmentId],
-            painterNames: [pd.painterName]
+            painterNames: [pd.painterName],
+            sourceBatchId: cm.stockBatchId,
+            sourceGrnNo: cm.sourceGrnNo,
+            supplierBatchNo: cm.batchNumber
           });
         }
       });
@@ -6151,6 +6208,9 @@ export const PortalProvider: React.FC<{
     }));
 
     const { reqLines, totalPartyPcs, summaryText } = buildConsolidatedFloorDemand(parentJob, painterDemands);
+    if (reqLines.length === 0) {
+      return '';
+    }
     const existingPendingMrn = latestReqsRef.current.find(
       r =>
         r.jobCardNo === parentJob.jobCardNo &&
@@ -6187,12 +6247,14 @@ export const PortalProvider: React.FC<{
           sourceGrnNo: parentJob.sourceGrnNo || existingPendingMrn.sourceGrnNo,
           painterDemands,
           requisitionLines: reqLines,
-          productionRemarks: summaryText
+          productionRemarks: summaryText,
+          requestedAt: new Date().toISOString()
         }
       : {
           mrnNo,
           date: targetDate || new Date().toISOString().split('T')[0],
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          requestedAt: new Date().toISOString(),
           plant: resolvedMrnPlant,
           jobCardNo: parentJob.jobCardNo,
           woNo: parentJob.woNo || 'WO-AUTO',
@@ -6460,6 +6522,8 @@ export const PortalProvider: React.FC<{
       };
     }));
 
+    learnColorShades(validLines.map(l => l.colorShade));
+
     return { success: true, assignments: createdAssignments, mrnNo };
   };
 
@@ -6517,8 +6581,23 @@ export const PortalProvider: React.FC<{
       return { success: false, error: `Master Job Card ${targetAsg.masterJobCardNo} not found.` };
     }
 
-    // Always raise a dedicated Add-On Store Floor Demand MRN for extra company consumables
-    // so Store Demands & MIN slip history show every add-on clearly without dropping or hiding it.
+    // Only GRN-linked chemicals raise a Store Floor Demand MRN; Direct Floor chemicals stay on the assignment only
+    const grnStoreMats = cleanMats.filter(
+      m => !m.isDirectFloorAssign && Boolean(m.stockBatchId || m.sourceGrnNo)
+    );
+
+    if (grnStoreMats.length === 0) {
+      const updatedDirectAsg: PainterAssignment = {
+        ...targetAsg,
+        plannedMaterials: [...(targetAsg.plannedMaterials || []), ...cleanMats]
+      };
+      latestAssignmentsRef.current = latestAssignmentsRef.current.map(a =>
+        a.id === assignmentId ? updatedDirectAsg : a
+      );
+      setPainterAssignments(latestAssignmentsRef.current);
+      return { success: true };
+    }
+
     const mrnNo = getNextUniqueMrnNo();
     const suppDemands: PainterFloorDemandEntry[] = [
       {
@@ -6532,15 +6611,17 @@ export const PortalProvider: React.FC<{
         colorShade: targetAsg.colorShade || parentJob.color,
         partyTargetQty: 0,
         uom: 'Pcs',
-        companyMaterials: cleanMats
+        companyMaterials: grnStoreMats
       }
     ];
     const { reqLines } = buildConsolidatedFloorDemand(parentJob, suppDemands);
     const totalChemQty = Number(reqLines.reduce((sum, l) => sum + Number(l.requestedQty || 0), 0).toFixed(2));
+    const chemGrnNos = Array.from(new Set(grnStoreMats.map(m => m.sourceGrnNo).filter(Boolean))).join(', ');
     const suppMrn: MaterialRequisitionNote = {
       mrnNo,
       date: targetAsg.assignmentDate || new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      requestedAt: new Date().toISOString(),
       plant:
         parentJob.plant && (parentJob.plant as string) !== 'ALL'
           ? parentJob.plant
@@ -6552,15 +6633,15 @@ export const PortalProvider: React.FC<{
       partDescription: `${targetAsg.partDescription || parentJob.partDescription} (Extra Chemical Add-On)`,
       colorName: targetAsg.colorShade || parentJob.color,
       requestedQty: totalChemQty,
-      uom: cleanMats[0]?.uom || 'Litres',
-      sourceGrnNo: parentJob.sourceGrnNo,
+      uom: grnStoreMats[0]?.uom || 'Litres',
+      sourceGrnNo: chemGrnNos || parentJob.sourceGrnNo,
       requiredShift: activeShift,
       requestedBy: parentJob.prodSupervisor || currentUser.name || 'Production Manager',
       urgency: 'High (Line Stoppage Risk)',
       status: 'Pending Store Issue',
       painterDemands: suppDemands,
       requisitionLines: reqLines,
-      productionRemarks: `Add-On Chemical Demand for ${targetAsg.painterName} (${targetAsg.assignmentId}): ${cleanMats.map(c => `${c.materialName} (${c.qty} ${c.uom})`).join(', ')}`
+      productionRemarks: `Add-On Chemical Demand for ${targetAsg.painterName} (${targetAsg.assignmentId}): ${grnStoreMats.map(c => `${c.materialName}${c.sourceGrnNo ? ` [${c.sourceGrnNo}]` : ''} (${c.qty} ${c.uom})`).join(', ')}`
     };
     latestReqsRef.current = [suppMrn, ...latestReqsRef.current];
     setMaterialRequisitions(prev => [suppMrn, ...prev]);
@@ -6680,6 +6761,7 @@ export const PortalProvider: React.FC<{
       mrnNo: addonMrnNo,
       date: targetAsg.assignmentDate || new Date().toISOString().split('T')[0],
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      requestedAt: new Date().toISOString(),
       plant:
         parentJob.plant && (parentJob.plant as string) !== 'ALL'
           ? parentJob.plant
@@ -9041,6 +9123,8 @@ export const PortalProvider: React.FC<{
         finalisedVendors,
         finalisedCustomers,
         learnedParties,
+        learnedColors,
+        learnColorShades,
         addFinalisedVendor,
         updateFinalisedVendor,
         deleteFinalisedVendor,

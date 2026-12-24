@@ -7,6 +7,7 @@ export interface PKDropdownOption {
   label: string;
   sublabel?: string;
   badge?: string;
+  disabled?: boolean;
 }
 
 interface PKDropdownProps {
@@ -15,6 +16,8 @@ interface PKDropdownProps {
   options: PKDropdownOption[];
   placeholder?: string;
   compact?: boolean;
+  /** Render flat without outer border/radius for inline table cell editing. */
+  inlineCell?: boolean;
   triggerClassName?: string;
   /** When true and inside a `[data-pk-dropdown-scope]` container, expands menu width across the full form width and renders at top z-index. */
   expandToScope?: boolean;
@@ -38,6 +41,7 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
   options,
   placeholder = 'Select option...',
   compact = false,
+  inlineCell = false,
   triggerClassName = '',
   expandToScope = false
 }) => {
@@ -145,18 +149,23 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
             ) : (
               options.map(opt => {
                 const isSelected = opt.value === value;
+                const isDisabled = Boolean(opt.disabled);
                 return (
                   <button
                     key={opt.value}
                     type="button"
+                    disabled={isDisabled}
                     onClick={() => {
+                      if (isDisabled) return;
                       onChange(opt.value);
                       setOpen(false);
                     }}
-                    className={`w-full px-3 py-2 rounded-[12px] text-left flex items-center justify-between gap-2.5 cursor-pointer transition ${
-                      isSelected
-                        ? 'bg-[#faf3e0] text-[#8a6521] font-semibold'
-                        : 'text-[#17191c] hover:bg-[#fafafb]'
+                    className={`w-full px-3 py-2 rounded-[12px] text-left flex items-center justify-between gap-2.5 transition ${
+                      isDisabled
+                        ? 'opacity-45 cursor-not-allowed bg-[#fafafb] text-[#979799]'
+                        : isSelected
+                        ? 'bg-[#faf3e0] text-[#8a6521] font-semibold cursor-pointer'
+                        : 'text-[#17191c] hover:bg-[#fafafb] cursor-pointer'
                     }`}
                   >
                     <div className="min-w-0 flex-1">
@@ -190,17 +199,31 @@ export const PKDropdown: React.FC<PKDropdownProps> = ({
         ref={buttonRef}
         type="button"
         onClick={() => setOpen(prev => !prev)}
-        className={`w-full ${compact ? 'h-8 px-2.5 rounded-[10px]' : 'h-10 px-3 rounded-[14px]'} border text-left flex items-center justify-between gap-2 transition cursor-pointer shadow-2xs ${
-          open
-            ? 'border-[#c09748] bg-white ring-2 ring-[#c09748]/15'
-            : 'border-[#dcdfe4] bg-[#fafafb] hover:bg-white'
-        } ${triggerClassName}`}
+        className={
+          inlineCell
+            ? `w-full min-h-10 px-3 py-1.5 text-left flex items-center justify-between gap-2 transition cursor-pointer bg-transparent ${
+                open ? 'bg-[#faf7ed]/60 ring-1 ring-inset ring-[#c09748]' : 'hover:bg-[#faf7ed]/40'
+              } ${triggerClassName}`
+            : `w-full ${compact ? 'h-8 px-2.5 rounded-[10px]' : 'h-10 px-3 rounded-[14px]'} border text-left flex items-center justify-between gap-2 transition cursor-pointer shadow-2xs ${
+                open
+                  ? 'border-[#c09748] bg-white ring-2 ring-[#c09748]/15'
+                  : 'border-[#dcdfe4] bg-[#fafafb] hover:bg-white'
+              } ${triggerClassName}`
+        }
       >
         <span className="flex items-center gap-2 min-w-0">
-          <span className={`truncate font-semibold text-[#17191c] ${compact ? 'text-[11px]' : 'text-xs sm:text-[13px]'}`}>
+          <span
+            className={`font-semibold text-[#17191c] ${
+              inlineCell
+                ? 'text-xs leading-snug whitespace-normal break-words'
+                : compact
+                ? 'truncate text-[11px]'
+                : 'truncate text-xs sm:text-[13px]'
+            }`}
+          >
             {selected ? selected.label : placeholder}
           </span>
-          {selected?.badge && !compact && (
+          {selected?.badge && !compact && !inlineCell && (
             <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-mono font-bold shrink-0">
               {selected.badge}
             </span>

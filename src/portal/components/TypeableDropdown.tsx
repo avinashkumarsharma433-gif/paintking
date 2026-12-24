@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Edit3 } from 'lucide-react';
 
 export interface TypeableDropdownOption<TMeta = unknown> {
+  id?: string;
   value: string;
   label: string;
   sublabel?: string;
   badge?: string;
+  highlight?: boolean;
   meta?: TMeta;
 }
 
@@ -15,12 +17,15 @@ export interface TypeableDropdownProps<TMeta = unknown> {
   onChange: (val: string) => void;
   options?: string[];
   richOptions?: TypeableDropdownOption<TMeta>[];
+  selectedOptionId?: string;
   onSelectOption?: (option: TypeableDropdownOption<TMeta>) => void;
   placeholder?: string;
   disabled?: boolean;
   required?: boolean;
   className?: string;
   inputClassName?: string;
+  /** Render flat without outer border/radius for inline table cell editing. */
+  inlineCell?: boolean;
   expandToScope?: boolean;
   headerLabel?: string;
   emptyText?: string;
@@ -39,12 +44,14 @@ export function TypeableDropdown<TMeta = unknown>({
   onChange,
   options = [],
   richOptions,
+  selectedOptionId,
   onSelectOption,
   placeholder = 'Type or select...',
   disabled = false,
   required = false,
   className = '',
   inputClassName = '',
+  inlineCell = false,
   expandToScope = false,
   headerLabel = 'All Vendor Materials',
   emptyText = 'No matching catalog item — type custom name'
@@ -114,15 +121,30 @@ export function TypeableDropdown<TMeta = unknown>({
   const isExactMatch = normalizedOptions.some(
     opt => opt.label.trim().toLowerCase() === trimmedVal
   );
-  const filtered =
-    !isFiltering || trimmedVal.length === 0 || isExactMatch
-      ? normalizedOptions
-      : normalizedOptions.filter(
-          opt =>
-            opt.label.toLowerCase().includes(trimmedVal) ||
-            (opt.sublabel || '').toLowerCase().includes(trimmedVal) ||
-            (opt.badge || '').toLowerCase().includes(trimmedVal)
-        );
+  const filtered = useMemo(() => {
+    if (!isFiltering || trimmedVal.length === 0) return normalizedOptions;
+    const scoreOption = (opt: TypeableDropdownOption<TMeta>): number => {
+      const label = opt.label.trim().toLowerCase();
+      if (label === trimmedVal) return 0;
+      if (label.startsWith(trimmedVal)) return 1;
+      if (label.split(/[\s/\-_(),]+/).some(w => w.startsWith(trimmedVal))) return 2;
+      if (label.includes(trimmedVal)) return 3;
+      return 4;
+    };
+    return normalizedOptions
+      .filter(
+        opt =>
+          opt.label.toLowerCase().includes(trimmedVal) ||
+          (opt.sublabel || '').toLowerCase().includes(trimmedVal) ||
+          (opt.badge || '').toLowerCase().includes(trimmedVal)
+      )
+      .slice()
+      .sort((a, b) => {
+        const diff = scoreOption(a) - scoreOption(b);
+        if (diff !== 0) return diff;
+        return a.label.length - b.label.length;
+      });
+  }, [normalizedOptions, isFiltering, trimmedVal]);
   const isCustomValue = trimmedVal.length > 0 && !isExactMatch;
 
   return (
@@ -149,7 +171,7 @@ export function TypeableDropdown<TMeta = unknown>({
             if (e.key === 'Escape' || e.key === 'Tab') {
               setIsOpen(false);
               setIsFiltering(false);
-            } else if (e.key === 'Enter' && isOpen && filtered.length > 0 && isCustomValue) {
+            } else if (e.key === 'Enter' && isOpen && filtered.length > 0 && isFiltering) {
               e.preventDefault();
               const first = filtered[0];
               onChange(first.value);
@@ -159,13 +181,23 @@ export function TypeableDropdown<TMeta = unknown>({
             }
           }}
           placeholder={placeholder}
-          className={`w-full h-10 pl-2.5 pr-8 rounded-[12px] border transition text-xs font-semibold ${
-            disabled
-              ? 'bg-[#f8f9fa] border-[#ececec] text-[#979799] cursor-not-allowed opacity-60'
-              : isOpen
-              ? 'bg-white border-[#c09748] ring-2 ring-[#c09748]/15 text-[#17191c] focus:outline-none'
-              : 'bg-white border-[#dcdfe4] hover:border-[#c09748]/60 text-[#17191c] focus:border-[#c09748] focus:outline-none'
-          } ${inputClassName}`}
+          className={
+            inlineCell
+              ? `w-full h-10 pl-3 pr-7 bg-transparent border-0 rounded-none transition text-xs font-medium ${
+                  disabled
+                    ? 'text-[#979799] cursor-not-allowed opacity-60'
+                    : isOpen
+                    ? 'bg-[#faf7ed]/60 ring-1 ring-inset ring-[#c09748] text-[#17191c] focus:outline-none focus-visible:outline-none'
+                    : 'text-[#17191c] placeholder:text-[#a3a6af] hover:bg-[#faf7ed]/40 focus:bg-[#faf7ed]/60 focus:ring-1 focus:ring-inset focus:ring-[#c09748] focus:outline-none focus-visible:outline-none'
+                } ${inputClassName}`
+              : `w-full h-10 pl-2.5 pr-8 rounded-[12px] border transition text-xs font-semibold ${
+                  disabled
+                    ? 'bg-[#f8f9fa] border-[#ececec] text-[#979799] cursor-not-allowed opacity-60'
+                    : isOpen
+                    ? 'bg-white border-[#c09748] ring-2 ring-[#c09748]/15 text-[#17191c] focus:outline-none'
+                    : 'bg-white border-[#dcdfe4] hover:border-[#c09748]/60 text-[#17191c] focus:border-[#c09748] focus:outline-none'
+                } ${inputClassName}`
+          }
         />
         <button
           type="button"
@@ -223,16 +255,19 @@ export function TypeableDropdown<TMeta = unknown>({
             </div>
           ) : (
             <div className="space-y-0.5">
-              {filtered.map(opt => {
-                const isSelected = value.trim().toLowerCase() === opt.label.trim().toLowerCase();
+              {filtered.map((opt, optIdx) => {
+                const isSelected = selectedOptionId
+                  ? opt.id === selectedOptionId
+                  : value.trim().toLowerCase() === opt.label.trim().toLowerCase();
                 return (
                   <button
-                    key={`${opt.value}__${opt.sublabel || ''}`}
+                    key={opt.id || `${opt.value}__${opt.sublabel || ''}__${optIdx}`}
                     type="button"
                     onClick={() => {
                       onChange(opt.value);
                       onSelectOption?.(opt);
                       setIsOpen(false);
+                      setIsFiltering(false);
                     }}
                     className={`w-full text-left px-2.5 py-2 rounded-[10px] text-xs transition cursor-pointer flex items-center justify-between gap-2 ${
                       isSelected
@@ -248,7 +283,13 @@ export function TypeableDropdown<TMeta = unknown>({
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {opt.badge && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be] text-[#8a6521]">
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                            opt.highlight
+                              ? 'bg-[#faf7ed] border-[#f4e5be] text-[#8a6521]'
+                              : 'bg-[#f2f2f3] border-[#dcdfe4] text-[#777b86]'
+                          }`}
+                        >
                           {opt.badge}
                         </span>
                       )}

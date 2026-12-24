@@ -1,5 +1,40 @@
 # WORKING SET
 
+- 2026-12-24: Self-Learning Colour Shades Directory & Live Top-Ranked Colour Search (`PortalStoreContext.tsx`, `portalTypes.ts`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx` (`learnedColors`, `learnColorShades`, `pk_learned_colors`): Added synced persistent self-learning colour shade store (`localStorage` + Supabase `syncState`/`commitRemoteKey`) fed automatically whenever Job Cards or Painter Assignments save custom shades.
+    - `src/portal/types/portalTypes.ts` (`COMMON_COATING_COLOR_SHADES`, `buildColorShadeOptions`): Added 112 PaintKing / OEM colour shades across all colour families merged with synced `learnedColors`, Job Card, and historical assignment shades.
+    - `src/portal/components/TypeableDropdown.tsx` (`inlineCell`, relevance ranking): Fixed filtering so exact-word typing stays filtered and sorted (`exact -> prefix -> word-start -> substring`) inside inline table cells.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`colorShadeOptions`, `learnColorShades`): Wired self-learned + standard colour presets into `COLOUR *` dropdowns (desktop + mobile) and triggered `learnColorShades` on submission.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
+- 2026-12-24: Common Colour Shade Dropdown Presets in Assign Painter Table (`portalTypes.ts`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`COMMON_COATING_COLOR_SHADES`, `buildColorShadeOptions`): Added 100+ PaintKing / OEM colour shades across all families (Browns, Greys, Blacks, Whites, Silvers, Bronzes, Blues, Greens, Reds, Yellows, Purples, Clears) merged with historical Job Card and assignment colours.
+    - `src/portal/components/TypeableDropdown.tsx` (`inlineCell`, relevance ranking): Added flat borderless inline spreadsheet-cell trigger mode, kept live filtering active while typing even when matching an exact item, and ranked exact/prefix/word-start matches at the top.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`colorShadeOptions`, search `Common Colour Shades`): Replaced plain `COLOUR *` inputs (desktop inline table cell and mobile card) with `<TypeableDropdown>` showing 1-click colour presets while allowing custom shades.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
+- 2026-12-24: Disable Zero-Balance Model Selection & Prevent Adding Exhausted Models (`PKDropdown.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/components/PKDropdown.tsx` (`disabled` on `PKDropdownOption`): Disabled selection, muted visuals (`opacity-45 cursor-not-allowed`), and blocked `onChange` clicks for disabled options.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`getModelOptionsForRow`, `addableParts`, `hasAddableModel`): Disabled any model with `0 Bal` in the row dropdown, guarded `handleModelRowPartChange` / `handleAddModelRow` from adding or switching into `0`-balance models, and disabled `Add Model` when no models remain.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`).
+
+- 2026-12-24: Waterfall Remaining Balance, Remove Split Action & Widen Model Column (`PKDropdown.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/components/PKDropdown.tsx` (`inlineCell`): Added borderless inline spreadsheet-cell trigger variant that wraps long model labels cleanly and hides redundant pill badges in inline cells.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`getRemainingBeforeRowIndex`, `clampRowsWaterfall`, search `MODEL / SUBSTRATE`): Switched `BAL` to sequential top-to-bottom waterfall calculation (subtracting only prior rows and clamping downstream rows), removed `Split` (`handleSplitRowColour`), kept delete-only (`DEL`, `w-[7%]`), and expanded `MODEL / SUBSTRATE` to `w-[46%]`.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
+- 2026-12-24: FIFO GRN Chemical Dropdown, Direct Floor Assign Routing & Top-Priority Stock Ledger Sorting (`portalTypes.ts`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `PortalStoreContext.tsx`, `BatchLedger.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`buildPainterChemicalOptions`, `PainterDailyMaterialAllocation`, `RequisitionLineItem`, search `GRN_FIFO`): Sorted accepted plant-scoped `COMPANY_CONSUMABLE` GRN lots by FIFO (oldest `receivedDate` -> `expiryDate` -> `grnNo`) at the top with full lot details (`FIFO #1`, GRN No, Date, Lot, Balance) followed by non-GRN `DIRECT_FLOOR` vendor materials.
+    - `src/portal/components/TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx` (`selectedOptionId`, `isDirectFloorAssign`, `chemSelectedGrn`): Preserved lot identity (`stockBatchId`, `sourceGrnNo`, `batchNumber`) on GRN picks, marked non-GRN/custom entries as `Direct Assign • No Store Request`, rendered Direct Floor chemicals cleanly on Painter Details without creating pending Store lines, and kept user-selected `Type` untouched.
+    - `src/portal/context/PortalStoreContext.tsx` (`buildConsolidatedFloorDemand`, `upsertPendingFloorDemand`, `requestAssignmentChemicals`, `addTargetToPainterAssignment`): Routed ONLY GRN-linked chemicals (and Customer pcs) to Store MRNs with `sourceBatchId`/`sourceGrnNo` and refreshed `requestedAt` timestamps, while keeping Direct Floor chemicals strictly on the floor card.
+    - `src/portal/components/BatchLedger.tsx` (`computeGroupFloorDemandMap`, `parseMrnRequestTimestamp`, `displayGroups`): Strictly matched explicit GRN lot demands to exact GRN `StockBatch` rows, floated groups with `totalDemandQty > 0` to row #1 sorted by newest request descending, and restored normal order automatically once issued.
+  - Status: Done (verified `npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
 - 2026-12-23: Flat All-Vendor Chemical Material Dropdown Without Category/Vendor Lock (`portalTypes.ts`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`buildPainterChemicalOptions`, `PainterChemicalCatalogOption`, search `buildPainterChemicalOptions`): Compiled deduplicated flat list of materials across all `finalisedVendors` (all plants) plus `COMPANY_CONSUMABLE` `stockBatches` without guessing categories or displaying vendor-wise headers.

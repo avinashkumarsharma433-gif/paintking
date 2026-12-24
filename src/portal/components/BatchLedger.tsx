@@ -731,7 +731,33 @@ export interface GroupFloorDemandInfo {
   matchingMrns: MaterialRequisitionNote[];
   perModelDemand: Map<string, number>;
   perBatchDemand: Map<string, number>;
+  latestRequestTs: number;
 }
+
+const parseMrnRequestTimestamp = (req: MaterialRequisitionNote): number => {
+  if (req.requestedAt) {
+    const parsed = Date.parse(req.requestedAt);
+    if (!Number.isNaN(parsed)) return parsed;
+  }
+  const dateStr = (req.date || '').trim();
+  let baseMs = 0;
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+    const parsedDate = Date.parse(`${dateStr.slice(0, 10)}T00:00:00`);
+    if (!Number.isNaN(parsedDate)) baseMs = parsedDate;
+  }
+  const timeMatch = (req.time || '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?/i);
+  if (timeMatch && baseMs > 0) {
+    let hh = parseInt(timeMatch[1], 10);
+    const mm = parseInt(timeMatch[2], 10);
+    const mer = (timeMatch[3] || '').toUpperCase();
+    if (mer === 'PM' && hh < 12) hh += 12;
+    if (mer === 'AM' && hh === 12) hh = 0;
+    baseMs += (hh * 60 + mm) * 60 * 1000;
+  }
+  const mrnSeqMatch = (req.mrnNo || '').match(/(\d+)$/);
+  const mrnSeqOffset = mrnSeqMatch ? parseInt(mrnSeqMatch[1], 10) : 0;
+  return baseMs + mrnSeqOffset;
+};
 
 const isPendingFloorMrn = (status: MaterialRequisitionNote['status']): boolean =>
   status === 'Pending Store Issue' ||
@@ -767,7 +793,8 @@ export const computeGroupFloorDemandMap = (
       uom: group.uom || 'Pcs',
       matchingMrns: [],
       perModelDemand: new Map<string, number>(),
-      perBatchDemand: new Map<string, number>()
+      perBatchDemand: new Map<string, number>(),
+      latestRequestTs: 0
     };
     result.set(group.itemKey, created);
     return created;
@@ -912,6 +939,7 @@ export const computeGroupFloorDemandMap = (
           if (!info.matchingMrns.some(m => m.mrnNo === req.mrnNo)) {
             info.matchingMrns.push(req);
           }
+          info.latestRequestTs = Math.max(info.latestRequestTs, parseMrnRequestTimestamp(req));
           assignedModelTotals.set(modelCapKey, alreadyClaimed + finalTake);
           remaining = Math.max(0, Number((remaining - finalTake).toFixed(3)));
         });
@@ -920,6 +948,9 @@ export const computeGroupFloorDemandMap = (
         const lineName = cleanPartLabel(normalizeText(rl.itemName));
         const lineCode = normalizeText(rl.partCode || rl.itemCode);
         const lineNormType = normalizeConsumableType(rl.materialType, rl.itemName, rl.itemCode || rl.partCode);
+        const requestedBatchId = (rl.sourceBatchId || '').trim();
+        const requestedGrnNo = normalizeText(rl.sourceGrnNo);
+        const isExplicitGrnLine = Boolean(requestedBatchId || requestedGrnNo);
         const isCoatFamily = (t: string) => t === 'paint' || t === 'clear_coat' || t === 'primer';
         const matchedVendorBatches: Array<{ group: BatchGroupItem; batch: StockBatch; score: number }> = [];
 
@@ -927,7 +958,23 @@ export const computeGroupFloorDemandMap = (
           g.batches.forEach(b => {
             if (Number(b.balanceQty || 0) <= 0) return;
             const bName = normalizeText(b.itemName);
+            const bGrn = normalizeText(b.grnNo);
             const bNormType = resolveMaterialType(b);
+
+            if (isExplicitGrnLine) {
+              // Strictly route explicit GRN requests to that exact GRN batch (never spill onto unrelated paints)
+              if (requestedBatchId && b.batchId === requestedBatchId) {
+                matchedVendorBatches.push({ group: g, batch: b, score: 0 });
+              } else if (
+                requestedGrnNo &&
+                bGrn === requestedGrnNo &&
+                (!lineName || bName === lineName || bName.includes(lineName) || lineName.includes(bName))
+              ) {
+                matchedVendorBatches.push({ group: g, batch: b, score: 1 });
+              }
+              return;
+            }
+
             if (matchesBatchDescriptor(b, lineCode, lineCode, lineName)) {
               matchedVendorBatches.push({ group: g, batch: b, score: 0 });
             } else if (lineName && bName && (bName.includes(lineName) || lineName.includes(bName))) {
@@ -963,6 +1010,7 @@ export const computeGroupFloorDemandMap = (
           if (!info.matchingMrns.some(x => x.mrnNo === req.mrnNo)) {
             info.matchingMrns.push(req);
           }
+          info.latestRequestTs = Math.max(info.latestRequestTs, parseMrnRequestTimestamp(req));
           assignedBatchTotals.set(m.batch.batchId, (assignedBatchTotals.get(m.batch.batchId) || 0) + take);
           remaining = Math.max(0, Number((remaining - take).toFixed(3)));
         });
@@ -1023,6 +1071,29 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
     () => computeGroupFloorDemandMap(groups, materialRequisitions, activePlant),
     [groups, materialRequisitions, activePlant]
   );
+
+  // Float groups with active Floor Demands to the top (newest request first); return to original order once issued
+  const displayGroups = useMemo(() => {
+    if (!showFloorDemandColumn) return groups;
+    return groups
+      .map((g, origIdx) => {
+        const d = floorDemandMap.get(g.itemKey);
+        return {
+          g,
+          origIdx,
+          hasDemand: d && d.totalDemandQty > 0 ? 1 : 0,
+          latestTs: d?.latestRequestTs || 0
+        };
+      })
+      .sort((a, b) => {
+        if (b.hasDemand !== a.hasDemand) return b.hasDemand - a.hasDemand;
+        if (a.hasDemand && b.hasDemand && b.latestTs !== a.latestTs) {
+          return b.latestTs - a.latestTs;
+        }
+        return a.origIdx - b.origIdx;
+      })
+      .map(item => item.g);
+  }, [groups, floorDemandMap, showFloorDemandColumn]);
 
   const openGroupDetails = (itemKey: string) => {
     onMarkSeenKey?.(`LOT:${itemKey}`);
@@ -1101,7 +1172,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                {groups.map(group => {
+                {displayGroups.map(group => {
                   const refLabel = getShortStockRef(group);
                   const dateLabel = formatDateDDMMYYYY(group.primaryDate);
                   const isUnread = Boolean(isUnreadKey?.(`LOT:${group.itemKey}`));
@@ -1188,7 +1259,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
 
           {/* MOBILE VIEW (<640px): Clean Balanced 4-Row Card Layout */}
           <div className="sm:hidden space-y-2.5">
-            {groups.map(group => {
+            {displayGroups.map(group => {
               const refLabel = getShortStockRef(group);
               const dateLabel = formatDateDDMMYYYY(group.primaryDate);
               const isUnread = Boolean(isUnreadKey?.(`LOT:${group.itemKey}`));
@@ -1448,8 +1519,19 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             const laType = la.category === 'COMPANY_CONSUMABLE'
               ? normalizeConsumableType(String(la.materialType || ''), la.itemName, la.partCode)
               : 'substrate';
+            const laBatchId = (la.batchLines[0]?.batchId || '').trim();
+            const laGrnNo = normalizeText(la.batchLines[0]?.grnNo);
 
             const matched =
+              candidatePool.find(el => {
+                if (la.category !== 'COMPANY_CONSUMABLE') return false;
+                if (el.sourceBatchId && laBatchId && el.sourceBatchId === laBatchId) return true;
+                if (el.sourceGrnNo && laGrnNo && normalizeText(el.sourceGrnNo) === laGrnNo) {
+                  const elName = cleanPartLabel(normalizeText(el.itemName));
+                  return !elName || !laName || elName === laName || elName.includes(laName) || laName.includes(elName);
+                }
+                return false;
+              }) ||
               candidatePool.find(el => {
                 const elCode = normalizeText(el.partCode || el.itemCode);
                 const elCodeBase = stripDuplicateSuffix(elCode);

@@ -16,6 +16,7 @@ import {
   AssignmentMaterialLog,
   PAINTER_CHEMICAL_TYPE_OPTIONS,
   PainterChemicalType,
+  PainterChemicalCatalogMeta,
   buildPainterChemicalOptions,
   groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
@@ -583,6 +584,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   const [chemName, setChemName] = useState<string>('');
   const [chemType, setChemType] = useState<PainterChemicalType>('PAINT');
   const [chemBatch, setChemBatch] = useState<string>('');
+  const [chemSelectedGrn, setChemSelectedGrn] = useState<{
+    batchId: string;
+    grnNo: string;
+    supplierBatchNo?: string;
+    balanceQty?: number;
+  } | null>(null);
   const [chemQty, setChemQty] = useState<number>(10);
   const [chemUom, setChemUom] = useState<'Litres' | 'Kg' | 'Pcs'>('Litres');
 
@@ -3353,13 +3360,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                         : '2K PU Paint',
                                       materialType: 'PAINT',
                                       qty: paintL,
-                                      uom: 'Litres'
+                                      uom: 'Litres',
+                                      isDirectFloorAssign: true
                                     },
                                     {
                                       materialName: 'PU Thinner 400 Solvent',
                                       materialType: 'THINNER',
                                       qty: Math.max(0.25, Number((paintL * 0.35).toFixed(2))),
-                                      uom: 'Litres'
+                                      uom: 'Litres',
+                                      isDirectFloorAssign: true
                                     }
                                   ]);
                                 }}
@@ -3372,7 +3381,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 onClick={() =>
                                   setAddTargetExtraChems(prev => [
                                     ...prev,
-                                    { materialName: '', materialType: 'PAINT', qty: 1, uom: 'Litres' }
+                                    {
+                                      materialName: '',
+                                      materialType: 'PAINT',
+                                      qty: 1,
+                                      uom: 'Litres',
+                                      isDirectFloorAssign: true
+                                    }
                                   ])
                                 }
                                 className="px-3 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold cursor-pointer transition"
@@ -3408,19 +3423,71 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     ))}
                                   </select>
                                 </div>
-                                <div className="sm:col-span-4">
-                                  <TypeableDropdown
+                                <div className="sm:col-span-4 space-y-1">
+                                  <TypeableDropdown<PainterChemicalCatalogMeta>
                                     value={cm.materialName}
                                     expandToScope
+                                    headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
+                                    selectedOptionId={
+                                      cm.stockBatchId
+                                        ? `grn__${cm.stockBatchId}`
+                                        : cm.materialName.trim()
+                                          ? `dir__${cm.materialName.trim().toLowerCase()}`
+                                          : undefined
+                                    }
                                     richOptions={chemicalCatalogOptions}
                                     onChange={val =>
                                       setAddTargetExtraChems(prev =>
-                                        prev.map((r, i) => (i === cIdx ? { ...r, materialName: val } : r))
+                                        prev.map((r, i) =>
+                                          i === cIdx
+                                            ? {
+                                                ...r,
+                                                materialName: val,
+                                                stockBatchId: undefined,
+                                                sourceGrnNo: undefined,
+                                                batchNumber: undefined,
+                                                isDirectFloorAssign: true
+                                              }
+                                            : r
+                                        )
                                       )
                                     }
-                                    placeholder="Select material from vendor list or type..."
+                                    onSelectOption={opt => {
+                                      const meta = opt.meta;
+                                      if (!meta) return;
+                                      const isGrn = meta.kind === 'GRN_FIFO' && Boolean(meta.batchId);
+                                      setAddTargetExtraChems(prev =>
+                                        prev.map((r, i) =>
+                                          i === cIdx
+                                            ? {
+                                                ...r,
+                                                materialName: opt.value,
+                                                uom: meta.uom,
+                                                stockBatchId: isGrn ? meta.batchId : undefined,
+                                                sourceGrnNo: isGrn ? meta.grnNo : undefined,
+                                                batchNumber: isGrn ? meta.supplierBatchNo : undefined,
+                                                isDirectFloorAssign: !isGrn
+                                              }
+                                            : r
+                                        )
+                                      );
+                                    }}
+                                    placeholder="Pick GRN (FIFO) or type Direct..."
                                     inputClassName="h-8.5 bg-[#fafafb] rounded-[10px]"
                                   />
+                                  {cm.materialName.trim() && (
+                                    <div className="text-[10px]">
+                                      {!cm.isDirectFloorAssign && (cm.stockBatchId || cm.sourceGrnNo) ? (
+                                        <span className="inline-flex px-1.5 py-0.5 rounded-full bg-[#faf7ed] border border-[#f4e5be] font-mono text-[#8a6521]">
+                                          {cm.sourceGrnNo || 'GRN'} • Store Req
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex px-1.5 py-0.5 rounded-full bg-[#f2f2f3] border border-[#dcdfe4] text-[#777b86]">
+                                          Direct Assign • No Store Req
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                                 <div className="sm:col-span-2">
                                   <input
@@ -4100,7 +4167,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   receivedBy: string;
                   netConsumedQty: number;
                   goodReturnedQty: number;
-                  custodyStatus: 'accepted' | 'dispatched' | 'pending';
+                  custodyStatus: 'accepted' | 'dispatched' | 'pending' | 'direct';
                 };
 
                 const unifiedChemRows: UnifiedChemRow[] = [];
@@ -4146,13 +4213,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   );
                   const groupedForPainter = groupPainterDemandsByPainter(painterMatchingDemands)[0];
                   (groupedForPainter?.companyMaterials || []).forEach((cm, cmIdx) => {
+                    if (cm.isDirectFloorAssign) return;
                     const key = `${pmrn.mrnNo.trim().toLowerCase()}__${cm.materialName.trim().toLowerCase()}`;
                     if (transferredMrnKeys.has(key)) return;
                     unifiedChemRows.push({
                       id: `mrn_${pmrn.mrnNo}_${cmIdx}_${cm.materialName}`,
                       materialName: cm.materialName,
                       materialType: cm.materialType || 'Floor Demand',
-                      batchNumber: (cm.batchNumber || '').trim(),
+                      batchNumber: (cm.batchNumber || cm.sourceGrnNo || '').trim(),
                       mrnNo: pmrn.mrnNo,
                       minNo: (pmrn.issuedSlipNo || pmrn.minNo || '').trim(),
                       qty: Number(cm.qty || 0),
@@ -4167,7 +4235,47 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   });
                 });
 
+                // Include Direct Floor Assign chemicals (non-GRN items with no Store MRN)
+                const directChemMap = new Map<string, UnifiedChemRow>();
+                painterAssignments
+                  .filter(a => samePainterAsgIds.has(a.id) || (a.assignmentId && samePainterAsgIds.has(a.assignmentId)))
+                  .forEach(asg => {
+                    (asg.plannedMaterials || []).forEach(cm => {
+                      if (!cm.isDirectFloorAssign || !cm.materialName.trim() || Number(cm.qty) <= 0) return;
+                      const dKey = `${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}`;
+                      const existing = directChemMap.get(dKey);
+                      if (existing) {
+                        existing.qty = Number((existing.qty + Number(cm.qty)).toFixed(2));
+                      } else {
+                        directChemMap.set(dKey, {
+                          id: `direct_${dKey}`,
+                          materialName: cm.materialName,
+                          materialType: cm.materialType || 'Chemical',
+                          batchNumber: 'Direct Floor (No Store Req)',
+                          mrnNo: '',
+                          minNo: '',
+                          qty: Number(Number(cm.qty).toFixed(2)),
+                          uom: cm.uom || 'Litres',
+                          dateLabel: asg.assignmentDate || '',
+                          storeIncharge: '',
+                          receivedBy: '',
+                          netConsumedQty: 0,
+                          goodReturnedQty: 0,
+                          custodyStatus: 'direct'
+                        });
+                      }
+                    });
+                  });
+                directChemMap.forEach(row => unifiedChemRows.push(row));
+
                 const getChemBadgeProps = (status: UnifiedChemRow['custodyStatus']) => {
+                  if (status === 'direct') {
+                    return {
+                      cls: 'bg-[#f2f2f3] text-[#17191c] border-[#dcdfe4]',
+                      label: 'Direct Assign',
+                      accepted: false
+                    };
+                  }
                   if (status === 'accepted') {
                     return {
                       cls: 'bg-[#faf3e0] text-[#8a6521] border-[#f4e5be]',
@@ -4227,6 +4335,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 onClick={() => {
                                   setChemName(preset.label);
                                   setChemType(preset.type);
+                                  setChemSelectedGrn(null);
                                 }}
                                 className="px-2.5 py-0.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold cursor-pointer"
                               >
@@ -4239,12 +4348,39 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         <div data-pk-dropdown-scope className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                           <div className="sm:col-span-5 space-y-1">
                             <label className="text-[11px] font-mono font-bold text-[#17191c] block">Material Name *</label>
-                            <TypeableDropdown
+                            <TypeableDropdown<PainterChemicalCatalogMeta>
                               value={chemName}
                               expandToScope
+                              headerLabel="In-Stock GRN Lots (FIFO) & Vendor Materials"
+                              selectedOptionId={
+                                chemSelectedGrn?.batchId
+                                  ? `grn__${chemSelectedGrn.batchId}`
+                                  : chemName.trim()
+                                    ? `dir__${chemName.trim().toLowerCase()}`
+                                    : undefined
+                              }
                               richOptions={chemicalCatalogOptions}
-                              onChange={setChemName}
-                              placeholder="Select material from vendor list or type..."
+                              onChange={val => {
+                                setChemName(val);
+                                setChemSelectedGrn(null);
+                              }}
+                              onSelectOption={opt => {
+                                const meta = opt.meta;
+                                if (!meta) return;
+                                setChemName(opt.value);
+                                setChemUom(meta.uom);
+                                if (meta.kind === 'GRN_FIFO' && meta.batchId) {
+                                  setChemSelectedGrn({
+                                    batchId: meta.batchId,
+                                    grnNo: meta.grnNo || '',
+                                    supplierBatchNo: meta.supplierBatchNo,
+                                    balanceQty: meta.balanceQty
+                                  });
+                                } else {
+                                  setChemSelectedGrn(null);
+                                }
+                              }}
+                              placeholder="Pick GRN (FIFO) or type Direct material..."
                               inputClassName="h-9.5 rounded-[14px]"
                             />
                           </div>
@@ -4287,14 +4423,19 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                           <span className="text-[10.5px] font-mono text-[#777b86]">
-                            Sends Floor Demand (MRN) to Stores for production floor transfer.
+                            {chemSelectedGrn
+                              ? `Store Request against ${chemSelectedGrn.grnNo} (${chemSelectedGrn.balanceQty ?? 0} ${chemUom} avail)`
+                              : 'Direct Floor Assign — Store me request nahi jayega'}
                           </span>
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setShowIssueChemDrawer(false)}
+                              onClick={() => {
+                                setShowIssueChemDrawer(false);
+                                setChemSelectedGrn(null);
+                              }}
                               className="px-4 py-1.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold cursor-pointer"
                             >
                               Cancel
@@ -4307,13 +4448,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   setTimeout(() => setToastMessage(null), 4000);
                                   return;
                                 }
+                                const isDirect = !chemSelectedGrn;
                                 const res = requestAssignmentChemicals(
                                   activeTab2Assignment.id,
                                   [
                                     {
                                       materialName: chemName.trim(),
                                       materialType: chemType,
-                                      batchNumber: chemBatch.trim() || undefined,
+                                      batchNumber: chemSelectedGrn?.supplierBatchNo || chemBatch.trim() || undefined,
+                                      stockBatchId: chemSelectedGrn?.batchId,
+                                      sourceGrnNo: chemSelectedGrn?.grnNo,
+                                      isDirectFloorAssign: isDirect,
                                       qty: chemQty,
                                       uom: chemUom,
                                       colour: activeTab2Assignment.colorShade || undefined
@@ -4328,13 +4473,19 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 }
                                 setShowIssueChemDrawer(false);
                                 setChemBatch('');
-                                setToastMessage(`✓ Floor Demand (${res.mrnNo}) sent to Store for ${chemName.trim()}!`);
+                                setChemName('');
+                                setChemSelectedGrn(null);
+                                setToastMessage(
+                                  isDirect || !res.mrnNo
+                                    ? `✓ ${chemName.trim()} assigned directly on floor (No Store request).`
+                                    : `✓ Floor Demand (${res.mrnNo}) sent to Store for ${chemName.trim()} (${chemSelectedGrn.grnNo})!`
+                                );
                                 setTimeout(() => setToastMessage(null), 4000);
                               }}
                               className="px-4 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
                             >
                               <Save className="w-3.5 h-3.5 text-[#8a6521]" />
-                              <span>Send Demand to Store</span>
+                              <span>{chemSelectedGrn ? 'Send Demand to Store' : 'Assign Directly on Floor'}</span>
                             </button>
                           </div>
                         </div>
