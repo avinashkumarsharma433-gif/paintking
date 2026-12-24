@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-24: 4-Column Painters & Process Table (`Painter`, `Helper`, `Booth No.`, `Process`) + `Add Painter` in Assign Painter Modal (`portalTypes.ts`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`PainterAssignment.helperName`, `PainterBatchTeamEntry`, `ASSIGNMENT_PROCESS_STAGE_OPTIONS`): Added optional `helperName`, team entry interface, and shared 4 process options (`Primer`, `Basecoat`, `Topcoat / Clear Coat`, `Full Coating System`).
+    - `src/portal/context/PortalStoreContext.tsx` (`createPainterAssignmentsBatch`): Supports multi-painter `painterEntries` with `helperName` & per-painter `boothNumber`/`processStage` while splitting target qty across painters so Master Balance and Floor Demand MRNs never double-count.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`PainterDraftRow`, `handleAddPainterRow`, search `PAINTERS & PROCESS`): Replaced the 2-column Painter/Booth box with a spreadsheet-style inline table matching Models & Colour Splits (`SR`, `PAINTER *`, `HELPER`, `BOOTH NO. *`, `PROCESS *`, `DEL`) + `Add Painter` pill button and matching mobile cards.
+    - `src/portal/components/JobCardModal.tsx` & `src/portal/views/JobCardsView.tsx`: Displayed helper/process metadata in Painter Details header and multi-painter toast feedback.
+  - Status: Done (verified `npm run lint`, diff check, and `npm run build` in `30.90s`).
+
 - 2026-12-24: Self-Learning Colour Shades Directory & Live Top-Ranked Colour Search (`PortalStoreContext.tsx`, `portalTypes.ts`, `TypeableDropdown.tsx`, `DailyAssignmentModal.tsx`)
   - Files touched:
     - `src/portal/context/PortalStoreContext.tsx` (`learnedColors`, `learnColorShades`, `pk_learned_colors`): Added synced persistent self-learning colour shade store (`localStorage` + Supabase `syncState`/`commitRemoteKey`) fed automatically whenever Job Cards or Painter Assignments save custom shades.

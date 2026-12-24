@@ -3162,7 +3162,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         <div className="flex items-center gap-1.5 mb-0.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
                           <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
-                            {jobCardNo} • {shiftDateLabel} • {boothShortLabel}
+                            {jobCardNo} • {shiftDateLabel} • {boothShortLabel} • {activeTab2Assignment.processStage}
+                            {activeTab2Assignment.helperName ? ` • Helper: ${activeTab2Assignment.helperName}` : ''}
                           </span>
                         </div>
                         <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
@@ -5323,8 +5324,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             if (res?.success) {
               setShiftLedgerTab('ACTIVE');
               const totalPcs = batchData.taskLines.reduce((s, t) => s + Number(t.dailyTargetQty || 0), 0);
+              const painterCount = batchData.painterEntries?.length || 1;
+              const painterSummary =
+                painterCount > 1
+                  ? `${painterCount} Painters (${batchData.painterEntries?.map(e => formatPainterName(e.painterName)).join(', ')})`
+                  : formatPainterName(batchData.painterName);
               setToastMessage(
-                `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${formatPainterName(batchData.painterName)} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
+                `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${painterSummary} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
               );
               setTimeout(() => setToastMessage(null), 4000);
             }

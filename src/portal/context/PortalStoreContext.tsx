@@ -73,6 +73,7 @@ import {
   AssignmentShiftType,
   MasterJobCard,
   PainterBatchTaskLine,
+  PainterBatchTeamEntry,
   groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
   computeAssignmentBalance,
@@ -219,8 +220,10 @@ interface PortalContextType {
       shift: AssignmentShiftType | string;
       painterId: string;
       painterName: string;
+      helperName?: string;
       boothNumber: string;
       processStage: AssignmentProcessStage;
+      painterEntries?: PainterBatchTeamEntry[];
       taskLines: PainterBatchTaskLine[];
       plannedMaterials?: PainterDailyMaterialAllocation[];
       remarks?: string;
@@ -6366,8 +6369,10 @@ export const PortalProvider: React.FC<{
       shift: AssignmentShiftType | string;
       painterId: string;
       painterName: string;
+      helperName?: string;
       boothNumber: string;
       processStage: AssignmentProcessStage;
+      painterEntries?: PainterBatchTeamEntry[];
       taskLines: PainterBatchTaskLine[];
       plannedMaterials?: PainterDailyMaterialAllocation[];
       remarks?: string;
@@ -6440,52 +6445,79 @@ export const PortalProvider: React.FC<{
     }, 0);
     asgSeqRef.current = Math.max(asgSeqRef.current, maxAsgSeq);
 
+    const entries: PainterBatchTeamEntry[] =
+      batchData.painterEntries && batchData.painterEntries.length > 0
+        ? batchData.painterEntries
+        : [
+            {
+              painterId: batchData.painterId,
+              painterName: batchData.painterName,
+              helperName: batchData.helperName,
+              boothNumber: batchData.boothNumber,
+              processStage: batchData.processStage
+            }
+          ];
+
     const year = new Date().getFullYear();
-    const allocationBatchId = validLines.length > 1 ? `ABATCH-${Date.now().toString().slice(-6)}` : undefined;
+    const allocationBatchId =
+      validLines.length > 1 || entries.length > 1
+        ? `ABATCH-${Date.now().toString().slice(-6)}`
+        : undefined;
     const startedTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-    const createdAssignments: PainterAssignment[] = validLines.map((line, idx) => {
-      asgSeqRef.current += 1;
-      const nextId = `ASG-${year}-${String(asgSeqRef.current).padStart(4, '0')}`;
-      const balInfo = computeAssignmentBalance(
-        parentJob,
-        currentAssignments,
-        inwardParts,
-        line.partCode || line.partDescription
-      );
-      const resolvedPartCode = line.partCode || balInfo.selectedPart?.partCode || parentJob.partCode;
-      const resolvedPartDescription = line.partDescription || balInfo.selectedPart?.partDescription || parentJob.partDescription;
+    const createdAssignments: PainterAssignment[] = [];
+    entries.forEach((entry, pIdx) => {
+      validLines.forEach((line, idx) => {
+        const lineQty = Number(line.dailyTargetQty || 0);
+        const entryQty =
+          entries.length === 1
+            ? lineQty
+            : Math.floor(lineQty / entries.length) + (pIdx < lineQty % entries.length ? 1 : 0);
+        if (entryQty <= 0) return;
 
-      return {
-        id: nextId,
-        assignmentId: nextId,
-        allocationBatchId,
-        masterJobCardNo: batchData.masterJobCardNo,
-        masterJobCardId: batchData.masterJobCardNo,
-        assignmentDate: batchData.assignmentDate,
-        shift: batchData.shift,
-        painterId: batchData.painterId,
-        painterName: batchData.painterName,
-        boothNumber: batchData.boothNumber,
-        processStage: batchData.processStage,
-        partCode: resolvedPartCode,
-        partDescription: resolvedPartDescription,
-        colorShade: line.colorShade.trim(),
-        dailyTargetQty: Number(line.dailyTargetQty),
-        plannedMaterials: distributedMaterials[idx] || [],
-        storeTransferStatus: 'Pending Store Transfer',
-        status: 'Active',
-        actualCompletedQty: 0,
-        rejectReworkQty: 0,
-        scrapQty: 0,
-        stageOkQty: 0,
-        stageReworkQty: 0,
-        stageScrapQty: 0,
-        efficiencyPercent: 0,
-        efficiency: 0,
-        startedAt: startedTime,
-        remarks: batchData.remarks
-      };
+        asgSeqRef.current += 1;
+        const nextId = `ASG-${year}-${String(asgSeqRef.current).padStart(4, '0')}`;
+        const balInfo = computeAssignmentBalance(
+          parentJob,
+          currentAssignments,
+          inwardParts,
+          line.partCode || line.partDescription
+        );
+        const resolvedPartCode = line.partCode || balInfo.selectedPart?.partCode || parentJob.partCode;
+        const resolvedPartDescription = line.partDescription || balInfo.selectedPart?.partDescription || parentJob.partDescription;
+
+        createdAssignments.push({
+          id: nextId,
+          assignmentId: nextId,
+          allocationBatchId,
+          masterJobCardNo: batchData.masterJobCardNo,
+          masterJobCardId: batchData.masterJobCardNo,
+          assignmentDate: batchData.assignmentDate,
+          shift: batchData.shift,
+          painterId: entry.painterId,
+          painterName: entry.painterName,
+          helperName: entry.helperName?.trim() || undefined,
+          boothNumber: entry.boothNumber,
+          processStage: entry.processStage,
+          partCode: resolvedPartCode,
+          partDescription: resolvedPartDescription,
+          colorShade: line.colorShade.trim(),
+          dailyTargetQty: entryQty,
+          plannedMaterials: pIdx === 0 ? distributedMaterials[idx] || [] : [],
+          storeTransferStatus: 'Pending Store Transfer',
+          status: 'Active',
+          actualCompletedQty: 0,
+          rejectReworkQty: 0,
+          scrapQty: 0,
+          stageOkQty: 0,
+          stageReworkQty: 0,
+          stageScrapQty: 0,
+          efficiencyPercent: 0,
+          efficiency: 0,
+          startedAt: startedTime,
+          remarks: batchData.remarks
+        });
+      });
     });
 
     const nextAllAssignments = [...createdAssignments.slice().reverse(), ...currentAssignments];
@@ -6538,6 +6570,7 @@ export const PortalProvider: React.FC<{
         shift: assignmentData.shift,
         painterId: assignmentData.painterId,
         painterName: assignmentData.painterName,
+        helperName: assignmentData.helperName,
         boothNumber: assignmentData.boothNumber,
         processStage: assignmentData.processStage,
         taskLines: [

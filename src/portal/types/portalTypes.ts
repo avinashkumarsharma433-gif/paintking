@@ -677,6 +677,13 @@ export interface JobCardDailyTargetRecord {
 
 export type AssignmentShiftType = 'General Day Shift (08:30 - 18:30)' | 'Day 12H' | 'Night 12H' | 'Rotational Shift';
 export type AssignmentProcessStage = 'Primer' | 'Basecoat' | 'Topcoat / Clear Coat' | 'Full Coating System';
+
+export const ASSIGNMENT_PROCESS_STAGE_OPTIONS: Array<{ value: AssignmentProcessStage; label: string }> = [
+  { value: 'Primer', label: 'Primer' },
+  { value: 'Basecoat', label: 'Basecoat' },
+  { value: 'Topcoat / Clear Coat', label: 'Topcoat / Clear Coat' },
+  { value: 'Full Coating System', label: 'Full Coating System' }
+];
 export type AssignmentStatus = 'Active' | 'Closed - Target Met' | 'Closed - Partial/Incomplete' | 'Expired';
 
 export type PainterChemicalType =
@@ -1049,6 +1056,14 @@ export interface PainterBatchTaskLine {
   dailyTargetQty: number;
 }
 
+export interface PainterBatchTeamEntry {
+  painterId: string;
+  painterName: string;
+  helperName?: string;
+  boothNumber: string;
+  processStage: AssignmentProcessStage;
+}
+
 export interface PainterAssignment {
   id: string;                          // e.g. "ASG-2026-001"
   assignmentId?: string;               // Compatibility alias
@@ -1059,6 +1074,7 @@ export interface PainterAssignment {
   shift: AssignmentShiftType | string;
   painterId: string;
   painterName: string;
+  helperName?: string;
   boothNumber: string;                 // e.g. "Booth #1 (Continuous Conveyor Line)"
   processStage: AssignmentProcessStage;
   partCode?: string;                   // Specific inward part code assigned to this painter's shift

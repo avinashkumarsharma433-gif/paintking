@@ -3564,8 +3564,13 @@ export const JobCardsView: React.FC = () => {
             const res = createPainterAssignmentsBatch(batchData, selectedMasterForAssign);
             if (res?.success) {
               const totalPcs = batchData.taskLines.reduce((s, t) => s + Number(t.dailyTargetQty || 0), 0);
+              const painterCount = batchData.painterEntries?.length || 1;
+              const painterSummary =
+                painterCount > 1
+                  ? `${painterCount} Painters (${batchData.painterEntries?.map(e => formatPainterName(e.painterName)).join(', ')})`
+                  : formatPainterName(batchData.painterName);
               setToastMessage(
-                `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${formatPainterName(batchData.painterName)} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
+                `✓ ${batchData.taskLines.length} Task${batchData.taskLines.length > 1 ? 's' : ''} (${totalPcs.toLocaleString('en-IN')} Pcs) assigned to ${painterSummary} — Floor Demand (${res.mrnNo || 'MRN'}) sent to Store!`
               );
               setTimeout(() => setToastMessage(null), 4000);
             }
