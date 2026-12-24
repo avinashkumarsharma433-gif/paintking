@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { JobCard, BillingInvoice, MaterialInwardRecord, MaterialOutwardRecord, IQCInspectionRecord, GoodsReceiptNote, FPARecord, FPAVisualCheckRow, IPQCRecord, MaterialRequisitionNote, FinalQualityRelease, ProductionOfferingReport, PackingSlipRecord, PainterAssignment, AssignmentMaterialLog, StockBatch, PaintMixingRecord, PlantLocation, HRLeaveRecord, computeIqcSamplingSummary, formatIqcPercent } from '../types/portalTypes';
 import { PAINTKING_LOGO_BASE64 } from './paintkingLogoBase64';
-import { formatPainterName, resolveSignerName } from './portalAuth';
+import { stripPainterBadge, resolveSignerName } from './portalAuth';
 
 export const TABLE_BORDER_COLOR = [180, 185, 195] as const;
 export const TABLE_LINE_WIDTH = 0.45;
@@ -4414,10 +4414,10 @@ export const downloadStandardJobCardPdf = (
 
   const rawPainterDisplay =
     distinctPainters.length > 0
-      ? distinctPainters.map(n => formatPainterName(n)).join(', ')
+      ? distinctPainters.map(n => stripPainterBadge(n)).join(', ')
       : jobCard.assignedPainterName && jobCard.assignedPainterName !== 'Unassigned'
-        ? formatPainterName(jobCard.assignedPainterName)
-        : formatPainterName(jobCard.painterName, 'Pending Floor Allocation');
+        ? stripPainterBadge(jobCard.assignedPainterName)
+        : stripPainterBadge(jobCard.painterName, 'Pending Floor Allocation');
   const resolvedPainterDisplay = rawPainterDisplay;
   const resolvedBoothDisplay =
     distinctBooths.length > 0 ? distinctBooths.join(', ') : jobCard.dept || 'Main Spray Booth';
@@ -6713,7 +6713,7 @@ export const downloadStandardProductionOfferingPdf = (
     doc.text(designation, x, currentY + 14.8);
   };
 
-  const painterName = formatPainterName(resolveSignerName(jc?.assignedPainterName || off?.preparedBy));
+  const painterName = stripPainterBadge(resolveSignerName(jc?.assignedPainterName || off?.preparedBy));
   const supervisorName = resolveSignerName(off?.checkedBy);
   const qaName = resolveSignerName(rel?.inspector || off?.qaCheckedBy);
   const plantHeadName = resolveSignerName(off?.approvedBy || rel?.plantHeadSign);

@@ -76,6 +76,7 @@ import {
   PainterBatchTeamEntry,
   groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
+  aggregatePhysicalAssignmentMetrics,
   computeAssignmentBalance,
   expireStalePainterAssignments,
   getLocalIsoDate,
@@ -1876,6 +1877,7 @@ export const PortalProvider: React.FC<{
               floorWastageExpiredQty: 0,
               netConsumedQty: painterIssued,
               uom: (matchedReqLine?.uom as 'Litres' | 'Kg' | 'Pcs' | 'Meter') || matchingCm?.uom || 'Litres',
+              processStage: matchingCm?.processStage || asgObj?.processStage,
               standardNormPerPiece: 0.04,
               transferStatus: 'Transferred to Floor',
               mrnNo: targetMrn.mrnNo,
@@ -1905,6 +1907,7 @@ export const PortalProvider: React.FC<{
               floorWastageExpiredQty: 0,
               netConsumedQty: lineIssuedQty,
               uom: (matchedReqLine?.uom as 'Litres' | 'Kg' | 'Pcs' | 'Meter') || 'Litres',
+              processStage: asgObj.processStage,
               standardNormPerPiece: 0.04,
               transferStatus: 'Transferred to Floor',
               mrnNo: targetMrn.mrnNo,
@@ -4420,7 +4423,7 @@ export const PortalProvider: React.FC<{
       grnOrderItems.reduce((sum, it) => sum + Number(it.targetQty || 0), 0) ||
       Number(priorityData.totalOrderQty || priorityData.availableQty || 0);
     const now = new Date();
-    const todayIso = now.toISOString().split('T')[0];
+    const todayIso = getLocalIsoDate(now);
     const nowTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const targetDate = priorityData.targetDate || todayIso;
     const deadlineTs = new Date(`${targetDate}T18:30:00`);
@@ -4503,7 +4506,12 @@ export const PortalProvider: React.FC<{
     if (!grnNo) return false;
     const grn = grnList.find(g => g.grnNo === grnNo);
     if (!grn) return false;
-    return grn.iqcStatus === 'Accepted' || grn.iqcStatus === 'Passed' || grn.iqcStatus === 'Part Accepted';
+    return (
+      grn.iqcStatus === 'Accepted' ||
+      grn.iqcStatus === 'Passed' ||
+      grn.iqcStatus === 'Part Accepted' ||
+      (!grn.iqcStatus && Boolean(grn.grnNo))
+    );
   };
 
   const assignProductionPriority = (
@@ -6148,6 +6156,7 @@ export const PortalProvider: React.FC<{
     demands: PainterFloorDemandEntry[]
   ): { reqLines: RequisitionLineItem[]; totalPartyPcs: number; summaryText: string } => {
     const partyMap = new Map<string, RequisitionLineItem>();
+    const partyProcQtys = new Map<string, Map<string, number>>();
     const chemMap = new Map<string, RequisitionLineItem>();
 
     demands.forEach((pd, idx) => {
@@ -6155,9 +6164,15 @@ export const PortalProvider: React.FC<{
         const pCode = (pd.partCode || parentJob.partCode || 'SUBSTRATE').trim();
         const pDesc = (pd.partDescription || parentJob.partDescription || 'Component Substrate').trim();
         const key = `${pCode.toLowerCase()}__${pDesc.toLowerCase()}`;
+        const procKey = (pd.processStage || 'default').trim().toLowerCase() || 'default';
+        const procMap = partyProcQtys.get(key) || new Map<string, number>();
+        procMap.set(procKey, Number(procMap.get(procKey) || 0) + Number(pd.partyTargetQty || 0));
+        partyProcQtys.set(key, procMap);
+        const maxProcessQty = Math.max(...Array.from(procMap.values()));
+
         const existing = partyMap.get(key);
         if (existing) {
-          existing.requestedQty += Number(pd.partyTargetQty || 0);
+          existing.requestedQty = maxProcessQty;
           existing.assignmentIds = Array.from(new Set([...(existing.assignmentIds || []), pd.assignmentId]));
           existing.painterNames = Array.from(new Set([...(existing.painterNames || []), pd.painterName]));
         } else {
@@ -6167,7 +6182,7 @@ export const PortalProvider: React.FC<{
             itemName: pDesc,
             category: 'PARTY_MATERIAL',
             materialType: 'substrate',
-            requestedQty: Number(pd.partyTargetQty || 0),
+            requestedQty: maxProcessQty,
             uom: 'Pcs',
             customer: parentJob.customer,
             partCode: pCode,
@@ -6271,6 +6286,7 @@ export const PortalProvider: React.FC<{
       painterId: a.painterId,
       painterName: a.painterName,
       boothNumber: a.boothNumber,
+      processStage: a.processStage,
       assignmentDate: a.assignmentDate,
       partCode: a.partCode || parentJob.partCode,
       partDescription: a.partDescription || parentJob.partDescription,
@@ -6325,7 +6341,7 @@ export const PortalProvider: React.FC<{
         }
       : {
           mrnNo,
-          date: targetDate || new Date().toISOString().split('T')[0],
+          date: targetDate || getLocalIsoDate(),
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           requestedAt: new Date().toISOString(),
           plant: resolvedMrnPlant,
@@ -6537,12 +6553,19 @@ export const PortalProvider: React.FC<{
 
     const createdAssignments: PainterAssignment[] = [];
     entries.forEach((entry, pIdx) => {
+      const entryProcKey = (entry.processStage || '').trim().toLowerCase();
+      const sameProcIndices = entries
+        .map((e, i) => ((e.processStage || '').trim().toLowerCase() === entryProcKey ? i : -1))
+        .filter(i => i !== -1);
+      const posInProc = Math.max(0, sameProcIndices.indexOf(pIdx));
+      const procCount = Math.max(1, sameProcIndices.length);
+
       validLines.forEach((line, idx) => {
         const lineQty = Number(line.dailyTargetQty || 0);
         const entryQty =
-          entries.length === 1
+          procCount === 1
             ? lineQty
-            : Math.floor(lineQty / entries.length) + (pIdx < lineQty % entries.length ? 1 : 0);
+            : Math.floor(lineQty / procCount) + (posInProc < lineQty % procCount ? 1 : 0);
         if (entryQty <= 0) return;
 
         asgSeqRef.current += 1;
@@ -6557,16 +6580,56 @@ export const PortalProvider: React.FC<{
         const resolvedPartDescription = line.partDescription || balInfo.selectedPart?.partDescription || parentJob.partDescription;
 
         const rowMaterials = distributedMaterials[idx] || [];
-        const entryMaterials =
+        const entryMaterials: PainterDailyMaterialAllocation[] =
           entries.length === 1
-            ? rowMaterials
-            : rowMaterials.filter(mat => {
+            ? rowMaterials.filter(mat => {
                 const mProc = (mat.processStage || '').trim().toLowerCase();
-                const matchedIdx = mProc
-                  ? entries.findIndex(e => e.processStage.trim().toLowerCase() === mProc)
-                  : -1;
-                return matchedIdx !== -1 ? pIdx === matchedIdx : pIdx === 0;
-              });
+                const entryProc = (entry.processStage || '').trim().toLowerCase();
+                return !mProc || !entryProc || mProc === entryProc;
+              })
+            : rowMaterials.reduce<PainterDailyMaterialAllocation[]>((acc, mat) => {
+                const mProc = (mat.processStage || '').trim().toLowerCase();
+                if (!mProc) {
+                  if (pIdx === 0) acc.push(mat);
+                  return acc;
+                }
+                const matchingPainterIndices = entries
+                  .map((e, i) => {
+                    const eProc = (e.processStage || '').trim().toLowerCase();
+                    if (eProc !== mProc) return -1;
+                    const sameProcCount = entries.filter(
+                      x => (x.processStage || '').trim().toLowerCase() === eProc
+                    ).length;
+                    const posInSameProc =
+                      entries
+                        .slice(0, i + 1)
+                        .filter(x => (x.processStage || '').trim().toLowerCase() === eProc).length - 1;
+                    const eQty =
+                      sameProcCount <= 1
+                        ? lineQty
+                        : Math.floor(lineQty / sameProcCount) + (posInSameProc < lineQty % sameProcCount ? 1 : 0);
+                    return eQty > 0 ? i : -1;
+                  })
+                  .filter(i => i !== -1);
+                if (matchingPainterIndices.length === 0) return acc;
+                const matchPos = matchingPainterIndices.indexOf(pIdx);
+                if (matchPos === -1) return acc;
+                if (matchingPainterIndices.length === 1) {
+                  acc.push(mat);
+                  return acc;
+                }
+                const totalMatQty = Number(mat.qty || 0);
+                const count = matchingPainterIndices.length;
+                const eachShare = Number((totalMatQty / count).toFixed(2));
+                const shareQty =
+                  matchPos === count - 1
+                    ? Number(Math.max(0, totalMatQty - eachShare * (count - 1)).toFixed(2))
+                    : eachShare;
+                if (shareQty > 0) {
+                  acc.push({ ...mat, qty: shareQty });
+                }
+                return acc;
+              }, []);
 
         createdAssignments.push({
           id: nextId,
@@ -6608,7 +6671,8 @@ export const PortalProvider: React.FC<{
     );
 
     // Raise or update exact consolidated Store Floor Demand (MRN) once for all newly added lines
-    const mrnNo = upsertPendingFloorDemand(parentJob, jobCardAssignmentsAfter, batchData.assignmentDate);
+    const resolvedAssignmentDate = batchData.assignmentDate || getLocalIsoDate();
+    const mrnNo = upsertPendingFloorDemand(parentJob, jobCardAssignmentsAfter, resolvedAssignmentDate);
     createdAssignments.forEach(a => { a.storeDemandMrnNo = mrnNo; });
 
     const newIds = new Set(createdAssignments.map(a => a.id));
@@ -6620,7 +6684,7 @@ export const PortalProvider: React.FC<{
     );
     setPainterAssignments(latestAssignmentsRef.current);
 
-    const totalAllocatedForCard = jobCardAssignmentsAfter.reduce((sum, a) => sum + Number(a.dailyTargetQty || 0), 0);
+    const totalAllocatedForCard = aggregatePhysicalAssignmentMetrics(jobCardAssignmentsAfter).committed;
     setJobCards(prev => prev.map(jc => {
       if (jc.jobCardNo !== batchData.masterJobCardNo) return jc;
       const currentList = jc.assignments || [];

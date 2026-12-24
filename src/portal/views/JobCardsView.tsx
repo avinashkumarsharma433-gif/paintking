@@ -874,6 +874,9 @@ export const JobCardsView: React.FC = () => {
       setShowJobCardModal(true);
       setToastMessage(`✓ Master Job Card (${created.jobCardNo}) auto-created — assign painters & daily materials inside!`);
       setTimeout(() => setToastMessage(null), 4000);
+    } else {
+      setToastMessage(`Blocked: GRN ${priorityOrder.grnNo || ''} requires IQC acceptance before launching Job Card.`);
+      setTimeout(() => setToastMessage(null), 4000);
     }
   };
 

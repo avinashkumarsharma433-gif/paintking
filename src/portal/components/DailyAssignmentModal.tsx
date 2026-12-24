@@ -21,7 +21,7 @@ import {
   subscribeHrRealtime
 } from '../services/hrSupabaseService';
 import { Employee } from '../types/hrAttendanceTypes';
-import { formatPainterName, matchesPlant } from '../utils/portalAuth';
+import { buildCompactDisplayNameMap, stripPainterBadge, matchesPlant } from '../utils/portalAuth';
 import { formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { PKDropdown, PKDropdownOption } from './PKDropdown';
 import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
@@ -45,7 +45,8 @@ import {
   buildPainterChemicalOptions,
   buildColorShadeOptions,
   resolveJobCardInwardParts,
-  computeAssignmentBalance
+  computeAssignmentBalance,
+  getLocalIsoDate
 } from '../types/portalTypes';
 
 interface DailyMaterialDraftRow extends PainterDailyMaterialAllocation {
@@ -238,7 +239,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     return map;
   }, [masterJobCard, existingAssignments, partsList]);
 
-  const todayDateStr = new Date().toISOString().slice(0, 10);
+  const todayDateStr = getLocalIsoDate();
   const defaultShift: AssignmentShiftType = 'General Day Shift (08:30 - 18:30)';
   const defaultProcessStage: AssignmentProcessStage = 'Primer';
   const defaultCardColor =
@@ -276,28 +277,27 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     return { hrPainters: scopedPainters, hrHelpers: scopedHelpers };
   }, [hrEmployees, targetPlant]);
 
-  const painterDropdownOptions = useMemo<PKDropdownOption[]>(
-    () =>
-      hrPainters.map(emp => ({
-        value: emp.id,
-        label: formatPainterName(emp.name, emp.name.trim())
-      })),
-    [hrPainters]
-  );
+  const painterDropdownOptions = useMemo<PKDropdownOption[]>(() => {
+    const shortMap = buildCompactDisplayNameMap(hrPainters);
+    return hrPainters.map(emp => ({
+      value: emp.id,
+      label: shortMap.get(emp.id) || stripPainterBadge(emp.name, emp.name.trim())
+    }));
+  }, [hrPainters]);
 
-  const helperDropdownOptions = useMemo<PKDropdownOption[]>(
-    () => [
+  const helperDropdownOptions = useMemo<PKDropdownOption[]>(() => {
+    const shortMap = buildCompactDisplayNameMap(hrHelpers);
+    return [
       { value: '', label: 'No Helper' },
       ...hrHelpers.map(emp => {
-        const displayName = formatPainterName(emp.name, emp.name.trim());
+        const fullName = stripPainterBadge(emp.name, emp.name.trim());
         return {
-          value: displayName,
-          label: displayName
+          value: fullName,
+          label: shortMap.get(emp.id) || fullName
         };
       })
-    ],
-    [hrHelpers]
-  );
+    ];
+  }, [hrHelpers]);
 
   const boothDropdownOptions = useMemo<PKDropdownOption[]>(
     () =>
@@ -374,7 +374,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         {
           id: `prow_${Date.now()}`,
           painterId: initialEmp?.id || '',
-          painterName: initialEmp ? formatPainterName(initialEmp.name, initialEmp.name.trim()) : '',
+          painterName: initialEmp ? stripPainterBadge(initialEmp.name, initialEmp.name.trim()) : '',
           helperName: '',
           boothNumber: STANDARD_BOOTH_NAMES[0],
           processStage: defaultProcessStage
@@ -424,10 +424,10 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     if (!isOpen || (!hrSynced && hrEmployees.length === 0)) return;
     const validPainterIds = new Set(hrPainters.map(e => e.id));
     const painterByName = new Map<string, Employee>(
-      hrPainters.map(e => [formatPainterName(e.name, e.name.trim()).toLowerCase(), e] as const)
+      hrPainters.map(e => [stripPainterBadge(e.name, e.name.trim()).toLowerCase(), e] as const)
     );
     const validHelperNames = new Set(
-      hrHelpers.map(e => formatPainterName(e.name, e.name.trim()).toLowerCase())
+      hrHelpers.map(e => stripPainterBadge(e.name, e.name.trim()).toLowerCase())
     );
 
     setPainterRows(prev => {
@@ -439,10 +439,10 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
           const matchedByName = painterByName.get((row.painterName || '').trim().toLowerCase());
           if (matchedByName) {
             nextId = matchedByName.id;
-            nextName = formatPainterName(matchedByName.name, matchedByName.name.trim());
+            nextName = stripPainterBadge(matchedByName.name, matchedByName.name.trim());
           } else if (hrPainters.length > 0) {
             nextId = hrPainters[0].id;
-            nextName = formatPainterName(hrPainters[0].name, hrPainters[0].name.trim());
+            nextName = stripPainterBadge(hrPainters[0].name, hrPainters[0].name.trim());
           } else {
             nextId = '';
             nextName = '';
@@ -483,7 +483,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const primaryPainterRow: PainterDraftRow = painterRows[0] || {
     id: 'prow_default',
     painterId: hrPainters[0]?.id || '',
-    painterName: hrPainters[0] ? formatPainterName(hrPainters[0].name, hrPainters[0].name.trim()) : '',
+    painterName: hrPainters[0] ? stripPainterBadge(hrPainters[0].name, hrPainters[0].name.trim()) : '',
     helperName: '',
     boothNumber: STANDARD_BOOTH_NAMES[0],
     processStage: defaultProcessStage
@@ -577,7 +577,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
   const handleSelectHrPainter = (rowId: string, empId: string) => {
     const matched = hrPainters.find(e => e.id === empId);
     if (!matched) return;
-    const displayName = formatPainterName(matched.name, matched.name.trim());
+    const displayName = stripPainterBadge(matched.name, matched.name.trim());
     setPainterRows(prev =>
       prev.map(r =>
         r.id === rowId
@@ -608,7 +608,7 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
       {
         id: `prow_${Date.now()}_${prev.length}`,
         painterId: nextEmp?.id || '',
-        painterName: nextEmp ? formatPainterName(nextEmp.name, nextEmp.name.trim()) : '',
+        painterName: nextEmp ? stripPainterBadge(nextEmp.name, nextEmp.name.trim()) : '',
         helperName: '',
         boothNumber: nextBooth,
         processStage: defaultProcessStage
@@ -946,13 +946,27 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
     if (!validateStep1()) return;
 
     const activeRows = taskRows.filter(r => Number(r.dailyTargetQty) > 0);
+    const assignedProcessSet = new Set(
+      painterRows.map(r => (r.processStage || '').trim().toLowerCase()).filter(Boolean)
+    );
     const validMaterials: PainterDailyMaterialAllocation[] = plannedMaterials
       .filter(m => m.materialName.trim() && Number(m.qty) > 0)
       .map(({ id: _id, ...rest }) => ({
         ...rest,
         materialName: rest.materialName.trim(),
-        qty: Number(rest.qty)
+        qty: Number(rest.qty),
+        processStage: ((rest.processStage || defaultProcessStage).trim() as AssignmentProcessStage)
       }));
+
+    const unmatchedMat = validMaterials.find(
+      m => m.processStage && !assignedProcessSet.has(m.processStage.trim().toLowerCase())
+    );
+    if (unmatchedMat) {
+      setErrorMsg(
+        `Chemical "${unmatchedMat.materialName}" (${unmatchedMat.processStage}) kisi bhi assigned Painter ke Process se match nahi karta. Process match karein.`
+      );
+      return;
+    }
 
     const taskLines: PainterBatchTaskLine[] = activeRows.map(r => ({
       partCode: r.partCode,
@@ -1106,12 +1120,6 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
         >
           <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-4">
             <div data-pk-dropdown-scope className="space-y-4">
-            {errorMsg && (
-              <div className="p-3 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-[#17191c] text-xs font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-[#c09748] shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
 
             {/* ============================================================ */}
             {/* STEP 1: PAINTERS TEAM TABLE & MODEL / COLOUR ALLOCATION      */}
@@ -1983,6 +1991,12 @@ export const DailyAssignmentModal: React.FC<DailyAssignmentModalProps> = ({
           </div>
 
           {/* 3. Sticky Pill Footer */}
+          {errorMsg && (
+            <div className="shrink-0 mx-4 sm:mx-6 mb-2 p-2.5 rounded-[12px] bg-[#faf7ed] border border-[#f4e5be] text-[#17191c] text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-[#c09748] shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
           <footer className="shrink-0 bg-[#fafafb] border-t border-[#ececec] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
             {currentStep === 1 ? (
               <button

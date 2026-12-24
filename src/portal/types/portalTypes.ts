@@ -1045,6 +1045,7 @@ export interface PainterFloorDemandEntry {
   painterId: string;
   painterName: string;
   boothNumber: string;
+  processStage?: AssignmentProcessStage;
   assignmentDate: string;
   partCode?: string;
   partDescription?: string;
@@ -1076,6 +1077,7 @@ export interface AssignmentMaterialLog {
   highWastageFlag?: boolean;           // True if exceeding standard norm
   standardNormPerPiece?: number;       // BOM standard norm
   uom: PainterChemicalUom;
+  processStage?: AssignmentProcessStage;
   transferStatus?: 'Pending Store Transfer' | 'Transferred to Floor';
   mrnNo?: string;
   minNo?: string;
@@ -2540,6 +2542,40 @@ export function resolveJobCardInwardParts(
   return [];
 }
 
+/**
+ * Aggregates physical completed and committed piece counts across assignments.
+ * Assignments within the same coating process sum together (shared quota), whereas
+ * distinct coating processes on the same pieces take the max so parallel processes
+ * are never double-counted against Master Order / Floor Demand piece balances.
+ */
+export function aggregatePhysicalAssignmentMetrics(
+  assignments: PainterAssignment[]
+): { completedOk: number; committed: number } {
+  if (assignments.length === 0) return { completedOk: 0, committed: 0 };
+  const byProc = new Map<string, { completedOk: number; committed: number }>();
+  assignments.forEach(a => {
+    const procKey = (a.processStage || 'default').trim().toLowerCase() || 'default';
+    const prev = byProc.get(procKey) || { completedOk: 0, committed: 0 };
+    const ok = Number(a.actualCompletedQty || 0);
+    const commit =
+      a.status === 'Active'
+        ? Math.max(Number(a.dailyTargetQty || 0), ok)
+        : ok + Number(a.scrapQty || 0);
+    byProc.set(procKey, {
+      completedOk: prev.completedOk + ok,
+      committed: prev.committed + commit
+    });
+  });
+
+  let maxCompleted = 0;
+  let maxCommitted = 0;
+  byProc.forEach(v => {
+    if (v.completedOk > maxCompleted) maxCompleted = v.completedOk;
+    if (v.committed > maxCommitted) maxCommitted = v.committed;
+  });
+  return { completedOk: maxCompleted, committed: maxCommitted };
+}
+
 export function computeAssignmentBalance(
   masterJobCard: Partial<JobCard> | null | undefined,
   existingAssignments: PainterAssignment[],
@@ -2557,15 +2593,9 @@ export function computeAssignmentBalance(
   const masterAssignments = jcNo
     ? existingAssignments.filter(a => a.masterJobCardNo === jcNo || a.masterJobCardId === jcNo)
     : [];
-  const masterAssignedCompletedOk = masterAssignments.reduce((s, a) => s + (a.actualCompletedQty || 0), 0);
-  const masterCompleted = Math.max(masterJobCard?.goodQty || 0, masterAssignedCompletedOk);
-  const masterCommitted = masterAssignments.reduce((sum, a) => {
-    if (a.status === 'Active') {
-      return sum + Math.max(a.dailyTargetQty || 0, a.actualCompletedQty || 0);
-    }
-    // Expired (0 completed / 0 scrap) and Closed assignments commit only actual completed + scrap, freeing unused target
-    return sum + (a.actualCompletedQty || 0) + (a.scrapQty || 0);
-  }, 0);
+  const masterAgg = aggregatePhysicalAssignmentMetrics(masterAssignments);
+  const masterCompleted = Math.max(masterJobCard?.goodQty || 0, masterAgg.completedOk);
+  const masterCommitted = masterAgg.committed;
   const masterBalancePending = Math.max(0, (masterJobCard?.targetQty || 0) - Math.max(masterCompleted, masterCommitted));
 
   if (parts.length > 1 && selectedPartCode) {
@@ -2592,13 +2622,9 @@ export function computeAssignmentBalance(
         }
         return aCode === targetCode || aDesc === targetDesc;
       });
-      const partCompleted = partAssignments.reduce((s, a) => s + (a.actualCompletedQty || 0), 0);
-      const partCommitted = partAssignments.reduce((sum, a) => {
-        if (a.status === 'Active') {
-          return sum + Math.max(a.dailyTargetQty || 0, a.actualCompletedQty || 0);
-        }
-        return sum + (a.actualCompletedQty || 0) + (a.scrapQty || 0);
-      }, 0);
+      const partAgg = aggregatePhysicalAssignmentMetrics(partAssignments);
+      const partCompleted = partAgg.completedOk;
+      const partCommitted = partAgg.committed;
       const partPending = Math.max(0, matchedPart.targetQty - Math.max(partCompleted, partCommitted));
       return {
         totalOrder: matchedPart.targetQty,

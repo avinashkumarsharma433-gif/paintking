@@ -23,9 +23,11 @@ import {
   buildPainterChemicalOptions,
   groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
+  aggregatePhysicalAssignmentMetrics,
   computeAssignmentBalance,
   evaluateAssignmentFloorCustodyGate,
-  isMrnAcceptedByProduction
+  isMrnAcceptedByProduction,
+  getLocalIsoDate
 } from '../types/portalTypes';
 import { 
   Plus, 
@@ -51,7 +53,6 @@ import {
   Unlock,
   Edit3,
   Tag,
-  Eye,
   RotateCcw,
   AlertTriangle,
   Users,
@@ -65,7 +66,7 @@ import { PaintkingDatePicker } from './PaintkingDatePicker';
 import { PaintkingDateTimePicker } from './PaintkingDateTimePicker';
 import { CustomCombobox, ComboboxOption } from './CustomCombobox';
 import { TypeableDropdown } from './TypeableDropdown';
-import { formatPainterName, matchesPlant } from '../utils/portalAuth';
+import { formatHelperName, formatPainterName, matchesPlant } from '../utils/portalAuth';
 import { downloadStandardJobCardPdf, formatDateDDMMYYYY } from '../utils/pdfStandardHeader';
 import { ReassignPainterModal } from './ReassignPainterModal';
 import { DailyAssignmentModal } from './DailyAssignmentModal';
@@ -283,7 +284,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   const isExistingCard = Boolean(initialData?.jobCardNo && jobCards.some(j => j.jobCardNo === initialData.jobCardNo));
   const docNo = initialData?.docNo || 'Doc No: 001';
   const revNo = initialData?.revNo || 'Rev.No: 01';
-  const revDate = initialData?.revDate || new Date().toISOString().split('T')[0];
+  const revDate = initialData?.revDate || getLocalIsoDate();
 
   // Current Step in the Single-Point Wizard (1, 2, 3, or 4)
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -299,7 +300,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     initialData?.processType || 'Liquid PU Spray Painting'
   );
   // System auto-registers current issue date and time in the background
-  const [issueDate] = useState<string>(initialData?.issueDate || new Date().toISOString().split('T')[0]);
+  const [issueDate] = useState<string>(initialData?.issueDate || getLocalIsoDate());
   const [issueTime] = useState<string>(
     initialData?.issueTime || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
@@ -1071,7 +1072,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     const jcAsgs = painterAssignments.filter(
       a => a.masterJobCardNo === jobCardNo || a.masterJobCardId === jobCardNo
     );
-    const liveOk = jcAsgs.reduce((s, a) => s + Number(a.actualCompletedQty || 0), 0);
+    const liveOk = aggregatePhysicalAssignmentMetrics(jcAsgs).completedOk;
     const liveRw = jcAsgs.reduce((s, a) => s + Number(a.rejectReworkQty || a.stageReworkQty || 0), 0);
     const liveRej = jcAsgs.reduce((s, a) => s + Number(a.scrapQty || 0), 0);
     const effOk = Math.max(currentGoodQty, liveOk);
@@ -1544,24 +1545,32 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
       const agg = currentJcAssignments.reduce(
         (acc, asg) => {
           const m = getAssignmentLiveMetrics(asg);
-          return {
-            good: acc.good + m.completedGood,
-            rework: acc.rework + m.rework,
-            scrap: acc.scrap + m.scrap
-          };
+          const pKey = (asg.processStage || 'default').trim().toLowerCase() || 'default';
+          acc.goodByProc.set(pKey, Number(acc.goodByProc.get(pKey) || 0) + m.completedGood);
+          acc.reworkByProc.set(pKey, Number(acc.reworkByProc.get(pKey) || 0) + m.rework);
+          acc.scrapByProc.set(pKey, Number(acc.scrapByProc.get(pKey) || 0) + m.scrap);
+          return acc;
         },
-        { good: 0, rework: 0, scrap: 0 }
+        {
+          goodByProc: new Map<string, number>(),
+          reworkByProc: new Map<string, number>(),
+          scrapByProc: new Map<string, number>()
+        }
       );
-      const remaining = Math.max(0, targetQty - agg.good - agg.scrap);
-      const totalProcessed = agg.good + agg.rework + agg.scrap;
+      const maxVal = (m: Map<string, number>) => (m.size > 0 ? Math.max(...Array.from(m.values())) : 0);
+      const aggGood = maxVal(agg.goodByProc);
+      const aggRework = maxVal(agg.reworkByProc);
+      const aggScrap = maxVal(agg.scrapByProc);
+      const remaining = Math.max(0, targetQty - aggGood - aggScrap);
+      const totalProcessed = aggGood + aggRework + aggScrap;
       return {
-        good: agg.good,
-        rework: agg.rework,
-        scrap: agg.scrap,
+        good: aggGood,
+        rework: aggRework,
+        scrap: aggScrap,
         remaining,
-        progressPct: targetQty > 0 ? Math.min(100, Math.round((agg.good / targetQty) * 100)) : 0,
-        reworkPct: totalProcessed > 0 ? ((agg.rework / totalProcessed) * 100).toFixed(1) : '0.0',
-        scrapPct: totalProcessed > 0 ? ((agg.scrap / totalProcessed) * 100).toFixed(1) : '0.0'
+        progressPct: targetQty > 0 ? Math.min(100, Math.round((aggGood / targetQty) * 100)) : 0,
+        reworkPct: totalProcessed > 0 ? ((aggRework / totalProcessed) * 100).toFixed(1) : '0.0',
+        scrapPct: totalProcessed > 0 ? ((aggScrap / totalProcessed) * 100).toFixed(1) : '0.0'
       };
     }
     const good = Math.max(currentGoodQty, liveStoreJc?.goodQty || 0);
@@ -2949,7 +2958,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     list.forEach(a => {
                       const pKey = (a.painterName || '').trim().toLowerCase();
                       const dKey = (a.assignmentDate || '').trim();
-                      const key = `${pKey}__${dKey}`;
+                      const procKey = (a.processStage || '').trim().toLowerCase();
+                      const key = `${pKey}__${dKey}__${procKey}`;
                       const existing = map.get(key);
                       if (existing) {
                         existing.items.push(a);
@@ -3116,16 +3126,19 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         </div>
                       ) : (
                         <>
-                          {/* Desktop Table (Clean 5 Summary Columns, Single-Line Rows) */}
+                          {/* Desktop Table (Clean Summary Columns, Single-Line Clickable Rows) */}
                           <div className="hidden md:block border border-[#ececec] rounded-[18px] overflow-hidden bg-white shadow-2xs">
                             <table className="w-full table-fixed text-left text-xs border-collapse">
                               <thead>
                                 <tr className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold uppercase border-b border-[#ececec]">
-                                  <th className="py-2.5 px-4 w-[14%] whitespace-nowrap">Date</th>
-                                  <th className="py-2.5 px-4 w-[17%]">Painter</th>
-                                  <th className="py-2.5 px-4 w-[37%]">Part / Model</th>
-                                  <th className="py-2.5 px-3 w-[17%] text-right whitespace-nowrap">Done / Target</th>
-                                  <th className="py-2.5 px-4 w-[15%] text-right whitespace-nowrap">Action</th>
+                                  <th className="py-2.5 px-4 w-[13%] whitespace-nowrap">Date</th>
+                                  <th className="py-2.5 px-4 w-[16%]">Painter</th>
+                                  <th className="py-2.5 px-3 w-[14%] whitespace-nowrap">Process</th>
+                                  <th className={`py-2.5 px-4 ${currentUser.role === 'SUPER_ADMIN' ? 'w-[34%]' : 'w-[41%]'}`}>Part / Model</th>
+                                  <th className="py-2.5 px-3 w-[16%] text-right whitespace-nowrap">Done / Target</th>
+                                  {currentUser.role === 'SUPER_ADMIN' && (
+                                    <th className="py-2.5 px-3 w-[7%] text-right whitespace-nowrap">Action</th>
+                                  )}
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-[#ececec]">
@@ -3154,10 +3167,43 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     )
                                     .join('\n');
 
+                                  const triggerDeleteShift = (e: React.MouseEvent) => {
+                                    e.stopPropagation();
+                                    const groupIds = grp.items.map(i => i.id || i.assignmentId).filter(Boolean);
+                                    openSuperAdminDeleteConfirm({
+                                      entityType: 'PAINTER_ASSIGNMENT',
+                                      key: groupIds.join(','),
+                                      entityLabel: 'Painter Shift Job',
+                                      title: `Delete ${painterLabel}'s Shift (${formatDateDDMMYYYY(asg.assignmentDate) || asg.assignmentDate})`,
+                                      cascadeItems: [
+                                        `${grp.items.length} Painter Task${grp.items.length > 1 ? 's' : ''}`,
+                                        'EOD Activity Logs & Chemical Consumption Logs',
+                                        'Pending Store Floor Demands & Packing Slips'
+                                      ],
+                                      onAfterDelete: () => {
+                                        const deletedSet = new Set(groupIds);
+                                        setLiveProgressLogs(prev =>
+                                          prev.filter(l => !(l.assignmentId && deletedSet.has(l.assignmentId)))
+                                        );
+                                        setToastMessage(`Deleted ${painterLabel}'s painter job.`);
+                                        setTimeout(() => setToastMessage(null), 3500);
+                                      }
+                                    });
+                                  };
+
                                   return (
                                     <tr
                                       key={grp.key || idx}
-                                      className={`${idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'} hover:bg-[#fafafb] transition align-middle`}
+                                      onClick={() => openPainterDetailsModal(asg.id)}
+                                      onKeyDown={e => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                          e.preventDefault();
+                                          openPainterDetailsModal(asg.id);
+                                        }
+                                      }}
+                                      tabIndex={0}
+                                      title="Click row to open Painter Details"
+                                      className={`${idx % 2 === 1 ? 'bg-[#fafafb]' : 'bg-white'} hover:bg-[#faf7ed]/70 cursor-pointer transition align-middle group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#c09748]`}
                                     >
                                       <td className="py-3 px-4 font-mono font-semibold text-[#17191c] whitespace-nowrap">
                                         {formatDateDDMMYYYY(asg.assignmentDate) || asg.assignmentDate}
@@ -3165,6 +3211,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
                                       <td className="py-3 px-4 font-semibold text-[#17191c] truncate" title={painterLabel}>
                                         {painterLabel}
+                                      </td>
+
+                                      <td className="py-3 px-3 whitespace-nowrap">
+                                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold">
+                                          {asg.processStage || '-'}
+                                        </span>
                                       </td>
 
                                       <td className="py-3 px-4 text-[#17191c] truncate" title={modelTooltip}>
@@ -3178,49 +3230,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                         <span className="text-[#777b86]">/ {quota.toLocaleString('en-IN')} Pcs</span>
                                       </td>
 
-                                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                                        <div className="inline-flex items-center justify-end gap-1.5">
+                                      {currentUser.role === 'SUPER_ADMIN' && (
+                                        <td className="py-3 px-3 text-right whitespace-nowrap">
                                           <button
                                             type="button"
-                                            onClick={() => openPainterDetailsModal(asg.id)}
-                                            className="px-3 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold transition cursor-pointer inline-flex items-center gap-1 active:scale-95"
+                                            onClick={triggerDeleteShift}
+                                            className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center justify-center cursor-pointer transition active:scale-95"
+                                            title="Super Admin Delete Painter Job"
                                           >
-                                            <Eye className="w-3 h-3 text-[#8a6521]" />
-                                            <span>View Details</span>
+                                            <Trash2 className="w-3.5 h-3.5" />
                                           </button>
-                                          {currentUser.role === 'SUPER_ADMIN' && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                const groupIds = grp.items.map(i => i.id || i.assignmentId).filter(Boolean);
-                                                openSuperAdminDeleteConfirm({
-                                                  entityType: 'PAINTER_ASSIGNMENT',
-                                                  key: groupIds.join(','),
-                                                  entityLabel: 'Painter Shift Job',
-                                                  title: `Delete ${painterLabel}'s Shift (${formatDateDDMMYYYY(asg.assignmentDate) || asg.assignmentDate})`,
-                                                  cascadeItems: [
-                                                    `${grp.items.length} Painter Task${grp.items.length > 1 ? 's' : ''}`,
-                                                    'EOD Activity Logs & Chemical Consumption Logs',
-                                                    'Pending Store Floor Demands & Packing Slips'
-                                                  ],
-                                                  onAfterDelete: () => {
-                                                    const deletedSet = new Set(groupIds);
-                                                    setLiveProgressLogs(prev =>
-                                                      prev.filter(l => !(l.assignmentId && deletedSet.has(l.assignmentId)))
-                                                    );
-                                                    setToastMessage(`Deleted ${painterLabel}'s painter job.`);
-                                                    setTimeout(() => setToastMessage(null), 3500);
-                                                  }
-                                                });
-                                              }}
-                                              className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center justify-center cursor-pointer transition active:scale-95"
-                                              title="Super Admin Delete Painter Job"
-                                            >
-                                              <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
-                                          )}
-                                        </div>
-                                      </td>
+                                        </td>
+                                      )}
                                     </tr>
                                   );
                                 })}
@@ -3251,10 +3272,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               return (
                                 <div
                                   key={grp.key || idx}
-                                  className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs"
+                                  onClick={() => openPainterDetailsModal(asg.id)}
+                                  className="bg-[#fafafb] hover:bg-[#faf7ed]/70 rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs cursor-pointer transition active:scale-[0.99]"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="font-bold text-[#17191c] truncate">{painterLabel}</span>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="font-bold text-[#17191c] truncate">{painterLabel}</span>
+                                      {asg.processStage && (
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold shrink-0">
+                                          {asg.processStage}
+                                        </span>
+                                      )}
+                                    </div>
                                     <span className="font-mono text-[11px] font-semibold text-[#777b86] shrink-0">
                                       {formatDateDDMMYYYY(asg.assignmentDate) || asg.assignmentDate}
                                     </span>
@@ -3271,19 +3300,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                       </strong>{' '}
                                       <span className="text-[#777b86]">/ {quota.toLocaleString('en-IN')} Pcs</span>
                                     </span>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => openPainterDetailsModal(asg.id)}
-                                        className="px-3 py-1 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] font-sans font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer active:scale-95"
-                                      >
-                                        <Eye className="w-3 h-3 text-[#8a6521]" />
-                                        <span>View Details</span>
-                                      </button>
-                                      {currentUser.role === 'SUPER_ADMIN' && (
+                                    {currentUser.role === 'SUPER_ADMIN' && (
+                                      <div className="flex items-center gap-1.5 shrink-0">
                                         <button
                                           type="button"
-                                          onClick={() => {
+                                          onClick={(e) => {
+                                            e.stopPropagation();
                                             const groupIds = grp.items.map(i => i.id || i.assignmentId).filter(Boolean);
                                             openSuperAdminDeleteConfirm({
                                               entityType: 'PAINTER_ASSIGNMENT',
@@ -3310,8 +3332,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
-                                      )}
-                                    </div>
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               );
@@ -3329,11 +3351,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 const shiftGroupAssignments = (() => {
                   const pKey = (activeTab2Assignment.painterName || '').trim().toLowerCase();
                   const dKey = (activeTab2Assignment.assignmentDate || '').trim();
+                  const procKey = (activeTab2Assignment.processStage || '').trim().toLowerCase();
                   const isExp = activeTab2Assignment.status === 'Expired';
                   const matched = currentJcAssignments.filter(
                     a =>
                       (a.painterName || '').trim().toLowerCase() === pKey &&
                       (a.assignmentDate || '').trim() === dKey &&
+                      (a.processStage || '').trim().toLowerCase() === procKey &&
                       (isExp ? a.status === 'Expired' : a.status !== 'Expired')
                   );
                   return matched.length > 0 ? matched : [activeTab2Assignment];
@@ -3416,7 +3440,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
                           <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
                             {jobCardNo} • {shiftDateLabel} • {boothShortLabel} • {activeTab2Assignment.processStage}
-                            {activeTab2Assignment.helperName ? ` • Helper: ${activeTab2Assignment.helperName}` : ''}
+                            {activeTab2Assignment.helperName ? ` • Helper: ${formatHelperName(activeTab2Assignment.helperName)}` : ''}
                           </span>
                         </div>
                         <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
@@ -4360,24 +4384,18 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
               {/* Section: Materials & Chemicals */}
               {(() => {
                 const activePainterKey = activeTab2Assignment.painterName.trim().toLowerCase();
-                const samePainterAsgIds = new Set<string>();
-                painterAssignments.forEach(a => {
-                  if (
-                    (a.masterJobCardNo === jobCardNo || a.masterJobCardId === jobCardNo) &&
-                    a.painterName.trim().toLowerCase() === activePainterKey
-                  ) {
-                    samePainterAsgIds.add(a.id);
-                    if (a.assignmentId) samePainterAsgIds.add(a.assignmentId);
-                  }
-                });
+                const activeProcKey = (activeTab2Assignment.processStage || '').trim().toLowerCase();
+                const samePainterAsgIds = new Set<string>(shiftGroupIdSet);
                 samePainterAsgIds.add(activeTab2Assignment.id);
                 if (activeTab2Assignment.assignmentId) samePainterAsgIds.add(activeTab2Assignment.assignmentId);
 
                 const rawPainterChemLogs = assignmentMaterialLogs.filter(
                   l =>
                     samePainterAsgIds.has(l.assignmentId) ||
-                    ((l.masterJobCardNo === jobCardNo || l.masterJobCardId === jobCardNo) &&
-                      l.painterName.trim().toLowerCase() === activePainterKey)
+                    (!l.assignmentId &&
+                      (l.masterJobCardNo === jobCardNo || l.masterJobCardId === jobCardNo) &&
+                      l.painterName.trim().toLowerCase() === activePainterKey &&
+                      (!l.processStage || !activeProcKey || l.processStage.trim().toLowerCase() === activeProcKey))
                 );
 
                 // Consolidate split task logs into single total rows per chemical + slip (no model/colour separation)
@@ -4402,12 +4420,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 const painterMrns = materialRequisitions.filter(
                   r =>
                     r.jobCardNo === jobCardNo &&
-                    ((r.painterDemands || []).some(
-                      pd =>
-                        pd.painterName.trim().toLowerCase() === activePainterKey ||
-                        samePainterAsgIds.has(pd.assignmentId)
-                    ) ||
-                      r.mrnNo === activeTab2Assignment.storeDemandMrnNo)
+                    (r.painterDemands || []).some(pd => samePainterAsgIds.has(pd.assignmentId))
                 );
 
                 type UnifiedChemRow = {
@@ -4463,14 +4476,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
                 painterMrns.forEach(pmrn => {
                   if (pmrn.status !== 'Pending Store Issue') return;
-                  const painterMatchingDemands = (pmrn.painterDemands || []).filter(
-                    pd =>
-                      pd.painterName.trim().toLowerCase() === activePainterKey ||
-                      samePainterAsgIds.has(pd.assignmentId)
+                  const painterMatchingDemands = (pmrn.painterDemands || []).filter(pd =>
+                    samePainterAsgIds.has(pd.assignmentId)
                   );
                   const groupedForPainter = groupPainterDemandsByPainter(painterMatchingDemands)[0];
                   (groupedForPainter?.companyMaterials || []).forEach((cm, cmIdx) => {
                     if (cm.isDirectFloorAssign) return;
+                    if (cm.processStage && activeProcKey && cm.processStage.trim().toLowerCase() !== activeProcKey) {
+                      return;
+                    }
                     const key = `${pmrn.mrnNo.trim().toLowerCase()}__${cm.materialName.trim().toLowerCase()}`;
                     if (transferredMrnKeys.has(key)) return;
                     unifiedChemRows.push({
@@ -4499,6 +4513,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   .forEach(asg => {
                     (asg.plannedMaterials || []).forEach(cm => {
                       if (!cm.isDirectFloorAssign || !cm.materialName.trim() || Number(cm.qty) <= 0) return;
+                      if (cm.processStage && activeProcKey && cm.processStage.trim().toLowerCase() !== activeProcKey) {
+                        return;
+                      }
                       const dKey = `${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}`;
                       const existing = directChemMap.get(dKey);
                       if (existing) {
@@ -4725,7 +4742,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                       isDirectFloorAssign: isDirect,
                                       qty: chemQty,
                                       uom: chemUom,
-                                      colour: activeTab2Assignment.colorShade || undefined
+                                      colour: activeTab2Assignment.colorShade || undefined,
+                                      processStage: activeTab2Assignment.processStage
                                     }
                                   ],
                                   currentJcForModals

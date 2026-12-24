@@ -1052,11 +1052,165 @@ export function resolveSignerName(
 /**
  * Strips any trailing or inline painter badge/code in parentheses
  * (e.g. "Shiva (04)" -> "Shiva", "Ramesh Kumar (P1)" -> "Ramesh Kumar")
- * so only the painter's clean name is displayed across the ERP.
+ * while keeping the person's full clean name intact.
  */
-export function formatPainterName(name?: string | null, fallback: string = '-'): string {
+export function stripPainterBadge(name?: string | null, fallback: string = '-'): string {
   const clean = (name || '').trim();
   if (!clean) return fallback;
   const stripped = clean.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
   return stripped || clean;
+}
+
+/**
+ * Formats a list of person names using first name only, appending surname
+ * ("First Surname" or full name on exact clash) when 2+ people share a first name.
+ */
+export function buildCompactDisplayNameMap(
+  items: ReadonlyArray<{ id: string; name?: string | null }>
+): Map<string, string> {
+  const cleaned = items.map(item => {
+    const full = stripPainterBadge(item.name, (item.name || '').trim());
+    const parts = full.split(/\s+/).filter(Boolean);
+    const first = parts[0] || '';
+    const last = parts.length > 1 ? parts[parts.length - 1] : '';
+    const firstSurname = last ? `${first} ${last}` : first;
+    return {
+      id: item.id,
+      full,
+      first,
+      firstKey: first.toLowerCase(),
+      firstSurname,
+      fsKey: firstSurname.toLowerCase()
+    };
+  });
+
+  const firstCounts = new Map<string, number>();
+  const fsCounts = new Map<string, number>();
+  cleaned.forEach(entry => {
+    if (entry.firstKey) firstCounts.set(entry.firstKey, (firstCounts.get(entry.firstKey) || 0) + 1);
+    if (entry.fsKey) fsCounts.set(entry.fsKey, (fsCounts.get(entry.fsKey) || 0) + 1);
+  });
+
+  const result = new Map<string, string>();
+  cleaned.forEach(entry => {
+    if ((firstCounts.get(entry.firstKey) || 0) <= 1) {
+      result.set(entry.id, entry.first || entry.full);
+    } else if ((fsCounts.get(entry.fsKey) || 0) <= 1) {
+      result.set(entry.id, entry.firstSurname || entry.full);
+    } else {
+      result.set(entry.id, entry.full);
+    }
+  });
+  return result;
+}
+
+let cachedCompactCacheKey = '';
+let cachedPainterNameMap = new Map<string, string>();
+let cachedHelperNameMap = new Map<string, string>();
+
+function getProductionCompactMaps(): { painterMap: Map<string, string>; helperMap: Map<string, string> } {
+  if (typeof localStorage === 'undefined') {
+    return { painterMap: new Map(), helperMap: new Map() };
+  }
+  let rawHr = '';
+  let rawPtrs = '';
+  try {
+    rawHr = localStorage.getItem('pk_hr_employees') || '';
+    rawPtrs = localStorage.getItem('pk_painters') || '';
+  } catch {
+    return { painterMap: new Map(), helperMap: new Map() };
+  }
+  const cacheKey = `${rawHr}__${rawPtrs}`;
+  if (cacheKey === cachedCompactCacheKey) {
+    return { painterMap: cachedPainterNameMap, helperMap: cachedHelperNameMap };
+  }
+
+  const painterPool = new Map<string, string>();
+  const helperPool = new Map<string, string>();
+
+  try {
+    if (rawHr) {
+      const emps = JSON.parse(rawHr) as Array<{ name?: string; designation?: string; status?: string }>;
+      if (Array.isArray(emps)) {
+        emps.forEach(emp => {
+          if (!emp || !emp.name || emp.status === 'INACTIVE') return;
+          const full = stripPainterBadge(emp.name, '');
+          if (!full) return;
+          const desig = (emp.designation || '').trim();
+          if (/\bhelpers?\b/i.test(desig)) {
+            helperPool.set(full.toLowerCase(), full);
+          } else if (/\bpainters?\b/i.test(desig)) {
+            painterPool.set(full.toLowerCase(), full);
+          }
+        });
+      }
+    }
+    if (rawPtrs && painterPool.size === 0) {
+      const ptrs = JSON.parse(rawPtrs) as Array<{ name?: string; status?: string }>;
+      if (Array.isArray(ptrs)) {
+        ptrs.forEach(p => {
+          if (!p || !p.name || p.status === 'Inactive') return;
+          const full = stripPainterBadge(p.name, '');
+          if (full) painterPool.set(full.toLowerCase(), full);
+        });
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+
+  const toNameMap = (pool: Map<string, string>) => {
+    const items = Array.from(pool.values()).map((name, idx) => ({ id: String(idx), name }));
+    const shortMap = buildCompactDisplayNameMap(items);
+    const byFullLower = new Map<string, string>();
+    items.forEach((it, idx) => {
+      byFullLower.set(it.name.toLowerCase(), shortMap.get(String(idx)) || it.name);
+    });
+    return byFullLower;
+  };
+
+  cachedCompactCacheKey = cacheKey;
+  cachedPainterNameMap = toNameMap(painterPool);
+  cachedHelperNameMap = toNameMap(helperPool);
+  return { painterMap: cachedPainterNameMap, helperMap: cachedHelperNameMap };
+}
+
+function resolveCompactProductionName(
+  name: string | null | undefined,
+  role: 'PAINTER' | 'HELPER',
+  fallback: string = '-'
+): string {
+  const full = stripPainterBadge(name, '');
+  if (!full) return fallback;
+  const { painterMap, helperMap } = getProductionCompactMaps();
+  const targetMap = role === 'HELPER' ? helperMap : painterMap;
+  const hit = targetMap.get(full.toLowerCase());
+  if (hit) return hit;
+  const parts = full.split(/\s+/).filter(Boolean);
+  const first = parts[0] || full;
+  if (parts.length > 1) {
+    const firstLower = first.toLowerCase();
+    for (const existingShort of targetMap.values()) {
+      if (existingShort.split(/\s+/)[0]?.toLowerCase() === firstLower) {
+        return `${first} ${parts[parts.length - 1]}`;
+      }
+    }
+  }
+  return first;
+}
+
+/**
+ * Displays Painter name across Production UI using First Name only, appending Surname
+ * when 2+ HR Painters share the same first name.
+ */
+export function formatPainterName(name?: string | null, fallback: string = '-'): string {
+  return resolveCompactProductionName(name, 'PAINTER', fallback);
+}
+
+/**
+ * Displays Helper name across Production UI using First Name only, appending Surname
+ * when 2+ HR Helpers share the same first name.
+ */
+export function formatHelperName(name?: string | null, fallback: string = '-'): string {
+  return resolveCompactProductionName(name, 'HELPER', fallback);
 }

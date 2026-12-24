@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, UserPlus, Save, User, Sparkles, Phone, Layers, ChevronDown, Check, MapPin, Clock } from 'lucide-react';
 import { PainterProfile, PaintingBooth, PlantLocation, ShiftType } from '../types/portalTypes';
-import { formatPainterName } from '../utils/portalAuth';
+import { formatPainterName, stripPainterBadge } from '../utils/portalAuth';
 import { clearFormDraft, readFormDraft, writeFormDraft } from '../utils/formDraftMemory';
 
 interface PainterConfigModalProps {
@@ -47,7 +47,7 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
     setPlant(effectivePlant);
 
     if (editingPainter) {
-      setName(formatPainterName(editingPainter.name, editingPainter.name));
+      setName(stripPainterBadge(editingPainter.name, editingPainter.name));
       setCode(editingPainter.code);
       setBoothNo(editingPainter.boothNo || (availableBooths[0]?.name || 'Floating / Reliever Pool'));
       setShift(editingPainter.shift || 'General Day Shift (08:30 - 18:30)');
@@ -120,7 +120,7 @@ export const PainterConfigModal: React.FC<PainterConfigModalProps> = ({
       return;
     }
 
-    const formattedName = formatPainterName(name, name.trim());
+    const formattedName = stripPainterBadge(name, name.trim());
     const assignedCode = code.trim().toUpperCase() || 'PTR';
 
     if (editingPainter && onUpdate) {

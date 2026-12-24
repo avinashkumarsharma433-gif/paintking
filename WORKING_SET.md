@@ -1,5 +1,36 @@
 # WORKING SET
 
+- 2026-12-25: Full-Row Clickable Painter Shifts Table & Remove View Details Button (`JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx` (Tab 2 Painter Shifts desktop table & mobile cards, search `Click row to open Painter Details`): Removed the `View Details` button and `ChevronRight` chevron, enabled full-row / full-card click + Enter/Space accessibility to open `openPainterDetailsModal`, kept `Trash2` (`e.stopPropagation()`) only for `SUPER_ADMIN`, and widened `Part / Model` (`34%` / `41%`).
+  - Status: Verified with `npx.cmd tsc --noEmit` (`TSC_EXIT=0`).
+
+- 2026-12-25: Full Piece Count per Distinct Process + Process Column & Strict Process-Matched Chemical Allocation (`JobCardModal.tsx`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`, `portalTypes.ts`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx` (`groupShiftsByPainterDate`, `shiftGroupAssignments`, `samePainterAsgIds`, `masterMetrics`, Tab 2 table & mobile cards): Added `Process` column (`Primer`, `Basecoat`, `Hydrographic`, `Top Coat`) to desktop Painter Shifts table and mobile cards, included `processStage` in shift grouping/details scope, filtered `View Details` chemicals (`rawPainterChemLogs`, `painterMrns`, `directChemMap`) strictly by assignment ID + `processStage`, and aggregated Master KPIs per process (`Math.max` across processes).
+    - `src/portal/context/PortalStoreContext.tsx` (`createPainterAssignmentsBatch`, `buildConsolidatedFloorDemand`, `upsertPendingFloorDemand`, `issueMaterialRequisition`): Kept full piece target per painter across different processes (splitting qty only across painters sharing the same `processStage`), kept Store Floor Demand MRN customer piece qty capped per process (preventing 3x over-demand), matched each chemical strictly to painter(s) of matching `processStage`, and stamped `processStage` on transferred logs.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`handleConfirmAssign`): Validated before submission that every Step 2 chemical's `processStage` matches at least one Step 1 assigned painter's process.
+    - `src/portal/types/portalTypes.ts` (`aggregatePhysicalAssignmentMetrics`, `computeAssignmentBalance`, `PainterFloorDemandEntry`, `AssignmentMaterialLog`): Added `aggregatePhysicalAssignmentMetrics` so parallel processes on the same pieces never triple-count against Master Job Card balance.
+  - Status: Verified with `npx.cmd tsc --noEmit`, `--noUnusedLocals`, and `npm.cmd run build` (14.44s).
+
+- 2026-12-25: Module-Wide Compact Painter & Helper Names Across All Production Screens (`portalAuth.ts`, `JobCardModal.tsx`, `DailyAssignmentModal.tsx`, `PainterConfigModal.tsx`, `pdfStandardHeader.ts`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`stripPainterBadge`, `formatPainterName`, `formatHelperName`, `getProductionCompactMaps`, search `resolveCompactProductionName`): Applied first-name-only formatting (with automatic `First Surname` disambiguation when 2+ HR Painters or Helpers share a first name) universally across `formatPainterName` and `formatHelperName`, while keeping `stripPainterBadge` for form persistence and official PDFs.
+    - `src/portal/components/JobCardModal.tsx`, `src/portal/components/DailyAssignmentModal.tsx`, `src/portal/components/PainterConfigModal.tsx`, `src/portal/utils/pdfStandardHeader.ts`: Formatted Tab 2 `Helper` labels via `formatHelperName` and switched form-save / ISO PDF normalizers to `stripPainterBadge`.
+  - Status: Verified with `npx.cmd tsc --noEmit`, `--noUnusedLocals`, and `npm.cmd run build`.
+
+- 2026-12-25: Compact First-Name Display (Surname Only on Duplicate First Name) for Painters & Helpers (`portalAuth.ts`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/utils/portalAuth.ts` (`buildCompactDisplayNameMap`, search `buildCompactDisplayNameMap`): Formats names to first name only, falling back to `First Surname` (or full name if both clash) only when 2+ employees share the same first name.
+    - `src/portal/components/DailyAssignmentModal.tsx` (`painterDropdownOptions`, `helperDropdownOptions`, search `buildCompactDisplayNameMap`): Displays compact Painter/Helper names in dropdown options and inputs while preserving full HR names on saved assignments.
+  - Status: Verified with `npx.cmd tsc --noEmit`, `--noUnusedLocals`, and `npm.cmd run build`.
+
+- 2026-12-25: Fix Midnight IST vs UTC Date Bug Auto-Expiring Newly Created Painter Tasks + Launch Gate Feedback (`DailyAssignmentModal.tsx`, `JobCardModal.tsx`, `PortalStoreContext.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/components/DailyAssignmentModal.tsx` & `src/portal/components/JobCardModal.tsx` (`todayDateStr`, `issueDate`, `revDate`, search `getLocalIsoDate`): Switched from UTC `toISOString().slice(0, 10)` to `getLocalIsoDate()` so jobs/tasks created between `00:00` and `05:30 AM IST` match local expiry comparisons and are not immediately marked `Expired`; moved `{errorMsg}` directly above the sticky footer for visibility.
+    - `src/portal/context/PortalStoreContext.tsx` & `src/portal/views/JobCardsView.tsx` (`buildOrReuseMasterJobCardForPriority`, `isGrnAndIqcVerified`, `upsertPendingFloorDemand`, `handleLaunchJobCardFromPriority`): Aligned `todayIso` / fallback dates to `getLocalIsoDate()`, allowed cleared GRNs without `iqcStatus`, and added blocked toast feedback on Priority launch.
+  - Status: Verified with `npx.cmd tsc --noEmit`, `--noUnusedLocals`, and `npm.cmd run build` (15.20s).
+
 - 2026-12-25: Fix React StrictMode / Same-Commit Overwrite in Universal Form Draft Memory (`formDraftMemory.ts`, `DailyAssignmentModal.tsx`)
   - Files touched:
     - `src/portal/utils/formDraftMemory.ts` (`readFormDraft`, `writeFormDraft`, `clearFormDraft`, `blockedImmediateWrites`, search `blockedImmediateWrites`): Added microtask write guard so same-commit / React `<StrictMode>` mount effects cannot overwrite restored drafts with empty defaults, plus dual `sessionStorage` + `localStorage` persistence.
