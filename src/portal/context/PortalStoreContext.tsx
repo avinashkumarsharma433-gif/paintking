@@ -6556,6 +6556,18 @@ export const PortalProvider: React.FC<{
         const resolvedPartCode = line.partCode || balInfo.selectedPart?.partCode || parentJob.partCode;
         const resolvedPartDescription = line.partDescription || balInfo.selectedPart?.partDescription || parentJob.partDescription;
 
+        const rowMaterials = distributedMaterials[idx] || [];
+        const entryMaterials =
+          entries.length === 1
+            ? rowMaterials
+            : rowMaterials.filter(mat => {
+                const mProc = (mat.processStage || '').trim().toLowerCase();
+                const matchedIdx = mProc
+                  ? entries.findIndex(e => e.processStage.trim().toLowerCase() === mProc)
+                  : -1;
+                return matchedIdx !== -1 ? pIdx === matchedIdx : pIdx === 0;
+              });
+
         createdAssignments.push({
           id: nextId,
           assignmentId: nextId,
@@ -6573,7 +6585,7 @@ export const PortalProvider: React.FC<{
           partDescription: resolvedPartDescription,
           colorShade: line.colorShade.trim(),
           dailyTargetQty: entryQty,
-          plannedMaterials: pIdx === 0 ? distributedMaterials[idx] || [] : [],
+          plannedMaterials: entryMaterials,
           storeTransferStatus: 'Pending Store Transfer',
           status: 'Active',
           actualCompletedQty: 0,

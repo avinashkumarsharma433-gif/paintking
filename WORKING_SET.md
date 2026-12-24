@@ -1,5 +1,12 @@
 # WORKING SET
 
+- 2026-12-24: Table Structure & Per-Process Allocation for Step 2 Store Chemicals (`portalTypes.ts`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`PainterDailyMaterialAllocation.processStage`): Added optional `processStage` field to link each chemical allocation to a coating process stage.
+    - `src/portal/context/PortalStoreContext.tsx` (`createPainterAssignmentsBatch`): Routes each chemical in multi-painter batches to the painter assigned to that `processStage` (falling back to primary painter).
+    - `src/portal/components/DailyAssignmentModal.tsx` (`resolveDefaultProcessForChemType`, `chemProcessOptions`, Step 2 table & mobile cards): Replaced the grid cards with a spreadsheet-style inline table matching Step 1 (`SR`, `TYPE`, `CHEMICAL / PAINT NAME *`, `PROCESS *`, `QTY *`, `UNIT`, `DEL`), always-visible table header, footer summary, mobile cards, and smart default `processStage`.
+  - Status: Done (verified `npm run lint`, diff check, and `npm run build` in `16.87s`).
+
 - 2026-12-24: Self-Learning Typeable Dropdowns for Painter, Helper, Booth No. & Process (`portalTypes.ts`, `PortalStoreContext.tsx`, `DailyAssignmentModal.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`AssignmentProcessStage`, `mergeLearnedOptions`): Widened `AssignmentProcessStage` with `(string & {})` for custom typed processes and added `mergeLearnedOptions`.

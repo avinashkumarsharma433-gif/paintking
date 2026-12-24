@@ -1027,6 +1027,7 @@ export interface PainterDailyMaterialAllocation {
   stockBatchId?: string;
   sourceGrnNo?: string;
   isDirectFloorAssign?: boolean;
+  processStage?: AssignmentProcessStage;
 }
 
 export interface PainterFloorDemandEntry {
