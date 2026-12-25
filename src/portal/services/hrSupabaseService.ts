@@ -1,5 +1,6 @@
 import { supabase, fetchRemoteState, persistRemoteState } from '../lib/supabaseClient';
-import { compressStaffAvatar } from '../utils/imageCompression';
+import { compressStaffAvatar, uploadDataUrlToCloudinary } from '../utils/imageCompression';
+import { readHrCursorsSync, readVaultKey, updateHrCursorsSync, writeVaultKey } from '../utils/localSyncVault';
 import {
   AttendanceRecord,
   Employee,
@@ -23,9 +24,51 @@ export type HrSyncMode = 'RELATIONAL' | 'CLOUD_STATE' | 'LOCAL';
 
 const HR_EMP_LOCAL_KEY = 'pk_hr_employees';
 const HR_ATT_LOCAL_KEY = 'pk_hr_attendance_records';
+const HR_EMP_VAULT_KEY = 'pk_hr_employees_vault_v1';
+const HR_ATT_VAULT_KEY = 'pk_hr_attendance_vault_v1';
 const HR_EXPENSES_LOCAL_KEY = 'pk_hr_expenses';
 const HR_ADVANCES_LOCAL_KEY = 'pk_hr_advances';
 const HR_PAYROLL_RUNS_LOCAL_KEY = 'pk_hr_payroll_runs';
+
+const EMP_LITE_COLUMNS =
+  'id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_multiplier, ot_hourly_rate, pay_type, paid_holidays, paid_weekly_off, pf_enabled, pf_mode, pf_rate_pct, pf_wage_cap, pf_fixed_amount, uan_number, esic_enabled, esic_number, pt_amount, bank_account_no, bank_ifsc, bank_name, upi_id, portal_user_id, is_active, updated_at';
+
+const EMP_FULL_COLUMNS: string =
+  'id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_multiplier, ot_hourly_rate, pay_type, paid_holidays, paid_weekly_off, pf_enabled, pf_mode, pf_rate_pct, pf_wage_cap, pf_fixed_amount, uan_number, esic_enabled, esic_number, pt_amount, bank_account_no, bank_ifsc, bank_name, upi_id, portal_user_id, is_active, updated_at, face_descriptors';
+
+const EMP_LEGACY_LITE_COLUMNS =
+  'id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active';
+
+const EMP_LEGACY_FULL_COLUMNS: string =
+  'id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active, face_descriptors';
+
+const ATT_LITE_COLUMNS =
+  'id, employee_id, employee_name, department, punch_date, in_time, out_time, status, shift_name, total_work_minutes, plant, in_location, out_location, is_manual_override, override_reason, override_by';
+
+let inMemoryEmployeesCache: {
+  employees: Employee[];
+  hasDescriptors: boolean;
+  fetchedAt: number;
+  mode: HrSyncMode;
+  needsSqlMigration: boolean;
+} | null = null;
+let inFlightEmpPromise: Promise<{ employees: Employee[]; mode: HrSyncMode; needsSqlMigration: boolean }> | null = null;
+let inFlightEmpIncludesDesc = false;
+
+let inMemoryAttendanceCache: {
+  records: AttendanceRecord[];
+  fetchedAt: number;
+  mode: HrSyncMode;
+  needsSqlMigration: boolean;
+} | null = null;
+let inFlightAttPromise: Promise<{ records: AttendanceRecord[]; mode: HrSyncMode; needsSqlMigration: boolean }> | null = null;
+
+function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return isoDate;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+  return d.toISOString().slice(0, 10);
+}
 
 function isSchemaMissingError(message?: string, code?: string): boolean {
   if (!message && !code) return false;
@@ -166,7 +209,7 @@ function mapEmployeeToLegacyRow(emp: Employee): Record<string, unknown> {
     email: emp.email || '',
     join_date: emp.joinDate || '',
     plant: emp.plant || 'Haridwar',
-    avatar_url: emp.avatarUrl || null,
+    avatar_url: emp.avatarUrl && !emp.avatarUrl.startsWith('data:image/') ? emp.avatarUrl : null,
     face_enrolled: Boolean(emp.faceEnrolled),
     face_descriptors: emp.faceDescriptors || null,
     embedding_dimensions: emp.embeddingDimensions || 128,
@@ -240,7 +283,22 @@ function mapRowToAttendance(row: Record<string, unknown>): AttendanceRecord {
   };
 }
 
+function sanitizeEvidenceForDb(ev?: PunchEvidenceMetadata): PunchEvidenceMetadata | null {
+  if (!ev) return null;
+  if (ev.snapshotDataUrl && ev.snapshotDataUrl.startsWith('data:image/')) {
+    const { snapshotDataUrl: _omitBase64, ...rest } = ev;
+    return rest;
+  }
+  return ev;
+}
+
 function mapAttendanceToRow(rec: AttendanceRecord): Record<string, unknown> {
+  const safeInEv = sanitizeEvidenceForDb(rec.inEvidence);
+  const safeOutEv = sanitizeEvidenceForDb(rec.outEvidence);
+  const snapCandidate = safeInEv?.snapshotDataUrl || safeOutEv?.snapshotDataUrl || null;
+  const safeSnapUrl =
+    snapCandidate && !snapCandidate.startsWith('data:image/') ? snapCandidate : null;
+
   return {
     id: rec.id,
     employee_id: rec.employeeId,
@@ -255,94 +313,266 @@ function mapAttendanceToRow(rec: AttendanceRecord): Record<string, unknown> {
     total_work_minutes: rec.totalWorkMinutes ?? 0,
     in_location: rec.inLocation || null,
     out_location: rec.outLocation || null,
-    in_evidence: rec.inEvidence || null,
-    out_evidence: rec.outEvidence || null,
+    in_evidence: safeInEv,
+    out_evidence: safeOutEv,
     is_manual_override: Boolean(rec.isManualOverride),
     override_reason: rec.overrideReason || null,
     override_by: rec.overrideBy || null,
     confidence: rec.inEvidence?.similarity ? Number((rec.inEvidence.similarity * 100).toFixed(2)) : null,
     plant: rec.plant || rec.inLocation?.locationName || 'Haridwar',
-    snapshot_url: rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl || null,
+    snapshot_url: safeSnapUrl,
   };
 }
 
-export async function loadHrEmployeesFromSupabase(): Promise<{
+export async function loadHrEmployeesFromSupabase(options?: {
+  includeDescriptors?: boolean;
+  forceRefresh?: boolean;
+}): Promise<{
   employees: Employee[];
   mode: HrSyncMode;
   needsSqlMigration: boolean;
 }> {
-  const localCache = readLocalJson<Employee[]>(HR_EMP_LOCAL_KEY, []).filter(e => Boolean(e && e.id && e.name));
+  const includeDescriptors = Boolean(options?.includeDescriptors);
+  const forceRefresh = Boolean(options?.forceRefresh);
 
-  try {
-    let { data, error } = await supabase
-      .from('pk_employees')
-      .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_multiplier, ot_hourly_rate, pay_type, paid_holidays, paid_weekly_off, pf_enabled, pf_mode, pf_rate_pct, pf_wage_cap, pf_fixed_amount, uan_number, esic_enabled, esic_number, pt_amount, bank_account_no, bank_ifsc, bank_name, upi_id, portal_user_id, is_active')
-      .order('created_at', { ascending: false });
+  if (
+    !forceRefresh &&
+    inMemoryEmployeesCache &&
+    Date.now() - inMemoryEmployeesCache.fetchedAt < 30000 &&
+    (!includeDescriptors || inMemoryEmployeesCache.hasDescriptors)
+  ) {
+    return {
+      employees: inMemoryEmployeesCache.employees,
+      mode: inMemoryEmployeesCache.mode,
+      needsSqlMigration: inMemoryEmployeesCache.needsSqlMigration,
+    };
+  }
 
-    let schemaMissing = false;
-    if (error && isSchemaMissingError(error.message, error.code)) {
-      schemaMissing = true;
-      const legacy = await supabase
-        .from('pk_employees')
-        .select('id, name, role, designation, department, shift, phone, email, join_date, plant, avatar_url, face_enrolled, face_descriptors, embedding_dimensions, wears_glasses, status, daily_rate, monthly_salary, is_ot_eligible, ot_hourly_rate, portal_user_id, is_active')
-        .order('created_at', { ascending: false });
-      data = legacy.data as typeof data;
-      error = legacy.error;
-    }
+  if (inFlightEmpPromise && (!includeDescriptors || inFlightEmpIncludesDesc) && !forceRefresh) {
+    return inFlightEmpPromise;
+  }
 
-    if (error) {
-      const errSchemaMissing = schemaMissing || isSchemaMissingError(error.message, error.code);
-      const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
-      if (Array.isArray(cloudFallback)) {
-        writeLocalJson(HR_EMP_LOCAL_KEY, cloudFallback);
-        return { employees: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: errSchemaMissing };
-      }
-      return { employees: localCache, mode: 'LOCAL', needsSqlMigration: errSchemaMissing };
-    }
+  const run = (async (): Promise<{
+    employees: Employee[];
+    mode: HrSyncMode;
+    needsSqlMigration: boolean;
+  }> => {
+    const vaultCached = (await readVaultKey<Employee[]>(HR_EMP_VAULT_KEY)) || [];
+    const localCache = (
+      vaultCached.length > 0 ? vaultCached : readLocalJson<Employee[]>(HR_EMP_LOCAL_KEY, [])
+    ).filter(e => Boolean(e && e.id && e.name));
 
-    const rows = Array.isArray(data) ? data : [];
-    if (rows.length > 0) {
-      let mapped = rows.map(r => mapRowToEmployee(r as Record<string, unknown>));
-      if (schemaMissing) {
-        // Reconcile any employees queued only in cloud state when extended columns were missing
-        const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
-        if (Array.isArray(cloudFallback) && cloudFallback.length > 0) {
-          const existingIds = new Set(mapped.map(e => e.id));
-          const missingFromTable = cloudFallback.filter(e => e && e.id && e.name && !existingIds.has(e.id));
-          if (missingFromTable.length > 0) {
-            mapped = [...missingFromTable, ...mapped];
-            void supabase
-              .from('pk_employees')
-              .upsert(missingFromTable.map(mapEmployeeToLegacyRow), { onConflict: 'id' });
+    try {
+      const cachedById = new Map<string, Employee>(localCache.map(e => [e.id, e]));
+      const cursors = readHrCursorsSync();
+
+      // Incremental ID + updated_at diff when cache already exists on this phone/PC
+      if (!forceRefresh && localCache.length > 0 && cursors.employeesUpdatedAt) {
+        const metaRes = await supabase.from('pk_employees').select('id, updated_at');
+        if (!metaRes.error && Array.isArray(metaRes.data)) {
+          const serverIds = new Set<string>();
+          const staleIds: string[] = [];
+          let latestUpdatedAt = cursors.employeesUpdatedAt || '';
+
+          for (const rawRow of metaRes.data) {
+            const id = String((rawRow as { id?: unknown }).id || '');
+            if (!id) continue;
+            serverIds.add(id);
+            const rowUpdated = typeof (rawRow as { updated_at?: unknown }).updated_at === 'string'
+              ? String((rawRow as { updated_at: string }).updated_at)
+              : '';
+            if (rowUpdated && rowUpdated > latestUpdatedAt) {
+              latestUpdatedAt = rowUpdated;
+            }
+            const existing = cachedById.get(id);
+            const needsDescFetch =
+              includeDescriptors &&
+              existing?.faceEnrolled &&
+              (!existing.faceDescriptors || existing.faceDescriptors.length === 0);
+            if (!existing || needsDescFetch || (rowUpdated && (!cursors.employeesUpdatedAt || rowUpdated > cursors.employeesUpdatedAt))) {
+              staleIds.push(id);
+            }
           }
+
+          let nextList = localCache.filter(e => serverIds.has(e.id));
+          const hadDeletes = nextList.length !== localCache.length;
+
+          if (staleIds.length === 0 && !hadDeletes) {
+            const hasDesc = nextList.every(
+              e => !e.faceEnrolled || (Array.isArray(e.faceDescriptors) && e.faceDescriptors.length > 0)
+            );
+            inMemoryEmployeesCache = {
+              employees: nextList,
+              hasDescriptors: includeDescriptors || hasDesc,
+              fetchedAt: Date.now(),
+              mode: 'RELATIONAL',
+              needsSqlMigration: false,
+            };
+            return { employees: nextList, mode: 'RELATIONAL', needsSqlMigration: false };
+          }
+
+          if (staleIds.length > 0) {
+            const deltaCols: string = includeDescriptors ? EMP_FULL_COLUMNS : EMP_LITE_COLUMNS;
+            const deltaRes = await supabase
+              .from('pk_employees')
+              .select(deltaCols)
+              .in('id', staleIds);
+
+            if (!deltaRes.error && Array.isArray(deltaRes.data)) {
+              const deltaMapped = (deltaRes.data as unknown as Record<string, unknown>[]).map(r => mapRowToEmployee(r));
+              const deltaMap = new Map(deltaMapped.map(e => [e.id, e]));
+              nextList = Array.from(serverIds).map(id => {
+                const updated = deltaMap.get(id);
+                const prev = cachedById.get(id);
+                if (updated) {
+                  // Preserve cached descriptors when fetching lite updates
+                  if (!includeDescriptors && !updated.faceDescriptors && prev?.faceDescriptors) {
+                    return { ...updated, faceDescriptors: prev.faceDescriptors };
+                  }
+                  return updated;
+                }
+                return prev!;
+              }).filter(Boolean);
+            }
+          }
+
+          if (latestUpdatedAt) {
+            updateHrCursorsSync({
+              employeesUpdatedAt: latestUpdatedAt,
+              ...(includeDescriptors ? { descriptorsUpdatedAt: latestUpdatedAt } : {}),
+            });
+          }
+          void writeVaultKey(HR_EMP_VAULT_KEY, nextList);
+          writeLocalJson(
+            HR_EMP_LOCAL_KEY,
+            nextList.map(({ faceDescriptors: _omit, ...lite }) => lite)
+          );
+          inMemoryEmployeesCache = {
+            employees: nextList,
+            hasDescriptors: includeDescriptors,
+            fetchedAt: Date.now(),
+            mode: 'RELATIONAL',
+            needsSqlMigration: false,
+          };
+          return { employees: nextList, mode: 'RELATIONAL', needsSqlMigration: false };
         }
       }
-      writeLocalJson(HR_EMP_LOCAL_KEY, mapped);
-      return { employees: mapped, mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
-    }
 
-    // Migrate legacy cloud state / localStorage employees into relational pk_employees once
-    const legacyCloud = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
-    const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
-    if (seedSource.length > 0) {
-      await supabase
+      const empCols: string = includeDescriptors ? EMP_FULL_COLUMNS : EMP_LITE_COLUMNS;
+      let { data, error } = await supabase
         .from('pk_employees')
-        .upsert(seedSource.map(schemaMissing ? mapEmployeeToLegacyRow : mapEmployeeToRow), { onConflict: 'id' });
-      writeLocalJson(HR_EMP_LOCAL_KEY, seedSource);
-      return { employees: seedSource, mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
-    }
+        .select(empCols)
+        .order('created_at', { ascending: false });
 
-    return { employees: [], mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
-  } catch {
-    return { employees: localCache, mode: 'LOCAL', needsSqlMigration: false };
-  }
+      let schemaMissing = false;
+      if (error && isSchemaMissingError(error.message, error.code)) {
+        schemaMissing = true;
+        const legacyCols: string = includeDescriptors ? EMP_LEGACY_FULL_COLUMNS : EMP_LEGACY_LITE_COLUMNS;
+        const legacy = await supabase
+          .from('pk_employees')
+          .select(legacyCols)
+          .order('created_at', { ascending: false });
+        data = legacy.data as typeof data;
+        error = legacy.error;
+      }
+
+      if (error) {
+        const errSchemaMissing = schemaMissing || isSchemaMissingError(error.message, error.code);
+        const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
+        if (Array.isArray(cloudFallback)) {
+          void writeVaultKey(HR_EMP_VAULT_KEY, cloudFallback);
+          writeLocalJson(HR_EMP_LOCAL_KEY, cloudFallback);
+          return { employees: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: errSchemaMissing };
+        }
+        return { employees: localCache, mode: 'LOCAL', needsSqlMigration: errSchemaMissing };
+      }
+
+      const rows = Array.isArray(data) ? (data as unknown as Record<string, unknown>[]) : [];
+      if (rows.length > 0) {
+        let maxUpdatedAt = '';
+        let mapped = rows.map(rec => {
+          if (typeof rec.updated_at === 'string' && rec.updated_at > maxUpdatedAt) {
+            maxUpdatedAt = rec.updated_at;
+          }
+          const emp = mapRowToEmployee(rec);
+          const prev = cachedById.get(emp.id);
+          if (!includeDescriptors && !emp.faceDescriptors && prev?.faceDescriptors) {
+            return { ...emp, faceDescriptors: prev.faceDescriptors };
+          }
+          return emp;
+        });
+        if (schemaMissing) {
+          const cloudFallback = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
+          if (Array.isArray(cloudFallback) && cloudFallback.length > 0) {
+            const existingIds = new Set(mapped.map(e => e.id));
+            const missingFromTable = cloudFallback.filter(e => e && e.id && e.name && !existingIds.has(e.id));
+            if (missingFromTable.length > 0) {
+              mapped = [...missingFromTable, ...mapped];
+              void supabase
+                .from('pk_employees')
+                .upsert(missingFromTable.map(mapEmployeeToLegacyRow), { onConflict: 'id' });
+            }
+          }
+        }
+        updateHrCursorsSync({
+          employeesUpdatedAt: maxUpdatedAt || new Date().toISOString(),
+          ...(includeDescriptors ? { descriptorsUpdatedAt: maxUpdatedAt || new Date().toISOString() } : {}),
+        });
+        void writeVaultKey(HR_EMP_VAULT_KEY, mapped);
+        writeLocalJson(
+          HR_EMP_LOCAL_KEY,
+          mapped.map(({ faceDescriptors: _omit, ...lite }) => lite)
+        );
+        inMemoryEmployeesCache = {
+          employees: mapped,
+          hasDescriptors: includeDescriptors,
+          fetchedAt: Date.now(),
+          mode: 'RELATIONAL',
+          needsSqlMigration: schemaMissing,
+        };
+        return { employees: mapped, mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
+      }
+
+      const legacyCloud = await fetchRemoteState<Employee[] | null>(HR_EMP_LOCAL_KEY, null);
+      const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
+      if (seedSource.length > 0) {
+        await supabase
+          .from('pk_employees')
+          .upsert(seedSource.map(schemaMissing ? mapEmployeeToLegacyRow : mapEmployeeToRow), { onConflict: 'id' });
+        void writeVaultKey(HR_EMP_VAULT_KEY, seedSource);
+        return { employees: seedSource, mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
+      }
+
+      return { employees: [], mode: 'RELATIONAL', needsSqlMigration: schemaMissing };
+    } catch {
+      return { employees: localCache, mode: 'LOCAL', needsSqlMigration: false };
+    } finally {
+      inFlightEmpPromise = null;
+      inFlightEmpIncludesDesc = false;
+    }
+  })();
+
+  inFlightEmpPromise = run;
+  inFlightEmpIncludesDesc = includeDescriptors;
+  return run;
 }
 
 export async function saveHrEmployeeToSupabase(
   emp: Employee,
   allEmployeesSnapshot: Employee[]
 ): Promise<{ mode: HrSyncMode; error?: string }> {
-  writeLocalJson(HR_EMP_LOCAL_KEY, allEmployeesSnapshot);
+  void writeVaultKey(HR_EMP_VAULT_KEY, allEmployeesSnapshot);
+  writeLocalJson(
+    HR_EMP_LOCAL_KEY,
+    allEmployeesSnapshot.map(({ faceDescriptors: _omit, ...lite }) => lite)
+  );
+  inMemoryEmployeesCache = {
+    employees: allEmployeesSnapshot,
+    hasDescriptors: Boolean(inMemoryEmployeesCache?.hasDescriptors || emp.faceDescriptors?.length),
+    fetchedAt: Date.now(),
+    mode: 'RELATIONAL',
+    needsSqlMigration: false,
+  };
   try {
     let { error } = await supabase
       .from('pk_employees')
@@ -360,8 +590,7 @@ export async function saveHrEmployeeToSupabase(
       return { mode: res.ok ? 'CLOUD_STATE' : 'LOCAL', error: error.message };
     }
 
-    // Keep state backup updated too so offline/state sync never diverges
-    void persistRemoteState(HR_EMP_LOCAL_KEY, allEmployeesSnapshot, 'HR Suite');
+    updateHrCursorsSync({ employeesUpdatedAt: new Date().toISOString() });
     return { mode: 'RELATIONAL' };
   } catch (err) {
     return { mode: 'LOCAL', error: err instanceof Error ? err.message : 'Network error' };
@@ -373,13 +602,18 @@ export async function deleteHrEmployeeFromSupabase(
   remainingEmployees: Employee[],
   remainingAttendance: AttendanceRecord[]
 ): Promise<{ mode: HrSyncMode }> {
-  writeLocalJson(HR_EMP_LOCAL_KEY, remainingEmployees);
+  void writeVaultKey(HR_EMP_VAULT_KEY, remainingEmployees);
+  void writeVaultKey(HR_ATT_VAULT_KEY, remainingAttendance);
+  writeLocalJson(
+    HR_EMP_LOCAL_KEY,
+    remainingEmployees.map(({ faceDescriptors: _omit, ...lite }) => lite)
+  );
   writeLocalJson(HR_ATT_LOCAL_KEY, remainingAttendance);
+  inMemoryEmployeesCache = null;
+  inMemoryAttendanceCache = null;
   try {
     await supabase.from('pk_attendance_logs').delete().eq('employee_id', empId);
     const { error } = await supabase.from('pk_employees').delete().eq('id', empId);
-    void persistRemoteState(HR_EMP_LOCAL_KEY, remainingEmployees, 'HR Suite');
-    void persistRemoteState(HR_ATT_LOCAL_KEY, remainingAttendance, 'HR Suite');
     if (error) {
       return { mode: isSchemaMissingError(error.message, error.code) ? 'CLOUD_STATE' : 'LOCAL' };
     }
@@ -389,56 +623,183 @@ export async function deleteHrEmployeeFromSupabase(
   }
 }
 
-export async function loadHrAttendanceFromSupabase(): Promise<{
+export async function loadAttendanceEvidenceById(attendanceId: string): Promise<{
+  inEvidence?: AttendanceRecord['inEvidence'];
+  outEvidence?: AttendanceRecord['outEvidence'];
+} | null> {
+  try {
+    const { data, error } = await supabase
+      .from('pk_attendance_logs')
+      .select('in_evidence, out_evidence, snapshot_url')
+      .eq('id', attendanceId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as Record<string, unknown>;
+    const inEv = (row.in_evidence as AttendanceRecord['inEvidence']) || undefined;
+    const outEv = (row.out_evidence as AttendanceRecord['outEvidence']) || undefined;
+    if (!inEv?.snapshotDataUrl && typeof row.snapshot_url === 'string' && row.snapshot_url) {
+      return {
+        inEvidence: {
+          similarity: 1,
+          margin: 0,
+          livenessScore: 1,
+          modelVersion: 'kiosk',
+          deviceId: 'terminal',
+          punchTimestamp: '',
+          ...(inEv || {}),
+          snapshotDataUrl: row.snapshot_url,
+        },
+        outEvidence: outEv,
+      };
+    }
+    return { inEvidence: inEv, outEvidence: outEv };
+  } catch {
+    return null;
+  }
+}
+
+export async function loadHrAttendanceFromSupabase(options?: {
+  forceRefresh?: boolean;
+}): Promise<{
   records: AttendanceRecord[];
   mode: HrSyncMode;
   needsSqlMigration: boolean;
 }> {
-  const localCache = readLocalJson<AttendanceRecord[]>(HR_ATT_LOCAL_KEY, []).filter(r => Boolean(r && r.id && r.employeeId));
-
-  try {
-    const { data, error } = await supabase
-      .from('pk_attendance_logs')
-      .select('id, employee_id, employee_name, department, punch_date, in_time, out_time, status, shift_name, total_work_minutes, plant, in_location, out_location, in_evidence, out_evidence, is_manual_override, override_reason, override_by')
-      .order('created_at', { ascending: false })
-      .limit(2000);
-
-    if (error) {
-      const schemaMissing = isSchemaMissingError(error.message, error.code);
-      const cloudFallback = await fetchRemoteState<AttendanceRecord[] | null>(HR_ATT_LOCAL_KEY, null);
-      if (Array.isArray(cloudFallback)) {
-        writeLocalJson(HR_ATT_LOCAL_KEY, cloudFallback);
-        return { records: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: schemaMissing };
-      }
-      return { records: localCache, mode: 'LOCAL', needsSqlMigration: schemaMissing };
-    }
-
-    const rows = Array.isArray(data) ? data : [];
-    if (rows.length > 0) {
-      const mapped = rows.map(r => mapRowToAttendance(r as Record<string, unknown>));
-      writeLocalJson(HR_ATT_LOCAL_KEY, mapped);
-      return { records: mapped, mode: 'RELATIONAL', needsSqlMigration: false };
-    }
-
-    const legacyCloud = await fetchRemoteState<AttendanceRecord[] | null>(HR_ATT_LOCAL_KEY, null);
-    const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
-    if (seedSource.length > 0) {
-      await supabase.from('pk_attendance_logs').upsert(seedSource.map(mapAttendanceToRow), { onConflict: 'id' });
-      writeLocalJson(HR_ATT_LOCAL_KEY, seedSource);
-      return { records: seedSource, mode: 'RELATIONAL', needsSqlMigration: false };
-    }
-
-    return { records: [], mode: 'RELATIONAL', needsSqlMigration: false };
-  } catch {
-    return { records: localCache, mode: 'LOCAL', needsSqlMigration: false };
+  const forceRefresh = Boolean(options?.forceRefresh);
+  if (
+    !forceRefresh &&
+    inMemoryAttendanceCache &&
+    Date.now() - inMemoryAttendanceCache.fetchedAt < 20000
+  ) {
+    return {
+      records: inMemoryAttendanceCache.records,
+      mode: inMemoryAttendanceCache.mode,
+      needsSqlMigration: inMemoryAttendanceCache.needsSqlMigration,
+    };
   }
+  if (inFlightAttPromise && !forceRefresh) {
+    return inFlightAttPromise;
+  }
+
+  const run = (async (): Promise<{
+    records: AttendanceRecord[];
+    mode: HrSyncMode;
+    needsSqlMigration: boolean;
+  }> => {
+    const vaultCached = (await readVaultKey<AttendanceRecord[]>(HR_ATT_VAULT_KEY)) || [];
+    const localCache = (
+      vaultCached.length > 0 ? vaultCached : readLocalJson<AttendanceRecord[]>(HR_ATT_LOCAL_KEY, [])
+    ).filter(r => Boolean(r && r.id && r.employeeId));
+
+    try {
+      const cursors = readHrCursorsSync();
+      // Incremental window sync when Vault already holds past attendance: only fetch recent +/- 3 days for edits/punches
+      if (!forceRefresh && localCache.length > 0 && cursors.attendanceLastSyncAt) {
+        const latestDate = localCache.reduce(
+          (maxD, r) => (r.date && r.date > maxD ? r.date : maxD),
+          new Date().toISOString().slice(0, 10)
+        );
+        const cutoffDate = shiftIsoDateDays(latestDate, -3);
+        const deltaRes = await supabase
+          .from('pk_attendance_logs')
+          .select(ATT_LITE_COLUMNS)
+          .gte('punch_date', cutoffDate)
+          .order('created_at', { ascending: false })
+          .limit(400);
+
+        if (!deltaRes.error && Array.isArray(deltaRes.data)) {
+          const prevMap = new Map<string, AttendanceRecord>(localCache.map(r => [r.id, r]));
+          const deltaMapped = deltaRes.data.map(r => {
+            const mapped = mapRowToAttendance(r as Record<string, unknown>);
+            const old = prevMap.get(mapped.id);
+            return {
+              ...mapped,
+              inEvidence: mapped.inEvidence || old?.inEvidence,
+              outEvidence: mapped.outEvidence || old?.outEvidence,
+            };
+          });
+          const mergedMap = new Map<string, AttendanceRecord>(localCache.map(r => [r.id, r]));
+          for (const rec of deltaMapped) {
+            mergedMap.set(rec.id, rec);
+          }
+          const merged = Array.from(mergedMap.values()).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+          updateHrCursorsSync({ attendanceLastSyncAt: new Date().toISOString() });
+          void writeVaultKey(HR_ATT_VAULT_KEY, merged);
+          writeLocalJson(HR_ATT_LOCAL_KEY, merged.slice(0, 500));
+          inMemoryAttendanceCache = {
+            records: merged,
+            fetchedAt: Date.now(),
+            mode: 'RELATIONAL',
+            needsSqlMigration: false,
+          };
+          return { records: merged, mode: 'RELATIONAL', needsSqlMigration: false };
+        }
+      }
+
+      const { data, error } = await supabase
+        .from('pk_attendance_logs')
+        .select(ATT_LITE_COLUMNS)
+        .order('created_at', { ascending: false })
+        .limit(2000);
+
+      if (error) {
+        const schemaMissing = isSchemaMissingError(error.message, error.code);
+        const cloudFallback = await fetchRemoteState<AttendanceRecord[] | null>(HR_ATT_LOCAL_KEY, null);
+        if (Array.isArray(cloudFallback)) {
+          void writeVaultKey(HR_ATT_VAULT_KEY, cloudFallback);
+          writeLocalJson(HR_ATT_LOCAL_KEY, cloudFallback.slice(0, 500));
+          return { records: cloudFallback, mode: 'CLOUD_STATE', needsSqlMigration: schemaMissing };
+        }
+        return { records: localCache, mode: 'LOCAL', needsSqlMigration: schemaMissing };
+      }
+
+      const rows = Array.isArray(data) ? data : [];
+      if (rows.length > 0) {
+        const mapped = rows.map(r => mapRowToAttendance(r as Record<string, unknown>));
+        updateHrCursorsSync({ attendanceLastSyncAt: new Date().toISOString() });
+        void writeVaultKey(HR_ATT_VAULT_KEY, mapped);
+        writeLocalJson(HR_ATT_LOCAL_KEY, mapped.slice(0, 500));
+        inMemoryAttendanceCache = {
+          records: mapped,
+          fetchedAt: Date.now(),
+          mode: 'RELATIONAL',
+          needsSqlMigration: false,
+        };
+        return { records: mapped, mode: 'RELATIONAL', needsSqlMigration: false };
+      }
+
+      const legacyCloud = await fetchRemoteState<AttendanceRecord[] | null>(HR_ATT_LOCAL_KEY, null);
+      const seedSource = Array.isArray(legacyCloud) && legacyCloud.length > 0 ? legacyCloud : localCache;
+      if (seedSource.length > 0) {
+        await supabase.from('pk_attendance_logs').upsert(seedSource.map(mapAttendanceToRow), { onConflict: 'id' });
+        void writeVaultKey(HR_ATT_VAULT_KEY, seedSource);
+        return { records: seedSource, mode: 'RELATIONAL', needsSqlMigration: false };
+      }
+
+      return { records: [], mode: 'RELATIONAL', needsSqlMigration: false };
+    } catch {
+      return { records: localCache, mode: 'LOCAL', needsSqlMigration: false };
+    } finally {
+      inFlightAttPromise = null;
+    }
+  })();
+
+  inFlightAttPromise = run;
+  return run;
 }
 
 export async function saveHrAttendanceToSupabase(
   record: AttendanceRecord,
   allRecordsSnapshot: AttendanceRecord[]
 ): Promise<{ mode: HrSyncMode }> {
-  writeLocalJson(HR_ATT_LOCAL_KEY, allRecordsSnapshot);
+  void writeVaultKey(HR_ATT_VAULT_KEY, allRecordsSnapshot);
+  writeLocalJson(HR_ATT_LOCAL_KEY, allRecordsSnapshot.slice(0, 500));
+  inMemoryAttendanceCache = {
+    records: allRecordsSnapshot,
+    fetchedAt: Date.now(),
+    mode: 'RELATIONAL',
+    needsSqlMigration: false,
+  };
   try {
     const { error } = await supabase
       .from('pk_attendance_logs')
@@ -452,7 +813,7 @@ export async function saveHrAttendanceToSupabase(
       return { mode: 'LOCAL' };
     }
 
-    void persistRemoteState(HR_ATT_LOCAL_KEY, allRecordsSnapshot, 'HR Suite');
+    updateHrCursorsSync({ attendanceLastSyncAt: new Date().toISOString() });
     return { mode: 'RELATIONAL' };
   } catch {
     return { mode: 'LOCAL' };
@@ -635,12 +996,31 @@ export async function uploadEmployeeAvatarToSupabase(
 ): Promise<string> {
   if (
     typeof avatarSource === 'string' &&
-    avatarSource.includes('/storage/v1/object/public/staff-avatars/')
+    (avatarSource.includes('res.cloudinary.com/') ||
+      avatarSource.includes('/storage/v1/object/public/staff-avatars/'))
   ) {
     return avatarSource;
   }
 
   const compressedDataUrl = await compressStaffAvatar(avatarSource, 500, 0.85);
+
+  // Route avatars to Cloudinary CDN first so Supabase Storage egress stays zero
+  try {
+    const cloudUrl = await uploadDataUrlToCloudinary(compressedDataUrl, {
+      category: 'hr_avatars',
+      referenceNo: employeeId,
+      proofType: 'staff_avatar',
+      maxDimension: 500,
+      quality: 0.85,
+      tags: ['hr_avatar', employeeId],
+    });
+    if (cloudUrl && cloudUrl.startsWith('https://')) {
+      return cloudUrl;
+    }
+  } catch {
+    // Fallback to Supabase Storage with 1-year immutable Cache-Control
+  }
+
   const res = await fetch(compressedDataUrl);
   const blob = await res.blob();
   const isWebp = compressedDataUrl.startsWith('data:image/webp');
@@ -655,7 +1035,7 @@ export async function uploadEmployeeAvatarToSupabase(
 
   const { error: uploadErr } = await supabase.storage
     .from('staff-avatars')
-    .upload(objectPath, blob, { contentType, upsert: true });
+    .upload(objectPath, blob, { contentType, cacheControl: '31536000', upsert: true });
 
   if (uploadErr) {
     throw new Error(uploadErr.message || 'Failed to upload profile photo to Supabase Storage.');

@@ -28,6 +28,7 @@ import {
   Paintbrush,
   QrCode,
   ReceiptText,
+  RefreshCw,
   ScanFace,
   Settings,
   ShieldCheck,
@@ -152,7 +153,11 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
     canSwitchPlant,
     isPlantDayClosed,
     openOverrunCount,
-    logoutUser
+    logoutUser,
+    isRealtimeConnected,
+    lastCloudSyncAt,
+    isForceSyncing,
+    forceCloudResync
   } = usePortalStore();
 
   const [profileOpen, setProfileOpen] = useState(false);
@@ -226,7 +231,7 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
     }, 2000);
   };
 
-  const hasFooterControls = canSwitchPlant || (pushSupported && !pushGranted) || canInstall;
+  const hasFooterControls = true;
 
   const renderProfileDetailsContent = (isMobileFullScreen: boolean) => (
     <div className="flex flex-col">
@@ -449,6 +454,35 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
               )}
             </div>
           )}
+
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-[#fafafb] border border-[#ececec] text-[11px] text-[#777b86]">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isRealtimeConnected ? 'bg-emerald-500' : 'bg-[#c09748]'
+                }`}
+              />
+              <span className="truncate font-mono">
+                {isForceSyncing
+                  ? 'Syncing cloud...'
+                  : isRealtimeConnected
+                    ? 'Device Vault • Live'
+                    : 'Device Vault • Cached'}
+                {lastCloudSyncAt && !isForceSyncing
+                  ? ` (${new Date(lastCloudSyncAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })})`
+                  : ''}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={isForceSyncing}
+              onClick={() => void forceCloudResync()}
+              className="h-7 px-2.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 active:scale-95 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${isForceSyncing ? 'animate-spin' : ''}`} />
+              <span>Sync</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

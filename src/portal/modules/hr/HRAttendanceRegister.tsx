@@ -24,6 +24,7 @@ import {
 } from '../../services/musterRollExportService';
 import { getLocalIsoDate } from '../../types/portalTypes';
 import { PaintkingDatePicker } from '../../components/PaintkingDatePicker';
+import { loadAttendanceEvidenceById } from '../../services/hrSupabaseService';
 
 interface HRAttendanceRegisterProps {
   records: AttendanceRecord[];
@@ -43,6 +44,21 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
+
+  const handleOpenEvidence = async (rec: AttendanceRecord) => {
+    setViewingEvidence(rec);
+    if (rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl) return;
+    setLoadingEvidence(true);
+    try {
+      const ev = await loadAttendanceEvidenceById(rec.id);
+      if (ev) {
+        setViewingEvidence(curr => (curr && curr.id === rec.id ? { ...curr, ...ev } : curr));
+      }
+    } finally {
+      setLoadingEvidence(false);
+    }
+  };
 
   const [shiftStart, setShiftStart] = useState<string>(() => {
     try {
@@ -472,10 +488,10 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                       >
                         <FileSpreadsheet size={12} />
                       </button>
-                      {(rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl) && (
+                      {(rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl || (!rec.isManualOverride && (rec.inTime || rec.outTime))) && (
                         <button
                           type="button"
-                          onClick={() => setViewingEvidence(rec)}
+                          onClick={() => void handleOpenEvidence(rec)}
                           className="h-7 w-7 rounded-full text-[#8a6521] hover:bg-[#faf3e0] border border-[#f4e5be] inline-flex items-center justify-center cursor-pointer"
                           title="View Camera Photo"
                         >
@@ -547,10 +563,10 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                   );
                 })()}
                 <div className="flex items-center gap-1">
-                  {(rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl) && (
+                  {(rec.inEvidence?.snapshotDataUrl || rec.outEvidence?.snapshotDataUrl || (!rec.isManualOverride && (rec.inTime || rec.outTime))) && (
                     <button
                       type="button"
-                      onClick={() => setViewingEvidence(rec)}
+                      onClick={() => void handleOpenEvidence(rec)}
                       className="h-7 w-7 rounded-full bg-white border border-[#f4e5be] text-[#8a6521] inline-flex items-center justify-center cursor-pointer"
                     >
                       <Camera size={12} />
@@ -769,7 +785,7 @@ export const HRAttendanceRegister: React.FC<HRAttendanceRegisterProps> = ({
                   />
                 ) : (
                   <div className="w-40 aspect-square rounded-xl bg-gray-100 flex items-center justify-center text-[10px] text-gray-400">
-                    No Photo
+                    {loadingEvidence ? 'Loading...' : 'No Photo'}
                   </div>
                 )}
               </div>

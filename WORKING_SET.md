@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-25: Local-First IndexedDB Vault & Delta-Only Cloud Sync (`localSyncVault.ts`, `PortalStoreContext.tsx`, `supabaseClient.ts`, `hrSupabaseService.ts`, `HRSuiteView.tsx`, `HRAttendanceRegister.tsx`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`)
+  - Files touched:
+    - `src/portal/utils/localSyncVault.ts`: Added IndexedDB offline vault (`paintking_offline_vault_v1`) + synchronous `pk_sync_manifest_v1` & `pk_hr_sync_cursors_v1` so full ERP & HR datasets persist across reloads on mobile/desktop.
+    - `src/portal/lib/supabaseClient.ts` & `src/portal/context/PortalStoreContext.tsx` (`hydrateCloudState`, `shouldSyncRemoteKeyForUser`, `forceCloudResync`, search `Local-First Boot`): Replaced blind full-table boot download with 0ms IndexedDB hydration + lightweight `fetchRemoteStateTimestamps()` delta check + role-scoped sync, replaced `1.5s` nonstop polling with Realtime WebSocket (`subscribeRemoteStateChanges` status tracking) + adaptive `60s` safety fallback (paused when hidden, 20s focus cooldown).
+    - `src/portal/services/hrSupabaseService.ts`, `src/portal/views/HRSuiteView.tsx`, `src/portal/modules/hr/HRAttendanceRegister.tsx` (`loadHrEmployeesFromSupabase`, `loadHrAttendanceFromSupabase`, `loadAttendanceEvidenceById`): Excluded `face_descriptors` from non-kiosk employee loads, excluded `in_evidence`/`out_evidence` webcam blobs from attendance list loads (lazy photo fetch on demand), added `updated_at`/`punch_date` cursor delta sync + in-flight dedup, and stopped duplicating HR arrays into `pk_portal_state`.
+    - `src/portal/components/PortalSidebar.tsx` & `src/portal/components/StaffWorkflowBar.tsx`: Added live/cached Device Vault indicator and manual `Sync` refresh button.
+  - Status: Verified (`npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
 - 2026-12-25: Full-Row Clickable Painter Shifts Table & Remove View Details Button (`JobCardModal.tsx`)
   - Files touched:
     - `src/portal/components/JobCardModal.tsx` (Tab 2 Painter Shifts desktop table & mobile cards, search `Click row to open Painter Details`): Removed the `View Details` button and `ChevronRight` chevron, enabled full-row / full-card click + Enter/Space accessibility to open `openPainterDetailsModal`, kept `Trash2` (`e.stopPropagation()`) only for `SUPER_ADMIN`, and widened `Part / Model` (`34%` / `41%`).

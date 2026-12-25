@@ -149,7 +149,8 @@ export async function fetchRemoteStateKeys(keys: string[]): Promise<{
  * Supabase Realtime listener for pk_portal_state changes across all browsers/devices
  */
 export function subscribeRemoteStateChanges(
-  onRowChange: (key: string, data: unknown, updatedAt?: string) => void
+  onRowChange: (key: string, data: unknown, updatedAt?: string) => void,
+  onStatusChange?: (status: string) => void
 ): () => void {
   const channel = supabase
     .channel(`pk-portal-state-live-${Math.random().toString(36).slice(2, 8)}`)
@@ -167,7 +168,9 @@ export function subscribeRemoteStateChanges(
         }
       }
     )
-    .subscribe();
+    .subscribe(status => {
+      onStatusChange?.(status);
+    });
 
   return () => {
     void supabase.removeChannel(channel);

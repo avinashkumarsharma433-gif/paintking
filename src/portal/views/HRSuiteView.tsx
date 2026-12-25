@@ -174,11 +174,13 @@ export const HRSuiteView: React.FC = () => {
 
   const [enrollingEmployee, setEnrollingEmployee] = useState<Employee | null>(null);
 
+  const needsDescriptors = activeTab === 'TERMINAL' || activeTab === 'LAB' || Boolean(enrollingEmployee);
+
   const hydrateFromSupabase = useCallback(async () => {
     setIsSyncing(true);
     try {
       const [empRes, attRes, holidays, policyRes, expList, advList, runList, linkList, staff] = await Promise.all([
-        loadHrEmployeesFromSupabase(),
+        loadHrEmployeesFromSupabase({ includeDescriptors: needsDescriptors }),
         loadHrAttendanceFromSupabase(),
         loadHrSettingFromSupabase<PlantHoliday[]>('pk_plant_holidays', 'pk_plant_holidays', DEFAULT_HOLIDAYS),
         loadHrSettingFromSupabase<PayrollPolicy>('pk_payroll_policy', 'pk_payroll_policy', DEFAULT_PAYROLL_POLICY),
@@ -203,7 +205,7 @@ export const HRSuiteView: React.FC = () => {
     } finally {
       setIsSyncing(false);
     }
-  }, [activePlant, canManageHrAdmin]);
+  }, [activePlant, canManageHrAdmin, needsDescriptors]);
 
   useEffect(() => {
     void hydrateFromSupabase();
@@ -212,7 +214,7 @@ export const HRSuiteView: React.FC = () => {
   useEffect(() => {
     const unsubscribe = subscribeHrRealtime({
       onEmployeeChange: () => {
-        void loadHrEmployeesFromSupabase().then(res => {
+        void loadHrEmployeesFromSupabase({ includeDescriptors: needsDescriptors, forceRefresh: true }).then(res => {
           employeesRef.current = res.employees;
           setEmployees(res.employees);
           setSyncMode(res.mode);
@@ -220,7 +222,7 @@ export const HRSuiteView: React.FC = () => {
         });
       },
       onAttendanceChange: () => {
-        void loadHrAttendanceFromSupabase().then(res => {
+        void loadHrAttendanceFromSupabase({ forceRefresh: true }).then(res => {
           setAttendanceRecords(res.records);
         });
       },

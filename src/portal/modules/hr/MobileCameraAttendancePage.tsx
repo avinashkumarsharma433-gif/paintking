@@ -516,12 +516,12 @@ export const MobileCameraAttendancePage: React.FC<MobileCameraAttendancePageProp
                   quality: 0.82,
                   tags: ['temp_camera_link', emp.id],
                 });
-                const timeoutPromise = new Promise<string>((resolve) =>
-                  window.setTimeout(() => resolve(rawDataUrl), 2500)
+                const timeoutPromise = new Promise<string | undefined>((resolve) =>
+                  window.setTimeout(() => resolve(undefined), 8000)
                 );
                 snapshotUrl = await Promise.race([uploadPromise, timeoutPromise]);
               } catch {
-                snapshotUrl = rawDataUrl;
+                snapshotUrl = undefined;
               }
             }
           } catch {

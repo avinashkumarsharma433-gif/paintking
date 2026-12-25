@@ -26,6 +26,7 @@ import {
   ArrowLeft,
   Smartphone,
   BellRing,
+  RefreshCw,
   type LucideIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -136,7 +137,11 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
     isPlantDayClosed,
     openOverrunCount,
     activeSubTab,
-    logoutUser
+    logoutUser,
+    isRealtimeConnected,
+    lastCloudSyncAt,
+    isForceSyncing,
+    forceCloudResync
   } = usePortalStore();
 
   const [plantMenuOpen, setPlantMenuOpen] = useState(false);
@@ -652,6 +657,36 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
             )}
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[12px] bg-white border border-[#ececec] text-[10.5px] text-[#777b86]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isRealtimeConnected ? 'bg-emerald-500' : 'bg-[#c09748]'
+              }`}
+            />
+            <span className="truncate font-mono">
+              {isForceSyncing
+                ? 'Syncing...'
+                : isRealtimeConnected
+                  ? 'Vault • Live'
+                  : 'Vault • Cached'}
+              {lastCloudSyncAt && !isForceSyncing
+                ? ` ${new Date(lastCloudSyncAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
+                : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={isForceSyncing}
+            onClick={() => void forceCloudResync()}
+            title="Force full cloud resync"
+            className="px-2 py-0.5 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-[10px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 active:scale-95 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-2.5 h-2.5 ${isForceSyncing ? 'animate-spin' : ''}`} />
+            <span>Sync</span>
+          </button>
+        </div>
 
         {/* Back to Public Website Link (hidden inside installed standalone ERP app) */}
         {!isStandalone && (

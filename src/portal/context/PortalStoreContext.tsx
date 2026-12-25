@@ -132,6 +132,14 @@ import {
   subscribeRemoteStateChanges
 } from '../lib/supabaseClient';
 import {
+  clearVaultForResync,
+  readSyncManifestSync,
+  readVaultAllKv,
+  updateSyncManifestBatchSync,
+  writeVaultEntries,
+  writeVaultKey
+} from '../utils/localSyncVault';
+import {
   buildInwardFieldDiffs,
   createOriginalInwardSnapshot,
   formatAuditTimestamp,
@@ -179,6 +187,10 @@ interface PortalContextType {
   switchUser: (userId: string) => void;
   canSwitchPlant: boolean;
   logoutUser: () => void;
+  isRealtimeConnected: boolean;
+  lastCloudSyncAt: string | null;
+  isForceSyncing: boolean;
+  forceCloudResync: () => Promise<{ ok: boolean; syncedKeys: number }>;
   activePlant: PlantLocation | 'ALL';
   setActivePlant: (plant: PlantLocation | 'ALL') => void;
   activeShift: ShiftType;
@@ -789,6 +801,7 @@ export function clearLocalPortalCache(): void {
   } catch {
     // ignore storage errors
   }
+  void clearVaultForResync();
 }
 
 function filterValidAssignments(assignments: PainterAssignment[], cards: JobCard[]): PainterAssignment[] {
@@ -1016,7 +1029,12 @@ export const PortalProvider: React.FC<{
 }> = ({ children, authenticatedUser, onLogout }) => {
   ensureCleanStorageVersion();
   const isCloudHydratedRef = useRef<boolean>(false);
-  const remoteUpdatedAtRef = useRef<Record<string, string>>({});
+  const remoteUpdatedAtRef = useRef<Record<string, string>>(readSyncManifestSync());
+  const realtimeHealthyRef = useRef<boolean>(false);
+  const lastDeltaCheckAtRef = useRef<number>(0);
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState<boolean>(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const [isForceSyncing, setIsForceSyncing] = useState<boolean>(false);
   const lastSyncedSerializedRef = useRef<Map<string, string>>(new Map());
   const inFlightWritesRef = useRef<Map<string, number>>(new Map());
   const lastLocalWriteAtRef = useRef<Map<string, number>>(new Map());
@@ -1150,6 +1168,7 @@ export const PortalProvider: React.FC<{
     } catch {
       // ignore storage quota errors
     }
+    void writeVaultKey(key, value);
     if (!isCloudHydratedRef.current) {
       return;
     }
@@ -1163,6 +1182,9 @@ export const PortalProvider: React.FC<{
       .then(res => {
         if (res.ok && res.updatedAt) {
           remoteUpdatedAtRef.current[key] = res.updatedAt;
+          updateSyncManifestBatchSync({ [key]: res.updatedAt });
+          void writeVaultKey(key, value, res.updatedAt);
+          setLastCloudSyncAt(new Date().toISOString());
         }
         lastLocalWriteAtRef.current.set(key, Date.now());
       })
@@ -1283,19 +1305,113 @@ export const PortalProvider: React.FC<{
     return mergeByUniqueKey(localStorage.getItem('pk_balance_return_slips'), INITIAL_BALANCE_RETURN_SLIPS, 'rtnNo');
   });
 
+  const shouldSyncRemoteKeyForUser = useCallback(
+    (key: string): boolean => {
+      if (currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'DIRECTOR') return true;
+      const mods = new Set(currentUser.allowedModules || []);
+      if (key === 'pk_capa_8d' || key === 'pk_4m_changes') {
+        return mods.has('capa_8d') || mods.has('audit') || mods.has('qa');
+      }
+      if (key === 'pk_audit_questions') {
+        return mods.has('audit') || mods.has('qa');
+      }
+      if (key === 'pk_prod_offerings') {
+        return mods.has('production_offering') || mods.has('jobcards') || mods.has('qa');
+      }
+      if (key === 'pk_calibration_list') {
+        return mods.has('qa') || mods.has('audit');
+      }
+      if (key === 'pk_billing_invoices') {
+        return mods.has('billing') || mods.has('packing') || mods.has('dispatch');
+      }
+      if (key === 'pk_hr_leaves') {
+        return mods.has('hr_leave') || mods.has('dashboard');
+      }
+      return true;
+    },
+    [currentUser.role, currentUser.allowedModules]
+  );
+
+  const forceCloudResync = useCallback(async (): Promise<{ ok: boolean; syncedKeys: number }> => {
+    setIsForceSyncing(true);
+    try {
+      await clearVaultForResync();
+      remoteUpdatedAtRef.current = {};
+      const remoteMeta = await fetchAllRemoteStateWithMeta();
+      if (!remoteMeta) {
+        return { ok: false, syncedKeys: 0 };
+      }
+      applyRemoteDataRef.current(remoteMeta.data, remoteMeta.updatedAt, { isInitial: false });
+      await writeVaultEntries(remoteMeta.data, remoteMeta.updatedAt);
+      lastDeltaCheckAtRef.current = Date.now();
+      setLastCloudSyncAt(new Date().toISOString());
+      return { ok: true, syncedKeys: Object.keys(remoteMeta.data).length };
+    } catch {
+      return { ok: false, syncedKeys: 0 };
+    } finally {
+      setIsForceSyncing(false);
+    }
+  }, []);
+
   useEffect(() => {
-    // Hydrate initial state from Supabase if available in cloud
+    // Local-First Boot: Hydrate from IndexedDB phone/PC cache in 0ms, then check ONLY metadata timestamps
+    // and download strictly keys whose server updated_at is newer than local cache.
     async function hydrateCloudState() {
       try {
-        const remoteMeta = await fetchAllRemoteStateWithMeta();
-        const remote = remoteMeta?.data || null;
-        if (remoteMeta) {
-          applyRemoteDataRef.current(remoteMeta.data, remoteMeta.updatedAt, { isInitial: true });
+        const localManifest = readSyncManifestSync();
+        remoteUpdatedAtRef.current = { ...localManifest };
+
+        const vaultKv = await readVaultAllKv();
+        if (Object.keys(vaultKv).length > 0) {
+          applyRemoteDataRef.current(vaultKv, localManifest, { isInitial: true });
+        }
+
+        const SHRADDHA_RESET_KEY = 'pk_reset_shraddha_jc_v1';
+        const timestamps = await fetchRemoteStateTimestamps();
+        lastDeltaCheckAtRef.current = Date.now();
+
+        let remote: Record<string, unknown> | null = Object.keys(vaultKv).length > 0 ? { ...vaultKv } : null;
+        if (timestamps) {
+          const changedKeys: string[] = [];
+          for (const [key, serverTs] of Object.entries(timestamps)) {
+            if (!shouldSyncRemoteKeyForUser(key)) continue;
+            const hasLocalCopy =
+              vaultKv[key] !== undefined ||
+              (() => {
+                try {
+                  return localStorage.getItem(key) !== null;
+                } catch {
+                  return false;
+                }
+              })();
+            const localTs = localManifest[key];
+            if (!hasLocalCopy || !localTs || localTs !== serverTs) {
+              changedKeys.push(key);
+            }
+          }
+
+          if (changedKeys.length > 0) {
+            const delta = await fetchRemoteStateKeys(changedKeys);
+            if (delta) {
+              applyRemoteDataRef.current(delta.data, delta.updatedAt, { isInitial: true });
+              await writeVaultEntries(delta.data, delta.updatedAt);
+              remote = { ...(remote || {}), ...delta.data };
+            }
+          }
+          setLastCloudSyncAt(new Date().toISOString());
+        } else if (Object.keys(vaultKv).length === 0) {
+          // Only fall back to full download if device has ZERO local cache AND timestamp endpoint failed
+          const remoteMeta = await fetchAllRemoteStateWithMeta();
+          if (remoteMeta) {
+            remote = remoteMeta.data;
+            applyRemoteDataRef.current(remoteMeta.data, remoteMeta.updatedAt, { isInitial: true });
+            await writeVaultEntries(remoteMeta.data, remoteMeta.updatedAt);
+            setLastCloudSyncAt(new Date().toISOString());
+          }
         }
 
         // One-time cleanup: delete existing Shraddha Die Plastic Job Cards + floor allocations & restore 100% GRN Store stock
         // so user can freshly re-create the Job Card and verify all calculations from scratch.
-        const SHRADDHA_RESET_KEY = 'pk_reset_shraddha_jc_v1';
         const alreadyResetShraddha =
           Boolean(remote && remote[SHRADDHA_RESET_KEY] === 'done') ||
           localStorage.getItem(SHRADDHA_RESET_KEY) === 'done';
@@ -1470,7 +1586,11 @@ export const PortalProvider: React.FC<{
         }
 
         // One-time plant-scoped seed of Purchase Register vendors (Purchase Kandivali -> Mumbai, Purchase Vasai -> Vasai)
-        if (remote && remote[VENDOR_SEED_KEY] !== 'done') {
+        if (
+          remote &&
+          localStorage.getItem(VENDOR_SEED_LOCAL_KEY) !== 'done' &&
+          remote[VENDOR_SEED_KEY] !== 'done'
+        ) {
           const baseVendors: FinalisedVendor[] = Array.isArray(remote.pk_finalised_vendors)
             ? (remote.pk_finalised_vendors as FinalisedVendor[])
             : latestFinalisedVendorsRef.current;
@@ -1495,7 +1615,11 @@ export const PortalProvider: React.FC<{
         }
 
         // One-time non-destructive migration of legacy learned Customer entries into Finalised Customers
-        if (remote && remote[CUSTOMER_MIGRATE_KEY] !== 'done') {
+        if (
+          remote &&
+          localStorage.getItem(CUSTOMER_MIGRATE_LOCAL_KEY) !== 'done' &&
+          remote[CUSTOMER_MIGRATE_KEY] !== 'done'
+        ) {
           const baseCustomers: FinalisedCustomer[] = Array.isArray(remote.pk_finalised_customers)
             ? (remote.pk_finalised_customers as FinalisedCustomer[])
             : latestFinalisedCustomersRef.current;
@@ -3248,6 +3372,7 @@ export const PortalProvider: React.FC<{
       }
       if (remoteTimestamps?.[key]) {
         remoteUpdatedAtRef.current[key] = remoteTimestamps[key];
+        updateSyncManifestBatchSync({ [key]: remoteTimestamps[key] });
       }
       if (lastSyncedSerializedRef.current.get(key) === serialized) {
         return;
@@ -3260,6 +3385,7 @@ export const PortalProvider: React.FC<{
       } catch {
         // ignore storage quota errors
       }
+      void writeVaultKey(key, nextVal, remoteTimestamps?.[key]);
       setter(nextVal);
     };
 
@@ -3459,7 +3585,7 @@ export const PortalProvider: React.FC<{
     }
   };
 
-  // Real-time Cross-Tab (<50ms) + Cross-Browser/Device (<1.5s) Live Sync Engine
+  // Real-time Cross-Tab (<50ms) + Realtime WebSocket Push (~200-500ms) + Adaptive Safety Fallback Poll
   useEffect(() => {
     let disposed = false;
     let isPolling = false;
@@ -3482,27 +3608,39 @@ export const PortalProvider: React.FC<{
     };
     window.addEventListener('storage', handleStorageEvent);
 
-    // 2. Supabase Realtime WebSocket push (instant ~200-500ms if publication enabled)
-    const unsubscribeRealtime = subscribeRemoteStateChanges((key, data, updatedAt) => {
-      if (disposed || !isCloudHydratedRef.current) return;
-      if (isKeyProtectedByLocalWrite(key)) return;
-      applyRemoteDataRef.current(
-        { [key]: data },
-        updatedAt ? { [key]: updatedAt } : undefined
-      );
-    });
+    // 2. Supabase Realtime WebSocket push (instant ~200-500ms, zero polling egress when idle)
+    const unsubscribeRealtime = subscribeRemoteStateChanges(
+      (key, data, updatedAt) => {
+        if (disposed || !isCloudHydratedRef.current) return;
+        if (isKeyProtectedByLocalWrite(key)) return;
+        if (!shouldSyncRemoteKeyForUser(key)) return;
+        applyRemoteDataRef.current(
+          { [key]: data },
+          updatedAt ? { [key]: updatedAt } : undefined
+        );
+        setLastCloudSyncAt(new Date().toISOString());
+      },
+      status => {
+        if (disposed) return;
+        const connected = status === 'SUBSCRIBED';
+        realtimeHealthyRef.current = connected;
+        setIsRealtimeConnected(connected);
+      }
+    );
 
-    // 3. Lightweight 1.5s Delta Timestamp Poll (guarantees <2s sync across all devices/profiles)
+    // 3. Adaptive Delta Timestamp Poll (60s safety net when Realtime WebSocket is active; 15s only if WebSocket drops)
     const syncRemoteDelta = async () => {
       if (disposed || isPolling || !isCloudHydratedRef.current) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       isPolling = true;
+      lastDeltaCheckAtRef.current = Date.now();
       try {
         const latestTimestamps = await fetchRemoteStateTimestamps();
         if (disposed || !latestTimestamps) return;
         const changedKeys: string[] = [];
         for (const [key, ts] of Object.entries(latestTimestamps)) {
           if (isKeyProtectedByLocalWrite(key)) continue;
+          if (!shouldSyncRemoteKeyForUser(key)) continue;
           if (ts && ts !== remoteUpdatedAtRef.current[key]) {
             changedKeys.push(key);
           }
@@ -3520,6 +3658,8 @@ export const PortalProvider: React.FC<{
             }
             if (Object.keys(filteredData).length > 0) {
               applyRemoteDataRef.current(filteredData, filteredTs);
+              void writeVaultEntries(filteredData, filteredTs);
+              setLastCloudSyncAt(new Date().toISOString());
             }
           }
         }
@@ -3529,13 +3669,15 @@ export const PortalProvider: React.FC<{
     };
 
     const intervalId = window.setInterval(() => {
+      const minGapMs = realtimeHealthyRef.current ? 60000 : 15000;
+      if (Date.now() - lastDeltaCheckAtRef.current < minGapMs) return;
       void syncRemoteDelta();
-    }, 1500);
+    }, 15000);
 
     const handleVisibilityOrFocus = () => {
-      if (!document.hidden) {
-        void syncRemoteDelta();
-      }
+      if (document.hidden) return;
+      if (Date.now() - lastDeltaCheckAtRef.current < 20000) return;
+      void syncRemoteDelta();
     };
     window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -9232,6 +9374,10 @@ export const PortalProvider: React.FC<{
         switchUser,
         canSwitchPlant,
         logoutUser,
+        isRealtimeConnected,
+        lastCloudSyncAt,
+        isForceSyncing,
+        forceCloudResync,
         activePlant,
         setActivePlant,
         activeShift,
