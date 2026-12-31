@@ -5,6 +5,7 @@ import { usePortalStore } from '../context/PortalStoreContext';
 import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
 import { usePushNotifications } from '../utils/pushNotifications';
 import { PlantLocation } from '../types/portalTypes';
+import { isLocalPresentationSessionActive } from '../utils/localPresentationAuth';
 import {
   Activity,
   ArrowDownLeft,
@@ -459,16 +460,22 @@ export const StaffWorkflowBar: React.FC<StaffWorkflowBarProps> = ({
             <div className="flex items-center gap-1.5 min-w-0">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
-                  isRealtimeConnected ? 'bg-emerald-500' : 'bg-[#c09748]'
+                  isLocalPresentationSessionActive()
+                    ? 'bg-amber-500'
+                    : isRealtimeConnected
+                      ? 'bg-emerald-500'
+                      : 'bg-[#c09748]'
                 }`}
               />
               <span className="truncate font-mono">
-                {isForceSyncing
-                  ? 'Syncing cloud...'
-                  : isRealtimeConnected
-                    ? 'Device Vault • Live'
-                    : 'Device Vault • Cached'}
-                {lastCloudSyncAt && !isForceSyncing
+                {isLocalPresentationSessionActive()
+                  ? 'Local Presentation Mode (Device Only)'
+                  : isForceSyncing
+                    ? 'Syncing cloud...'
+                    : isRealtimeConnected
+                      ? 'Device Vault • Live'
+                      : 'Device Vault • Cached'}
+                {!isLocalPresentationSessionActive() && lastCloudSyncAt && !isForceSyncing
                   ? ` (${new Date(lastCloudSyncAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })})`
                   : ''}
               </span>

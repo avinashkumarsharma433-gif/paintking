@@ -1,6 +1,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { PortalUserAccount, UserProfile } from '../types/portalTypes';
 import { mapAccountToUserProfile, mapDbRowToPortalAccount } from '../utils/portalAuth';
+import {
+  buildLocalPresentationAccount,
+  buildLocalPresentationProfile,
+  isLocalPresentationSessionActive,
+} from '../utils/localPresentationAuth';
 
 const supabaseUrl = (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string> }).env?.VITE_SUPABASE_URL) || 'https://iklgqagswphcuwhqgvwd.supabase.co';
 const supabaseAnonKey = (typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string> }).env?.VITE_SUPABASE_ANON_KEY) || 'sb_publishable_G0jPc8zm51IKh__dU5rk9A_YdgONIK7';
@@ -21,6 +26,15 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
  * Universal Sync Helper: Loads state from Supabase with fallback to localStorage
  */
 export async function fetchRemoteState<T>(key: string, localFallback: T): Promise<T> {
+  if (isLocalPresentationSessionActive()) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) return JSON.parse(raw) as T;
+    } catch {
+      // ignore parse errors
+    }
+    return localFallback;
+  }
   try {
     const { data, error } = await supabase
       .from('pk_portal_state')
@@ -49,6 +63,9 @@ export async function fetchAllRemoteStateWithMeta(): Promise<{
   data: Record<string, unknown>;
   updatedAt: Record<string, string>;
 } | null> {
+  if (isLocalPresentationSessionActive()) {
+    return null;
+  }
   try {
     const { data, error } = await supabase
       .from('pk_portal_state')
@@ -90,6 +107,7 @@ export async function fetchAllRemoteState(): Promise<Record<string, unknown> | n
  * Lightweight Live Sync Helper: Fetches only (key, updated_at) metadata (~1-2KB)
  */
 export async function fetchRemoteStateTimestamps(): Promise<Record<string, string> | null> {
+  if (isLocalPresentationSessionActive()) return null;
   try {
     const { data, error } = await supabase
       .from('pk_portal_state')
@@ -118,6 +136,7 @@ export async function fetchRemoteStateKeys(keys: string[]): Promise<{
   data: Record<string, unknown>;
   updatedAt: Record<string, string>;
 } | null> {
+  if (isLocalPresentationSessionActive()) return null;
   if (!keys.length) return null;
   try {
     const { data, error } = await supabase
@@ -185,6 +204,9 @@ export async function persistRemoteState(
   data: unknown,
   updatedBy?: string
 ): Promise<{ ok: boolean; updatedAt?: string }> {
+  if (isLocalPresentationSessionActive()) {
+    return { ok: true, updatedAt: new Date().toISOString() };
+  }
   try {
     const updatedAt = new Date().toISOString();
     const { error } = await supabase
@@ -211,6 +233,9 @@ export async function fetchMyPortalProfile(userId: string): Promise<{
   profile: UserProfile | null;
   error?: string;
 }> {
+  if (isLocalPresentationSessionActive()) {
+    return { profile: buildLocalPresentationProfile() };
+  }
   try {
     const { data, error } = await supabase
       .from('pk_portal_users')
@@ -236,6 +261,9 @@ export async function fetchAllPortalUsers(): Promise<{
   users: PortalUserAccount[];
   error?: string;
 }> {
+  if (isLocalPresentationSessionActive()) {
+    return { users: [buildLocalPresentationAccount()] };
+  }
   try {
     const { data, error } = await supabase
       .from('pk_portal_users')
@@ -355,6 +383,12 @@ export async function invokeAdminUsersFunction(payload: AdminUserMutationPayload
   error?: string;
   edgeFunctionMissing?: boolean;
 }> {
+  if (isLocalPresentationSessionActive()) {
+    return {
+      success: false,
+      error: 'Local Presentation Mode active — cloud account changes will unlock after 14 Jan.',
+    };
+  }
   try {
     const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('admin-users', {

@@ -3,15 +3,19 @@ import { ArrowLeft, Eye, EyeOff, Lock, Mail, ShieldCheck, AlertCircle, Loader2, 
 import { supabase } from '../lib/supabaseClient';
 import { normalizePortalEmail } from '../utils/portalAuth';
 import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
+import { UserProfile } from '../types/portalTypes';
+import { authenticateLocalPresentationLogin } from '../utils/localPresentationAuth';
 
 interface PortalLoginViewProps {
   onBackToWebsite: () => void;
   externalError?: string | null;
+  onLocalPresentationLogin?: (profile: UserProfile) => void;
 }
 
 export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
   onBackToWebsite,
   externalError,
+  onLocalPresentationLogin,
 }) => {
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -39,6 +43,12 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
 
     setIsSubmitting(true);
     try {
+      const localProfile = authenticateLocalPresentationLogin(email, password);
+      if (localProfile) {
+        onLocalPresentationLogin?.(localProfile);
+        return;
+      }
+
       const { error } = await supabase.auth.signInWithPassword({
         email,
         password,

@@ -1,6 +1,7 @@
 import { supabase, fetchRemoteState, persistRemoteState } from '../lib/supabaseClient';
 import { compressStaffAvatar, uploadDataUrlToCloudinary } from '../utils/imageCompression';
 import { readHrCursorsSync, readVaultKey, updateHrCursorsSync, writeVaultKey } from '../utils/localSyncVault';
+import { buildLocalPresentationAccount, isLocalPresentationSessionActive } from '../utils/localPresentationAuth';
 import {
   AttendanceRecord,
   Employee,
@@ -362,6 +363,17 @@ export async function loadHrEmployeesFromSupabase(options?: {
       vaultCached.length > 0 ? vaultCached : readLocalJson<Employee[]>(HR_EMP_LOCAL_KEY, [])
     ).filter(e => Boolean(e && e.id && e.name));
 
+    if (isLocalPresentationSessionActive()) {
+      inMemoryEmployeesCache = {
+        employees: localCache,
+        hasDescriptors: true,
+        fetchedAt: Date.now(),
+        mode: 'LOCAL',
+        needsSqlMigration: false,
+      };
+      return { employees: localCache, mode: 'LOCAL', needsSqlMigration: false };
+    }
+
     try {
       const cachedById = new Map<string, Employee>(localCache.map(e => [e.id, e]));
       const cursors = readHrCursorsSync();
@@ -570,9 +582,12 @@ export async function saveHrEmployeeToSupabase(
     employees: allEmployeesSnapshot,
     hasDescriptors: Boolean(inMemoryEmployeesCache?.hasDescriptors || emp.faceDescriptors?.length),
     fetchedAt: Date.now(),
-    mode: 'RELATIONAL',
+    mode: isLocalPresentationSessionActive() ? 'LOCAL' : 'RELATIONAL',
     needsSqlMigration: false,
   };
+  if (isLocalPresentationSessionActive()) {
+    return { mode: 'LOCAL' };
+  }
   try {
     let { error } = await supabase
       .from('pk_employees')
@@ -611,6 +626,9 @@ export async function deleteHrEmployeeFromSupabase(
   writeLocalJson(HR_ATT_LOCAL_KEY, remainingAttendance);
   inMemoryEmployeesCache = null;
   inMemoryAttendanceCache = null;
+  if (isLocalPresentationSessionActive()) {
+    return { mode: 'LOCAL' };
+  }
   try {
     await supabase.from('pk_attendance_logs').delete().eq('employee_id', empId);
     const { error } = await supabase.from('pk_employees').delete().eq('id', empId);
@@ -627,6 +645,11 @@ export async function loadAttendanceEvidenceById(attendanceId: string): Promise<
   inEvidence?: AttendanceRecord['inEvidence'];
   outEvidence?: AttendanceRecord['outEvidence'];
 } | null> {
+  if (isLocalPresentationSessionActive()) {
+    const vaultCached = (await readVaultKey<AttendanceRecord[]>(HR_ATT_VAULT_KEY)) || [];
+    const hit = vaultCached.find(r => r.id === attendanceId);
+    return hit ? { inEvidence: hit.inEvidence, outEvidence: hit.outEvidence } : null;
+  }
   try {
     const { data, error } = await supabase
       .from('pk_attendance_logs')
@@ -690,6 +713,16 @@ export async function loadHrAttendanceFromSupabase(options?: {
     const localCache = (
       vaultCached.length > 0 ? vaultCached : readLocalJson<AttendanceRecord[]>(HR_ATT_LOCAL_KEY, [])
     ).filter(r => Boolean(r && r.id && r.employeeId));
+
+    if (isLocalPresentationSessionActive()) {
+      inMemoryAttendanceCache = {
+        records: localCache,
+        fetchedAt: Date.now(),
+        mode: 'LOCAL',
+        needsSqlMigration: false,
+      };
+      return { records: localCache, mode: 'LOCAL', needsSqlMigration: false };
+    }
 
     try {
       const cursors = readHrCursorsSync();
@@ -797,9 +830,12 @@ export async function saveHrAttendanceToSupabase(
   inMemoryAttendanceCache = {
     records: allRecordsSnapshot,
     fetchedAt: Date.now(),
-    mode: 'RELATIONAL',
+    mode: isLocalPresentationSessionActive() ? 'LOCAL' : 'RELATIONAL',
     needsSqlMigration: false,
   };
+  if (isLocalPresentationSessionActive()) {
+    return { mode: 'LOCAL' };
+  }
   try {
     const { error } = await supabase
       .from('pk_attendance_logs')
@@ -826,6 +862,7 @@ export async function loadHrSettingFromSupabase<T>(
   defaultValue: T
 ): Promise<T> {
   const localValue = readLocalJson<T>(localStorageKey, defaultValue);
+  if (isLocalPresentationSessionActive()) return localValue;
   try {
     const { data, error } = await supabase
       .from('pk_hr_settings')
@@ -858,6 +895,7 @@ export async function saveHrSettingToSupabase<T>(
   updatedBy: string = 'HR Admin'
 ): Promise<void> {
   writeLocalJson(localStorageKey, value);
+  if (isLocalPresentationSessionActive()) return;
   try {
     const { error } = await supabase.from('pk_hr_settings').upsert(
       {
@@ -881,6 +919,19 @@ export async function saveHrSettingToSupabase<T>(
 export async function fetchPortalStaffRosterForHr(
   activePlant?: string
 ): Promise<HrStaffProfileSummary[]> {
+  if (isLocalPresentationSessionActive()) {
+    const acc = buildLocalPresentationAccount();
+    return [{
+      id: acc.id,
+      email: acc.email,
+      fullName: acc.fullName,
+      role: acc.role,
+      roleTitle: acc.roleTitle,
+      plant: acc.plant,
+      isActive: true,
+      avatarUrl: acc.avatarUrl,
+    }];
+  }
   try {
     const { data, error } = await supabase
       .from('pk_portal_users')
@@ -917,6 +968,9 @@ export function subscribeHrRealtime(handlers: {
   onAdvancesChange?: () => void;
   onPayrollRunsChange?: () => void;
 }): () => void {
+  if (isLocalPresentationSessionActive()) {
+    return () => {};
+  }
   let channel = supabase
     .channel(`pk-hr-live-${Math.random().toString(36).slice(2, 8)}`)
     .on(
@@ -1004,6 +1058,10 @@ export async function uploadEmployeeAvatarToSupabase(
 
   const compressedDataUrl = await compressStaffAvatar(avatarSource, 500, 0.85);
 
+  if (isLocalPresentationSessionActive()) {
+    return compressedDataUrl;
+  }
+
   // Route avatars to Cloudinary CDN first so Supabase Storage egress stays zero
   try {
     const cloudUrl = await uploadDataUrlToCloudinary(compressedDataUrl, {
@@ -1064,6 +1122,7 @@ export interface ServerDuplicateCheckResult {
 export async function checkDuplicateFaceOnServer(
   descriptor: number[]
 ): Promise<ServerDuplicateCheckResult | null> {
+  if (isLocalPresentationSessionActive()) return null;
   if (!Array.isArray(descriptor) || descriptor.length === 0) return null;
   try {
     const { data, error } = await supabase.functions.invoke('self-enroll', {
@@ -1316,6 +1375,7 @@ function mapExpenseToRow(exp: HrExpenseClaim): Record<string, unknown> {
 
 export async function loadHrExpensesFromSupabase(): Promise<HrExpenseClaim[]> {
   const local = readLocalJson<HrExpenseClaim[]>(HR_EXPENSES_LOCAL_KEY, []);
+  if (isLocalPresentationSessionActive()) return local;
   try {
     const { data, error } = await supabase
       .from('pk_hr_expenses')
@@ -1345,6 +1405,7 @@ export async function saveHrExpenseToSupabase(
   allExpensesSnapshot: HrExpenseClaim[]
 ): Promise<void> {
   writeLocalJson(HR_EXPENSES_LOCAL_KEY, allExpensesSnapshot);
+  if (isLocalPresentationSessionActive()) return;
   try {
     const { error } = await supabase.from('pk_hr_expenses').upsert(mapExpenseToRow(exp), { onConflict: 'id' });
     if (error && isSchemaMissingError(error.message, error.code)) {
@@ -1362,6 +1423,7 @@ export async function deleteHrExpenseFromSupabase(
   remainingSnapshot: HrExpenseClaim[]
 ): Promise<void> {
   writeLocalJson(HR_EXPENSES_LOCAL_KEY, remainingSnapshot);
+  if (isLocalPresentationSessionActive()) return;
   try {
     const { error } = await supabase.from('pk_hr_expenses').delete().eq('id', expenseId);
     void persistRemoteState(HR_EXPENSES_LOCAL_KEY, remainingSnapshot, 'HR Expense');
@@ -1408,6 +1470,7 @@ function mapAdvanceToRow(adv: HrAdvanceRecord): Record<string, unknown> {
 
 export async function loadHrAdvancesFromSupabase(): Promise<HrAdvanceRecord[]> {
   const local = readLocalJson<HrAdvanceRecord[]>(HR_ADVANCES_LOCAL_KEY, []);
+  if (isLocalPresentationSessionActive()) return local;
   try {
     const { data, error } = await supabase
       .from('pk_hr_advances')
@@ -1437,6 +1500,7 @@ export async function saveHrAdvanceToSupabase(
   allAdvancesSnapshot: HrAdvanceRecord[]
 ): Promise<void> {
   writeLocalJson(HR_ADVANCES_LOCAL_KEY, allAdvancesSnapshot);
+  if (isLocalPresentationSessionActive()) return;
   try {
     const { error } = await supabase.from('pk_hr_advances').upsert(mapAdvanceToRow(adv), { onConflict: 'id' });
     if (error && isSchemaMissingError(error.message, error.code)) {
@@ -1454,6 +1518,7 @@ export async function deleteHrAdvanceFromSupabase(
   remainingSnapshot: HrAdvanceRecord[]
 ): Promise<void> {
   writeLocalJson(HR_ADVANCES_LOCAL_KEY, remainingSnapshot);
+  if (isLocalPresentationSessionActive()) return;
   try {
     await supabase.from('pk_hr_advances').delete().eq('id', advanceId);
     void persistRemoteState(HR_ADVANCES_LOCAL_KEY, remainingSnapshot, 'HR Advance');
@@ -1482,6 +1547,7 @@ function mapRowToPayrollRun(row: Record<string, unknown>): HrPayrollRun {
 
 export async function loadHrPayrollRunsFromSupabase(): Promise<HrPayrollRun[]> {
   const local = readLocalJson<HrPayrollRun[]>(HR_PAYROLL_RUNS_LOCAL_KEY, []);
+  if (isLocalPresentationSessionActive()) return local;
   try {
     const { data, error } = await supabase
       .from('pk_hr_payroll_runs')
@@ -1511,6 +1577,7 @@ export async function saveHrPayrollRunToSupabase(
   allRunsSnapshot: HrPayrollRun[]
 ): Promise<void> {
   writeLocalJson(HR_PAYROLL_RUNS_LOCAL_KEY, allRunsSnapshot);
+  if (isLocalPresentationSessionActive()) return;
   try {
     const payload = {
       id: run.id,

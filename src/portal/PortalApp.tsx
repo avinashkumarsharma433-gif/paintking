@@ -39,6 +39,13 @@ import {
 } from './services/hrSupabaseService';
 import { checkDeviceAtPaintKingOffice } from './services/geofenceService';
 import { Clock, X } from 'lucide-react';
+import {
+  clearLocalDemoDirtyFlag,
+  clearLocalPresentationSession,
+  getActiveLocalPresentationProfile,
+  hasLocalDemoDataToPurge,
+  isLocalPresentationSessionActive,
+} from './utils/localPresentationAuth';
 
 interface PortalAppProps {
   onBackToWebsite: () => void;
@@ -216,6 +223,11 @@ const PortalInner: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
     let cancelled = false;
     const dateKey = getIstDateKey();
     setDismissedPresenceSig(readLocalDismissedPresenceSig(dateKey, currentUser.id));
+
+    if (isLocalPresentationSessionActive()) {
+      setMyPresenceWarning(null);
+      return;
+    }
 
     const checkMyPunch = async () => {
       const remoteKey = `pk_presence_dismiss_${currentUser.id}`;
@@ -557,6 +569,11 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
       return;
     }
 
+    if (hasLocalDemoDataToPurge()) {
+      clearLocalPortalCache();
+      clearLocalDemoDirtyFlag();
+    }
+
     setAuthUser(res.profile);
     setAuthLoading(false);
   };
@@ -564,8 +581,18 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   useEffect(() => {
     let mounted = true;
 
+    const localProfile = getActiveLocalPresentationProfile();
+    if (localProfile) {
+      setAuthUser(localProfile);
+      setAuthLoading(false);
+      return () => {
+        mounted = false;
+      };
+    }
+
     supabase.auth.getSession().then(async ({ data }) => {
       if (!mounted) return;
+      if (isLocalPresentationSessionActive()) return;
       if (data.session?.user) {
         const wasRevoked = await recoverIfServerSessionDead();
         if (!mounted) return;
@@ -585,6 +612,7 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (!mounted) return;
+      if (isLocalPresentationSessionActive()) return;
       if (session?.user) {
         const isSameUser = authUserRef.current?.id === session.user.id;
         loadAuthenticatedProfile(session.user.id, isSameUser || event === 'TOKEN_REFRESHED');
@@ -601,6 +629,12 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   }, []);
 
   const handleLogout = async () => {
+    if (isLocalPresentationSessionActive()) {
+      // Preserve device-local presentation data across lock/logout so re-signing into demo@paintking.in retains entries
+      clearLocalPresentationSession();
+      setAuthUser(null);
+      return;
+    }
     await unregisterCurrentDevicePushSubscription();
     clearLocalPortalCache();
     await supabase.auth.signOut({ scope: 'local' });
@@ -627,7 +661,16 @@ export const PortalApp: React.FC<PortalAppProps> = ({ onBackToWebsite }) => {
   }
 
   if (!authUser) {
-    return <PortalLoginView onBackToWebsite={onBackToWebsite} externalError={authError} />;
+    return (
+      <PortalLoginView
+        onBackToWebsite={onBackToWebsite}
+        externalError={authError}
+        onLocalPresentationLogin={profile => {
+          setAuthError(null);
+          setAuthUser(profile);
+        }}
+      />
+    );
   }
 
   return (

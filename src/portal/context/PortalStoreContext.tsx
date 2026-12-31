@@ -148,6 +148,7 @@ import {
   matchesPlant
 } from '../utils/portalAuth';
 import { buildWorkflowPushTemplate, dispatchWorkflowPushNotification } from '../utils/pushNotifications';
+import { isLocalPresentationSessionActive } from '../utils/localPresentationAuth';
 
 
 export type SuperAdminEntityType =
@@ -1176,6 +1177,10 @@ export const PortalProvider: React.FC<{
       return;
     }
     lastSyncedSerializedRef.current.set(key, serialized);
+    if (isLocalPresentationSessionActive()) {
+      setLastCloudSyncAt(new Date().toISOString());
+      return;
+    }
     lastLocalWriteAtRef.current.set(key, Date.now());
     inFlightWritesRef.current.set(key, (inFlightWritesRef.current.get(key) || 0) + 1);
     void persistRemoteState(key, value, currentUser?.name)
@@ -1335,6 +1340,14 @@ export const PortalProvider: React.FC<{
   const forceCloudResync = useCallback(async (): Promise<{ ok: boolean; syncedKeys: number }> => {
     setIsForceSyncing(true);
     try {
+      if (isLocalPresentationSessionActive()) {
+        const localKv = await readVaultAllKv();
+        if (Object.keys(localKv).length > 0) {
+          applyRemoteDataRef.current(localKv, readSyncManifestSync(), { isInitial: false });
+        }
+        setLastCloudSyncAt(new Date().toISOString());
+        return { ok: true, syncedKeys: Object.keys(localKv).length };
+      }
       await clearVaultForResync();
       remoteUpdatedAtRef.current = {};
       const remoteMeta = await fetchAllRemoteStateWithMeta();
@@ -1364,6 +1377,12 @@ export const PortalProvider: React.FC<{
         const vaultKv = await readVaultAllKv();
         if (Object.keys(vaultKv).length > 0) {
           applyRemoteDataRef.current(vaultKv, localManifest, { isInitial: true });
+        }
+
+        if (isLocalPresentationSessionActive()) {
+          setIsRealtimeConnected(false);
+          setLastCloudSyncAt(new Date().toISOString());
+          return;
         }
 
         const SHRADDHA_RESET_KEY = 'pk_reset_shraddha_jc_v1';
@@ -3607,6 +3626,14 @@ export const PortalProvider: React.FC<{
       }
     };
     window.addEventListener('storage', handleStorageEvent);
+
+    if (isLocalPresentationSessionActive()) {
+      setIsRealtimeConnected(false);
+      return () => {
+        disposed = true;
+        window.removeEventListener('storage', handleStorageEvent);
+      };
+    }
 
     // 2. Supabase Realtime WebSocket push (instant ~200-500ms, zero polling egress when idle)
     const unsubscribeRealtime = subscribeRemoteStateChanges(

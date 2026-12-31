@@ -1,5 +1,13 @@
 # WORKING SET
 
+- 2026-12-31: Offline Local Presentation Admin Mode (`localPresentationAuth.ts`, `PortalLoginView.tsx`, `PortalApp.tsx`, `PortalStoreContext.tsx`, `hrSupabaseService.ts`, `supabaseClient.ts`, `pushNotifications.ts`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`)
+  - Files touched:
+    - `src/portal/utils/localPresentationAuth.ts`: Added local presentation account (`demo@paintking.in` / handle `demo`, password `PaintKing@2026`) with `SUPER_ADMIN` role across all modules & plants stored purely on device (`pk_local_presentation_session_v1`).
+    - `src/portal/views/PortalLoginView.tsx` & `src/portal/PortalApp.tsx`: Intercepted local presentation credentials before Supabase Auth, restored local session offline across refreshes, kept presentation records across lock/logout, and auto-purged demo cache (`pk_had_local_demo_data`) on real cloud sign-in.
+    - `src/portal/context/PortalStoreContext.tsx`, `src/portal/services/hrSupabaseService.ts`, `src/portal/lib/supabaseClient.ts`, `src/portal/utils/pushNotifications.ts`: Short-circuited all remote DB/Auth/Storage/Realtime/Push calls when `isLocalPresentationSessionActive()` is true, storing Inwards, IQC, GRN, Job Cards, Painters, Employees, Face Enrollment (`500x500` WebP DataURL locally), and Attendance purely in device `localStorage` + IndexedDB.
+    - `src/portal/components/PortalSidebar.tsx` & `src/portal/components/StaffWorkflowBar.tsx`: Added `Local Demo • Device` status indicator badge.
+  - Status: Verified (`npm run lint`, `npx tsc --noEmit`, `git diff --check`, and `npm run build`).
+
 - 2026-12-25: Local-First IndexedDB Vault & Delta-Only Cloud Sync (`localSyncVault.ts`, `PortalStoreContext.tsx`, `supabaseClient.ts`, `hrSupabaseService.ts`, `HRSuiteView.tsx`, `HRAttendanceRegister.tsx`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`)
   - Files touched:
     - `src/portal/utils/localSyncVault.ts`: Added IndexedDB offline vault (`paintking_offline_vault_v1`) + synchronous `pk_sync_manifest_v1` & `pk_hr_sync_cursors_v1` so full ERP & HR datasets persist across reloads on mobile/desktop.

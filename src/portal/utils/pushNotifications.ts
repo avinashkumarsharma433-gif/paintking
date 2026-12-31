@@ -6,6 +6,7 @@ import {
   supabase,
 } from '../lib/supabaseClient';
 import { UserProfile } from '../types/portalTypes';
+import { isLocalPresentationSessionActive } from './localPresentationAuth';
 
 // VAPID public key (safe to ship in browser; matching private key stays in Supabase Secrets)
 const DEFAULT_VAPID_PUBLIC_KEY =
@@ -57,6 +58,9 @@ export async function persistPushSubscriptionForUser(user: UserProfile): Promise
   ok: boolean;
   error?: string;
 }> {
+  if (isLocalPresentationSessionActive()) {
+    return { ok: false, error: 'Notifications disabled in Local Presentation Mode.' };
+  }
   if (!isWebPushSupported()) {
     return { ok: false, error: 'Push notifications are not supported on this browser.' };
   }
@@ -242,6 +246,7 @@ export interface WorkflowPushNotificationInput {
  * Recipient filtering (self-suppress + Inward-to-GRN single-owner rule) runs inside push-notify.
  */
 export function dispatchWorkflowPushNotification(payload: WorkflowPushNotificationInput): void {
+  if (isLocalPresentationSessionActive()) return;
   void getFreshAuthHeaders()
     .then(async (headers) => {
       const { error } = await supabase.functions.invoke('push-notify', {
@@ -275,6 +280,7 @@ export function dispatchPresenceSelfPushNotification(params: {
   inOfficeVerified: boolean;
   locationName?: string;
 }): void {
+  if (isLocalPresentationSessionActive()) return;
   if (!params.inOfficeVerified) return;
 
   const storageKey = `pk_presence_push_sent_${params.dateKey}_${params.userId}`;
@@ -339,6 +345,9 @@ export async function fetchPushSubscriptionStatus(): Promise<{
   counts: Record<string, number>;
   error?: string;
 }> {
+  if (isLocalPresentationSessionActive()) {
+    return { counts: {} };
+  }
   try {
     const headers = await getFreshAuthHeaders();
     const { data, error } = await supabase.functions.invoke('push-notify', {

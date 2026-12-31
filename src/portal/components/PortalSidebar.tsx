@@ -4,6 +4,7 @@ import { canAccessModuleSubTab, canAccessPortalTab, MODULE_SUB_OPTIONS } from '.
 import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
 import { usePushNotifications, sendSelfTestPushNotification } from '../utils/pushNotifications';
 import { PlantLocation } from '../types/portalTypes';
+import { isLocalPresentationSessionActive } from '../utils/localPresentationAuth';
 import {
   LayoutDashboard,
   Briefcase,
@@ -662,16 +663,22 @@ const SidebarBody: React.FC<SidebarBodyProps> = React.memo(({
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                isRealtimeConnected ? 'bg-emerald-500' : 'bg-[#c09748]'
+                isLocalPresentationSessionActive()
+                  ? 'bg-amber-500'
+                  : isRealtimeConnected
+                    ? 'bg-emerald-500'
+                    : 'bg-[#c09748]'
               }`}
             />
             <span className="truncate font-mono">
-              {isForceSyncing
-                ? 'Syncing...'
-                : isRealtimeConnected
-                  ? 'Vault • Live'
-                  : 'Vault • Cached'}
-              {lastCloudSyncAt && !isForceSyncing
+              {isLocalPresentationSessionActive()
+                ? 'Local Demo • Device'
+                : isForceSyncing
+                  ? 'Syncing...'
+                  : isRealtimeConnected
+                    ? 'Vault • Live'
+                    : 'Vault • Cached'}
+              {!isLocalPresentationSessionActive() && lastCloudSyncAt && !isForceSyncing
                 ? ` ${new Date(lastCloudSyncAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`
                 : ''}
             </span>
