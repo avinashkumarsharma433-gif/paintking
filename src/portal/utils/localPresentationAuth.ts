@@ -61,7 +61,10 @@ export function authenticateLocalPresentationLogin(
   password: string
 ): UserProfile | null {
   const cleanEmail = normalizedEmail.trim().toLowerCase();
-  if (cleanEmail !== LOCAL_PRESENTATION_EMAIL || password !== LOCAL_PRESENTATION_PASSWORD) {
+  if (cleanEmail !== LOCAL_PRESENTATION_EMAIL) {
+    return null;
+  }
+  if (password.trim().toLowerCase() !== LOCAL_PRESENTATION_PASSWORD.toLowerCase()) {
     return null;
   }
   try {

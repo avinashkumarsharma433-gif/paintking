@@ -4,7 +4,10 @@ import { supabase } from '../lib/supabaseClient';
 import { normalizePortalEmail } from '../utils/portalAuth';
 import { usePwaInstallPrompt } from '../utils/usePwaInstallPrompt';
 import { UserProfile } from '../types/portalTypes';
-import { authenticateLocalPresentationLogin } from '../utils/localPresentationAuth';
+import {
+  authenticateLocalPresentationLogin,
+  LOCAL_PRESENTATION_EMAIL,
+} from '../utils/localPresentationAuth';
 
 interface PortalLoginViewProps {
   onBackToWebsite: () => void;
@@ -43,9 +46,13 @@ export const PortalLoginView: React.FC<PortalLoginViewProps> = ({
 
     setIsSubmitting(true);
     try {
-      const localProfile = authenticateLocalPresentationLogin(email, password);
-      if (localProfile) {
-        onLocalPresentationLogin?.(localProfile);
+      if (email.trim().toLowerCase() === LOCAL_PRESENTATION_EMAIL) {
+        const localProfile = authenticateLocalPresentationLogin(email, password);
+        if (localProfile) {
+          onLocalPresentationLogin?.(localProfile);
+        } else {
+          setFormError('Invalid password for local demo admin.');
+        }
         return;
       }
 
