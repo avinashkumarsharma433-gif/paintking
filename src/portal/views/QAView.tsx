@@ -40,7 +40,8 @@ import {
   JobCard,
   resolveJobCardInwardParts,
   computeIqcSamplingSummary,
-  formatIqcPercent
+  formatIqcPercent,
+  getProcessStageOrderRank
 } from '../types/portalTypes';
 import { CustomSelect } from '../components/CustomSelect';
 import { PKDropdown } from '../components/PKDropdown';
@@ -414,7 +415,37 @@ export const QAView: React.FC = () => {
         };
 
         if (jcAssignments.length > 0) {
+          // Only the final assigned coating stage per model+shade enters OQC (prevents 2x/3x counting across Primer -> Basecoat -> Top Coat)
+          const byModelShade = new Map<string, typeof jcAssignments>();
           jcAssignments.forEach(asg => {
+            const pCodeKey = (asg.partCode || jc.partCode || 'PART').trim().toLowerCase();
+            const pDescKey = (asg.partDescription || jc.partDescription || '').trim().toLowerCase();
+            const shadeKey = (asg.colorShade || jc.color || 'Standard Shade').trim().toLowerCase();
+            const mKey = `${pCodeKey}__${pDescKey}__${shadeKey}`;
+            const list = byModelShade.get(mKey) || [];
+            list.push(asg);
+            byModelShade.set(mKey, list);
+          });
+
+          const finalStageAssignments: typeof jcAssignments = [];
+          byModelShade.forEach(list => {
+            const activeList = list.some(a => a.status !== 'Expired')
+              ? list.filter(a => a.status !== 'Expired' || Number(a.actualCompletedQty || 0) > 0)
+              : list;
+            const recognizedRanks = activeList
+              .map(a => getProcessStageOrderRank(a.processStage))
+              .filter(r => r < 99);
+            if (recognizedRanks.length === 0) {
+              finalStageAssignments.push(...activeList);
+              return;
+            }
+            const maxRank = Math.max(...recognizedRanks);
+            finalStageAssignments.push(
+              ...activeList.filter(a => getProcessStageOrderRank(a.processStage) === maxRank)
+            );
+          });
+
+          finalStageAssignments.forEach(asg => {
             const prodOkQty = asg.actualCompletedQty || 0;
             const pCode = asg.partCode || jc.partCode || 'PART';
             const shade = asg.colorShade || jc.color || 'Standard Shade';

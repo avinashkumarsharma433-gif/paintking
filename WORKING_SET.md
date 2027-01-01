@@ -1,5 +1,35 @@
 # WORKING SET
 
+- 2027-01-02: Enforce Strict PDI Clearance Gate Before FG Dispatch & Security Outward (`PortalStoreContext.tsx`, `StoresView.tsx`, `GatePassView.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx` (`isPackingSlipPdiCleared`, `dispatchFgStockFromPacking`): Required linked `FinalQualityRelease.pdiStatus === 'Cleared for Invoicing'` before allowing FG dispatch.
+    - `src/portal/views/StoresView.tsx` (`isFgSlipPdiCleared`, `FG_DISPATCH` desktop/mobile rows & `selectedFgSlipForView` modal): Locked `Dispatch` / `Dispatch FG` with `PDI Pending` lock state and PDI Gate Lock note until PDI clears.
+    - `src/portal/views/GatePassView.tsx` (`pendingStoreDispatchedFgGroups`): Filtered FG Outward queue to only PDI-cleared (`Cleared for Invoicing`) lots.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build`.
+
+- 2027-01-02: Fix Multi-Process Double Counting in OQC Ready Lots (`QAView.tsx`)
+  - Files touched:
+    - `src/portal/views/QAView.tsx` (`readyOqcModelRows`): Grouped `jcAssignments` per `(partCode, partDescription, colorShade)` and filtered to only the final assigned coating stage (`max` `getProcessStageOrderRank`), so sequential processes (`Primer` + `Basecoat`) report `2,000 Pcs` instead of `4,000 Pcs` in OQC.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build`.
+
+- 2027-01-02: Enforce Sequential Coating Process Order & Upstream Quantity Gating in EOD (`portalTypes.ts`, `PortalStoreContext.tsx`, `JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`getProcessStageOrderRank`, `evaluateAssignmentProcessSequenceGate`): Enforced strict `Primer -> Basecoat -> Hydrographic -> Top Coat` sequence across assigned processes per model/shade, locking downstream stages when upstream OK qty is 0 and capping unlocked EOD pieces strictly to upstream OK output minus already-processed pieces.
+    - `src/portal/context/PortalStoreContext.tsx` (`recordAssignmentStageOutput`): Added store-level `evaluateAssignmentProcessSequenceGate` guard rejecting locked or over-limit downstream EOD updates.
+    - `src/portal/components/JobCardModal.tsx` (`summarizeShiftBatch`, `getAssignmentStageMaxAllowed`, `processSequenceGate`, Tab 2 `Painter Details` pills & inline EOD form): Sorted process pills in factory order, showed lock status & unlocked-from-previous qty hints, auto-selected first unlocked stage on model row click, and locked/capped downstream EOD inputs.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build`.
+
+- 2027-01-02: Fix Floor Demand Matching Skipping In-Stock Models & Add Zero-Balance Alert (`BatchLedger.tsx`)
+  - Files touched:
+    - `src/portal/components/BatchLedger.tsx` (`computeGroupFloorDemandMap`, `matchModelPool`, `findMatchingModel`, `View Details` Issue cell & warning banner): Updated model matching to prioritize models with `totalBalance > 0` before checking `0`-balance models, fall back across other customer lots when the GRN's matched model has `0` balance, show `0 (Req ...)` in the `ISSUE` cell, and display an alert inside `View Details` whenever a pending demand lands on a `0`-balance model.
+  - Status: Verified with `npx.cmd tsc --noEmit`.
+
+- 2027-01-01: Unified Multi-Painter Batch Row, Process EOD Selector & Chemical Owner Column (`PortalStoreContext.tsx`, `JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx` (`createPainterAssignmentsBatch`): Unconditionally stamped `allocationBatchId` (`ABATCH-...`) on all batch-created painter tasks.
+    - `src/portal/components/JobCardModal.tsx` (`getShiftBatchGroupKey`, `summarizeShiftBatch`, `groupShiftsByPainterDate`, `shiftGroupAssignments`, `unifiedChemRows`, `chemTargetAssignmentId`, Tab 2 `Painter Shifts` & `Painter Details` modal): Consolidated multi-painter Job Card assignments into 1 row showing all painters/processes & deduplicated physical quantities, added clickable per-process progress pills, grouped `Assigned Materials & Targets` by model with a Process/Painter selector inside the inline EOD Output form, and updated `Materials & Chemicals` (plus `Add Chemical`) to show all painters' chemicals with a `PAINTER / PROCESS` column/badge.
+  - Status: Verified with `npx.cmd tsc --noEmit` and `npm.cmd run build`.
+
 - 2027-01-01: Auto-Expire Past-Date Unclosed / Partial Painter Shifts & Close Target-Met EOD (`portalTypes.ts`, `PortalStoreContext.tsx`)
   - Files touched:
     - `src/portal/types/portalTypes.ts` (`expireStalePainterAssignments`, `normalizeComparableIsoDate`, `evaluateAssignmentFloorCustodyGate`): Expired any past-date `Active` shift that wasn't 100% finished (even if partial EOD output > 0 was logged), auto-closed past-date 100%-done shifts, and added `DD/MM/YYYY` slash parsing.

@@ -514,6 +514,13 @@ export const GatePassView: React.FC = () => {
     >();
 
     dispatchedSlips.forEach(slip => {
+      const rel = qualityReleases.find(
+        r =>
+          (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
+          (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
+          (slip.woNo && r.woNo === slip.woNo)
+      );
+      if (rel?.pdiStatus !== 'Cleared for Invoicing') return;
       const orderRef = slip.jobCardNo || slip.woNo || slip.slipNo;
       const key = `${(slip.customer || '').trim().toLowerCase()}__${orderRef.trim().toLowerCase()}`;
       const existing = groupMap.get(key);
@@ -522,12 +529,6 @@ export const GatePassView: React.FC = () => {
         existing.totalDispatchedQty += Number(slip.dispatchedQty || 0);
         existing.totalBoxes += Number(slip.totalBoxes || 1);
       } else {
-        const rel = qualityReleases.find(
-          r =>
-            (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
-            (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
-            r.woNo === slip.woNo
-        );
         groupMap.set(key, {
           groupKey: key,
           customer: slip.customer,
@@ -536,7 +537,7 @@ export const GatePassView: React.FC = () => {
           slips: [slip],
           totalDispatchedQty: Number(slip.dispatchedQty || 0),
           totalBoxes: Number(slip.totalBoxes || 1),
-          pdiCleared: rel?.pdiStatus === 'Cleared for Invoicing',
+          pdiCleared: true,
           modelsSummary: ''
         });
       }

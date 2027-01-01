@@ -882,15 +882,17 @@ export const computeGroupFloorDemandMap = (
         const isGenericCode = (c: string) =>
           !c || ['n/a', 'na', 'part', 'substrate', '-', 'none', 'nil'].includes(c);
 
-        const findMatchingModel = (g: BatchGroupItem): PartyModelGroup | undefined => {
-          const models = g.partyModels || [];
-          if (models.length === 0) return undefined;
+        const matchModelPool = (
+          g: BatchGroupItem,
+          pool: PartyModelGroup[]
+        ): PartyModelGroup | undefined => {
+          if (pool.length === 0) return undefined;
           const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(normalizeText(b.grnNo)));
           const specificLineCode = isGenericCode(lineCode) ? '' : lineCode;
           const specificLineBase = isGenericCode(lineCodeBase) ? '' : lineCodeBase;
 
           return (
-            models.find(m => {
+            pool.find(m => {
               const mName = cleanPartLabel(normalizeText(m.itemName));
               const mCode = normalizeText(m.partCode);
               const mCodeBase = stripDuplicateSuffix(mCode);
@@ -905,7 +907,7 @@ export const computeGroupFloorDemandMap = (
               );
               return nameMatch && (!specificLineCode || !specificMCode || codeMatch);
             }) ||
-            models.find(m => {
+            pool.find(m => {
               const mCode = normalizeText(m.partCode);
               const mCodeBase = stripDuplicateSuffix(mCode);
               const specificMCode = isGenericCode(mCode) ? '' : mCode;
@@ -924,22 +926,41 @@ export const computeGroupFloorDemandMap = (
               }
               return false;
             }) ||
-            ((hasGrn || matchesCustomer(g)) && models.length === 1 ? models[0] : hasGrn ? models[0] : undefined)
+            ((hasGrn || matchesCustomer(g)) && pool.length === 1 ? pool[0] : hasGrn ? pool[0] : undefined)
           );
+        };
+
+        const findMatchingModel = (g: BatchGroupItem, requireStock = false): PartyModelGroup | undefined => {
+          const models = g.partyModels || [];
+          if (models.length === 0) return undefined;
+          const inStockModels = models.filter(m => Number(m.totalBalance || 0) > 0);
+          const stockMatch = matchModelPool(g, inStockModels);
+          if (stockMatch || requireStock) return stockMatch;
+          return matchModelPool(g, models);
         };
 
         let candidates = activePartyGroups.filter(g => {
           const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(normalizeText(b.grnNo)));
           if (mrnGrns.size > 0 && !hasGrn) return false;
           if (!hasGrn && !matchesCustomer(g)) return false;
-          return Boolean(findMatchingModel(g));
+          return Boolean(findMatchingModel(g, true));
         });
 
         if (candidates.length === 0 && mrnGrns.size > 0) {
-          // Fallback to customer+model match if sourceGrnNo lot is exhausted or split across lots
+          // Fallback to customer+in-stock-model match if sourceGrnNo lot is exhausted or split across lots
           candidates = activePartyGroups.filter(
-            g => matchesCustomer(g) && Boolean(findMatchingModel(g))
+            g => matchesCustomer(g) && Boolean(findMatchingModel(g, true))
           );
+        }
+
+        if (candidates.length === 0) {
+          // Final fallback when the demanded model currently has 0 remaining balance in store
+          candidates = activePartyGroups.filter(g => {
+            const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(normalizeText(b.grnNo)));
+            if (mrnGrns.size > 0 && !hasGrn) return false;
+            if (!hasGrn && !matchesCustomer(g)) return false;
+            return Boolean(findMatchingModel(g, false));
+          });
         }
 
         if (candidates.length === 0) return;
@@ -1744,6 +1765,7 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
             })
           : (selectedGroup.partyModels || []).map((m, idx) => {
               const balText = `${m.totalBalance.toLocaleString('en-IN')} ${m.uom}`;
+              const demandedQty = selectedGroupDemand?.perModelDemand.get(m.modelKey) || 0;
               const issueQty = plannedIssueByRowId.get(m.modelKey) || 0;
 
               return {
@@ -1758,8 +1780,25 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                   ...(canDispatchFromModal
                     ? {
                         issue: (
-                          <span className={issueQty > 0 ? 'font-mono font-bold text-[#8a6521]' : 'font-mono text-[#979799]'}>
-                            {issueQty > 0 ? `${issueQty.toLocaleString('en-IN')} ${m.uom}` : '0'}
+                          <span
+                            className={
+                              issueQty > 0
+                                ? 'font-mono font-bold text-[#8a6521]'
+                                : demandedQty > 0
+                                  ? 'font-mono font-semibold text-rose-700'
+                                  : 'font-mono text-[#979799]'
+                            }
+                            title={
+                              issueQty === 0 && demandedQty > 0
+                                ? `Demanded ${demandedQty.toLocaleString('en-IN')} ${m.uom} — Balance 0 ${m.uom}`
+                                : undefined
+                            }
+                          >
+                            {issueQty > 0
+                              ? `${issueQty.toLocaleString('en-IN')} ${m.uom}`
+                              : demandedQty > 0
+                                ? `0 (Req ${demandedQty.toLocaleString('en-IN')})`
+                                : '0'}
                           </span>
                         )
                       }
@@ -1874,6 +1913,15 @@ export const BatchLedger: React.FC<BatchLedgerProps> = ({
                     </option>
                   ))}
                 </select>
+              </div>
+            )}
+
+            {canDispatchFromModal && demandTotal > 0 && totalDemandToSend <= 0 && !dispatchErrorMsg && (
+              <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Floor Demand (<strong>{demandTotal.toLocaleString('en-IN')} {selectedGroup.uom}</strong> • {matchingMrns.map(m => m.jobCardNo).join(', ')}) match hua model Store me <strong>0 {selectedGroup.uom}</strong> balance par hai, isliye <strong>Send to Floor</strong> disabled hai.
+                </span>
               </div>
             )}
 

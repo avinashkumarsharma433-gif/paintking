@@ -21,11 +21,12 @@ import {
   PainterChemicalUom,
   PainterChemicalCatalogMeta,
   buildPainterChemicalOptions,
-  groupPainterDemandsByPainter,
   resolveJobCardInwardParts,
   aggregatePhysicalAssignmentMetrics,
   computeAssignmentBalance,
   evaluateAssignmentFloorCustodyGate,
+  evaluateAssignmentProcessSequenceGate,
+  getProcessStageOrderRank,
   isMrnAcceptedByProduction,
   getLocalIsoDate
 } from '../types/portalTypes';
@@ -579,6 +580,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
   // Inline Chemical Issue & Usage Update states inside Merged Tab 2
   const [showIssueChemDrawer, setShowIssueChemDrawer] = useState<boolean>(false);
+  const [chemTargetAssignmentId, setChemTargetAssignmentId] = useState<string>('');
   const [chemName, setChemName] = useState<string>('');
   const [chemType, setChemType] = useState<PainterChemicalType>('PAINT');
   const [chemBatch, setChemBatch] = useState<string>('');
@@ -751,6 +753,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
   const openPainterDetailsModal = (assignmentId: string) => {
     setSelectedAssignmentId(assignmentId);
+    setChemTargetAssignmentId(assignmentId);
     clearFormDraft(outputDraftKey);
     setShowOutputLogger(false);
     setShowIssueChemDrawer(false);
@@ -759,6 +762,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
   const closePainterDetailsModal = () => {
     setSelectedAssignmentId('');
+    setChemTargetAssignmentId('');
     clearFormDraft(outputDraftKey);
     setShowOutputLogger(false);
     setShowIssueChemDrawer(false);
@@ -1477,6 +1481,190 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     return { completedGood, rework, scrap, pending, efficiency };
   };
 
+  const getShiftBatchGroupKey = (a: PainterAssignment) => {
+    const isExp = a.status === 'Expired';
+    const batchId = (a.allocationBatchId || '').trim();
+    if (batchId) return `batch__${batchId}__${isExp ? 'EXP' : 'ACT'}`;
+    const pKey = (a.painterName || '').trim().toLowerCase();
+    const dKey = (a.assignmentDate || '').trim();
+    const procKey = (a.processStage || '').trim().toLowerCase();
+    return `${pKey}__${dKey}__${procKey}`;
+  };
+
+  const summarizeShiftBatch = (items: PainterAssignment[]) => {
+    const uniquePainters: string[] = [];
+    const seenPainters = new Set<string>();
+    const uniqueProcesses: string[] = [];
+    const seenProcs = new Set<string>();
+    const uniqueHelpers: string[] = [];
+    const seenHelpers = new Set<string>();
+    const uniqueBooths: string[] = [];
+    const seenBooths = new Set<string>();
+
+    items.forEach(a => {
+      const pName = formatPainterName(a.painterName);
+      if (pName && !seenPainters.has(pName.toLowerCase())) {
+        seenPainters.add(pName.toLowerCase());
+        uniquePainters.push(pName);
+      }
+      const proc = (a.processStage || '').trim();
+      if (proc && !seenProcs.has(proc.toLowerCase())) {
+        seenProcs.add(proc.toLowerCase());
+        uniqueProcesses.push(proc);
+      }
+      const hName = a.helperName ? formatHelperName(a.helperName) : '';
+      if (hName && !seenHelpers.has(hName.toLowerCase())) {
+        seenHelpers.add(hName.toLowerCase());
+        uniqueHelpers.push(hName);
+      }
+      const booth = (a.boothNumber || (a as { boothNo?: string }).boothNo || '').split('(')[0].trim();
+      if (booth && !seenBooths.has(booth.toLowerCase())) {
+        seenBooths.add(booth.toLowerCase());
+        uniqueBooths.push(booth);
+      }
+    });
+
+    const getModelGroupKey = (a: PainterAssignment) =>
+      `${(a.partCode || a.partDescription || 'substrate').trim().toLowerCase()}__${(a.colorShade || 'Standard').trim().toLowerCase()}`;
+
+    const modelMap = new Map<
+      string,
+      {
+        key: string;
+        partTitle: string;
+        rawCode: string;
+        hasValidCode: boolean;
+        shadeLabel: string;
+        items: { item: PainterAssignment; m: ReturnType<typeof getAssignmentLiveMetrics> }[];
+      }
+    >();
+
+    items.forEach(item => {
+      const key = getModelGroupKey(item);
+      const m = getAssignmentLiveMetrics(item);
+      const existing = modelMap.get(key);
+      if (existing) {
+        existing.items.push({ item, m });
+      } else {
+        const partTitle = item.partDescription || item.partCode || 'Substrate Component';
+        const rawCode = (item.partCode || '').trim();
+        const hasValidCode = rawCode !== '' && rawCode.toUpperCase() !== 'N/A' && rawCode !== partTitle;
+        const shadeLabel = (item.colorShade || '').trim() || 'Standard';
+        modelMap.set(key, {
+          key,
+          partTitle,
+          rawCode,
+          hasValidCode,
+          shadeLabel,
+          items: [{ item, m }]
+        });
+      }
+    });
+
+    const modelGroups = Array.from(modelMap.values()).map(mg => {
+      mg.items.sort(
+        (a, b) =>
+          getProcessStageOrderRank(a.item.processStage) -
+          getProcessStageOrderRank(b.item.processStage)
+      );
+      const byProc = new Map<string, { target: number; good: number; rework: number; scrap: number; pending: number }>();
+      mg.items.forEach(({ item, m }) => {
+        const procKey = (item.processStage || 'default').trim().toLowerCase() || 'default';
+        const prev = byProc.get(procKey) || { target: 0, good: 0, rework: 0, scrap: 0, pending: 0 };
+        prev.target += Number(item.dailyTargetQty || 0);
+        prev.good += m.completedGood;
+        prev.rework += m.rework;
+        prev.scrap += m.scrap;
+        prev.pending += m.pending;
+        byProc.set(procKey, prev);
+      });
+
+      const procList = Array.from(byProc.values());
+      const modelTarget = procList.reduce((mx, p) => Math.max(mx, p.target), 0);
+      const modelCompletedGood =
+        procList.length <= 1
+          ? procList[0]?.good || 0
+          : Math.min(...procList.map(p => p.good));
+      const modelRework = procList.reduce((s, p) => s + p.rework, 0);
+      const modelScrap = procList.reduce((s, p) => s + p.scrap, 0);
+      const modelPending = procList.reduce((mx, p) => Math.max(mx, p.pending), 0);
+
+      return {
+        ...mg,
+        modelTarget,
+        modelCompletedGood,
+        modelRework,
+        modelScrap,
+        modelPending
+      };
+    });
+
+    const painterProcMap = new Map<
+      string,
+      {
+        key: string;
+        painterLabel: string;
+        processStage: string;
+        target: number;
+        completedGood: number;
+        pending: number;
+        primaryAssignment: PainterAssignment;
+      }
+    >();
+    items.forEach(item => {
+      const pLabel = formatPainterName(item.painterName);
+      const proc = (item.processStage || 'Assigned Process').trim();
+      const k = `${pLabel.toLowerCase()}__${proc.toLowerCase()}`;
+      const m = getAssignmentLiveMetrics(item);
+      const prev = painterProcMap.get(k);
+      if (prev) {
+        prev.target += Number(item.dailyTargetQty || 0);
+        prev.completedGood += m.completedGood;
+        prev.pending += m.pending;
+      } else {
+        painterProcMap.set(k, {
+          key: k,
+          painterLabel: pLabel,
+          processStage: proc,
+          target: Number(item.dailyTargetQty || 0),
+          completedGood: m.completedGood,
+          pending: m.pending,
+          primaryAssignment: item
+        });
+      }
+    });
+
+    const totalTarget = modelGroups.reduce((s, mg) => s + mg.modelTarget, 0);
+    const totalCompletedGood = modelGroups.reduce((s, mg) => s + mg.modelCompletedGood, 0);
+    const totalRework = modelGroups.reduce((s, mg) => s + mg.modelRework, 0);
+    const totalScrap = modelGroups.reduce((s, mg) => s + mg.modelScrap, 0);
+    const totalPending = modelGroups.reduce((s, mg) => s + mg.modelPending, 0);
+    const uniqueShadesCount = new Set(
+      items.map(i => (i.colorShade || '').trim()).filter(Boolean)
+    ).size;
+
+    return {
+      uniquePainters,
+      uniqueProcesses: uniqueProcesses.slice().sort(
+        (a, b) => getProcessStageOrderRank(a) - getProcessStageOrderRank(b)
+      ),
+      uniqueHelpers,
+      uniqueBooths,
+      modelGroups,
+      painterProcessSummaries: Array.from(painterProcMap.values()).sort(
+        (a, b) =>
+          getProcessStageOrderRank(a.processStage) - getProcessStageOrderRank(b.processStage)
+      ),
+      totalTarget,
+      totalCompletedGood,
+      totalRework,
+      totalScrap,
+      totalPending,
+      uniqueShadesCount,
+      getModelGroupKey
+    };
+  };
+
   // Hidden Rework & Chemical Over-Consumption Audit Cross-Check (ISO 9001 Integrity)
   const getAssignmentReworkAnomaly = (asg: PainterAssignment) => {
     const metrics = getAssignmentLiveMetrics(asg);
@@ -1659,9 +1847,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     if (s2HasLogs) {
       return Math.max(0, s2.good - s3.good - s3.scrap);
     }
-    // EOD Single-Entry Flow: allow logging remaining pending balance (including any Packing-returned Rework!)
+    // EOD Single-Entry Flow: allow logging remaining pending balance capped by upstream coating process
     const live = getAssignmentLiveMetrics(asg);
-    return Math.max(0, asg.dailyTargetQty - live.completedGood - live.scrap);
+    const ownMax = Math.max(0, asg.dailyTargetQty - live.completedGood - live.scrap);
+    const seqScope = currentJcAssignments.length > 0 ? currentJcAssignments : painterAssignments;
+    const seqGate = evaluateAssignmentProcessSequenceGate(asg, seqScope, getAssignmentLiveMetrics);
+    return Math.min(ownMax, seqGate.unlockedRemaining);
   };
 
   // EOD Single-Entry & Backward-Compatible Stage Cap:
@@ -2946,10 +3137,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       { key: string; primary: PainterAssignment; items: PainterAssignment[] }
                     >();
                     list.forEach(a => {
-                      const pKey = (a.painterName || '').trim().toLowerCase();
-                      const dKey = (a.assignmentDate || '').trim();
-                      const procKey = (a.processStage || '').trim().toLowerCase();
-                      const key = `${pKey}__${dKey}__${procKey}`;
+                      const key = getShiftBatchGroupKey(a);
                       const existing = map.get(key);
                       if (existing) {
                         existing.items.push(a);
@@ -3122,10 +3310,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               <thead>
                                 <tr className="bg-[#f2f2f3] text-[#17191c] text-[11px] font-bold uppercase border-b border-[#ececec]">
                                   <th className="py-2.5 px-4 w-[13%] whitespace-nowrap">Date</th>
-                                  <th className="py-2.5 px-4 w-[16%]">Painter</th>
-                                  <th className="py-2.5 px-3 w-[14%] whitespace-nowrap">Process</th>
-                                  <th className={`py-2.5 px-4 ${currentUser.role === 'SUPER_ADMIN' ? 'w-[34%]' : 'w-[41%]'}`}>Part / Model</th>
-                                  <th className="py-2.5 px-3 w-[16%] text-right whitespace-nowrap">Done / Target</th>
+                                  <th className="py-2.5 px-4 w-[21%]">Painter</th>
+                                  <th className="py-2.5 px-3 w-[19%] whitespace-nowrap">Process</th>
+                                  <th className={`py-2.5 px-4 ${currentUser.role === 'SUPER_ADMIN' ? 'w-[25%]' : 'w-[31%]'}`}>Part / Model</th>
+                                  <th className="py-2.5 px-3 w-[15%] text-right whitespace-nowrap">Done / Target</th>
                                   {currentUser.role === 'SUPER_ADMIN' && (
                                     <th className="py-2.5 px-3 w-[7%] text-right whitespace-nowrap">Action</th>
                                   )}
@@ -3134,27 +3322,17 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               <tbody className="divide-y divide-[#ececec]">
                                 {displayedGroups.map((grp, idx) => {
                                   const asg = grp.primary;
-                                  const quota = grp.items.reduce(
-                                    (s, item) => s + Number(item.dailyTargetQty || 0),
-                                    0
-                                  );
-                                  const good = grp.items.reduce(
-                                    (s, item) => s + getAssignmentLiveMetrics(item).completedGood,
-                                    0
-                                  );
-                                  const painterLabel = formatPainterName(asg.painterName);
-                                  const uniqueShadesCount = new Set(
-                                    grp.items.map(i => (i.colorShade || '').trim()).filter(Boolean)
-                                  ).size;
+                                  const batchSummary = summarizeShiftBatch(grp.items);
+                                  const quota = batchSummary.totalTarget;
+                                  const good = batchSummary.totalCompletedGood;
+                                  const painterLabel = batchSummary.uniquePainters.join(', ') || formatPainterName(asg.painterName);
+                                  const uniqueShadesCount = batchSummary.uniqueShadesCount;
                                   const modelLabel =
-                                    grp.items.length === 1
-                                      ? asg.partDescription || asg.partCode || '-'
-                                      : `${grp.items.length} Materials (${uniqueShadesCount || 1} Shade${uniqueShadesCount === 1 ? '' : 's'})`;
-                                  const modelTooltip = grp.items
-                                    .map(
-                                      i =>
-                                        `${i.partDescription || i.partCode || 'Part'} (${i.colorShade || 'Standard'})`
-                                    )
+                                    batchSummary.modelGroups.length <= 1
+                                      ? batchSummary.modelGroups[0]?.partTitle || asg.partDescription || asg.partCode || '-'
+                                      : `${batchSummary.modelGroups.length} Materials (${uniqueShadesCount || 1} Shade${uniqueShadesCount === 1 ? '' : 's'})`;
+                                  const modelTooltip = batchSummary.modelGroups
+                                    .map(mg => `${mg.partTitle} (${mg.shadeLabel})`)
                                     .join('\n');
 
                                   const triggerDeleteShift = (e: React.MouseEvent) => {
@@ -3199,14 +3377,25 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                         {formatDateDDMMYYYY(asg.assignmentDate) || asg.assignmentDate}
                                       </td>
 
-                                      <td className="py-3 px-4 font-semibold text-[#17191c] truncate" title={painterLabel}>
+                                      <td className="py-3 px-4 font-semibold text-[#17191c] break-words leading-snug" title={painterLabel}>
                                         {painterLabel}
                                       </td>
 
-                                      <td className="py-3 px-3 whitespace-nowrap">
-                                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[11px] font-semibold">
-                                          {asg.processStage || '-'}
-                                        </span>
+                                      <td className="py-3 px-3">
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {batchSummary.uniqueProcesses.length > 0 ? (
+                                            batchSummary.uniqueProcesses.map(proc => (
+                                              <span
+                                                key={proc}
+                                                className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-semibold whitespace-nowrap"
+                                              >
+                                                {proc}
+                                              </span>
+                                            ))
+                                          ) : (
+                                            <span className="text-[#777b86]">-</span>
+                                          )}
+                                        </div>
                                       </td>
 
                                       <td className="py-3 px-4 text-[#17191c] truncate" title={modelTooltip}>
@@ -3243,36 +3432,32 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           <div className="md:hidden space-y-2">
                             {displayedGroups.map((grp, idx) => {
                               const asg = grp.primary;
-                              const quota = grp.items.reduce(
-                                (s, item) => s + Number(item.dailyTargetQty || 0),
-                                0
-                              );
-                              const good = grp.items.reduce(
-                                (s, item) => s + getAssignmentLiveMetrics(item).completedGood,
-                                0
-                              );
-                              const painterLabel = formatPainterName(asg.painterName);
-                              const uniqueShadesCount = new Set(
-                                grp.items.map(i => (i.colorShade || '').trim()).filter(Boolean)
-                              ).size;
+                              const batchSummary = summarizeShiftBatch(grp.items);
+                              const quota = batchSummary.totalTarget;
+                              const good = batchSummary.totalCompletedGood;
+                              const painterLabel = batchSummary.uniquePainters.join(', ') || formatPainterName(asg.painterName);
+                              const uniqueShadesCount = batchSummary.uniqueShadesCount;
                               const modelLabel =
-                                grp.items.length === 1
-                                  ? asg.partDescription || asg.partCode || '-'
-                                  : `${grp.items.length} Materials (${uniqueShadesCount || 1} Shade${uniqueShadesCount === 1 ? '' : 's'})`;
+                                batchSummary.modelGroups.length <= 1
+                                  ? batchSummary.modelGroups[0]?.partTitle || asg.partDescription || asg.partCode || '-'
+                                  : `${batchSummary.modelGroups.length} Materials (${uniqueShadesCount || 1} Shade${uniqueShadesCount === 1 ? '' : 's'})`;
                               return (
                                 <div
                                   key={grp.key || idx}
                                   onClick={() => openPainterDetailsModal(asg.id)}
                                   className="bg-[#fafafb] hover:bg-[#faf7ed]/70 rounded-[18px] border border-[#ececec] p-3.5 space-y-1.5 text-xs cursor-pointer transition active:scale-[0.99]"
                                 >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <span className="font-bold text-[#17191c] truncate">{painterLabel}</span>
-                                      {asg.processStage && (
-                                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold shrink-0">
-                                          {asg.processStage}
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                      <span className="font-bold text-[#17191c] mr-1">{painterLabel}</span>
+                                      {batchSummary.uniqueProcesses.map(proc => (
+                                        <span
+                                          key={proc}
+                                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold shrink-0"
+                                        >
+                                          {proc}
                                         </span>
-                                      )}
+                                      ))}
                                     </div>
                                     <span className="font-mono text-[11px] font-semibold text-[#777b86] shrink-0">
                                       {formatDateDDMMYYYY(asg.assignmentDate) || asg.assignmentDate}
@@ -3338,36 +3523,31 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
             {/* PAINTER DETAILS & QUANTITY EXECUTION POPUP MODAL (Desktop centered popup, Mobile full-screen) */}
             {activeTab2Assignment && typeof document !== 'undefined' && createPortal(
               (() => {
+                const activeGroupKey = getShiftBatchGroupKey(activeTab2Assignment);
                 const shiftGroupAssignments = (() => {
-                  const pKey = (activeTab2Assignment.painterName || '').trim().toLowerCase();
-                  const dKey = (activeTab2Assignment.assignmentDate || '').trim();
-                  const procKey = (activeTab2Assignment.processStage || '').trim().toLowerCase();
-                  const isExp = activeTab2Assignment.status === 'Expired';
                   const matched = currentJcAssignments.filter(
-                    a =>
-                      (a.painterName || '').trim().toLowerCase() === pKey &&
-                      (a.assignmentDate || '').trim() === dKey &&
-                      (a.processStage || '').trim().toLowerCase() === procKey &&
-                      (isExp ? a.status === 'Expired' : a.status !== 'Expired')
+                    a => getShiftBatchGroupKey(a) === activeGroupKey
                   );
                   return matched.length > 0 ? matched : [activeTab2Assignment];
                 })();
-                const groupItems = shiftGroupAssignments.map(item => ({
-                  item,
-                  m: getAssignmentLiveMetrics(item)
-                }));
-                const groupTarget = groupItems.reduce((s, x) => s + Number(x.item.dailyTargetQty || 0), 0);
-                const groupCompletedGood = groupItems.reduce((s, x) => s + x.m.completedGood, 0);
-                const groupRework = groupItems.reduce((s, x) => s + x.m.rework, 0);
-                const groupScrap = groupItems.reduce((s, x) => s + x.m.scrap, 0);
-                const groupPending = groupItems.reduce((s, x) => s + x.m.pending, 0);
-                const uniqueShadesCount = new Set(
-                  shiftGroupAssignments.map(a => (a.colorShade || '').trim()).filter(Boolean)
-                ).size;
+                const batchSummary = summarizeShiftBatch(shiftGroupAssignments);
+                const groupTarget = batchSummary.totalTarget;
+                const groupCompletedGood = batchSummary.totalCompletedGood;
+                const groupRework = batchSummary.totalRework;
+                const groupScrap = batchSummary.totalScrap;
+                const groupPending = batchSummary.totalPending;
+                const uniqueShadesCount = batchSummary.uniqueShadesCount;
                 const shiftGroupIdSet = new Set<string>();
+                const shiftGroupById = new Map<string, PainterAssignment>();
                 shiftGroupAssignments.forEach(a => {
-                  if (a.id) shiftGroupIdSet.add(a.id);
-                  if (a.assignmentId) shiftGroupIdSet.add(a.assignmentId);
+                  if (a.id) {
+                    shiftGroupIdSet.add(a.id);
+                    shiftGroupById.set(a.id, a);
+                  }
+                  if (a.assignmentId) {
+                    shiftGroupIdSet.add(a.assignmentId);
+                    shiftGroupById.set(a.assignmentId, a);
+                  }
                 });
 
                 const metrics = getAssignmentLiveMetrics(activeTab2Assignment);
@@ -3392,10 +3572,19 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   activeTab2Assignment,
                   materialRequisitions
                 );
-                const isEodLocked = isShiftExpired || !floorCustodyGate.allowed;
+                const seqScope = currentJcAssignments.length > 0 ? currentJcAssignments : painterAssignments;
+                const processSequenceGate = evaluateAssignmentProcessSequenceGate(
+                  activeTab2Assignment,
+                  seqScope,
+                  getAssignmentLiveMetrics
+                );
+                const isEodLocked =
+                  isShiftExpired || !floorCustodyGate.allowed || !processSequenceGate.allowed;
                 const eodLockReason = isShiftExpired
                   ? 'This painter shift has Expired — EOD output cannot be updated on expired jobs.'
-                  : floorCustodyGate.reason;
+                  : !floorCustodyGate.allowed
+                    ? floorCustodyGate.reason
+                    : processSequenceGate.reason;
 
                 const pctComplete = groupTarget > 0
                   ? Math.min(100, Math.round((groupCompletedGood / groupTarget) * 100))
@@ -3407,12 +3596,24 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     Number(activeTab2Assignment.scrapQty || 0)
                 );
                 const boothShortLabel =
+                  batchSummary.uniqueBooths.join(', ') ||
                   (activeTab2Assignment.boothNumber || (activeTab2Assignment as any).boothNo || 'Booth #1')
                     .split('(')[0]
                     .trim();
                 const shiftDateLabel =
                   formatDateDDMMYYYY(activeTab2Assignment.assignmentDate) ||
                   activeTab2Assignment.assignmentDate;
+                const headerPaintersLabel =
+                  batchSummary.uniquePainters.join(', ') ||
+                  formatPainterName(activeTab2Assignment.painterName);
+                const headerProcessesLabel =
+                  batchSummary.uniqueProcesses.join(' • ') ||
+                  activeTab2Assignment.processStage ||
+                  'Assigned Process';
+                const headerHelpersLabel = batchSummary.uniqueHelpers.join(', ');
+                const activeEodModelKey = batchSummary.getModelGroupKey(activeTab2Assignment);
+                const activeEodModelGroup = batchSummary.modelGroups.find(mg => mg.key === activeEodModelKey);
+                const activeEodModelAssignments = activeEodModelGroup?.items || [{ item: activeTab2Assignment, m: metrics }];
 
                 return (
               <div
@@ -3428,12 +3629,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         <div className="flex items-center gap-1.5 mb-0.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#c09748] shrink-0" />
                           <span className="text-[11px] font-mono font-bold text-[#8a6521] tracking-wide truncate">
-                            {jobCardNo} • {shiftDateLabel} • {boothShortLabel} • {activeTab2Assignment.processStage}
-                            {activeTab2Assignment.helperName ? ` • Helper: ${formatHelperName(activeTab2Assignment.helperName)}` : ''}
+                            {jobCardNo} • {shiftDateLabel} • {boothShortLabel} • {headerProcessesLabel}
+                            {headerHelpersLabel ? ` • Helper: ${headerHelpersLabel}` : ''}
                           </span>
                         </div>
                         <h3 className="text-lg sm:text-[22px] font-serif text-[#17191c] font-normal tracking-tight leading-tight truncate">
-                          {formatPainterName(activeTab2Assignment.painterName)}
+                          {headerPaintersLabel}
                         </h3>
                       </div>
 
@@ -3539,7 +3740,52 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         </div>
                       </div>
 
-                      {isEodLocked && eodLockReason && (
+                      {batchSummary.painterProcessSummaries.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {batchSummary.painterProcessSummaries.map(pp => {
+                            const isSelectedProc =
+                              formatPainterName(activeTab2Assignment.painterName).toLowerCase() === pp.painterLabel.toLowerCase() &&
+                              (activeTab2Assignment.processStage || 'Assigned Process').trim().toLowerCase() === pp.processStage.toLowerCase();
+                            const ppSeqGate = evaluateAssignmentProcessSequenceGate(
+                              pp.primaryAssignment,
+                              seqScope,
+                              getAssignmentLiveMetrics
+                            );
+                            const isPpSeqLocked = pp.pending > 0 && !ppSeqGate.allowed;
+                            return (
+                              <button
+                                key={pp.key}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAssignmentId(pp.primaryAssignment.id);
+                                  setChemTargetAssignmentId(pp.primaryAssignment.id);
+                                  if (showOutputLogger) {
+                                    handleSelectStage('stage_3_topcoat', pp.primaryAssignment);
+                                  }
+                                }}
+                                title={isPpSeqLocked ? ppSeqGate.reason : undefined}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition cursor-pointer ${
+                                  isSelectedProc
+                                    ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748] font-bold shadow-2xs'
+                                    : isPpSeqLocked
+                                      ? 'bg-[#fafafb] text-[#777b86] border-[#ececec] opacity-80'
+                                      : 'bg-[#fafafb] hover:bg-[#faf7ed] text-[#17191c] border-[#ececec] font-medium'
+                                }`}
+                              >
+                                {isPpSeqLocked && <Lock className="w-3 h-3 text-[#777b86]" />}
+                                <span>{pp.processStage}</span>
+                                <span className="text-[#777b86]">•</span>
+                                <span className="font-semibold">{pp.painterLabel}</span>
+                                <span className="font-mono text-[10.5px] text-[#8a6521]">
+                                  {pp.completedGood.toLocaleString('en-IN')}/{pp.target.toLocaleString('en-IN')}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {isEodLocked && eodLockReason && !showOutputLogger && (
                         <div className="px-3.5 py-2 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#8a6521] flex items-center gap-2">
                           <Lock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
                           <span>{eodLockReason}</span>
@@ -3843,7 +4089,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-bold text-[#17191c] uppercase tracking-wider">
-                          Assigned Materials &amp; Targets ({groupItems.length})
+                          Assigned Materials &amp; Targets ({batchSummary.modelGroups.length})
                         </span>
                         <span className="text-[11px] font-mono text-[#777b86]">
                           {uniqueShadesCount || 1} Shade{uniqueShadesCount === 1 ? '' : 's'}
@@ -3868,21 +4114,44 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#ececec] text-[#17191c]">
-                              {groupItems.map(({ item, m }, idx) => {
-                                const partTitle = item.partDescription || item.partCode || 'Substrate Component';
-                                const rawCode = (item.partCode || '').trim();
-                                const hasValidCode = rawCode !== '' && rawCode.toUpperCase() !== 'N/A' && rawCode !== partTitle;
-                                const shadeLabel = (item.colorShade || '').trim() || 'Standard';
-                                const rowCustodyGate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
-                                const isRowUpdating = showOutputLogger && item.id === activeTab2Assignment.id;
-                                const canOpenRowEod = item.status !== 'Expired' && rowCustodyGate.allowed && m.pending > 0;
+                              {batchSummary.modelGroups.map((mg, idx) => {
+                                const firstEligibleItem =
+                                  mg.items.find(({ item, m }) => {
+                                    const gate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                                    const seq = evaluateAssignmentProcessSequenceGate(item, seqScope, getAssignmentLiveMetrics);
+                                    return item.status !== 'Expired' && gate.allowed && seq.allowed && m.pending > 0 && seq.unlockedRemaining > 0;
+                                  })?.item ||
+                                  mg.items.find(({ item, m }) => {
+                                    const gate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                                    return item.status !== 'Expired' && gate.allowed && m.pending > 0;
+                                  })?.item ||
+                                  mg.items.find(({ item, m }) => item.status !== 'Expired' && m.pending > 0)?.item ||
+                                  mg.items[0].item;
+                                const anyNotExpired = mg.items.some(({ item }) => item.status !== 'Expired');
+                                const anyPending = mg.items.some(({ m }) => m.pending > 0);
+                                const firstBlockedGate = mg.items
+                                  .map(({ item }) => evaluateAssignmentFloorCustodyGate(item, materialRequisitions))
+                                  .find(g => !g.allowed);
+                                const firstBlockedSeq = mg.items
+                                  .map(({ item }) => evaluateAssignmentProcessSequenceGate(item, seqScope, getAssignmentLiveMetrics))
+                                  .find(s => !s.allowed);
+                                const anyAllowed = mg.items.some(({ item, m }) => {
+                                  const g = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                                  const s = evaluateAssignmentProcessSequenceGate(item, seqScope, getAssignmentLiveMetrics);
+                                  return item.status !== 'Expired' && g.allowed && s.allowed && m.pending > 0 && s.unlockedRemaining > 0;
+                                });
+                                const isRowUpdating = showOutputLogger && activeEodModelKey === mg.key;
+                                const canOpenRowEod = anyNotExpired && anyPending && anyAllowed;
                                 const handleRowClick = () => {
                                   if (!canOpenRowEod) {
-                                    if (item.status === 'Expired') {
+                                    if (!anyNotExpired) {
                                       setToastMessage('Expired job/shift par EOD output update nahi ho sakta.');
                                       setTimeout(() => setToastMessage(null), 4000);
-                                    } else if (!rowCustodyGate.allowed && rowCustodyGate.reason) {
-                                      setToastMessage(rowCustodyGate.reason);
+                                    } else if (firstBlockedGate?.reason) {
+                                      setToastMessage(firstBlockedGate.reason);
+                                      setTimeout(() => setToastMessage(null), 4500);
+                                    } else if (firstBlockedSeq?.reason) {
+                                      setToastMessage(firstBlockedSeq.reason);
                                       setTimeout(() => setToastMessage(null), 4500);
                                     }
                                     return;
@@ -3891,14 +4160,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     clearFormDraft(outputDraftKey);
                                     setShowOutputLogger(false);
                                   } else {
-                                    setSelectedAssignmentId(item.id);
-                                    handleSelectStage('stage_3_topcoat', item);
+                                    setSelectedAssignmentId(firstEligibleItem.id);
+                                    handleSelectStage('stage_3_topcoat', firstEligibleItem);
                                     setShowOutputLogger(true);
                                   }
                                 };
                                 return (
                                   <tr
-                                    key={item.id || idx}
+                                    key={mg.key || idx}
                                     onClick={handleRowClick}
                                     title={canOpenRowEod ? 'Click row to update EOD output below' : undefined}
                                     className={`divide-x divide-[#ececec] transition align-middle ${
@@ -3914,36 +4183,54 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     </td>
                                     <td className="py-3 px-4 min-w-[230px]">
                                       <div className="font-semibold text-[#17191c] leading-snug">
-                                        {partTitle}
+                                        {mg.partTitle}
                                       </div>
-                                      {hasValidCode && (
+                                      {mg.hasValidCode && (
                                         <div className="text-[10.5px] font-mono text-[#777b86] mt-0.5">
-                                          {rawCode}
+                                          {mg.rawCode}
+                                        </div>
+                                      )}
+                                      {mg.items.length > 1 && (
+                                        <div className="flex flex-wrap gap-1 mt-1">
+                                          {mg.items.map(({ item, m }) => (
+                                            <span
+                                              key={item.id}
+                                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#fafafb] border border-[#ececec] text-[10px] text-[#777b86]"
+                                            >
+                                              <span className="font-semibold text-[#17191c]">
+                                                {item.processStage || 'Process'}
+                                              </span>
+                                              <span>({formatPainterName(item.painterName)}):</span>
+                                              <span className="font-mono text-[#8a6521] font-semibold">
+                                                {m.completedGood.toLocaleString('en-IN')} OK
+                                              </span>
+                                            </span>
+                                          ))}
                                         </div>
                                       )}
                                     </td>
                                     <td className="py-3 px-3.5 whitespace-nowrap">
                                       <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-semibold">
-                                        {shadeLabel}
+                                        {mg.shadeLabel}
                                       </span>
                                     </td>
                                     <td className="py-3 px-3.5 text-right font-mono font-bold text-[#17191c] whitespace-nowrap">
-                                      {Number(item.dailyTargetQty || 0).toLocaleString('en-IN')} Pcs
+                                      {mg.modelTarget.toLocaleString('en-IN')} Pcs
                                     </td>
                                     <td className="py-3 px-3.5 text-right font-mono whitespace-nowrap">
-                                      <span className={m.completedGood > 0 ? 'font-bold text-[#8a6521]' : 'text-[#979799]'}>
-                                        {m.completedGood.toLocaleString('en-IN')} OK
+                                      <span className={mg.modelCompletedGood > 0 ? 'font-bold text-[#8a6521]' : 'text-[#979799]'}>
+                                        {mg.modelCompletedGood.toLocaleString('en-IN')} OK
                                       </span>
-                                      {m.rework > 0 && (
-                                        <span className="text-[#777b86] ml-1">• {m.rework} RW</span>
+                                      {mg.modelRework > 0 && (
+                                        <span className="text-[#777b86] ml-1">• {mg.modelRework} RW</span>
                                       )}
-                                      {m.scrap > 0 && (
-                                        <span className="text-[#777b86] ml-1">• {m.scrap} Sc</span>
+                                      {mg.modelScrap > 0 && (
+                                        <span className="text-[#777b86] ml-1">• {mg.modelScrap} Sc</span>
                                       )}
                                     </td>
                                     <td className="py-3 px-3.5 text-right font-mono font-semibold whitespace-nowrap">
-                                      <span className={m.pending > 0 ? 'text-[#17191c]' : 'text-[#777b86]'}>
-                                        {m.pending.toLocaleString('en-IN')} Pcs
+                                      <span className={mg.modelPending > 0 ? 'text-[#17191c]' : 'text-[#777b86]'}>
+                                        {mg.modelPending.toLocaleString('en-IN')} Pcs
                                       </span>
                                     </td>
                                     {currentUser.role === 'SUPER_ADMIN' && (
@@ -3952,30 +4239,33 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                           type="button"
                                           onClick={(e) => {
                                             e.stopPropagation();
-                                            const delId = item.id || item.assignmentId;
+                                            const delIds = mg.items.map(x => x.item.id || x.item.assignmentId).filter(Boolean);
                                             openSuperAdminDeleteConfirm({
                                               entityType: 'PAINTER_ASSIGNMENT',
-                                              key: delId,
+                                              key: delIds.join(','),
                                               entityLabel: 'Painter Task',
-                                              title: `Delete ${partTitle} (${shadeLabel})`,
+                                              title: `Delete ${mg.partTitle} (${mg.shadeLabel})`,
                                               cascadeItems: [
-                                                `Assignment ${item.assignmentId || item.id}`,
+                                                `${delIds.length} Task Row${delIds.length > 1 ? 's' : ''}`,
                                                 'Associated EOD Logs & Material Consumption',
                                                 'Pending Store Demand (if exclusive)'
                                               ],
                                               onAfterDelete: () => {
-                                                setLiveProgressLogs(prev => prev.filter(l => l.assignmentId !== delId));
-                                                if (shiftGroupAssignments.length <= 1) {
+                                                const delSet = new Set(delIds);
+                                                setLiveProgressLogs(prev =>
+                                                  prev.filter(l => !(l.assignmentId && delSet.has(l.assignmentId)))
+                                                );
+                                                if (shiftGroupAssignments.length <= delIds.length) {
                                                   closePainterDetailsModal();
-                                                } else if (activeTab2Assignment.id === item.id) {
-                                                  const fallback = shiftGroupAssignments.find(a => a.id !== item.id);
+                                                } else if (delSet.has(activeTab2Assignment.id)) {
+                                                  const fallback = shiftGroupAssignments.find(a => !delSet.has(a.id));
                                                   if (fallback) setSelectedAssignmentId(fallback.id);
                                                 }
                                               }
                                             });
                                           }}
                                           className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                                          title="Super Admin Delete Task Row"
+                                          title="Super Admin Delete Model Tasks"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
                                         </button>
@@ -3988,7 +4278,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             <tfoot className="bg-[#f2f2f3] border-t border-[#dcdfe4] text-xs font-bold text-[#17191c]">
                               <tr className="divide-x divide-[#dcdfe4]">
                                 <td colSpan={3} className="py-2.5 px-4 text-right uppercase tracking-wider text-[10.5px] text-[#777b86] whitespace-nowrap">
-                                  Total ({groupItems.length} Material{groupItems.length === 1 ? '' : 's'})
+                                  Total ({batchSummary.modelGroups.length} Material{batchSummary.modelGroups.length === 1 ? '' : 's'})
                                 </td>
                                 <td className="py-2.5 px-3.5 text-right font-mono whitespace-nowrap">
                                   {groupTarget.toLocaleString('en-IN')} Pcs
@@ -4010,24 +4300,47 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
                       {/* Mobile Cards (<640px) */}
                       <div className="sm:hidden space-y-2">
-                        {groupItems.map(({ item, m }, idx) => {
-                          const partTitle = item.partDescription || item.partCode || 'Substrate Component';
-                          const rawCode = (item.partCode || '').trim();
-                          const hasValidCode = rawCode !== '' && rawCode.toUpperCase() !== 'N/A' && rawCode !== partTitle;
-                          const shadeLabel = (item.colorShade || '').trim() || 'Standard';
-                          const rowCustodyGate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
-                          const isRowUpdating = showOutputLogger && item.id === activeTab2Assignment.id;
-                          const canOpenRowEod = item.status !== 'Expired' && rowCustodyGate.allowed && m.pending > 0;
+                        {batchSummary.modelGroups.map((mg, idx) => {
+                          const firstEligibleItem =
+                            mg.items.find(({ item, m }) => {
+                              const gate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                              const seq = evaluateAssignmentProcessSequenceGate(item, seqScope, getAssignmentLiveMetrics);
+                              return item.status !== 'Expired' && gate.allowed && seq.allowed && m.pending > 0 && seq.unlockedRemaining > 0;
+                            })?.item ||
+                            mg.items.find(({ item, m }) => {
+                              const gate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                              return item.status !== 'Expired' && gate.allowed && m.pending > 0;
+                            })?.item ||
+                            mg.items.find(({ item, m }) => item.status !== 'Expired' && m.pending > 0)?.item ||
+                            mg.items[0].item;
+                          const anyNotExpired = mg.items.some(({ item }) => item.status !== 'Expired');
+                          const anyPending = mg.items.some(({ m }) => m.pending > 0);
+                          const firstBlockedGate = mg.items
+                            .map(({ item }) => evaluateAssignmentFloorCustodyGate(item, materialRequisitions))
+                            .find(g => !g.allowed);
+                          const firstBlockedSeq = mg.items
+                            .map(({ item }) => evaluateAssignmentProcessSequenceGate(item, seqScope, getAssignmentLiveMetrics))
+                            .find(s => !s.allowed);
+                          const anyAllowed = mg.items.some(({ item, m }) => {
+                            const g = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                            const s = evaluateAssignmentProcessSequenceGate(item, seqScope, getAssignmentLiveMetrics);
+                            return item.status !== 'Expired' && g.allowed && s.allowed && m.pending > 0 && s.unlockedRemaining > 0;
+                          });
+                          const isRowUpdating = showOutputLogger && activeEodModelKey === mg.key;
+                          const canOpenRowEod = anyNotExpired && anyPending && anyAllowed;
                           return (
                             <div
-                              key={item.id || idx}
+                              key={mg.key || idx}
                               onClick={() => {
                                 if (!canOpenRowEod) {
-                                  if (item.status === 'Expired') {
+                                  if (!anyNotExpired) {
                                     setToastMessage('Expired job/shift par EOD output update nahi ho sakta.');
                                     setTimeout(() => setToastMessage(null), 4000);
-                                  } else if (!rowCustodyGate.allowed && rowCustodyGate.reason) {
-                                    setToastMessage(rowCustodyGate.reason);
+                                  } else if (firstBlockedGate?.reason) {
+                                    setToastMessage(firstBlockedGate.reason);
+                                    setTimeout(() => setToastMessage(null), 4500);
+                                  } else if (firstBlockedSeq?.reason) {
+                                    setToastMessage(firstBlockedSeq.reason);
                                     setTimeout(() => setToastMessage(null), 4500);
                                   }
                                   return;
@@ -4036,8 +4349,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   clearFormDraft(outputDraftKey);
                                   setShowOutputLogger(false);
                                 } else {
-                                  setSelectedAssignmentId(item.id);
-                                  handleSelectStage('stage_3_topcoat', item);
+                                  setSelectedAssignmentId(firstEligibleItem.id);
+                                  handleSelectStage('stage_3_topcoat', firstEligibleItem);
                                   setShowOutputLogger(true);
                                 }
                               }}
@@ -4048,26 +4361,44 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="font-semibold text-[#17191c] break-words leading-snug">
-                                    {idx + 1}. {partTitle}
+                                    {idx + 1}. {mg.partTitle}
                                   </div>
-                                  {hasValidCode && (
-                                    <div className="text-[10.5px] font-mono text-[#777b86]">{rawCode}</div>
+                                  {mg.hasValidCode && (
+                                    <div className="text-[10.5px] font-mono text-[#777b86]">{mg.rawCode}</div>
                                   )}
                                 </div>
                                 <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold shrink-0">
-                                  {shadeLabel}
+                                  {mg.shadeLabel}
                                 </span>
                               </div>
+                              {mg.items.length > 1 && (
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {mg.items.map(({ item, m }) => (
+                                    <span
+                                      key={item.id}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-white border border-[#ececec] text-[10px] text-[#777b86]"
+                                    >
+                                      <span className="font-semibold text-[#17191c]">
+                                        {item.processStage || 'Process'}
+                                      </span>
+                                      <span>({formatPainterName(item.painterName)}):</span>
+                                      <span className="font-mono text-[#8a6521] font-semibold">
+                                        {m.completedGood.toLocaleString('en-IN')} OK
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                               <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#ececec] font-mono text-[11px]">
                                 <div className="flex items-center gap-2.5">
                                   <span className="text-[#777b86]">
-                                    Tgt: <strong className="text-[#17191c]">{Number(item.dailyTargetQty || 0).toLocaleString('en-IN')}</strong>
+                                    Tgt: <strong className="text-[#17191c]">{mg.modelTarget.toLocaleString('en-IN')}</strong>
                                   </span>
                                   <span className="text-[#8a6521] font-bold">
-                                    {m.completedGood.toLocaleString('en-IN')} OK
+                                    {mg.modelCompletedGood.toLocaleString('en-IN')} OK
                                   </span>
                                   <span className="font-bold text-[#17191c]">
-                                    Bal: {m.pending.toLocaleString('en-IN')}
+                                    Bal: {mg.modelPending.toLocaleString('en-IN')}
                                   </span>
                                 </div>
                                 {currentUser.role === 'SUPER_ADMIN' && (
@@ -4075,30 +4406,33 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      const delId = item.id || item.assignmentId;
+                                      const delIds = mg.items.map(x => x.item.id || x.item.assignmentId).filter(Boolean);
                                       openSuperAdminDeleteConfirm({
                                         entityType: 'PAINTER_ASSIGNMENT',
-                                        key: delId,
+                                        key: delIds.join(','),
                                         entityLabel: 'Painter Task',
-                                        title: `Delete ${partTitle} (${shadeLabel})`,
+                                        title: `Delete ${mg.partTitle} (${mg.shadeLabel})`,
                                         cascadeItems: [
-                                          `Assignment ${item.assignmentId || item.id}`,
+                                          `${delIds.length} Task Row${delIds.length > 1 ? 's' : ''}`,
                                           'Associated EOD Logs & Material Consumption',
                                           'Pending Store Demand (if exclusive)'
                                         ],
                                         onAfterDelete: () => {
-                                          setLiveProgressLogs(prev => prev.filter(l => l.assignmentId !== delId));
-                                          if (shiftGroupAssignments.length <= 1) {
+                                          const delSet = new Set(delIds);
+                                          setLiveProgressLogs(prev =>
+                                            prev.filter(l => !(l.assignmentId && delSet.has(l.assignmentId)))
+                                          );
+                                          if (shiftGroupAssignments.length <= delIds.length) {
                                             closePainterDetailsModal();
-                                          } else if (activeTab2Assignment.id === item.id) {
-                                            const fallback = shiftGroupAssignments.find(a => a.id !== item.id);
+                                          } else if (delSet.has(activeTab2Assignment.id)) {
+                                            const fallback = shiftGroupAssignments.find(a => !delSet.has(a.id));
                                             if (fallback) setSelectedAssignmentId(fallback.id);
                                           }
                                         }
                                       });
                                     }}
                                     className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center justify-center cursor-pointer shrink-0"
-                                    title="Super Admin Delete Task Row"
+                                    title="Super Admin Delete Model Tasks"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
                                   </button>
@@ -4114,7 +4448,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       </div>
 
                       {/* Inline EOD Final Output Form (Expands below table on row click) */}
-                      {showOutputLogger && !isEodLocked && (
+                      {showOutputLogger && (
                         <form
                           onSubmit={handleSaveOutputBatch}
                           className="p-5 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] space-y-4 animate-in fade-in duration-150"
@@ -4125,11 +4459,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 EOD Output • {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'Model'}
                               </h4>
                               <span className="text-[11px] font-mono text-[#8a6521]">
-                                {activeTab2Assignment.colorShade || 'Standard'} • {activeTab2Assignment.processStage || 'Assigned Process'} • Pending {currentStageMaxAllowed.toLocaleString('en-IN')} Pcs
+                                {activeTab2Assignment.colorShade || 'Standard'} • {activeTab2Assignment.processStage || 'Assigned Process'} ({formatPainterName(activeTab2Assignment.painterName)}) •{' '}
+                                {processSequenceGate.prevStageName
+                                  ? `Unlocked ${currentStageMaxAllowed.toLocaleString('en-IN')} Pcs from ${processSequenceGate.prevStageName} (Bal ${metrics.pending.toLocaleString('en-IN')})`
+                                  : `Pending ${currentStageMaxAllowed.toLocaleString('en-IN')} Pcs`}
                               </span>
                             </div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              {currentStageMaxAllowed > 0 && !isOperatorBlocked && (
+                              {!isEodLocked && currentStageMaxAllowed > 0 && !isOperatorBlocked && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -4146,6 +4483,73 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               )}
                             </div>
                           </div>
+
+                          {activeEodModelAssignments.length > 1 && (
+                            <div className="space-y-1.5">
+                              <label className="text-[10.5px] font-mono font-bold text-[#17191c] uppercase tracking-wider block">
+                                Select Process / Painter to Update *
+                              </label>
+                              <div className="flex flex-wrap gap-1.5">
+                                {activeEodModelAssignments.map(({ item, m }) => {
+                                  const isSelectedProc = item.id === activeTab2Assignment.id;
+                                  const procGate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
+                                  const itemSeqGate = evaluateAssignmentProcessSequenceGate(
+                                    item,
+                                    seqScope,
+                                    getAssignmentLiveMetrics
+                                  );
+                                  const isItemLocked =
+                                    item.status === 'Expired' || !procGate.allowed || !itemSeqGate.allowed;
+                                  const statusHint =
+                                    item.status === 'Expired'
+                                      ? 'Expired'
+                                      : !procGate.allowed
+                                        ? 'Store Locked'
+                                        : !itemSeqGate.allowed
+                                          ? `Locked (${itemSeqGate.prevStageName || 'Prev'})`
+                                          : m.pending <= 0
+                                            ? 'Done'
+                                            : itemSeqGate.prevStageName
+                                              ? `${itemSeqGate.unlockedRemaining.toLocaleString('en-IN')} Ready`
+                                              : `${m.pending.toLocaleString('en-IN')} Bal`;
+                                  return (
+                                    <button
+                                      key={item.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedAssignmentId(item.id);
+                                        setChemTargetAssignmentId(item.id);
+                                        handleSelectStage('stage_3_topcoat', item);
+                                      }}
+                                      title={!itemSeqGate.allowed ? itemSeqGate.reason : undefined}
+                                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs transition cursor-pointer ${
+                                        isSelectedProc
+                                          ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748] font-bold shadow-2xs'
+                                          : isItemLocked
+                                            ? 'bg-[#fafafb] text-[#777b86] border-[#dcdfe4] opacity-75'
+                                            : 'bg-white hover:bg-[#fafafb] text-[#17191c] border-[#dcdfe4] font-semibold'
+                                      }`}
+                                    >
+                                      {isItemLocked && <Lock className="w-3 h-3 text-[#777b86] shrink-0" />}
+                                      <span>{item.processStage || 'Process'}</span>
+                                      <span className="text-[#777b86]">—</span>
+                                      <span>{formatPainterName(item.painterName)}</span>
+                                      <span className="font-mono text-[10.5px] text-[#777b86]">
+                                        ({statusHint})
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {isEodLocked && eodLockReason && (
+                            <div className="p-3 rounded-[14px] bg-white border border-[#f4e5be] flex items-center gap-2 text-xs text-[#8a6521]">
+                              <Lock className="w-4 h-4 text-[#c09748] shrink-0" />
+                              <span>{eodLockReason}</span>
+                            </div>
+                          )}
 
                           {isOperatorBlocked && (
                             <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#dcdfe4] flex items-center gap-2 text-xs text-[#17191c]">
@@ -4301,7 +4705,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             </button>
                             <button
                               type="submit"
-                              disabled={isOperatorBlocked || logPiecesSprayed <= 0 || currentStageMaxAllowed <= 0}
+                              disabled={isEodLocked || isOperatorBlocked || logPiecesSprayed <= 0 || currentStageMaxAllowed <= 0}
                               className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
                             >
                               <Save className="w-3.5 h-3.5 text-[#8a6521]" />
@@ -4321,35 +4725,58 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
               {/* Section: Materials & Chemicals */}
               {(() => {
-                const activePainterKey = activeTab2Assignment.painterName.trim().toLowerCase();
-                const activeProcKey = (activeTab2Assignment.processStage || '').trim().toLowerCase();
-                const samePainterAsgIds = new Set<string>(shiftGroupIdSet);
-                samePainterAsgIds.add(activeTab2Assignment.id);
-                if (activeTab2Assignment.assignmentId) samePainterAsgIds.add(activeTab2Assignment.assignmentId);
+                const groupAssignmentIds = new Set<string>(shiftGroupIdSet);
+                groupAssignmentIds.add(activeTab2Assignment.id);
+                if (activeTab2Assignment.assignmentId) groupAssignmentIds.add(activeTab2Assignment.assignmentId);
+
+                const groupPainterKeys = new Set(
+                  shiftGroupAssignments.map(a => a.painterName.trim().toLowerCase()).filter(Boolean)
+                );
 
                 const rawPainterChemLogs = assignmentMaterialLogs.filter(
                   l =>
-                    samePainterAsgIds.has(l.assignmentId) ||
+                    groupAssignmentIds.has(l.assignmentId) ||
                     (!l.assignmentId &&
                       (l.masterJobCardNo === jobCardNo || l.masterJobCardId === jobCardNo) &&
-                      l.painterName.trim().toLowerCase() === activePainterKey &&
-                      (!l.processStage || !activeProcKey || l.processStage.trim().toLowerCase() === activeProcKey))
+                      groupPainterKeys.has(l.painterName.trim().toLowerCase()))
                 );
 
-                // Consolidate split task logs into single total rows per chemical + slip (no model/colour separation)
-                const consolidatedLogMap = new Map<string, AssignmentMaterialLog>();
+                // Consolidate split model logs into one row per painter + process + chemical + slip
+                const consolidatedLogMap = new Map<
+                  string,
+                  { log: AssignmentMaterialLog; painterName: string; processStage: string }
+                >();
                 rawPainterChemLogs.forEach(log => {
+                  const matchedAsg =
+                    shiftGroupById.get(log.assignmentId) ||
+                    shiftGroupAssignments.find(
+                      a =>
+                        a.painterName.trim().toLowerCase() === log.painterName.trim().toLowerCase() &&
+                        (!log.processStage ||
+                          (a.processStage || '').trim().toLowerCase() === log.processStage.trim().toLowerCase())
+                    ) ||
+                    activeTab2Assignment;
+                  const resolvedPainter = formatPainterName(matchedAsg?.painterName || log.painterName);
+                  const resolvedProcess = (log.processStage || matchedAsg?.processStage || '-').trim();
                   const slipRef = (log.minNo || log.mrnNo || '').trim().toLowerCase();
-                  const key = `${log.materialName.trim().toLowerCase()}__${(log.uom || 'Litres').toLowerCase()}__${slipRef}`;
+                  const key = `${resolvedPainter.toLowerCase()}__${resolvedProcess.toLowerCase()}__${log.materialName.trim().toLowerCase()}__${(log.uom || 'Litres').toLowerCase()}__${slipRef}`;
                   const existing = consolidatedLogMap.get(key);
                   if (existing) {
-                    existing.issuedQty = Number((Number(existing.issuedQty || 0) + Number(log.issuedQty || 0)).toFixed(2));
-                    existing.netConsumedQty = Number((Number(existing.netConsumedQty || 0) + Number(log.netConsumedQty || 0)).toFixed(2));
+                    existing.log.issuedQty = Number(
+                      (Number(existing.log.issuedQty || 0) + Number(log.issuedQty || 0)).toFixed(2)
+                    );
+                    existing.log.netConsumedQty = Number(
+                      (Number(existing.log.netConsumedQty || 0) + Number(log.netConsumedQty || 0)).toFixed(2)
+                    );
                   } else {
                     consolidatedLogMap.set(key, {
-                      ...log,
-                      issuedQty: Number(Number(log.issuedQty || 0).toFixed(2)),
-                      netConsumedQty: Number(Number(log.netConsumedQty || 0).toFixed(2))
+                      log: {
+                        ...log,
+                        issuedQty: Number(Number(log.issuedQty || 0).toFixed(2)),
+                        netConsumedQty: Number(Number(log.netConsumedQty || 0).toFixed(2))
+                      },
+                      painterName: resolvedPainter,
+                      processStage: resolvedProcess
                     });
                   }
                 });
@@ -4358,13 +4785,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 const painterMrns = materialRequisitions.filter(
                   r =>
                     r.jobCardNo === jobCardNo &&
-                    (r.painterDemands || []).some(pd => samePainterAsgIds.has(pd.assignmentId))
+                    (r.painterDemands || []).some(pd => groupAssignmentIds.has(pd.assignmentId))
                 );
 
                 type UnifiedChemRow = {
                   id: string;
                   materialName: string;
                   materialType: string;
+                  painterName: string;
+                  processStage: string;
                   batchNumber: string;
                   mrnNo: string;
                   minNo: string;
@@ -4381,7 +4810,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                 const unifiedChemRows: UnifiedChemRow[] = [];
                 const transferredMrnKeys = new Set<string>();
 
-                painterChemLogs.forEach(log => {
+                painterChemLogs.forEach(({ log, painterName, processStage }) => {
                   const linkedMrn = materialRequisitions.find(
                     r =>
                       (log.mrnNo && r.mrnNo === log.mrnNo) ||
@@ -4389,6 +4818,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   );
                   const resolvedMrnNo = (log.mrnNo || linkedMrn?.mrnNo || '').trim();
                   if (resolvedMrnNo) {
+                    transferredMrnKeys.add(
+                      `${resolvedMrnNo.toLowerCase()}__${log.materialName.trim().toLowerCase()}__${processStage.toLowerCase()}`
+                    );
                     transferredMrnKeys.add(
                       `${resolvedMrnNo.toLowerCase()}__${log.materialName.trim().toLowerCase()}`
                     );
@@ -4398,6 +4830,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     id: log.id,
                     materialName: log.materialName,
                     materialType: log.materialType || 'Chemical',
+                    painterName,
+                    processStage,
                     batchNumber: (log.batchNumber || '').trim(),
                     mrnNo: resolvedMrnNo,
                     minNo: (log.minNo || linkedMrn?.issuedSlipNo || linkedMrn?.minNo || '').trim(),
@@ -4414,47 +4848,66 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
                 painterMrns.forEach(pmrn => {
                   if (pmrn.status !== 'Pending Store Issue') return;
-                  const painterMatchingDemands = (pmrn.painterDemands || []).filter(pd =>
-                    samePainterAsgIds.has(pd.assignmentId)
+                  const matchingDemands = (pmrn.painterDemands || []).filter(pd =>
+                    groupAssignmentIds.has(pd.assignmentId)
                   );
-                  const groupedForPainter = groupPainterDemandsByPainter(painterMatchingDemands)[0];
-                  (groupedForPainter?.companyMaterials || []).forEach((cm, cmIdx) => {
-                    if (cm.isDirectFloorAssign) return;
-                    if (cm.processStage && activeProcKey && cm.processStage.trim().toLowerCase() !== activeProcKey) {
-                      return;
-                    }
-                    const key = `${pmrn.mrnNo.trim().toLowerCase()}__${cm.materialName.trim().toLowerCase()}`;
-                    if (transferredMrnKeys.has(key)) return;
-                    unifiedChemRows.push({
-                      id: `mrn_${pmrn.mrnNo}_${cmIdx}_${cm.materialName}`,
-                      materialName: cm.materialName,
-                      materialType: cm.materialType || 'Floor Demand',
-                      batchNumber: (cm.batchNumber || cm.sourceGrnNo || '').trim(),
-                      mrnNo: pmrn.mrnNo,
-                      minNo: (pmrn.issuedSlipNo || pmrn.minNo || '').trim(),
-                      qty: Number(cm.qty || 0),
-                      uom: cm.uom || 'Litres',
-                      dateLabel: (pmrn.date || '').trim(),
-                      storeIncharge: (pmrn.storeInchargeName || '').trim(),
-                      receivedBy: (pmrn.receivedBy || '').trim(),
-                      netConsumedQty: 0,
-                      goodReturnedQty: 0,
-                      custodyStatus: 'pending'
+                  const pendingChemMap = new Map<string, UnifiedChemRow>();
+                  matchingDemands.forEach(pd => {
+                    const pdAsg = shiftGroupById.get(pd.assignmentId);
+                    (pd.companyMaterials || []).forEach((cm, cmIdx) => {
+                      if (cm.isDirectFloorAssign || !cm.materialName.trim() || Number(cm.qty) <= 0) return;
+                      const matProc = (cm.processStage || pdAsg?.processStage || '-').trim();
+                      const ownerAsg =
+                        (cm.processStage &&
+                          shiftGroupAssignments.find(
+                            a => (a.processStage || '').trim().toLowerCase() === matProc.toLowerCase()
+                          )) ||
+                        pdAsg;
+                      const matPainter = formatPainterName(ownerAsg?.painterName || pd.painterName || '-');
+                      const mrnProcKey = `${pmrn.mrnNo.trim().toLowerCase()}__${cm.materialName.trim().toLowerCase()}__${matProc.toLowerCase()}`;
+                      const mrnLooseKey = `${pmrn.mrnNo.trim().toLowerCase()}__${cm.materialName.trim().toLowerCase()}`;
+                      if (transferredMrnKeys.has(mrnProcKey) || transferredMrnKeys.has(mrnLooseKey)) return;
+
+                      const rowKey = `${pmrn.mrnNo.trim().toLowerCase()}__${matPainter.toLowerCase()}__${matProc.toLowerCase()}__${cm.materialName.trim().toLowerCase()}__${(cm.uom || 'Litres').toLowerCase()}`;
+                      const existing = pendingChemMap.get(rowKey);
+                      if (existing) {
+                        existing.qty = Number((existing.qty + Number(cm.qty)).toFixed(2));
+                      } else {
+                        pendingChemMap.set(rowKey, {
+                          id: `mrn_${pmrn.mrnNo}_${cmIdx}_${rowKey}`,
+                          materialName: cm.materialName,
+                          materialType: cm.materialType || 'Floor Demand',
+                          painterName: matPainter,
+                          processStage: matProc,
+                          batchNumber: (cm.batchNumber || cm.sourceGrnNo || '').trim(),
+                          mrnNo: pmrn.mrnNo,
+                          minNo: (pmrn.issuedSlipNo || pmrn.minNo || '').trim(),
+                          qty: Number(Number(cm.qty || 0).toFixed(2)),
+                          uom: cm.uom || 'Litres',
+                          dateLabel: (pmrn.date || '').trim(),
+                          storeIncharge: (pmrn.storeInchargeName || '').trim(),
+                          receivedBy: (pmrn.receivedBy || '').trim(),
+                          netConsumedQty: 0,
+                          goodReturnedQty: 0,
+                          custodyStatus: 'pending'
+                        });
+                      }
                     });
                   });
+                  pendingChemMap.forEach(row => unifiedChemRows.push(row));
                 });
 
                 // Include Direct Floor Assign chemicals (non-GRN items with no Store MRN)
                 const directChemMap = new Map<string, UnifiedChemRow>();
                 painterAssignments
-                  .filter(a => samePainterAsgIds.has(a.id) || (a.assignmentId && samePainterAsgIds.has(a.assignmentId)))
+                  .filter(a => groupAssignmentIds.has(a.id) || (a.assignmentId && groupAssignmentIds.has(a.assignmentId)))
                   .forEach(asg => {
+                    const asgPainter = formatPainterName(asg.painterName);
+                    const asgProcDefault = (asg.processStage || '-').trim();
                     (asg.plannedMaterials || []).forEach(cm => {
                       if (!cm.isDirectFloorAssign || !cm.materialName.trim() || Number(cm.qty) <= 0) return;
-                      if (cm.processStage && activeProcKey && cm.processStage.trim().toLowerCase() !== activeProcKey) {
-                        return;
-                      }
-                      const dKey = `${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}`;
+                      const matProc = (cm.processStage || asgProcDefault).trim();
+                      const dKey = `${asgPainter.toLowerCase()}__${matProc.toLowerCase()}__${cm.materialName.trim().toLowerCase()}__${cm.materialType}__${cm.uom}`;
                       const existing = directChemMap.get(dKey);
                       if (existing) {
                         existing.qty = Number((existing.qty + Number(cm.qty)).toFixed(2));
@@ -4463,6 +4916,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           id: `direct_${dKey}`,
                           materialName: cm.materialName,
                           materialType: cm.materialType || 'Chemical',
+                          painterName: asgPainter,
+                          processStage: matProc,
                           batchNumber: 'Direct Floor (No Store Req)',
                           mrnNo: '',
                           minNo: '',
@@ -4479,6 +4934,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                     });
                   });
                 directChemMap.forEach(row => unifiedChemRows.push(row));
+
+                const resolvedChemTargetAsg =
+                  shiftGroupAssignments.find(a => a.id === chemTargetAssignmentId) || activeTab2Assignment;
+                const painterProcessOptions = batchSummary.painterProcessSummaries;
 
                 const getChemBadgeProps = (status: UnifiedChemRow['custodyStatus']) => {
                   if (status === 'direct') {
@@ -4532,7 +4991,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       <div className="p-4 rounded-[18px] bg-[#faf7ed] border border-[#f4e5be] space-y-3 animate-in fade-in duration-150">
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#8a6521]">
-                            Raise Store Demand ({activeTab2Assignment.assignmentId})
+                            Raise Store Demand ({resolvedChemTargetAsg.processStage || 'Process'} • {formatPainterName(resolvedChemTargetAsg.painterName)})
                           </span>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             {[
@@ -4558,6 +5017,35 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                             ))}
                           </div>
                         </div>
+
+                        {painterProcessOptions.length > 1 && (
+                          <div className="space-y-1">
+                            <label className="text-[10.5px] font-mono font-bold text-[#17191c] block">
+                              Assign Chemical To Painter / Process *
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {painterProcessOptions.map(pp => {
+                                const isSel = pp.primaryAssignment.id === resolvedChemTargetAsg.id;
+                                return (
+                                  <button
+                                    key={pp.key}
+                                    type="button"
+                                    onClick={() => setChemTargetAssignmentId(pp.primaryAssignment.id)}
+                                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] transition cursor-pointer ${
+                                      isSel
+                                        ? 'bg-white text-[#8a6521] border-[#c09748] font-bold shadow-2xs'
+                                        : 'bg-[#fafafb] hover:bg-white text-[#17191c] border-[#dcdfe4] font-medium'
+                                    }`}
+                                  >
+                                    <span>{pp.painterLabel}</span>
+                                    <span className="text-[#777b86]">•</span>
+                                    <span>{pp.processStage}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
                         <div data-pk-dropdown-scope className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                           <div className="sm:col-span-5 space-y-1">
@@ -4671,7 +5159,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 }
                                 const isDirect = !chemSelectedGrn;
                                 const res = requestAssignmentChemicals(
-                                  activeTab2Assignment.id,
+                                  resolvedChemTargetAsg.id,
                                   [
                                     {
                                       materialName: chemName.trim(),
@@ -4682,8 +5170,8 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                       isDirectFloorAssign: isDirect,
                                       qty: chemQty,
                                       uom: chemUom,
-                                      colour: activeTab2Assignment.colorShade || undefined,
-                                      processStage: activeTab2Assignment.processStage
+                                      colour: resolvedChemTargetAsg.colorShade || undefined,
+                                      processStage: resolvedChemTargetAsg.processStage
                                     }
                                   ],
                                   currentJcForModals
@@ -4726,10 +5214,11 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           <table className="w-full table-fixed text-left text-xs border-collapse">
                             <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
                               <tr className="divide-x divide-[#ececec]">
-                                <th className="py-2.5 px-3 w-[34%]">MATERIAL</th>
-                                <th className="py-2.5 px-3 w-[26%]">BATCH / REF</th>
-                                <th className="py-2.5 px-3 w-[18%] text-right">ISSUED</th>
-                                <th className="py-2.5 px-3 w-[22%] text-right">STATUS</th>
+                                <th className="py-2.5 px-3 w-[28%]">MATERIAL</th>
+                                <th className="py-2.5 px-3 w-[22%]">PAINTER / PROCESS</th>
+                                <th className="py-2.5 px-3 w-[20%]">BATCH / REF</th>
+                                <th className="py-2.5 px-3 w-[12%] text-right">ISSUED</th>
+                                <th className="py-2.5 px-3 w-[18%] text-right">STATUS</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -4743,6 +5232,14 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                         {row.materialName}
                                       </div>
                                       <div className="text-[10.5px] text-[#777b86] truncate">{row.materialType}</div>
+                                    </td>
+                                    <td className="py-2.5 px-3 min-w-0">
+                                      <div className="font-semibold text-[#17191c] truncate" title={`${row.painterName} • ${row.processStage}`}>
+                                        {row.painterName || '-'}
+                                      </div>
+                                      <span className="inline-flex items-center px-2 py-0.5 mt-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10px] font-semibold">
+                                        {row.processStage || '-'}
+                                      </span>
                                     </td>
                                     <td className="py-2.5 px-3 font-mono text-[11px] text-[#777b86] truncate" title={refText}>
                                       {refText}
@@ -4775,6 +5272,13 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     {row.qty} {row.uom}
                                   </span>
                                 </div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-[#ececec] text-[10.5px] font-semibold text-[#17191c]">
+                                    <span>{row.painterName || '-'}</span>
+                                    <span className="text-[#777b86]">•</span>
+                                    <span className="text-[#8a6521]">{row.processStage || '-'}</span>
+                                  </span>
+                                </div>
                                 <div className="flex items-center justify-between gap-2 text-[11px] text-[#777b86]">
                                   <span className="font-mono truncate">
                                     {row.batchNumber || row.mrnNo || row.minNo || row.materialType}
@@ -4795,12 +5299,15 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
               {/* 4. Timestamped Painter Activity & Stage Output Logs */}
               {(() => {
+                const groupPainterKeysForLogs = new Set(
+                  shiftGroupAssignments.map(a => a.painterName.trim().toLowerCase()).filter(Boolean)
+                );
                 const painterActivityLogs = liveProgressLogs.filter(
                   l =>
                     (l.assignmentId && shiftGroupIdSet.has(l.assignmentId)) ||
                     (!l.assignmentId &&
                       l.painterName &&
-                      l.painterName.trim().toLowerCase() === activeTab2Assignment.painterName.trim().toLowerCase())
+                      groupPainterKeysForLogs.has(l.painterName.trim().toLowerCase()))
                 );
 
                 return (
@@ -4840,7 +5347,12 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                   matchedAsg?.partCode ||
                                   log.stageName ||
                                   'EOD Output';
-                                const subNote = [log.defectReason, log.remarks].filter(Boolean).join(' • ');
+                                const procOwnerNote = matchedAsg
+                                  ? `${matchedAsg.processStage || 'Process'} (${formatPainterName(matchedAsg.painterName)})`
+                                  : log.painterName
+                                    ? formatPainterName(log.painterName)
+                                    : '';
+                                const subNote = [procOwnerNote, log.defectReason, log.remarks].filter(Boolean).join(' • ');
                                 const goodQty = Number(log.goodPieces ?? log.piecesCompleted ?? 0);
                                 const rwQty = Number(log.reworkPieces || 0);
                                 const scQty = Number(log.scrapPieces || 0);
@@ -4896,6 +5408,11 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                               matchedAsg?.partCode ||
                               log.stageName ||
                               'EOD Output';
+                            const procOwnerNote = matchedAsg
+                              ? `${matchedAsg.processStage || 'Process'} (${formatPainterName(matchedAsg.painterName)})`
+                              : log.painterName
+                                ? formatPainterName(log.painterName)
+                                : '';
                             const goodQty = Number(log.goodPieces ?? log.piecesCompleted ?? 0);
                             const rwQty = Number(log.reworkPieces || 0);
                             const scQty = Number(log.scrapPieces || 0);
@@ -4912,6 +5429,11 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 <div className="font-semibold text-[#17191c] truncate" title={modelText}>
                                   {modelText}
                                 </div>
+                                {procOwnerNote && (
+                                  <div className="text-[10.5px] text-[#8a6521] font-medium truncate">
+                                    {procOwnerNote}
+                                  </div>
+                                )}
                               </div>
                             );
                           })}

@@ -83,7 +83,8 @@ import {
   isLegacyDemoJobCard,
   extractJobCardSeq,
   getNextJobCardNo,
-  evaluateAssignmentFloorCustodyGate
+  evaluateAssignmentFloorCustodyGate,
+  evaluateAssignmentProcessSequenceGate
 } from '../types/portalTypes';
 import {
   applyIssueToBatches,
@@ -588,7 +589,7 @@ interface PortalContextType {
     paintBatch?: string;
     packedBy?: string;
   }) => PackingSlipRecord;
-  dispatchFgStockFromPacking: (slipNo: string, dispatchQty: number) => void;
+  dispatchFgStockFromPacking: (slipNo: string, dispatchQty: number) => { success: boolean; error?: string };
   getNextUniqueJobCardNo: () => string;
   addJobCard: (jc: JobCard) => JobCard;
   deleteJobCard: (jobCardNo: string) => void;
@@ -6289,10 +6290,35 @@ export const PortalProvider: React.FC<{
     return newSlip;
   };
 
-  const dispatchFgStockFromPacking = (slipNo: string, dispatchQty: number) => {
+  const isPackingSlipPdiCleared = (slip: PackingSlipRecord | undefined): boolean => {
+    if (!slip) return false;
+    const rel = qualityReleases.find(
+      r =>
+        (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
+        (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
+        (slip.woNo && r.woNo === slip.woNo)
+    );
+    return rel?.pdiStatus === 'Cleared for Invoicing';
+  };
+
+  const dispatchFgStockFromPacking = (
+    slipNo: string,
+    dispatchQty: number
+  ): { success: boolean; error?: string } => {
     const qtyToDispatch = Math.max(0, Number(dispatchQty) || 0);
-    if (qtyToDispatch <= 0) return;
+    if (qtyToDispatch <= 0) {
+      return { success: false, error: 'Dispatch quantity must be greater than 0.' };
+    }
     const matchedSlip = packingSlips.find(s => s.slipNo === slipNo);
+    if (!matchedSlip) {
+      return { success: false, error: `Packing slip ${slipNo} not found.` };
+    }
+    if (!isPackingSlipPdiCleared(matchedSlip)) {
+      return {
+        success: false,
+        error: 'PDI clearance zaroori hai — QA -> PDI clear hone ke baad hi FG Dispatch ho sakta hai.'
+      };
+    }
     setPackingSlips(prev =>
       prev.map(slip => {
         if (slip.slipNo !== slipNo) return slip;
@@ -6308,15 +6334,15 @@ export const PortalProvider: React.FC<{
     );
     dispatchWorkflowPushNotification({
       eventType: 'FG_DISPATCHED',
-      plant: matchedSlip?.plant || activePlant,
+      plant: matchedSlip.plant || activePlant,
       ...buildWorkflowPushTemplate({
         stageTitle: 'FG Sent',
         refNo: slipNo,
-        party: matchedSlip?.customer || slipNo,
-        item: matchedSlip?.partDescription || matchedSlip?.model,
+        party: matchedSlip.customer || slipNo,
+        item: matchedSlip.partDescription || matchedSlip.model,
         qty: qtyToDispatch,
         uom: 'Pcs',
-        plant: matchedSlip?.plant || activePlant,
+        plant: matchedSlip.plant || activePlant,
         detail: 'Next: Security Gate Outward',
       }),
       targetTab: 'gatepass',
@@ -6325,6 +6351,7 @@ export const PortalProvider: React.FC<{
       nextSubTabId: 'OUTWARD',
       tag: `fg-${slipNo}`,
     });
+    return { success: true };
   };
 
   // ======================================================================
@@ -6786,10 +6813,7 @@ export const PortalProvider: React.FC<{
           ];
 
     const year = new Date().getFullYear();
-    const allocationBatchId =
-      validLines.length > 1 || entries.length > 1
-        ? `ABATCH-${Date.now().toString().slice(-6)}`
-        : undefined;
+    const allocationBatchId = `ABATCH-${Date.now().toString().slice(-6)}`;
     const startedTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     const createdAssignments: PainterAssignment[] = [];
@@ -7724,6 +7748,25 @@ export const PortalProvider: React.FC<{
         error:
           custodyGate.reason ||
           'Material must be dispatched by Store and accepted by Production before updating EOD output.'
+      };
+    }
+
+    const allScopeAssignments =
+      latestAssignmentsRef.current.length > 0 ? latestAssignmentsRef.current : painterAssignments;
+    const seqGate = evaluateAssignmentProcessSequenceGate(matchedAsg, allScopeAssignments);
+    if (!seqGate.allowed) {
+      return {
+        success: false,
+        error:
+          seqGate.reason ||
+          `${matchedAsg.processStage || 'This process'} is locked until previous coating process EOD is updated.`
+      };
+    }
+    const attemptedProcessed = (stage === 'stage_3_topcoat' ? goodDelta : 0) + scrapDelta;
+    if (attemptedProcessed > seqGate.unlockedRemaining) {
+      return {
+        success: false,
+        error: `${matchedAsg.processStage || 'This process'} me abhi sirf ${seqGate.unlockedRemaining.toLocaleString('en-IN')} Pcs hi EOD ho sakte hain (${seqGate.prevStageName || 'previous process'} output limit).`
       };
     }
 

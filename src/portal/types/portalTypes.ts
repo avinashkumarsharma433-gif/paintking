@@ -2936,3 +2936,105 @@ export function evaluateAssignmentFloorCustodyGate(
 
   return { allowed: true, stageLabel: 'Accepted' };
 }
+
+export function getProcessStageOrderRank(stage?: string): number {
+  const s = (stage || '').trim().toLowerCase();
+  if (s.includes('primer')) return 1;
+  if (s.includes('base')) return 2;
+  if (s.includes('hydro')) return 3;
+  if (s.includes('top') || s.includes('final') || s.includes('clear') || s.includes('lacquer')) return 4;
+  return 99;
+}
+
+export interface ProcessSequenceGateResult {
+  allowed: boolean;
+  unlockedRemaining: number;
+  prevStageName?: string;
+  prevCompletedGood?: number;
+  reason?: string;
+}
+
+export function evaluateAssignmentProcessSequenceGate(
+  targetAsg: PainterAssignment | null | undefined,
+  allAssignments: PainterAssignment[],
+  resolveMetrics?: (a: PainterAssignment) => { completedGood: number; scrap: number }
+): ProcessSequenceGateResult {
+  if (!targetAsg) {
+    return { allowed: false, unlockedRemaining: 0, reason: 'No painter assignment selected.' };
+  }
+
+  const getM = (a: PainterAssignment) =>
+    resolveMetrics
+      ? resolveMetrics(a)
+      : { completedGood: Number(a.actualCompletedQty || 0), scrap: Number(a.scrapQty || 0) };
+
+  const targetMetrics = getM(targetAsg);
+  const targetOwnPending = Math.max(
+    0,
+    Number(targetAsg.dailyTargetQty || 0) - targetMetrics.completedGood - targetMetrics.scrap
+  );
+  const targetRank = getProcessStageOrderRank(targetAsg.processStage);
+  if (targetRank <= 1 || targetRank >= 99) {
+    return { allowed: true, unlockedRemaining: targetOwnPending };
+  }
+
+  const modelKeyOf = (a: PainterAssignment) =>
+    `${(a.partCode || a.partDescription || '').trim().toLowerCase()}__${(a.colorShade || 'Standard').trim().toLowerCase()}`;
+  const targetModelKey = modelKeyOf(targetAsg);
+  const jcNo = (targetAsg.masterJobCardNo || targetAsg.masterJobCardId || '').trim();
+
+  const jcPeers = allAssignments.filter(a => {
+    if (a.status === 'Expired') return false;
+    const aJc = (a.masterJobCardNo || a.masterJobCardId || '').trim();
+    if (jcNo && aJc !== jcNo) return false;
+    return modelKeyOf(a) === targetModelKey;
+  });
+
+  const batchId = (targetAsg.allocationBatchId || '').trim();
+  const batchPeers = batchId ? jcPeers.filter(a => (a.allocationBatchId || '').trim() === batchId) : [];
+  const batchHasPrior = batchPeers.some(a => getProcessStageOrderRank(a.processStage) < targetRank);
+  const scopedPeers = batchHasPrior ? batchPeers : jcPeers;
+
+  const priorRanks = scopedPeers
+    .map(a => getProcessStageOrderRank(a.processStage))
+    .filter(r => r < targetRank);
+
+  if (priorRanks.length === 0) {
+    return { allowed: true, unlockedRemaining: targetOwnPending };
+  }
+
+  const prevRank = Math.max(...priorRanks);
+  const prevAsgs = scopedPeers.filter(a => getProcessStageOrderRank(a.processStage) === prevRank);
+  const prevStageName = prevAsgs[0]?.processStage || 'Previous Process';
+  const prevCompletedGood = prevAsgs.reduce((s, a) => s + getM(a).completedGood, 0);
+
+  const sameRankAsgs = scopedPeers.filter(a => getProcessStageOrderRank(a.processStage) === targetRank);
+  const currentStageProcessed = sameRankAsgs.reduce((s, a) => {
+    const m = getM(a);
+    return s + m.completedGood + m.scrap;
+  }, 0);
+
+  const availableFromPrev = Math.max(0, prevCompletedGood - currentStageProcessed);
+  const unlockedRemaining = Math.max(0, Math.min(targetOwnPending, availableFromPrev));
+
+  if (targetOwnPending > 0 && unlockedRemaining <= 0) {
+    const reason =
+      prevCompletedGood <= 0
+        ? `${targetAsg.processStage || 'Next process'} locked hai — pahle ${prevStageName} ka EOD mark karein (abhi 0 OK in ${prevStageName}).`
+        : `${prevStageName} me abhi sirf ${prevCompletedGood.toLocaleString('en-IN')} OK Pcs complete hain (${currentStageProcessed.toLocaleString('en-IN')} Pcs ${targetAsg.processStage} me already mark ho chuke hain). Aage ke liye pahle ${prevStageName} update karein.`;
+    return {
+      allowed: false,
+      unlockedRemaining: 0,
+      prevStageName,
+      prevCompletedGood,
+      reason
+    };
+  }
+
+  return {
+    allowed: true,
+    unlockedRemaining,
+    prevStageName,
+    prevCompletedGood
+  };
+}

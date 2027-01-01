@@ -33,7 +33,8 @@ import {
   MapPin,
   Trash2,
   Truck,
-  Archive
+  Archive,
+  Lock
 } from 'lucide-react';
 import { CreateGRNModal } from '../components/CreateGRNModal';
 import { downloadStandardIQCPdf, downloadStandardGRNPdf, formatDateDDMMYYYY, downloadStandardOqcPdf, downloadStandardPdiPdf, downloadStandardBillingInfoSlipPdf } from '../utils/pdfStandardHeader';
@@ -749,6 +750,16 @@ export const StoresView: React.FC = () => {
   );
 
   const currentFgPool = fgViewMode === 'COMPLETED' ? completedFgSlips : pendingFgSlips;
+
+  const isFgSlipPdiCleared = (slip: PackingSlipRecord): boolean => {
+    const rel = qualityReleases.find(
+      r =>
+        (slip.oqcReleaseId && r.releaseId === slip.oqcReleaseId) ||
+        (slip.jobCardNo && r.jobCardNo === slip.jobCardNo) ||
+        (slip.woNo && r.woNo === slip.woNo)
+    );
+    return rel?.pdiStatus === 'Cleared for Invoicing';
+  };
 
   const filteredFgSlips = useMemo(
     () => currentFgPool.filter(s => matchesFgFilters(s, filtersByTab.FG_DISPATCH, searchQuery)),
@@ -1813,6 +1824,7 @@ export const StoresView: React.FC = () => {
                         const fgBal = Math.max(0, okQty - dispQty);
                         const displayQty = fgBal > 0 ? fgBal : okQty;
                         const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`FG:${slip.slipNo}`);
+                        const pdiCleared = isFgSlipPdiCleared(slip);
 
                         return (
                           <tr
@@ -1852,18 +1864,37 @@ export const StoresView: React.FC = () => {
                                 {fgBal > 0 && isStoreIncharge && (
                                   <button
                                     type="button"
+                                    disabled={!pdiCleared}
                                     onClick={() => {
+                                      if (!pdiCleared) return;
                                       markStoreRecordSeen(`FG:${slip.slipNo}`);
-                                      dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                                      const res = dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                                      if (!res.success) {
+                                        setEmailSentToast(res.error || 'PDI clearance zaroori hai.');
+                                        setTimeout(() => setEmailSentToast(null), 5000);
+                                        return;
+                                      }
                                       setLastDispatchedSlipNo(slip.slipNo);
                                       setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Queued for Security Outward & Tally Billing Slip ready!`);
                                       setTimeout(() => setEmailSentToast(null), 5000);
                                     }}
-                                    className="px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap"
-                                    title="Dispatch FG from Store & Ready for Gate Out"
+                                    className={
+                                      pdiCleared
+                                        ? 'px-2.5 lg:px-3 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-[11px] lg:text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-2xs active:scale-95 whitespace-nowrap'
+                                        : 'px-2.5 lg:px-3 py-1.5 rounded-full bg-[#fafafb] text-[#777b86] border border-[#dcdfe4] text-[11px] lg:text-xs font-semibold inline-flex items-center gap-1 opacity-75 cursor-not-allowed whitespace-nowrap'
+                                    }
+                                    title={
+                                      pdiCleared
+                                        ? 'Dispatch FG from Store & Ready for Gate Out'
+                                        : 'PDI Pending — QA -> PDI clear hone ke baad hi FG Dispatch unlock hoga'
+                                    }
                                   >
-                                    <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
-                                    <span>Dispatch</span>
+                                    {pdiCleared ? (
+                                      <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
+                                    ) : (
+                                      <Lock className="w-3.5 h-3.5 text-[#777b86]" />
+                                    )}
+                                    <span>{pdiCleared ? 'Dispatch' : 'PDI Pending'}</span>
                                   </button>
                                 )}
                                 <button
@@ -1913,6 +1944,7 @@ export const StoresView: React.FC = () => {
                     const fgBal = Math.max(0, okQty - dispQty);
                     const displayQty = fgBal > 0 ? fgBal : okQty;
                     const isUnread = Boolean(slip.slipNo) && isStoreRecordUnread(`FG:${slip.slipNo}`);
+                    const pdiCleared = isFgSlipPdiCleared(slip);
 
                     return (
                       <div key={slip.slipNo} className="bg-[#fafafb] rounded-[18px] border border-[#ececec] p-3.5 space-y-2.5">
@@ -1961,17 +1993,32 @@ export const StoresView: React.FC = () => {
                           {fgBal > 0 && isStoreIncharge ? (
                             <button
                               type="button"
+                              disabled={!pdiCleared}
                               onClick={() => {
+                                if (!pdiCleared) return;
                                 markStoreRecordSeen(`FG:${slip.slipNo}`);
-                                dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                                const res = dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                                if (!res.success) {
+                                  setEmailSentToast(res.error || 'PDI clearance zaroori hai.');
+                                  setTimeout(() => setEmailSentToast(null), 5000);
+                                  return;
+                                }
                                 setLastDispatchedSlipNo(slip.slipNo);
                                 setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched by Store (${slip.model}).`);
                                 setTimeout(() => setEmailSentToast(null), 5000);
                               }}
-                              className="px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95"
+                              className={
+                                pdiCleared
+                                  ? 'px-3.5 py-1.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] text-xs font-bold cursor-pointer inline-flex items-center gap-1.5 shadow-2xs active:scale-95'
+                                  : 'px-3.5 py-1.5 rounded-full bg-[#fafafb] text-[#777b86] border border-[#dcdfe4] text-xs font-semibold inline-flex items-center gap-1.5 opacity-75 cursor-not-allowed'
+                              }
                             >
-                              <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
-                              <span>Dispatch</span>
+                              {pdiCleared ? (
+                                <Truck className="w-3.5 h-3.5 text-[#8a6521]" />
+                              ) : (
+                                <Lock className="w-3.5 h-3.5 text-[#777b86]" />
+                              )}
+                              <span>{pdiCleared ? 'Dispatch' : 'PDI Pending'}</span>
                             </button>
                           ) : dispQty > 0 ? (
                             <button
@@ -2589,15 +2636,31 @@ export const StoresView: React.FC = () => {
               { label: 'Packed By', value: slip.packedBy || 'Packing Desk' },
               { label: 'OQC Verification', value: slip.qcVerified ? 'Approved' : 'Pending QC' }
             ]}
+            remarks={
+              fgBal > 0 && !pdiCleared
+                ? 'QA -> PDI clearance (Cleared for Invoicing) complete hone ke baad hi Stores se Dispatch FG aur Security Gate Outward unlock honge.'
+                : undefined
+            }
+            remarksLabel="PDI Gate Lock"
             actions={[
               ...(fgBal > 0 && isStoreIncharge
                 ? [
                     {
-                      label: 'Dispatch FG',
-                      icon: <Truck className="w-3.5 h-3.5" />,
+                      label: pdiCleared ? 'Dispatch FG' : 'Awaiting PDI Clearance',
+                      icon: pdiCleared ? <Truck className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
                       variant: 'gold' as const,
+                      disabled: !pdiCleared,
+                      title: pdiCleared
+                        ? 'Dispatch FG stock to Billing & Security Gate Outward'
+                        : 'QA -> PDI clear hone ke baad hi Dispatch FG unlock hoga',
                       onClick: () => {
-                        dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                        if (!pdiCleared) return;
+                        const res = dispatchFgStockFromPacking(slip.slipNo, fgBal);
+                        if (!res.success) {
+                          setEmailSentToast(res.error || 'PDI clearance zaroori hai.');
+                          setTimeout(() => setEmailSentToast(null), 5000);
+                          return;
+                        }
                         setLastDispatchedSlipNo(slip.slipNo);
                         setSelectedFgSlipForView(null);
                         setEmailSentToast(`✓ ${fgBal} Pcs FG Dispatched (${slip.model}). Queued for Security Outward & Tally Billing Slip ready!`);
