@@ -843,7 +843,7 @@ export const computeGroupFloorDemandMap = (
     const mrnGrns = new Set(
       (req.sourceGrnNo || '')
         .split(',')
-        .map(s => s.trim())
+        .map(s => normalizeText(s))
         .filter(Boolean)
     );
     const reqCust = normalizeText(req.customer);
@@ -879,28 +879,57 @@ export const computeGroupFloorDemandMap = (
           return gCust === lineCust || gCust.includes(lineCust) || lineCust.includes(gCust);
         };
 
+        const isGenericCode = (c: string) =>
+          !c || ['n/a', 'na', 'part', 'substrate', '-', 'none', 'nil'].includes(c);
+
         const findMatchingModel = (g: BatchGroupItem): PartyModelGroup | undefined => {
           const models = g.partyModels || [];
           if (models.length === 0) return undefined;
-          const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(b.grnNo));
+          const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(normalizeText(b.grnNo)));
+          const specificLineCode = isGenericCode(lineCode) ? '' : lineCode;
+          const specificLineBase = isGenericCode(lineCodeBase) ? '' : lineCodeBase;
+
           return (
+            models.find(m => {
+              const mName = cleanPartLabel(normalizeText(m.itemName));
+              const mCode = normalizeText(m.partCode);
+              const mCodeBase = stripDuplicateSuffix(mCode);
+              const specificMCode = isGenericCode(mCode) ? '' : mCode;
+              const specificMBase = isGenericCode(mCodeBase) ? '' : mCodeBase;
+              const nameMatch = Boolean(lineName && mName && mName === lineName);
+              const codeMatch = Boolean(
+                specificLineCode &&
+                  specificMCode &&
+                  (specificMCode === specificLineCode ||
+                    (specificLineBase && specificMBase && specificMBase === specificLineBase))
+              );
+              return nameMatch && (!specificLineCode || !specificMCode || codeMatch);
+            }) ||
             models.find(m => {
               const mCode = normalizeText(m.partCode);
               const mCodeBase = stripDuplicateSuffix(mCode);
+              const specificMCode = isGenericCode(mCode) ? '' : mCode;
+              const specificMBase = isGenericCode(mCodeBase) ? '' : mCodeBase;
               const mName = cleanPartLabel(normalizeText(m.itemName));
-              if (lineCode && mCode && (mCode === lineCode || (lineCodeBase && mCodeBase && mCodeBase === lineCodeBase))) {
+              if (
+                specificLineCode &&
+                specificMCode &&
+                (specificMCode === specificLineCode ||
+                  (specificLineBase && specificMBase && specificMBase === specificLineBase))
+              ) {
                 return true;
               }
               if (lineName && mName && (mName === lineName || mName.includes(lineName) || lineName.includes(mName))) {
                 return true;
               }
               return false;
-            }) || ((hasGrn || matchesCustomer(g)) && models.length === 1 ? models[0] : hasGrn ? models[0] : undefined)
+            }) ||
+            ((hasGrn || matchesCustomer(g)) && models.length === 1 ? models[0] : hasGrn ? models[0] : undefined)
           );
         };
 
         let candidates = activePartyGroups.filter(g => {
-          const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(b.grnNo));
+          const hasGrn = mrnGrns.size > 0 && g.batches.some(b => mrnGrns.has(normalizeText(b.grnNo)));
           if (mrnGrns.size > 0 && !hasGrn) return false;
           if (!hasGrn && !matchesCustomer(g)) return false;
           return Boolean(findMatchingModel(g));

@@ -48,7 +48,6 @@ import {
   FileText,
   Download,
   ChevronDown,
-  Check,
   Lock,
   Unlock,
   Edit3,
@@ -553,11 +552,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
   const [liveProgressLogs, setLiveProgressLogs] = useState<JobCardProductionProgressLog[]>(initialData?.progressLogs || []);
 
   const [selectedStage, setSelectedStage] = useState<CoatingProcessStage>('stage_3_topcoat');
-  const [appliedCoats, setAppliedCoats] = useState<{ primer: boolean; basecoat: boolean; topcoat: boolean }>({
-    primer: true,
-    basecoat: true,
-    topcoat: true
-  });
   const [showOutputLogger, setShowOutputLogger] = useState<boolean>(false);
   const [logPiecesSprayed, setLogPiecesSprayed] = useState<number>(100);
   const [logGoodPieces, setLogGoodPieces] = useState<number>(95);
@@ -1295,7 +1289,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     if (hydratedOutputDraftRef.current === outputDraftKey) return;
     const saved = readFormDraft<{
       selectedStage?: CoatingProcessStage;
-      appliedCoats?: { primer: boolean; basecoat: boolean; topcoat: boolean };
       logPiecesSprayed?: number;
       logGoodPieces?: number;
       logReworkPieces?: number;
@@ -1308,7 +1301,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     }>(outputDraftKey);
     if (saved) {
       if (saved.selectedStage) setSelectedStage(saved.selectedStage);
-      if (saved.appliedCoats) setAppliedCoats(saved.appliedCoats);
       if (typeof saved.logPiecesSprayed === 'number') setLogPiecesSprayed(saved.logPiecesSprayed);
       if (typeof saved.logGoodPieces === 'number') setLogGoodPieces(saved.logGoodPieces);
       if (typeof saved.logReworkPieces === 'number') setLogReworkPieces(saved.logReworkPieces);
@@ -1326,7 +1318,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     if (!showOutputLogger || hydratedOutputDraftRef.current !== outputDraftKey) return;
     writeFormDraft(outputDraftKey, {
       selectedStage,
-      appliedCoats,
       logPiecesSprayed,
       logGoodPieces,
       logReworkPieces,
@@ -1341,7 +1332,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     showOutputLogger,
     outputDraftKey,
     selectedStage,
-    appliedCoats,
     logPiecesSprayed,
     logGoodPieces,
     logReworkPieces,
@@ -2003,6 +1993,11 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
 
     const targetAssignment = activeTab2Assignment;
     if (targetAssignment) {
+      if (targetAssignment.status === 'Expired') {
+        setToastMessage('Expired job/shift par EOD output update nahi ho sakta.');
+        setTimeout(() => setToastMessage(null), 5000);
+        return;
+      }
       const custodyGate = evaluateAssignmentFloorCustodyGate(targetAssignment, materialRequisitions);
       if (!custodyGate.allowed) {
         setToastMessage(
@@ -2035,12 +2030,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
     const timeFormatted = logTimeInput || now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
 
     const isFinalStage = selectedStage === 'stage_3_topcoat';
-    const coatTags = [
-      appliedCoats.primer ? 'Primer' : null,
-      appliedCoats.basecoat ? 'Basecoat' : null,
-      appliedCoats.topcoat ? 'Topcoat' : null
-    ].filter(Boolean) as string[];
-    const coatSummary = coatTags.length > 0 ? `${coatTags.length}-Coat (${coatTags.join(' + ')})` : activeStageConfig.shortLabel;
+    const coatSummary = targetAssignment?.processStage || activeStageConfig.shortLabel;
     const newGoodTotal = isFinalStage ? (currentGoodQty + logGoodPieces) : currentGoodQty;
     const newRejectTotal = currentRejectQty + logRejectPieces;
     const newReworkTotal = isFinalStage
@@ -3388,8 +3378,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   activeTab2Assignment.partCode || activeTab2Assignment.partDescription
                 );
                 const remainingPartOrderBal = partBalInfo.balancePending;
+                const isShiftExpired = activeTab2Assignment.status === 'Expired';
                 const isDailyFinished = metrics.pending <= 0;
-                const canAddPartyTarget = isDailyFinished && remainingPartOrderBal > 0;
+                const canAddPartyTarget = !isShiftExpired && isDailyFinished && remainingPartOrderBal > 0;
                 const s1Legacy = getAssignmentStageSums(activeTab2Assignment, 'stage_1_primer');
                 const s2Legacy = getAssignmentStageSums(activeTab2Assignment, 'stage_2_basecoat');
                 const hasLegacyInStageLogs =
@@ -3401,12 +3392,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                   activeTab2Assignment,
                   materialRequisitions
                 );
-                const isEodLocked = !floorCustodyGate.allowed;
-                const eodCoatTags = [
-                  appliedCoats.primer ? 'Primer' : null,
-                  appliedCoats.basecoat ? 'Basecoat' : null,
-                  appliedCoats.topcoat ? 'Topcoat' : null
-                ].filter(Boolean) as string[];
+                const isEodLocked = isShiftExpired || !floorCustodyGate.allowed;
+                const eodLockReason = isShiftExpired
+                  ? 'This painter shift has Expired — EOD output cannot be updated on expired jobs.'
+                  : floorCustodyGate.reason;
 
                 const pctComplete = groupTarget > 0
                   ? Math.min(100, Math.round((groupCompletedGood / groupTarget) * 100))
@@ -3550,10 +3539,10 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         </div>
                       </div>
 
-                      {isEodLocked && floorCustodyGate.reason && (
+                      {isEodLocked && eodLockReason && (
                         <div className="px-3.5 py-2 rounded-[14px] bg-[#faf7ed] border border-[#f4e5be] text-xs text-[#8a6521] flex items-center gap-2">
                           <Lock className="w-3.5 h-3.5 text-[#c09748] shrink-0" />
-                          <span>{floorCustodyGate.reason}</span>
+                          <span>{eodLockReason}</span>
                         </div>
                       )}
                     </div>
@@ -3850,242 +3839,6 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       </div>
                     )}
 
-                    {/* Inline EOD Final Output Form */}
-                    {showOutputLogger && !isEodLocked && (
-                      <form
-                        onSubmit={handleSaveOutputBatch}
-                        className="p-5 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] space-y-4 animate-in fade-in duration-150"
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f4e5be]">
-                          <div className="min-w-0">
-                            <h4 className="font-serif text-base text-[#17191c] truncate">
-                              EOD Output • {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'Model'}
-                            </h4>
-                            <span className="text-[11px] font-mono text-[#8a6521]">
-                              {activeTab2Assignment.colorShade || 'Standard'} • Pending {currentStageMaxAllowed.toLocaleString('en-IN')} Pcs
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {currentStageMaxAllowed > 0 && !isOperatorBlocked && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setLogPiecesSprayed(currentStageMaxAllowed);
-                                  setLogGoodPieces(currentStageMaxAllowed);
-                                  setLogReworkPieces(0);
-                                  setLogRejectPieces(0);
-                                }}
-                                className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#c09748]/50 text-[11px] font-bold transition cursor-pointer flex items-center gap-1 shadow-2xs active:scale-95"
-                              >
-                                <Sparkles className="w-3.5 h-3.5 text-[#c09748]" />
-                                <span>Mark All Remaining OK ({currentStageMaxAllowed} Pcs)</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {isOperatorBlocked && (
-                          <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#dcdfe4] flex items-center gap-2 text-xs text-[#17191c]">
-                            <Lock className="w-4 h-4 text-[#777b86] shrink-0" />
-                            <span>
-                              <strong>Maker–Checker Lock:</strong> Supervisor or QA login required to verify EOD Final OK output.
-                            </span>
-                          </div>
-                        )}
-
-                        {anomaly.isFlagged && logReworkPieces === 0 && (
-                          <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-300 flex items-start gap-2 text-xs text-amber-950">
-                            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                            <span>
-                              <strong>Audit Warning:</strong> Extra paint/chemical consumption detected ({anomaly.reasons.join(', ')}) with <strong>Rework = 0</strong>. Verify counts before saving.
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Coating System Applied */}
-                        <div className="p-3.5 rounded-[16px] bg-white border border-[#f4e5be] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <span className="text-[11px] font-mono uppercase tracking-wider text-[#8a6521] font-bold">
-                            Coating Layers ({eodCoatTags.length}-Coat)
-                          </span>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            {(
-                              [
-                                { key: 'primer', label: 'Primer' },
-                                { key: 'basecoat', label: 'Basecoat' },
-                                { key: 'topcoat', label: 'Clear Topcoat' }
-                              ] as const
-                            ).map(layer => {
-                              const checked = appliedCoats[layer.key];
-                              return (
-                                <button
-                                  key={layer.key}
-                                  type="button"
-                                  onClick={() =>
-                                    setAppliedCoats(prev => ({ ...prev, [layer.key]: !prev[layer.key] }))
-                                  }
-                                  className={`px-3 py-1.5 rounded-full text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-                                    checked
-                                      ? 'bg-[#faf3e0] text-[#8a6521] border-[#c09748]'
-                                      : 'bg-[#fafafb] text-[#777b86] border-[#ececec]'
-                                  }`}
-                                >
-                                  <span
-                                    className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
-                                      checked ? 'bg-[#c09748] border-[#c09748] text-white' : 'bg-white border-[#dcdfe4]'
-                                    }`}
-                                  >
-                                    {checked && <Check className="w-2.5 h-2.5" />}
-                                  </span>
-                                  <span>{layer.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                          <div className="space-y-1">
-                            <label className="text-[10.5px] font-mono font-bold text-[#17191c] block">
-                              Total Finished (EOD) *
-                            </label>
-                            <input
-                              type="number"
-                              min={1}
-                              max={Math.max(1, currentStageMaxAllowed)}
-                              value={logPiecesSprayed}
-                              onChange={e => handleSprayedPiecesChange(Number(e.target.value))}
-                              className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] font-mono text-sm font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                              required
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className="text-[10.5px] font-mono font-bold text-[#8a6521] block">
-                              Direct OK (Passed)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={logPiecesSprayed}
-                              value={logGoodPieces}
-                              onChange={e => handleGoodPiecesChange(Number(e.target.value))}
-                              className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#f4e5be] font-mono text-sm font-bold text-[#8a6521] focus:outline-none focus:border-[#c09748]"
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className="text-[10.5px] font-mono font-bold text-amber-800 block">
-                              Rework (Re-Spray/Touch-Up)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={logPiecesSprayed}
-                              value={logReworkPieces}
-                              onChange={e => handleReworkPiecesChange(Number(e.target.value))}
-                              className="w-full px-3 py-2 rounded-[14px] bg-white border border-amber-300 font-mono text-sm font-bold text-amber-900 focus:outline-none focus:border-amber-500"
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className="text-[10.5px] font-mono font-bold text-[#777b86] block">
-                              Dead Scrap (Rejected)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={logPiecesSprayed}
-                              value={logRejectPieces}
-                              onChange={e => handleRejectPiecesChange(Number(e.target.value))}
-                              className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] font-mono text-sm font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                            />
-                          </div>
-                        </div>
-
-                        {(logReworkPieces > 0 || logRejectPieces > 0) && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                            <div className="space-y-1">
-                              <label className="text-[10.5px] font-mono font-bold text-[#17191c] block">
-                                Defect Reason (ISO QA Code)
-                              </label>
-                              <select
-                                value={logDefectReason}
-                                onChange={e => setLogDefectReason(e.target.value)}
-                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs font-medium text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                              >
-                                {DEFECT_PRESET_OPTIONS.map(opt => (
-                                  <option key={opt} value={opt}>{opt}</option>
-                                ))}
-                              </select>
-                            </div>
-
-                            {logReworkPieces > 0 && (
-                              <div className="space-y-1">
-                                <label className="text-[10.5px] font-mono font-bold text-amber-900 block">
-                                  ISO 8.7 Corrective / Rework Action
-                                </label>
-                                <select
-                                  value={logReworkAction}
-                                  onChange={e => setLogReworkAction(e.target.value)}
-                                  className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs font-medium text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                                >
-                                  {ISO_REWORK_ACTIONS.map(act => (
-                                    <option key={act} value={act}>{act}</option>
-                                  ))}
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                          <div className="space-y-1">
-                            <label className="text-[10.5px] font-mono font-bold text-[#777b86] block">
-                              EOD Log Time
-                            </label>
-                            <input
-                              type="text"
-                              value={logTimeInput}
-                              onChange={e => setLogTimeInput(e.target.value)}
-                              placeholder="e.g. 06:30 PM"
-                              className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] font-mono text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                            />
-                          </div>
-
-                          <div className="sm:col-span-2 space-y-1">
-                            <label className="text-[10.5px] font-mono font-bold text-[#777b86] block">
-                              QA / Supervisor Remarks (Optional)
-                            </label>
-                            <input
-                              type="text"
-                              value={logRemarksInput}
-                              onChange={e => setLogRemarksInput(e.target.value)}
-                              placeholder="e.g. Final gloss & shade matched against master sample..."
-                              className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-end gap-2 pt-2">
-                          <button
-                            type="button"
-                            onClick={() => setShowOutputLogger(false)}
-                            className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="submit"
-                            disabled={isOperatorBlocked || logPiecesSprayed <= 0 || currentStageMaxAllowed <= 0}
-                            className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
-                          >
-                            <Save className="w-3.5 h-3.5 text-[#8a6521]" />
-                            <span>Save EOD Output ({logPiecesSprayed} Pcs)</span>
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
                     {/* ASSIGNED MATERIALS, COLOURS & TARGETS TABLE */}
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -4100,7 +3853,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                       {/* Desktop Table (Horizontal Scroll Enabled for Spacious Columns) */}
                       <div className="hidden sm:block border border-[#ececec] rounded-[16px] overflow-hidden bg-white">
                         <div className="overflow-x-auto">
-                          <table className="w-full min-w-[840px] text-left text-xs border-collapse">
+                          <table className="w-full min-w-[760px] text-left text-xs border-collapse">
                             <thead className="bg-[#f2f2f3] text-[#17191c] font-bold border-b border-[#ececec] text-[10.5px] uppercase tracking-wider">
                               <tr className="divide-x divide-[#ececec]">
                                 <th className="py-2.5 px-3 text-center w-12 whitespace-nowrap">#</th>
@@ -4109,7 +3862,9 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 <th className="py-2.5 px-3.5 text-right min-w-[105px] whitespace-nowrap">TARGET</th>
                                 <th className="py-2.5 px-3.5 text-right min-w-[125px] whitespace-nowrap">OK / RW / SCRAP</th>
                                 <th className="py-2.5 px-3.5 text-right min-w-[105px] whitespace-nowrap">PENDING</th>
-                                <th className="py-2.5 px-4 text-right min-w-[140px] whitespace-nowrap">ACTION</th>
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <th className="py-2.5 px-3 text-right w-16 whitespace-nowrap">ACTION</th>
+                                )}
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#ececec] text-[#17191c]">
@@ -4120,16 +3875,39 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 const shadeLabel = (item.colorShade || '').trim() || 'Standard';
                                 const rowCustodyGate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
                                 const isRowUpdating = showOutputLogger && item.id === activeTab2Assignment.id;
+                                const canOpenRowEod = item.status !== 'Expired' && rowCustodyGate.allowed && m.pending > 0;
+                                const handleRowClick = () => {
+                                  if (!canOpenRowEod) {
+                                    if (item.status === 'Expired') {
+                                      setToastMessage('Expired job/shift par EOD output update nahi ho sakta.');
+                                      setTimeout(() => setToastMessage(null), 4000);
+                                    } else if (!rowCustodyGate.allowed && rowCustodyGate.reason) {
+                                      setToastMessage(rowCustodyGate.reason);
+                                      setTimeout(() => setToastMessage(null), 4500);
+                                    }
+                                    return;
+                                  }
+                                  if (isRowUpdating) {
+                                    clearFormDraft(outputDraftKey);
+                                    setShowOutputLogger(false);
+                                  } else {
+                                    setSelectedAssignmentId(item.id);
+                                    handleSelectStage('stage_3_topcoat', item);
+                                    setShowOutputLogger(true);
+                                  }
+                                };
                                 return (
                                   <tr
                                     key={item.id || idx}
+                                    onClick={handleRowClick}
+                                    title={canOpenRowEod ? 'Click row to update EOD output below' : undefined}
                                     className={`divide-x divide-[#ececec] transition align-middle ${
                                       isRowUpdating
-                                        ? 'bg-[#faf7ed]/70'
+                                        ? 'bg-[#faf7ed]/80'
                                         : idx % 2 === 1
                                         ? 'bg-[#fafafb]'
                                         : 'bg-white'
-                                    }`}
+                                    } ${canOpenRowEod ? 'hover:bg-[#faf7ed]/60 cursor-pointer' : ''}`}
                                   >
                                     <td className="py-3 px-3 text-center font-mono text-[#777b86] font-semibold">
                                       {idx + 1}
@@ -4168,78 +3946,41 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                         {m.pending.toLocaleString('en-IN')} Pcs
                                       </span>
                                     </td>
-                                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                                      <div className="inline-flex items-center justify-end gap-2">
-                                        {m.pending <= 0 ? (
-                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] text-[10.5px] font-bold">
-                                            <CheckCircle2 className="w-3 h-3" />
-                                            <span>Done</span>
-                                          </span>
-                                        ) : !rowCustodyGate.allowed ? (
-                                          <span
-                                            title={rowCustodyGate.reason}
-                                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#f2f2f3] text-[#a3a6af] border border-[#dcdfe4] text-[10.5px] font-semibold cursor-not-allowed"
-                                          >
-                                            <Lock className="w-3 h-3" />
-                                            <span>Locked</span>
-                                          </span>
-                                        ) : (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              if (isRowUpdating) {
-                                                clearFormDraft(outputDraftKey);
-    setShowOutputLogger(false);
-                                              } else {
-                                                setSelectedAssignmentId(item.id);
-                                                handleSelectStage('stage_3_topcoat', item);
-                                                setShowOutputLogger(true);
-                                              }
-                                            }}
-                                            className={`h-7 px-3 rounded-full text-[11px] font-bold border transition cursor-pointer inline-flex items-center gap-1 active:scale-95 ${
-                                              isRowUpdating
-                                                ? 'bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border-[#dcdfe4]'
-                                                : 'bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border-[#f4e5be]'
-                                            }`}
-                                          >
-                                            {isRowUpdating ? <X className="w-3 h-3" /> : <Plus className="w-3 h-3" />}
-                                            <span>{isRowUpdating ? 'Close' : 'Update'}</span>
-                                          </button>
-                                        )}
-                                        {currentUser.role === 'SUPER_ADMIN' && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const delId = item.id || item.assignmentId;
-                                              openSuperAdminDeleteConfirm({
-                                                entityType: 'PAINTER_ASSIGNMENT',
-                                                key: delId,
-                                                entityLabel: 'Painter Task',
-                                                title: `Delete ${partTitle} (${shadeLabel})`,
-                                                cascadeItems: [
-                                                  `Assignment ${item.assignmentId || item.id}`,
-                                                  'Associated EOD Logs & Material Consumption',
-                                                  'Pending Store Demand (if exclusive)'
-                                                ],
-                                                onAfterDelete: () => {
-                                                  setLiveProgressLogs(prev => prev.filter(l => l.assignmentId !== delId));
-                                                  if (shiftGroupAssignments.length <= 1) {
-                                                    closePainterDetailsModal();
-                                                  } else if (activeTab2Assignment.id === item.id) {
-                                                    const fallback = shiftGroupAssignments.find(a => a.id !== item.id);
-                                                    if (fallback) setSelectedAssignmentId(fallback.id);
-                                                  }
+                                    {currentUser.role === 'SUPER_ADMIN' && (
+                                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            const delId = item.id || item.assignmentId;
+                                            openSuperAdminDeleteConfirm({
+                                              entityType: 'PAINTER_ASSIGNMENT',
+                                              key: delId,
+                                              entityLabel: 'Painter Task',
+                                              title: `Delete ${partTitle} (${shadeLabel})`,
+                                              cascadeItems: [
+                                                `Assignment ${item.assignmentId || item.id}`,
+                                                'Associated EOD Logs & Material Consumption',
+                                                'Pending Store Demand (if exclusive)'
+                                              ],
+                                              onAfterDelete: () => {
+                                                setLiveProgressLogs(prev => prev.filter(l => l.assignmentId !== delId));
+                                                if (shiftGroupAssignments.length <= 1) {
+                                                  closePainterDetailsModal();
+                                                } else if (activeTab2Assignment.id === item.id) {
+                                                  const fallback = shiftGroupAssignments.find(a => a.id !== item.id);
+                                                  if (fallback) setSelectedAssignmentId(fallback.id);
                                                 }
-                                              });
-                                            }}
-                                            className="w-7 h-7 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#777b86] hover:text-[#17191c] border border-[#dcdfe4] inline-flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
-                                            title="Super Admin Delete Task Row"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                          </button>
-                                        )}
-                                      </div>
-                                    </td>
+                                              }
+                                            });
+                                          }}
+                                          className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center justify-center cursor-pointer transition active:scale-95 shrink-0"
+                                          title="Super Admin Delete Task Row"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </td>
+                                    )}
                                   </tr>
                                 );
                               })}
@@ -4260,7 +4001,7 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                 <td className="py-2.5 px-3.5 text-right font-mono text-[#8a6521] whitespace-nowrap">
                                   {groupPending.toLocaleString('en-IN')} Pcs
                                 </td>
-                                <td />
+                                {currentUser.role === 'SUPER_ADMIN' && <td />}
                               </tr>
                             </tfoot>
                           </table>
@@ -4276,8 +4017,34 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           const shadeLabel = (item.colorShade || '').trim() || 'Standard';
                           const rowCustodyGate = evaluateAssignmentFloorCustodyGate(item, materialRequisitions);
                           const isRowUpdating = showOutputLogger && item.id === activeTab2Assignment.id;
+                          const canOpenRowEod = item.status !== 'Expired' && rowCustodyGate.allowed && m.pending > 0;
                           return (
-                            <div key={item.id || idx} className="bg-[#fafafb] rounded-[16px] border border-[#ececec] p-3 space-y-1.5 text-xs">
+                            <div
+                              key={item.id || idx}
+                              onClick={() => {
+                                if (!canOpenRowEod) {
+                                  if (item.status === 'Expired') {
+                                    setToastMessage('Expired job/shift par EOD output update nahi ho sakta.');
+                                    setTimeout(() => setToastMessage(null), 4000);
+                                  } else if (!rowCustodyGate.allowed && rowCustodyGate.reason) {
+                                    setToastMessage(rowCustodyGate.reason);
+                                    setTimeout(() => setToastMessage(null), 4500);
+                                  }
+                                  return;
+                                }
+                                if (isRowUpdating) {
+                                  clearFormDraft(outputDraftKey);
+                                  setShowOutputLogger(false);
+                                } else {
+                                  setSelectedAssignmentId(item.id);
+                                  handleSelectStage('stage_3_topcoat', item);
+                                  setShowOutputLogger(true);
+                                }
+                              }}
+                              className={`bg-[#fafafb] rounded-[16px] border p-3 space-y-1.5 text-xs transition ${
+                                isRowUpdating ? 'border-[#c09748] bg-[#faf7ed]/70' : 'border-[#ececec]'
+                              } ${canOpenRowEod ? 'cursor-pointer active:scale-[0.99]' : ''}`}
+                            >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="font-semibold text-[#17191c] break-words leading-snug">
@@ -4303,66 +4070,39 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                                     Bal: {m.pending.toLocaleString('en-IN')}
                                   </span>
                                 </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  {m.pending <= 0 ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-sans text-[10px] font-bold">
-                                      Done
-                                    </span>
-                                  ) : !rowCustodyGate.allowed ? (
-                                    <span className="px-2 py-0.5 rounded-full bg-[#f2f2f3] text-[#a3a6af] border border-[#dcdfe4] font-sans text-[10px] font-semibold">
-                                      Locked
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (isRowUpdating) {
-                                          clearFormDraft(outputDraftKey);
-    setShowOutputLogger(false);
-                                        } else {
-                                          setSelectedAssignmentId(item.id);
-                                          handleSelectStage('stage_3_topcoat', item);
-                                          setShowOutputLogger(true);
-                                        }
-                                      }}
-                                      className="px-2.5 py-1 rounded-full bg-[#faf3e0] text-[#8a6521] border border-[#f4e5be] font-sans text-[10.5px] font-bold cursor-pointer"
-                                    >
-                                      {isRowUpdating ? 'Close' : 'Update'}
-                                    </button>
-                                  )}
-                                  {currentUser.role === 'SUPER_ADMIN' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const delId = item.id || item.assignmentId;
-                                        openSuperAdminDeleteConfirm({
-                                          entityType: 'PAINTER_ASSIGNMENT',
-                                          key: delId,
-                                          entityLabel: 'Painter Task',
-                                          title: `Delete ${partTitle} (${shadeLabel})`,
-                                          cascadeItems: [
-                                            `Assignment ${item.assignmentId || item.id}`,
-                                            'Associated EOD Logs & Material Consumption',
-                                            'Pending Store Demand (if exclusive)'
-                                          ],
-                                          onAfterDelete: () => {
-                                            setLiveProgressLogs(prev => prev.filter(l => l.assignmentId !== delId));
-                                            if (shiftGroupAssignments.length <= 1) {
-                                              closePainterDetailsModal();
-                                            } else if (activeTab2Assignment.id === item.id) {
-                                              const fallback = shiftGroupAssignments.find(a => a.id !== item.id);
-                                              if (fallback) setSelectedAssignmentId(fallback.id);
-                                            }
+                                {currentUser.role === 'SUPER_ADMIN' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      const delId = item.id || item.assignmentId;
+                                      openSuperAdminDeleteConfirm({
+                                        entityType: 'PAINTER_ASSIGNMENT',
+                                        key: delId,
+                                        entityLabel: 'Painter Task',
+                                        title: `Delete ${partTitle} (${shadeLabel})`,
+                                        cascadeItems: [
+                                          `Assignment ${item.assignmentId || item.id}`,
+                                          'Associated EOD Logs & Material Consumption',
+                                          'Pending Store Demand (if exclusive)'
+                                        ],
+                                        onAfterDelete: () => {
+                                          setLiveProgressLogs(prev => prev.filter(l => l.assignmentId !== delId));
+                                          if (shiftGroupAssignments.length <= 1) {
+                                            closePainterDetailsModal();
+                                          } else if (activeTab2Assignment.id === item.id) {
+                                            const fallback = shiftGroupAssignments.find(a => a.id !== item.id);
+                                            if (fallback) setSelectedAssignmentId(fallback.id);
                                           }
-                                        });
-                                      }}
-                                      className="w-7 h-7 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#777b86] border border-[#dcdfe4] inline-flex items-center justify-center cursor-pointer"
-                                      title="Super Admin Delete Task Row"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
-                                  )}
-                                </div>
+                                        }
+                                      });
+                                    }}
+                                    className="w-7 h-7 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 inline-flex items-center justify-center cursor-pointer shrink-0"
+                                    title="Super Admin Delete Task Row"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
@@ -4372,6 +4112,204 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                           <span className="text-[#8a6521]">Bal: {groupPending.toLocaleString('en-IN')} Pcs</span>
                         </div>
                       </div>
+
+                      {/* Inline EOD Final Output Form (Expands below table on row click) */}
+                      {showOutputLogger && !isEodLocked && (
+                        <form
+                          onSubmit={handleSaveOutputBatch}
+                          className="p-5 rounded-[20px] bg-[#faf7ed] border border-[#f4e5be] space-y-4 animate-in fade-in duration-150"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#f4e5be]">
+                            <div className="min-w-0">
+                              <h4 className="font-serif text-base text-[#17191c] truncate">
+                                EOD Output • {activeTab2Assignment.partDescription || activeTab2Assignment.partCode || 'Model'}
+                              </h4>
+                              <span className="text-[11px] font-mono text-[#8a6521]">
+                                {activeTab2Assignment.colorShade || 'Standard'} • {activeTab2Assignment.processStage || 'Assigned Process'} • Pending {currentStageMaxAllowed.toLocaleString('en-IN')} Pcs
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {currentStageMaxAllowed > 0 && !isOperatorBlocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLogPiecesSprayed(currentStageMaxAllowed);
+                                    setLogGoodPieces(currentStageMaxAllowed);
+                                    setLogReworkPieces(0);
+                                    setLogRejectPieces(0);
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#faf3e0] text-[#8a6521] border border-[#c09748]/50 text-[11px] font-bold transition cursor-pointer flex items-center gap-1 shadow-2xs active:scale-95"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5 text-[#c09748]" />
+                                  <span>Mark All Remaining OK ({currentStageMaxAllowed} Pcs)</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {isOperatorBlocked && (
+                            <div className="p-3 rounded-[14px] bg-[#fafafb] border border-[#dcdfe4] flex items-center gap-2 text-xs text-[#17191c]">
+                              <Lock className="w-4 h-4 text-[#777b86] shrink-0" />
+                              <span>
+                                <strong>Maker–Checker Lock:</strong> Supervisor or QA login required to verify EOD Final OK output.
+                              </span>
+                            </div>
+                          )}
+
+                          {anomaly.isFlagged && logReworkPieces === 0 && (
+                            <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-300 flex items-start gap-2 text-xs text-amber-950">
+                              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                              <span>
+                                <strong>Audit Warning:</strong> Extra paint/chemical consumption detected ({anomaly.reasons.join(', ')}) with <strong>Rework = 0</strong>. Verify counts before saving.
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-mono font-bold text-[#17191c] block">
+                                Total Finished (EOD) *
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={Math.max(1, currentStageMaxAllowed)}
+                                value={logPiecesSprayed}
+                                onChange={e => handleSprayedPiecesChange(Number(e.target.value))}
+                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] font-mono text-sm font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                required
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-mono font-bold text-[#8a6521] block">
+                                Direct OK (Passed)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={logPiecesSprayed}
+                                value={logGoodPieces}
+                                onChange={e => handleGoodPiecesChange(Number(e.target.value))}
+                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#f4e5be] font-mono text-sm font-bold text-[#8a6521] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-mono font-bold text-amber-800 block">
+                                Rework (Re-Spray/Touch-Up)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={logPiecesSprayed}
+                                value={logReworkPieces}
+                                onChange={e => handleReworkPiecesChange(Number(e.target.value))}
+                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-amber-300 font-mono text-sm font-bold text-amber-900 focus:outline-none focus:border-amber-500"
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-mono font-bold text-[#777b86] block">
+                                Dead Scrap (Rejected)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={logPiecesSprayed}
+                                value={logRejectPieces}
+                                onChange={e => handleRejectPiecesChange(Number(e.target.value))}
+                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] font-mono text-sm font-bold text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+                          </div>
+
+                          {(logReworkPieces > 0 || logRejectPieces > 0) && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                              <div className="space-y-1">
+                                <label className="text-[10.5px] font-mono font-bold text-[#17191c] block">
+                                  Defect Reason (ISO QA Code)
+                                </label>
+                                <select
+                                  value={logDefectReason}
+                                  onChange={e => setLogDefectReason(e.target.value)}
+                                  className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs font-medium text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                >
+                                  {DEFECT_PRESET_OPTIONS.map(opt => (
+                                    <option key={opt} value={opt}>{opt}</option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              {logReworkPieces > 0 && (
+                                <div className="space-y-1">
+                                  <label className="text-[10.5px] font-mono font-bold text-amber-900 block">
+                                    ISO 8.7 Corrective / Rework Action
+                                  </label>
+                                  <select
+                                    value={logReworkAction}
+                                    onChange={e => setLogReworkAction(e.target.value)}
+                                    className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs font-medium text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                                  >
+                                    {ISO_REWORK_ACTIONS.map(act => (
+                                      <option key={act} value={act}>{act}</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                            <div className="space-y-1">
+                              <label className="text-[10.5px] font-mono font-bold text-[#777b86] block">
+                                EOD Log Time
+                              </label>
+                              <input
+                                type="text"
+                                value={logTimeInput}
+                                onChange={e => setLogTimeInput(e.target.value)}
+                                placeholder="e.g. 06:30 PM"
+                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] font-mono text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+
+                            <div className="sm:col-span-2 space-y-1">
+                              <label className="text-[10.5px] font-mono font-bold text-[#777b86] block">
+                                QA / Supervisor Remarks (Optional)
+                              </label>
+                              <input
+                                type="text"
+                                value={logRemarksInput}
+                                onChange={e => setLogRemarksInput(e.target.value)}
+                                placeholder="e.g. Final gloss & shade matched against master sample..."
+                                className="w-full px-3 py-2 rounded-[14px] bg-white border border-[#dcdfe4] text-xs text-[#17191c] focus:outline-none focus:border-[#c09748]"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                clearFormDraft(outputDraftKey);
+                                setShowOutputLogger(false);
+                              }}
+                              className="px-4 py-2 rounded-full bg-[#f2f2f3] hover:bg-[#e5e7eb] text-[#17191c] border border-[#dcdfe4] text-xs font-semibold transition cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={isOperatorBlocked || logPiecesSprayed <= 0 || currentStageMaxAllowed <= 0}
+                              className="px-5 py-2 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] disabled:opacity-50 text-[#8a6521] border border-[#f4e5be] text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+                            >
+                              <Save className="w-3.5 h-3.5 text-[#8a6521]" />
+                              <span>Save EOD Output ({logPiecesSprayed} Pcs)</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
 
                     {activeTab2Assignment.supervisorNotes && (
@@ -4578,14 +4516,16 @@ export const JobCardModal: React.FC<JobCardModalProps> = ({ isOpen, onClose, ini
                         Materials &amp; Chemicals ({unifiedChemRows.length})
                       </span>
 
-                      <button
-                        type="button"
-                        onClick={() => setShowIssueChemDrawer(prev => !prev)}
-                        className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95 shadow-2xs"
-                      >
-                        {showIssueChemDrawer ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                        <span>{showIssueChemDrawer ? 'Close Form' : 'Add Chemical'}</span>
-                      </button>
+                      {!isShiftExpired && (
+                        <button
+                          type="button"
+                          onClick={() => setShowIssueChemDrawer(prev => !prev)}
+                          className="h-8 px-3.5 rounded-full bg-[#faf3e0] hover:bg-[#f4e5be] text-[#8a6521] border border-[#f4e5be] font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95 shadow-2xs"
+                        >
+                          {showIssueChemDrawer ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                          <span>{showIssueChemDrawer ? 'Close Form' : 'Add Chemical'}</span>
+                        </button>
+                      )}
                     </div>
 
                     {showIssueChemDrawer && (

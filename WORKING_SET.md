@@ -1,5 +1,29 @@
 # WORKING SET
 
+- 2027-01-01: Auto-Expire Past-Date Unclosed / Partial Painter Shifts & Close Target-Met EOD (`portalTypes.ts`, `PortalStoreContext.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`expireStalePainterAssignments`, `normalizeComparableIsoDate`, `evaluateAssignmentFloorCustodyGate`): Expired any past-date `Active` shift that wasn't 100% finished (even if partial EOD output > 0 was logged), auto-closed past-date 100%-done shifts, and added `DD/MM/YYYY` slash parsing.
+    - `src/portal/context/PortalStoreContext.tsx` (`recordAssignmentStageOutput`): Marked active shifts `Closed - Target Met` when inline EOD reaches full target.
+  - Status: Verified with `npx.cmd tsc --noEmit` (`0` errors) and `npm.cmd run build` (`15.17s`).
+
+- 2027-01-01: Fix Store Floor Demand Sync When Assignments Expire, Delete, or Update (`PortalStoreContext.tsx`, `BatchLedger.tsx`)
+  - Files touched:
+    - `src/portal/context/PortalStoreContext.tsx` (`reconcilePendingMrnsAfterRemoval`, `createPainterAssignmentsBatch`, `requestAssignmentChemicals`, `addTargetToPainterAssignment`, `SHRADDHA_RESET_KEY`): Added `reconcilePendingMrnsAfterRemoval` to rebuild `requisitionLines` and `requestedQty` (or delete empty MRNs) whenever assignments are deleted or auto-expired; skipped one-time Shraddha reset inside `isLocalPresentationSessionActive()` so new local Shraddha Job Cards & demands are never wiped on reload; switched MRN creation dates to `getLocalIsoDate()`.
+    - `src/portal/components/BatchLedger.tsx` (`computeGroupFloorDemandMap`): Normalized `mrnGrns` and `b.grnNo` case-insensitively and prevented generic part codes (`N/A`, `PART`, `SUBSTRATE`) from matching the wrong customer model row.
+  - Status: Verified with `npx.cmd tsc --noEmit` (`0` errors) and `npm.cmd run build` (`23.48s`).
+
+- 2027-01-01: Delete-Only Action Column, Expand-Below EOD on Row Click & Remove Coating Selector in EOD (`JobCardModal.tsx`)
+  - Files touched:
+    - `src/portal/components/JobCardModal.tsx` (`Shift Models` desktop & mobile rows, `showOutputLogger`, `handleSaveOutputBatch`): Removed `Update`/`Expired`/`Locked`/`Done` buttons from `ACTION` leaving only `SUPER_ADMIN` delete (`Trash2` with `e.stopPropagation()`), made row/card clicks expand the EOD form below the table instead of above it, and removed the Primer/Basecoat/Clear Topcoat selector (`appliedCoats`, `eodCoatTags`).
+  - Status: Verified with `npx.cmd tsc --noEmit` (`0` errors) and `npm.cmd run build` (`18.02s`).
+
+- 2027-01-01: Block EOD Output Updates on Expired Painter Shifts & Job Cards (`portalTypes.ts`, `PortalStoreContext.tsx`, `JobCardModal.tsx`, `JobCardsView.tsx`)
+  - Files touched:
+    - `src/portal/types/portalTypes.ts` (`evaluateAssignmentFloorCustodyGate`, `FloorCustodyStageLabel`): Added `Expired Shift` gate blocking any `Expired` (or unstarted past-date stale) assignment from passing the EOD custody check.
+    - `src/portal/context/PortalStoreContext.tsx` (`recordAssignmentStageOutput`, `closePainterAssignment`, `addTargetToPainterAssignment`, `requestAssignmentChemicals`): Blocked EOD output logging, shift close, add-on targets, and chemical requests on `Expired` assignments at the store layer.
+    - `src/portal/components/JobCardModal.tsx` & `src/portal/views/JobCardsView.tsx` (`handleSaveOutputBatch`, `isShiftExpired`, `Shift Models`): Replaced `Update` with a locked `Expired` badge on expired shift rows, hid `Add Target` / `Add Chemical` / inline EOD form on expired records, and surfaced errors if `closePainterAssignment` rejects.
+  - Status: Verified with `npx.cmd tsc --noEmit` (`0` errors) and `npm.cmd run build` (`15.41s`).
+
 - 2026-12-31: Offline Local Presentation Admin Mode (`localPresentationAuth.ts`, `PortalLoginView.tsx`, `PortalApp.tsx`, `PortalStoreContext.tsx`, `hrSupabaseService.ts`, `supabaseClient.ts`, `pushNotifications.ts`, `PortalSidebar.tsx`, `StaffWorkflowBar.tsx`)
   - Files touched:
     - `src/portal/utils/localPresentationAuth.ts`: Added local presentation account (`demo@paintking.in` / handle `demo`, password `PaintKing@2026`) with `SUPER_ADMIN` role across all modules & plants stored purely on device (`pk_local_presentation_session_v1`).

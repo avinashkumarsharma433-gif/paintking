@@ -3809,6 +3809,11 @@ export const JobCardsView: React.FC = () => {
           assignment={selectedAssignmentForClose}
           onConfirmClose={(assignmentId, completionData, materialReconciliations) => {
             const res = closePainterAssignment(assignmentId, completionData, materialReconciliations);
+            if (!res.success) {
+              setToastMessage(`⚠️ ${res.error || 'Cannot update EOD on this assignment.'}`);
+              setTimeout(() => setToastMessage(null), 4000);
+              return res;
+            }
             setToastMessage(`✓ Shift closed for ${formatPainterName(selectedAssignmentForClose.painterName)}. Master JC updated!`);
             setTimeout(() => setToastMessage(null), 3500);
             return res;

@@ -2651,8 +2651,8 @@ export function normalizeComparableIsoDate(dateStr?: string): string {
   if (!dateStr) return '';
   const s = dateStr.trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  if (/^\d{2}-\d{2}-\d{4}$/.test(s)) {
-    const [d, m, y] = s.split('-');
+  if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(s)) {
+    const [d, m, y] = s.split(/[-/]/);
     return `${y}-${m}-${d}`;
   }
   return '';
@@ -2679,15 +2679,29 @@ export function expireStalePainterAssignments(
   let expiredCount = 0;
   const next = assignments.map(asg => {
     const normDate = normalizeComparableIsoDate(asg.assignmentDate);
-    const isStale =
+    const isPastActive =
       asg.status === 'Active' &&
       Boolean(normDate) &&
-      normDate < todayIso &&
-      Number(asg.actualCompletedQty || 0) === 0;
+      normDate < todayIso;
 
-    if (!isStale) return asg;
+    if (!isPastActive) return asg;
+
+    const doneQty = Number(asg.actualCompletedQty || 0);
+    const scrapQty = Number(asg.scrapQty || 0);
+    const targetQty = Number(asg.dailyTargetQty || 0);
+    if (targetQty > 0 && doneQty + scrapQty >= targetQty) {
+      expiredCount += 1;
+      return {
+        ...asg,
+        status: 'Closed - Target Met' as AssignmentStatus,
+        closedAt: asg.closedAt || 'Auto-Closed',
+        closedBy: asg.closedBy || 'System (Target Met)'
+      };
+    }
+
+    const unusedFreed = Math.max(0, targetQty - doneQty - scrapQty);
     expiredCount += 1;
-    const expireNote = `Auto-expired: No output logged on ${asg.assignmentDate}; ${asg.dailyTargetQty || 0} Pcs freed back to Master JC`;
+    const expireNote = `Auto-expired: Shift date ${asg.assignmentDate} ended (${doneQty} OK logged; ${unusedFreed} Pcs freed back to Master JC)`;
     return {
       ...asg,
       status: 'Expired' as AssignmentStatus,
@@ -2798,7 +2812,8 @@ export type FloorCustodyStageLabel =
   | 'Accepted'
   | 'Pending Store Dispatch'
   | 'Pending Production Acceptance'
-  | 'Discrepancy Flagged';
+  | 'Discrepancy Flagged'
+  | 'Expired Shift';
 
 export interface FloorCustodyGateResult {
   allowed: boolean;
@@ -2858,6 +2873,24 @@ export function evaluateAssignmentFloorCustodyGate(
       allowed: false,
       stageLabel: 'Pending Store Dispatch',
       reason: 'Select a painter assignment with accepted Store floor material before logging EOD output.'
+    };
+  }
+
+  const normAsgDate = normalizeComparableIsoDate(asg.assignmentDate);
+  const isTargetAlreadyMet =
+    Number(asg.dailyTargetQty || 0) > 0 &&
+    Number(asg.actualCompletedQty || 0) + Number(asg.scrapQty || 0) >= Number(asg.dailyTargetQty || 0);
+  const isStaleExpired =
+    asg.status === 'Expired' ||
+    (asg.status === 'Active' &&
+      Boolean(normAsgDate) &&
+      normAsgDate < getLocalIsoDate() &&
+      !isTargetAlreadyMet);
+  if (isStaleExpired) {
+    return {
+      allowed: false,
+      stageLabel: 'Expired Shift',
+      reason: 'This painter job has Expired — EOD output cannot be updated on expired jobs.'
     };
   }
 

@@ -1432,6 +1432,7 @@ export const PortalProvider: React.FC<{
         // One-time cleanup: delete existing Shraddha Die Plastic Job Cards + floor allocations & restore 100% GRN Store stock
         // so user can freshly re-create the Job Card and verify all calculations from scratch.
         const alreadyResetShraddha =
+          isLocalPresentationSessionActive() ||
           Boolean(remote && remote[SHRADDHA_RESET_KEY] === 'done') ||
           localStorage.getItem(SHRADDHA_RESET_KEY) === 'done';
 
@@ -2348,7 +2349,7 @@ export const PortalProvider: React.FC<{
       plant: concretePlant,
       sourceGrnNo: req.sourceGrnNo || linkedCard?.sourceGrnNo || matchedGrn?.grnNo,
       requisitionLines: resolvedLines,
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalIsoDate(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       status: 'Pending Store Issue'
     };
@@ -2890,6 +2891,16 @@ export const PortalProvider: React.FC<{
       latestAssignmentsRef.current = expiredCheck.assignments;
       setPainterAssignments(expiredCheck.assignments);
       return;
+    }
+    const allExpiredIds = new Set<string>();
+    painterAssignments.forEach(a => {
+      if (a.status === 'Expired') {
+        allExpiredIds.add(a.id);
+        if (a.assignmentId) allExpiredIds.add(a.assignmentId);
+      }
+    });
+    if (allExpiredIds.size > 0) {
+      reconcilePendingMrnsAfterRemoval(allExpiredIds);
     }
     latestAssignmentsRef.current = painterAssignments;
     const peak = painterAssignments.reduce((max, a) => {
@@ -3491,8 +3502,21 @@ export const PortalProvider: React.FC<{
         remoteData.pk_painter_assignments as PainterAssignment[],
         effectiveCards
       );
-      effectiveAsgs = isInitial ? expireStalePainterAssignments(filteredAsgs).assignments : filteredAsgs;
+      const expiredRes = isInitial ? expireStalePainterAssignments(filteredAsgs) : { assignments: filteredAsgs, expiredCount: 0 };
+      effectiveAsgs = expiredRes.assignments;
       commitRemoteKey('pk_painter_assignments', remoteData.pk_painter_assignments, setPainterAssignments, effectiveAsgs);
+      if (expiredRes.expiredCount > 0) {
+        const expiredIds = new Set<string>();
+        effectiveAsgs.forEach(a => {
+          if (a.status === 'Expired') {
+            expiredIds.add(a.id);
+            if (a.assignmentId) expiredIds.add(a.assignmentId);
+          }
+        });
+        if (expiredIds.size > 0) {
+          reconcilePendingMrnsAfterRemoval(expiredIds);
+        }
+      }
     }
     if (Array.isArray(remoteData.pk_assignment_material_logs)) {
       const cleanedLogs = filterValidMaterialLogs(
@@ -3964,7 +3988,7 @@ export const PortalProvider: React.FC<{
     const mrnNo = `MRN-2026-${String(materialRequisitions.length + 1).padStart(3, '0')}`;
     const newMrn: MaterialRequisitionNote = {
       mrnNo,
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalIsoDate(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       plant: (jc.plant as PlantLocation) || activePlant || 'Haridwar',
       jobCardNo: jc.jobCardNo,
@@ -6563,6 +6587,54 @@ export const PortalProvider: React.FC<{
     return mrnNo;
   };
 
+  const reconcilePendingMrnsAfterRemoval = (removedAsgIds: Set<string>) => {
+    if (!removedAsgIds || removedAsgIds.size === 0) return;
+    let changed = false;
+    const nextReqs = latestReqsRef.current
+      .map(r => {
+        if (r.status !== 'Pending Store Issue' || !r.painterDemands || r.painterDemands.length === 0) {
+          return r;
+        }
+        const remainingDemands = r.painterDemands.filter(d => !removedAsgIds.has(d.assignmentId));
+        if (remainingDemands.length === r.painterDemands.length) return r;
+        changed = true;
+        if (remainingDemands.length === 0) return null;
+
+        const parentJob = latestJobCardsRef.current.find(j => j.jobCardNo === r.jobCardNo);
+        if (!parentJob) {
+          return { ...r, painterDemands: remainingDemands };
+        }
+        const { reqLines, totalPartyPcs, summaryText } = buildConsolidatedFloorDemand(parentJob, remainingDemands);
+        if (reqLines.length === 0) return null;
+
+        const isAddOnChem = Boolean(r.partDescription?.includes('Extra Chemical Add-On'));
+        const totalChemQty = Number(
+          reqLines.reduce((sum, l) => sum + Number(l.requestedQty || 0), 0).toFixed(2)
+        );
+        const allShades = Array.from(new Set(remainingDemands.map(d => d.colorShade).filter(Boolean))).join(', ');
+        const allParts = Array.from(new Set(remainingDemands.map(d => d.partDescription).filter(Boolean))).join(' + ');
+        const allPartCodes = Array.from(new Set(remainingDemands.map(d => d.partCode).filter(Boolean))).join(', ');
+
+        return {
+          ...r,
+          partCode: isAddOnChem ? r.partCode : (allPartCodes || parentJob.partCode),
+          partDescription: isAddOnChem ? r.partDescription : (allParts || parentJob.partDescription),
+          colorName: allShades || parentJob.color,
+          requestedQty: isAddOnChem || totalPartyPcs === 0 ? totalChemQty : totalPartyPcs,
+          painterDemands: remainingDemands,
+          requisitionLines: reqLines,
+          productionRemarks: isAddOnChem ? r.productionRemarks : summaryText,
+          requestedAt: new Date().toISOString()
+        };
+      })
+      .filter((r): r is MaterialRequisitionNote => r !== null);
+
+    if (changed) {
+      latestReqsRef.current = nextReqs;
+      setMaterialRequisitions(nextReqs);
+    }
+  };
+
   const distributeBatchMaterials = (
     taskLines: PainterBatchTaskLine[],
     cleanedMaterials: PainterDailyMaterialAllocation[]
@@ -6846,8 +6918,20 @@ export const PortalProvider: React.FC<{
 
     const newIds = new Set(createdAssignments.map(a => a.id));
     const coveredIds = new Set(jobCardAssignmentsAfter.map(a => a.id));
+    const alreadyDispatchedIds = new Set<string>();
+    latestReqsRef.current.forEach(r => {
+      if (r.jobCardNo === parentJob.jobCardNo && r.status !== 'Pending Store Issue' && r.status !== 'Cancelled') {
+        (r.painterDemands || []).forEach(pd => {
+          if (pd.assignmentId) alreadyDispatchedIds.add(pd.assignmentId);
+        });
+      }
+    });
     latestAssignmentsRef.current = nextAllAssignments.map(a =>
-      newIds.has(a.id) || (coveredIds.has(a.id) && !a.storeMinNo && a.assignmentDate === batchData.assignmentDate)
+      newIds.has(a.id) ||
+      (coveredIds.has(a.id) &&
+        !a.storeMinNo &&
+        !alreadyDispatchedIds.has(a.id) &&
+        a.assignmentDate === resolvedAssignmentDate)
         ? { ...a, storeDemandMrnNo: mrnNo }
         : a
     );
@@ -6926,6 +7010,9 @@ export const PortalProvider: React.FC<{
     if (!targetAsg) {
       return { success: false, error: `Assignment ${assignmentId} not found.` };
     }
+    if (targetAsg.status === 'Expired') {
+      return { success: false, error: 'Cannot add chemicals to an Expired painter shift.' };
+    }
     const parentJob =
       masterJobCardOverride ||
       latestJobCardsRef.current.find(j => j.jobCardNo === targetAsg.masterJobCardNo);
@@ -6957,6 +7044,7 @@ export const PortalProvider: React.FC<{
         painterId: targetAsg.painterId,
         painterName: targetAsg.painterName,
         boothNumber: targetAsg.boothNumber,
+        processStage: targetAsg.processStage,
         assignmentDate: targetAsg.assignmentDate,
         partCode: targetAsg.partCode || parentJob.partCode,
         partDescription: targetAsg.partDescription || parentJob.partDescription,
@@ -6971,7 +7059,7 @@ export const PortalProvider: React.FC<{
     const chemGrnNos = Array.from(new Set(grnStoreMats.map(m => m.sourceGrnNo).filter(Boolean))).join(', ');
     const suppMrn: MaterialRequisitionNote = {
       mrnNo,
-      date: targetAsg.assignmentDate || new Date().toISOString().split('T')[0],
+      date: targetAsg.assignmentDate || getLocalIsoDate(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       requestedAt: new Date().toISOString(),
       plant:
@@ -7021,6 +7109,9 @@ export const PortalProvider: React.FC<{
     const targetAsg = latestAssignmentsRef.current.find(a => a.id === assignmentId);
     if (!targetAsg) {
       return { success: false, error: `Assignment ${assignmentId} not found.` };
+    }
+    if (targetAsg.status === 'Expired') {
+      return { success: false, error: 'Cannot add target pieces to an Expired painter shift.' };
     }
 
     const parentJob =
@@ -7099,6 +7190,7 @@ export const PortalProvider: React.FC<{
         painterId: targetAsg.painterId,
         painterName: targetAsg.painterName,
         boothNumber: targetAsg.boothNumber,
+        processStage: targetAsg.processStage,
         assignmentDate: targetAsg.assignmentDate,
         partCode: targetAsg.partCode || parentJob.partCode,
         partDescription: targetAsg.partDescription || parentJob.partDescription,
@@ -7111,7 +7203,7 @@ export const PortalProvider: React.FC<{
     const { reqLines } = buildConsolidatedFloorDemand(parentJob, addonDemands);
     const addonMrn: MaterialRequisitionNote = {
       mrnNo: addonMrnNo,
-      date: targetAsg.assignmentDate || new Date().toISOString().split('T')[0],
+      date: targetAsg.assignmentDate || getLocalIsoDate(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       requestedAt: new Date().toISOString(),
       plant:
@@ -7469,9 +7561,24 @@ export const PortalProvider: React.FC<{
       standardNormPerPiece?: number;
     }>
   ): { success: boolean; error?: string } => {
-    const targetAssignment = painterAssignments.find(a => a.id === assignmentId);
+    const targetAssignment =
+      latestAssignmentsRef.current.find(a => a.id === assignmentId) ||
+      painterAssignments.find(a => a.id === assignmentId);
     if (!targetAssignment) {
       return { success: false, error: `Assignment ${assignmentId} not found.` };
+    }
+    if (targetAssignment.status === 'Expired') {
+      return {
+        success: false,
+        error: `Assignment ${assignmentId} has Expired. EOD updates are blocked on expired jobs.`
+      };
+    }
+    const custodyGate = evaluateAssignmentFloorCustodyGate(targetAssignment, latestReqsRef.current);
+    if (!custodyGate.allowed) {
+      return {
+        success: false,
+        error: custodyGate.reason || 'EOD updates are locked until material custody is accepted.'
+      };
     }
 
     const efficiency = targetAssignment.dailyTargetQty > 0
@@ -7603,6 +7710,13 @@ export const PortalProvider: React.FC<{
       latestAssignmentsRef.current.find(a => a.id === assignmentId || a.assignmentId === assignmentId) ||
       painterAssignments.find(a => a.id === assignmentId || a.assignmentId === assignmentId);
 
+    if (!matchedAsg || matchedAsg.status === 'Expired') {
+      return {
+        success: false,
+        error: 'EOD output cannot be updated on an Expired painter shift.'
+      };
+    }
+
     const custodyGate = evaluateAssignmentFloorCustodyGate(matchedAsg, latestReqsRef.current);
     if (!custodyGate.allowed) {
       return {
@@ -7622,6 +7736,7 @@ export const PortalProvider: React.FC<{
         const newRework = (a.rejectReworkQty || 0) + reworkDelta;
         const newScrap = (a.scrapQty || 0) + scrapDelta;
         const eff = a.dailyTargetQty > 0 ? Math.min(100, Math.round((newActualCompleted / a.dailyTargetQty) * 100)) : 0;
+        const isNowDone = a.dailyTargetQty > 0 && newActualCompleted + newScrap >= a.dailyTargetQty;
 
         return {
           ...a,
@@ -7632,7 +7747,13 @@ export const PortalProvider: React.FC<{
           stageReworkQty: (a.stageReworkQty || 0) + reworkDelta,
           stageScrapQty: (a.stageScrapQty || 0) + scrapDelta,
           efficiencyPercent: eff,
-          efficiency: eff
+          efficiency: eff,
+          ...(isNowDone
+            ? {
+                status: 'Closed - Target Met' as AssignmentStatus,
+                closedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              }
+            : {})
         };
       });
       latestAssignmentsRef.current = next;
@@ -9205,18 +9326,8 @@ export const PortalProvider: React.FC<{
         setPainterAssignments([...latestAssignmentsRef.current]);
         setAssignmentMaterialLogs(prev => prev.filter(l => !allRemovedIds.has(l.assignmentId)));
 
-        // Remove orphaned pending Store demands tied strictly to deleted assignments
-        const nextReqs = latestReqsRef.current
-          .map(r => {
-            if (r.status !== 'Pending Store Issue' || !r.painterDemands) return r;
-            const remainingDemands = r.painterDemands.filter(d => !allRemovedIds.has(d.assignmentId));
-            if (remainingDemands.length === r.painterDemands.length) return r;
-            if (remainingDemands.length === 0) return null;
-            return { ...r, painterDemands: remainingDemands };
-          })
-          .filter((r): r is MaterialRequisitionNote => r !== null);
-        latestReqsRef.current = nextReqs;
-        setMaterialRequisitions(nextReqs);
+        // Remove orphaned pending Store demands and rebuild requisitionLines/requestedQty for remaining tasks
+        reconcilePendingMrnsAfterRemoval(allRemovedIds);
 
         // Clean matching progressLogs and subtract recorded good/scrap from affected Master Job Cards
         if (removedAssignments.length > 0) {
